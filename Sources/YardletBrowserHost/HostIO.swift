@@ -1,5 +1,33 @@
 import Darwin
 import Foundation
+import Security
+
+func acceptsCommandSource() -> Bool {
+    var own: SecCode?
+    var staticCode: SecStaticCode?
+    var info: CFDictionary?
+    guard SecCodeCopySelf([], &own) == errSecSuccess, let own,
+          SecCodeCopyStaticCode(own, [], &staticCode) == errSecSuccess, let staticCode,
+          SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+          let signing = info as? [String: Any] else { return false }
+    guard let team = signing[kSecCodeInfoTeamIdentifier as String] as? String else { return true }
+    guard let properties = signing[kSecCodeInfoPList as String] as? [String: Any],
+          let identifier = properties["YardletCommandSourceIdentifier"] as? String else { return false }
+    var sourcePID: pid_t = 0
+    var pidLength = socklen_t(MemoryLayout.size(ofValue: sourcePID))
+    var token = audit_token_t()
+    var length = socklen_t(MemoryLayout.size(ofValue: token))
+    var peer: SecCode?
+    var requirement: SecRequirement?
+    let expected = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+    guard getsockopt(STDIN_FILENO, SOL_LOCAL, LOCAL_PEERPID, &sourcePID, &pidLength) == 0, sourcePID == getppid(),
+          getsockopt(STDIN_FILENO, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &length) == 0,
+          SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributeAudit: withUnsafeBytes(of: &token) { Data($0) }] as CFDictionary,
+                                         [], &peer) == errSecSuccess, let peer,
+          SecRequirementCreateWithString(expected as CFString, [], &requirement) == errSecSuccess, let requirement
+    else { return false }
+    return SecCodeCheckValidity(peer, [], requirement) == errSecSuccess
+}
 
 struct HostArguments {
     var surfacePortName = ""
@@ -11,7 +39,6 @@ struct HostArguments {
     var acceptLanguages = "en-US,en"
     var acceleratedPaint = true
     var frameRate: Int32 = 60
-    var switches = ""
     var accessibilityRecordPath = ""
     var browserLimit: Int32 = 0
     var unpaintedShows = 0
@@ -33,7 +60,6 @@ struct HostArguments {
             case "--accept-languages": result.acceptLanguages = value; index += 1
             case "--paint": result.acceleratedPaint = value != "software"; index += 1
             case "--frame-rate": result.frameRate = Int32(value) ?? 60; index += 1
-            case "--switches": result.switches = value; index += 1
 #if DEBUG
             case "--accessibility-record": result.accessibilityRecordPath = value; index += 1
             case "--browser-limit": result.browserLimit = Int32(value) ?? 0; index += 1

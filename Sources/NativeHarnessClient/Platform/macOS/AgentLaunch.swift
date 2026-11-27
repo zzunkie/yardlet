@@ -5,19 +5,23 @@ import Security
 enum AgentLaunch {
     static let helperPath = "Contents/Helpers/Yardlet Agents.app/Contents/MacOS/Yardlet Agents"
 
-    static let helper: URL? = {
-        let helper = Bundle.main.bundleURL.appending(path: helperPath)
-        return FileManager.default.isExecutableFile(atPath: helper.path(percentEncoded: false)) ? helper : nil
-    }()
+    static let helper = helper(in: Bundle.main.bundleURL)
+
+    static func helper(in bundle: URL) -> URL? {
+        guard bundle.pathExtension.lowercased() == "app" || MacCodeSigning.hasTeam != false else { return nil }
+        return bundle.appending(path: helperPath)
+    }
 
     static func run(_ process: Process, helper: URL?) throws {
-        guard let helper, let program = process.executableURL,
-              FileManager.default.isExecutableFile(atPath: program.path(percentEncoded: false)) else {
+        guard let helper else {
             try process.run()
             return
         }
+        guard let program = process.executableURL else { throw POSIXError(.ENOENT) }
+        let path = program.path(percentEncoded: false)
+        guard access(path, X_OK) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EACCES) }
         let launch = try JSONEncoder().encode(AgentHostLaunches.Launch(
-            executable: program.path(percentEncoded: false), arguments: process.arguments ?? [],
+            executable: path, arguments: process.arguments ?? [],
             environment: process.environment ?? ProcessInfo.processInfo.environment,
             directory: (process.currentDirectoryURL ?? URL(filePath: FileManager.default.currentDirectoryPath))
                 .path(percentEncoded: false)))

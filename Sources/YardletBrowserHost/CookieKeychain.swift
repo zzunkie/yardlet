@@ -15,8 +15,4 @@ enum CookieKeychain {
         else { return false }
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
     }
-
-    static func switches(_ switches: String, usesLoginKeychain: Bool) -> String {
-        usesLoginKeychain ? switches : (["use-mock-keychain", switches].filter { !$0.isEmpty }.joined(separator: " "))
-    }
 }

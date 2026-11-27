@@ -5,6 +5,7 @@ import YardletCEFBridge
 
 signal(SIGPIPE, SIG_IGN)
 
+guard acceptsCommandSource() else { exit(1) }
 let arguments = HostArguments.parse()
 let output = EventOutput()
 let layout = HostBundleLayout()
@@ -190,7 +191,7 @@ let profile = browserDirectory(arguments.profilePath.isEmpty ? rootCache + "/Def
 MainActor.assumeIsolated { host.profiles = TaskProfiles(rootCache: rootCache, defaultProfile: profile) }
 _ = browserDirectory(rootCache + "/Logs")
 let usesLoginKeychain = CookieKeychain.usesLoginKeychain()
-let switches = CookieKeychain.switches(arguments.switches, usesLoginKeychain: usesLoginKeychain)
+let switches = usesLoginKeychain ? "" : "use-mock-keychain"
 HostLog.write("Yardlet Browser Host: cookie key in "
     + (usesLoginKeychain ? "the login keychain (Developer ID)" : "the mock keychain"))
 

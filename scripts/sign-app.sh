@@ -87,8 +87,18 @@ sign "$WORK/team-probe"
 TEAM=$(team_of "$WORK/team-probe")
 [[ -n "$TEAM" && "$TEAM" != "not set" ]] || { print -u2 "error: $IDENTITY_NAME signs without a team identifier"; exit 1; }
 
+parent_constraint() {
+    local identifier=$1 plist=$2
+    /usr/bin/plutil -create xml1 "$plist"
+    /usr/bin/plutil -insert team-identifier -string "$TEAM" "$plist"
+    /usr/bin/plutil -insert signing-identifier -string "$identifier" "$plist"
+}
+parent_constraint "$APP_IDENTIFIER" "$WORK/app-parent.plist"
+
 if [[ -d "$HOST_APP" ]]; then
     HOST_IDENTIFIER=$(plist_value CFBundleIdentifier "$HOST_APP/Contents/Info.plist")
+    /usr/bin/plutil -replace YardletCommandSourceIdentifier -string "$APP_IDENTIFIER" "$HOST_APP/Contents/Info.plist"
+    parent_constraint "$HOST_IDENTIFIER" "$WORK/browser-parent.plist"
     HOST_ENTITLEMENTS="$WORK/BrowserHost.entitlements"
     /bin/cp "$ENTITLEMENTS/BrowserHost.entitlements" "$HOST_ENTITLEMENTS"
     /bin/rm -f "$HOST_APP/Contents/embedded.provisionprofile"
@@ -152,11 +162,11 @@ if [[ -d "$HOST_APP" ]]; then
     sign "$CEF_FRAMEWORK"
     for helper in "$HOST_FRAMEWORKS"/*.app(N); do
         case ${helper:t} in
-            *"(Renderer).app"|*"(GPU).app") sign_runtime --entitlements "$ENTITLEMENTS/BrowserHelperJIT.entitlements" "$helper" ;;
-            *) sign_runtime "$helper" ;;
+            *"(Renderer).app"|*"(GPU).app") sign_runtime --launch-constraint-parent "$WORK/browser-parent.plist" --entitlements "$ENTITLEMENTS/BrowserHelperJIT.entitlements" "$helper" ;;
+            *) sign_runtime --launch-constraint-parent "$WORK/browser-parent.plist" "$helper" ;;
         esac
     done
-    sign_runtime --entitlements "$HOST_ENTITLEMENTS" "$HOST_APP"
+    sign_runtime --launch-constraint-parent "$WORK/app-parent.plist" --entitlements "$HOST_ENTITLEMENTS" "$HOST_APP"
 fi
 if [[ -d "$SPARKLE" ]]; then
     for service in "$SPARKLE"/Versions/B/XPCServices/*.xpc(N); do
@@ -171,8 +181,8 @@ if [[ -d "$SPARKLE" ]]; then
 fi
 [[ -f "$MCP" ]] && sign_runtime --identifier "$APP_IDENTIFIER.mcp" "$MCP"
 [[ -f "$LID_HELPER" ]] && sign_runtime --identifier "$APP_IDENTIFIER.lid-helper" "$LID_HELPER"
-[[ -d "$SIMULATOR_HOST" ]] && sign_runtime "$SIMULATOR_HOST"
-[[ -d "$AGENT_HOST" ]] && sign_runtime --entitlements "$ENTITLEMENTS/AgentHost.entitlements" "$AGENT_HOST"
+[[ -d "$SIMULATOR_HOST" ]] && sign_runtime --launch-constraint-parent "$WORK/app-parent.plist" "$SIMULATOR_HOST"
+[[ -d "$AGENT_HOST" ]] && sign_runtime --launch-constraint-parent "$WORK/app-parent.plist" --entitlements "$ENTITLEMENTS/AgentHost.entitlements" "$AGENT_HOST"
 [[ -d "$COMPUTER_USE" ]] && sign_runtime "$COMPUTER_USE"
 for daemon in "$LAUNCH_DAEMONS"/*.plist(N); do
     /usr/bin/sed -i '' "s|@TEAM_IDENTIFIER@|$TEAM|g" "$daemon"
