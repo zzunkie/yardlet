@@ -18,38 +18,58 @@ extension AccountLoginController {
     }
 
     nonisolated static func outputRequiresInput(_ value: String, automaticPrompt: String? = nil) -> Bool {
+        let rail = CharacterSet(charactersIn: "│┃└╰ \t")
+        func isOption(_ text: String) -> Bool {
+            text.hasPrefix("●") || text.hasPrefix("○") || text.hasPrefix("❯") || text.hasPrefix(">")
+                || text.range(of: #"^\d+[.)]\s+"#, options: .regularExpression) != nil
+        }
+        let navigationHint = #"^(?:use\s+)?(?:[↑↓/ ]+|arrow keys|up/down)(?:\s+to)?\s+(?:navigate|move|select)\b"#
         var normalized = stripANSI(value).lowercased()
         if let automaticPrompt, let prompt = normalized.range(of: automaticPrompt.lowercased(), options: .backwards) {
-            // The CLI may keep the answered prompt and its radio choices in scrollback.
+            // The CLI may keep the answered prompt and its choices in scrollback.
             let afterPrompt = normalized[prompt.upperBound...].split(separator: "\n")
             normalized = afterPrompt.drop(while: { line in
-                let choice = line.trimmingCharacters(in: .whitespaces)
-                return choice.isEmpty || choice.hasPrefix("●") || choice.hasPrefix("○")
+                let choice = line.trimmingCharacters(in: rail)
+                return choice.isEmpty || isOption(choice)
             }).joined(separator: "\n")
         }
-        // Read the active prompt, ignoring completed questions above it. Clack uses a
-        // vertical rail around the choices, then replaces the diamond when answered.
-        let rail = CharacterSet(charactersIn: "│┃ \t")
-        var hasChoice = false
+
+        // A menu may end in choices, a navigation hint and a frame edge. Look back through
+        // them for its question, stopping at any newer status or completed prompt.
+        var hasRadioChoice = false
         for line in normalized.split(separator: "\n").reversed() {
             let text = line.trimmingCharacters(in: rail)
             if text.isEmpty { continue }
+            let row = line.trimmingCharacters(in: .whitespaces)
+            if row.hasPrefix("└") || row.hasPrefix("╰") || text.hasPrefix("◇") || text.hasPrefix("✔")
+                || text.hasPrefix("connecting") || text.hasPrefix("opening browser") { return false }
             if text.hasPrefix("●") || text.hasPrefix("○") {
-                hasChoice = true
+                hasRadioChoice = true
                 continue
             }
-            if text.hasPrefix("◇") || text.hasPrefix("✔") { return false }
-            if hasChoice || text.hasPrefix("◆") { return true }
-            if text.range(of: #"\[(?:y/n|n/y)\]\s*[:?]?$"#, options: .regularExpression) != nil { return true }
-            if text.range(of: #"^enter (?:api key|start url|region)\s*[:?]?\s*$"#, options: .regularExpression) != nil {
+
+            let prompt: String
+            if let marker = text.first, "?>❯".contains(marker), text.dropFirst().first?.isWhitespace == true {
+                prompt = text.dropFirst().trimmingCharacters(in: .whitespaces)
+            } else {
+                prompt = text
+            }
+            if prompt.hasPrefix("◆") { return true }
+            if prompt.range(of: #"\[(?:y/n|n/y)\]\s*[:?]?$"#, options: .regularExpression) != nil { return true }
+            if prompt.range(of: #"^enter (?:api key|start url|region)\s*[:?]?\s*$"#, options: .regularExpression) != nil {
                 return true
             }
-            return [
-                "select credential", "select login method", "select authentication method", "login method",
+            if ["select credential", "select login method", "select authentication method", "login method",
                 "choose a provider", "select a provider", "select provider", "press enter"
-            ].contains { text.hasPrefix($0) }
+            ].contains(where: { prompt.hasPrefix($0) }) { return true }
+
+            let indented = line.first?.isWhitespace == true || row.hasPrefix("│") || row.hasPrefix("┃")
+            if indented || isOption(text) || text.range(of: navigationHint, options: .regularExpression) != nil {
+                continue
+            }
+            return hasRadioChoice
         }
-        return hasChoice
+        return hasRadioChoice
     }
 
     nonisolated static func stripANSI(_ value: String) -> String {

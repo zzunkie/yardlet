@@ -636,6 +636,30 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertFalse(AccountLoginController.outputRequiresInput("Enter Region: us-east-1"))
     }
 
+    func testGuidedPickersRecognizeTheActiveQuestionAboveOptionsAndFooters() {
+        for edge in ["└", "╰"] {
+            let clack = "◆  Select credential\n│  ● Example\n\(edge)"
+            XCTAssertTrue(AccountLoginController.outputRequiresInput(clack))
+            XCTAssertFalse(AccountLoginController.outputRequiresInput(clack + "  Done"))
+            XCTAssertTrue(AccountLoginController.outputRequiresInput("◆  Select credential\n│  Example\n\(edge)"))
+        }
+        for prompt in ["? Enter Start URL:", "? Enter Region:", "? Select login method",
+                       "> Choose a provider", "❯ Press Enter to continue"] {
+            XCTAssertTrue(AccountLoginController.outputRequiresInput(prompt), prompt)
+        }
+        let header = "Select login method:"
+        for choices in ["❯ 1. Option A\n  2. Option B", "> Option A\n  Option B", "1) Option A\n2) Option B"] {
+            for footer in ["", "\nUse ↑/↓ to navigate…"] {
+                let menu = header + "\n" + choices + footer
+                XCTAssertTrue(AccountLoginController.outputRequiresInput(menu), menu)
+                XCTAssertFalse(AccountLoginController.outputRequiresInput(menu, automaticPrompt: header), menu)
+                for end in ["\n  Opening browser…", "\nConnecting…", "\n✔ Done", "\n◇ Selected"] {
+                    XCTAssertFalse(AccountLoginController.outputRequiresInput(menu + end), menu + end)
+                }
+            }
+        }
+    }
+
     func testSnapshotsEncodeNoCredentialFields() throws {
         let snapshot = HarnessAccountSnapshot(
             id: "pi:openai-codex",
