@@ -13,6 +13,32 @@ import YardletAgentTools
 /// vault unless the page certainly took nothing.
 @MainActor
 final class VaultTests: XCTestCase {
+    func testUsageHistoryWritesOrderedPrivateSnapshotsOffMain() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = FileVaultRepository(directory: directory) { history in
+            XCTAssertFalse(Thread.isMainThread)
+            return try FileVaultRepository.encodeHistory(history)
+        }
+        let uses = (0..<64).map { index in
+            VaultUse(at: Date(timeIntervalSince1970: Double(index)), origin: "example.test",
+                     kinds: [], outcome: .refused)
+        }
+        let file = directory.appending(path: "usage.jsonl")
+        repository.appendUse(uses[0])
+        repository.removeAll()
+        XCTAssertTrue(repository.allUses().isEmpty)
+        for use in uses.dropFirst() { repository.appendUse(use) }
+        let expected = Array(uses.dropFirst())
+        XCTAssertEqual(repository.allUses(), expected)
+        await StateFileWriter.shared.flushed()
+        XCTAssertEqual(FileVaultRepository(directory: directory).allUses(), expected)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
+        repository.removeAll()
+        await StateFileWriter.shared.flushed()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testPreparingPublishesAvailabilityWhileCredentialsAreBeingHidden() async throws {
         let secrets = InMemoryVaultSecretStore()
         try secrets.saveShowsCredentials(true)

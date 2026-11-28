@@ -21,34 +21,38 @@ final class MacAgentToolService: NativeSurfaceResource {
     private var codeModeSetting = CodeModePreference.Mode.auto
     private var terminalSharingObserver: NSObjectProtocol?
 
-    /// The connector settings on their way to the service, read off the main thread: the file holds
-    /// every connector's tool list, and decoding it where the service is made held the main thread
-    /// for hundreds of milliseconds at each launch.
+    /// Read before the service is made so decoding tool lists and vault history does not hold the main thread.
+    private struct SavedSettings: Sendable {
+        let connectors: ConnectorSavedSettings
+        let vault: FileVaultRepository.Snapshot?
+    }
+
     private enum Preparation {
         case none
-        case reading(Task<ConnectorSavedSettings, Never>)
-        case read(ConnectorSavedSettings)
+        case reading(Task<SavedSettings, Never>)
+        case read(SavedSettings)
         /// `shared` is made, and what it reads is its own.
         case made
     }
 
     private static var preparation = Preparation.none
 
-    /// Starts reading the connector settings off the main thread, as Yardlet launches.
+    /// Starts reading the saved settings off the main thread, as Yardlet launches.
     static func startPreparing() {
         guard case .none = preparation else { return }
         let repository = FileConnectorRepository.live()
         let builtIn = GoogleOAuth.BuiltInApp.from(info: Bundle.main.infoDictionary)
         let secrets = GoogleAccountCredentials(store: connectorCredentials().bound(to: ConnectorAccountProvider.google.credentialDestination),
                                               tokenEndpoint: GoogleOAuth.Endpoints.live.token, builtInClientID: builtIn?.clientID)
+        let useFileVault = !MacVault.usesFixture
         preparation = .reading(Task.detached(priority: .userInitiated) {
             var saved = repository.loadSettings()
             saved.googleMigrations = secrets.migrations(in: saved, builtIn: builtIn)
-            return saved
+            return SavedSettings(connectors: saved, vault: useFileVault ? FileVaultRepository.live().loadSnapshot() : nil)
         })
     }
 
-    /// Waits for the connector settings, so `shared` starts from them instead of reading them on the
+    /// Waits for the saved settings, so `shared` starts from them instead of reading them on the
     /// main thread. Yardlet waits for it before it first uses the service.
     static func prepare() async {
         startPreparing()
@@ -123,9 +127,9 @@ final class MacAgentToolService: NativeSurfaceResource {
                 .appending(path: Bundle.main.bundleIdentifier ?? "com.zzunkie.yardlet", directoryHint: .isDirectory)
                 .appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
         }
-        let saved: ConnectorSavedSettings? = if case let .read(settings) = Self.preparation { settings } else { nil }
+        let saved: SavedSettings? = if case let .read(settings) = Self.preparation { settings } else { nil }
         Self.preparation = .made
-        connectors = ConnectorCenter(environment: connectorEnvironment, saved: saved)
+        connectors = ConnectorCenter(environment: connectorEnvironment, saved: saved?.connectors)
         broker.connectors = connectors
         connectors.onToolsChanged = { [weak broker = self.broker, weak connectors] in
             if let connectors {
@@ -137,7 +141,7 @@ final class MacAgentToolService: NativeSurfaceResource {
             }
             broker?.toolsMayHaveChanged()
         }
-        vault = MacVault.makeCenter()
+        vault = MacVault.makeCenter(saved: saved?.vault)
         broker.vault = vault
         vault.onToolsChanged = { [weak broker = self.broker] in broker?.toolsMayHaveChanged() }
         // Sharing the terminal or toggling Code Mode updates every task's tool list.
