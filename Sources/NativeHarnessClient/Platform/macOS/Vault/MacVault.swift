@@ -13,12 +13,20 @@ enum MacVault {
     static var qaConfirm: ((String) -> Bool)?
 #endif
 
-    static func makeCenter() -> VaultCenter {
+    static var usesFixture: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.environment["YARDLET_VAULT_QA"] == "1"
+            || CommandLine.arguments.contains("--ui-fixture-browser-check-only=vault")
+#else
+        false
+#endif
+    }
+
+    static func makeCenter(saved: FileVaultRepository.Snapshot?) -> VaultCenter {
 #if DEBUG
         // QA runs keep the vault in memory (a temporary home has no login keychain) and allow it in
         // an ad-hoc build; YARDLET_VAULT_QA_CONFIRM=1 answers Touch ID with yes, else it is a no.
-        if ProcessInfo.processInfo.environment["YARDLET_VAULT_QA"] == "1"
-            || CommandLine.arguments.contains("--ui-fixture-browser-check-only=vault") {
+        if usesFixture {
             let confirms = ProcessInfo.processInfo.environment["YARDLET_VAULT_QA_CONFIRM"] == "1"
             return VaultCenter(environment: VaultCenter.Environment(
                 secrets: InMemoryVaultSecretStore(), repository: InMemoryVaultRepository(), hmac: hmac,
@@ -26,8 +34,9 @@ enum MacVault {
         }
 #endif
         let center = VaultCenter(environment: VaultCenter.Environment(
-            secrets: KeychainVaultSecretStore.live(), repository: FileVaultRepository.live(), hmac: hmac,
-            isAllowedBuild: false, checkBuild: { await signingCheck.value }, confirm: confirm, randomBytes: randomBytes))
+            secrets: KeychainVaultSecretStore.live(), repository: FileVaultRepository.live(uses: saved?.uses), hmac: hmac,
+            isAllowedBuild: false, checkBuild: { await signingCheck.value }, confirm: confirm, randomBytes: randomBytes),
+            savedItems: saved?.items)
         observeLocks(of: center)
         // Codes brought over before their account's sign-in was saved find it as the vault opens (design §14.3).
         Task {

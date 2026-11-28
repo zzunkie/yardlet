@@ -77,14 +77,33 @@ protocol VaultRepository {
 
 /// `~/.yardlet/vault/items.json` and `usage.jsonl` (90 days). An items file this build cannot read is
 /// kept aside before a save replaces it, and saves are written on `StateFileWriter`'s queue (`StateFile`).
-struct FileVaultRepository: VaultRepository {
+final class FileVaultRepository: VaultRepository {
     let directory: URL
-    var keepUses: TimeInterval = 90 * 24 * 60 * 60
+    private let keepUses: TimeInterval
+    private let encodeUses: @Sendable ([VaultUse]) throws -> Data
+    private var history: [VaultUse]
 
-    static func live(homeURL: URL = FileManager.default.homeDirectoryForCurrentUser) -> FileVaultRepository {
+    struct Snapshot: Sendable {
+        let items: [VaultItem]
+        let uses: [VaultUse]
+    }
+
+    init(directory: URL, keepUses: TimeInterval = 90 * 24 * 60 * 60, uses: [VaultUse]? = nil,
+         encodeUses: @escaping @Sendable ([VaultUse]) throws -> Data = FileVaultRepository.encodeHistory) {
+        self.directory = directory
+        self.keepUses = keepUses
+        self.encodeUses = encodeUses
+        history = uses ?? Self.readUses(from: directory.appending(path: "usage.jsonl"))
+    }
+
+    static func live(homeURL: URL = FileManager.default.homeDirectoryForCurrentUser, uses: [VaultUse]? = nil) -> FileVaultRepository {
         FileVaultRepository(directory: homeURL
             .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
-            .appending(path: "vault", directoryHint: .isDirectory))
+            .appending(path: "vault", directoryHint: .isDirectory), uses: uses)
+    }
+
+    func loadSnapshot() -> Snapshot {
+        Snapshot(items: loadItems(), uses: allUses())
     }
 
     private var itemsURL: URL { directory.appending(path: "items.json") }
@@ -103,11 +122,6 @@ struct FileVaultRepository: VaultRepository {
         return decoder
     }()
 
-    private func prepareDirectory() {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-    }
-
     func loadItems() -> [VaultItem] {
         (try? StateFile.read(itemsURL) { try Self.decoder.decode([VaultItem].self, from: $0) }) ?? []
     }
@@ -117,31 +131,40 @@ struct FileVaultRepository: VaultRepository {
     }
 
     func appendUse(_ use: VaultUse) {
-        prepareDirectory()
-        var lines = readUses()
-        lines.append(use)
+        history.append(use)
         let cutoff = use.at.addingTimeInterval(-keepUses)
-        lines.removeAll { $0.at < cutoff }
-        let text = lines.compactMap { try? Self.encoder.encode($0) }
-            .compactMap { String(data: $0, encoding: .utf8) }.joined(separator: "\n") + "\n"
-        try? StateFile.write(Data(text.utf8), to: usesURL, isPrivate: true)
+        history.removeAll { $0.at < cutoff }
+        StateFile.save(usesURL, isPrivate: true) { [history, encodeUses] in try encodeUses(history) }
     }
 
-    private func readUses() -> [VaultUse] {
+    static func encodeHistory(_ history: [VaultUse]) throws -> Data {
+        var data = Data()
+        for use in history {
+            data.append(try encoder.encode(use))
+            data.append(0x0a)
+        }
+        return data
+    }
+
+    private static func readUses(from usesURL: URL) -> [VaultUse] {
+        StateFileWriter.shared.flush()
         guard let text = try? String(contentsOf: usesURL, encoding: .utf8) else { return [] }
         return text.split(whereSeparator: \.isNewline).compactMap { try? Self.decoder.decode(VaultUse.self, from: Data($0.utf8)) }
     }
 
     func uses(of itemID: UUID, limit: Int) -> [VaultUse] {
-        Array(readUses().filter { $0.itemID == itemID }.suffix(limit).reversed())
+        return Array(history.filter { $0.itemID == itemID }.suffix(limit).reversed())
     }
 
-    func allUses() -> [VaultUse] { readUses() }
+    func allUses() -> [VaultUse] {
+        return history
+    }
 
     func removeAll() {
         // After any save of the items still on its way, which would otherwise bring them back.
         StateFile.save(itemsURL) { nil }
-        try? FileManager.default.removeItem(at: usesURL)
+        history = []
+        StateFile.save(usesURL, isPrivate: true) { nil }
     }
 }
 
@@ -367,9 +390,9 @@ final class VaultCenter: ObservableObject {
     /// The vault was turned off: anything armed for a fill is let go (passkey authenticators).
     var onTurnedOff: (() -> Void)?
 
-    init(environment: Environment) {
+    init(environment: Environment, savedItems: [VaultItem]? = nil) {
         self.environment = environment
-        items = environment.repository.loadItems()
+        items = savedItems ?? environment.repository.loadItems()
         isEnabled = environment.defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         isWalletEnabled = environment.defaults.object(forKey: Self.walletEnabledKey) as? Bool ?? true
         hidesCredentials = true
