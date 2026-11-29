@@ -17,6 +17,8 @@ struct SidebarAccountMenu: Equatable {
         /// Settings › Harness Accounts, where each account's usage is, while no account has a reading to
         /// list here.
         case usage
+        /// Settings › Harness Accounts, opened directly to its Add Account flow.
+        case addAccount
         case archivedTasks
         case taskResourceUsage
         case importConversation
@@ -96,16 +98,18 @@ struct SidebarAccountMenu: Equatable {
             // Today's count opens Settings › Usage, while it counts.
             let today = usageToday.flatMap { line in settingsSections.contains(.usage)
                 ? [Item(destination: .settingsSection(.usage), title: line, systemName: "chart.bar.xaxis")] : nil } ?? []
+            let addAccount = Item(destination: .addAccount, title: L10n.string("Add account…"),
+                                  systemName: "person.badge.plus")
             if usage.isEmpty {
                 sections.append(Section(items: [
                     Item(destination: .usage, title: L10n.string("Usage"),
                          systemName: "gauge.with.dots.needle.67percent"),
-                ] + today))
+                ] + today + [addAccount]))
             } else {
                 sections.append(Section(title: L10n.string("Usage"), items: today + usage.map {
                     Item(destination: .accountUsage($0.harness), title: $0.line, harness: $0.harness, help: $0.help,
                          subtitle: $0.detail.isEmpty ? nil : $0.detail)
-                }))
+                } + [addAccount]))
             }
         }
         sections.append(Section(items: [

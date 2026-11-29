@@ -30,6 +30,8 @@ struct SettingsAccountsContext {
     let connections: ProviderConnectionStore
     /// The harness the Accounts list opens filtered to.
     var initialHarness: HarnessKind? = nil
+    /// Starts Settings › Harness Accounts in its Add Account step.
+    var startsAddingAccount = false
     var harnessUsage: AccountHarnessScope.Usage? = nil
     var codexEnvironmentManager: CodexEnvironmentManager? = nil
     var localSessionUsage: LocalSessionUsageOverview? = nil
@@ -181,7 +183,9 @@ struct SettingsCenterView: View {
                 hasAccounts: accounts != nil, hasConnectors: connectors != nil, hasVault: vault != nil,
                 hasRemote: remote != nil, hasYardletAccount: remote?.relayURL != nil, hasCLIUpdates: cliUpdates != nil,
                 hasInstructions: instructions != nil, hasUsage: usage != nil)
-        _section = State(initialValue: SettingsSection.initial(initialSection, available: available))
+        let resolvedSection = SettingsSection.initial(initialSection, available: available)
+        _section = State(initialValue: resolvedSection)
+        _addingAccount = State(initialValue: resolvedSection == .accounts && (accounts?.startsAddingAccount ?? false))
         _visit = State(initialValue: destination?.anchor.map(SettingsVisit.init))
         if let query = destination?.shortcutQuery { _shortcutEditor.wrappedValue.query = query }
         _accountCenter = State(initialValue: AccountCenterModel(
@@ -301,7 +305,7 @@ struct SettingsCenterView: View {
             focusedSection = section
             // As macOS System Settings, Settings opens ready to search; with no words the arrow keys still move
             // between sections and Escape still closes it.
-            isSearchFocused = true
+            isSearchFocused = !addingAccount
         }
         .task(id: visit) {
             // The row a link landed on shows a light fill for a moment, then fades.

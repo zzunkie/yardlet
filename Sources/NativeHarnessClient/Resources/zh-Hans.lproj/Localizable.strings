@@ -1133,6 +1133,7 @@
 "Quota not reported" = "未报告配额";
 "Search accounts" = "搜索账号";
 "Add account" = "添加账号";
+"Add account…" = "添加账号…";
 "Add another account" = "添加其他账号";
 "Manage accounts" = "管理账号";
 "No matching accounts." = "没有匹配的账号。";
@@ -4238,7 +4239,7 @@
 "theme color, custom color, background color" = "主题颜色, 自定义颜色, 背景颜色";
 "Lists running, unread and recent tasks and your usage from the menu bar." = "在菜单栏中列出正在运行、未读及最近的任务和用量。";
 "Lets agents open and use pages in the task's browser panel. Tasks follow a change from their next start or resume." = "允许代理在任务的浏览器面板中打开和使用页面。更改将在任务下次启动或恢复时生效。";
-"While a task works, the display doesn't sleep, so the screen doesn't lock and computer use keeps working." = "任务运行期间显示器不会进入睡眠状态，从而避免锁屏并确保电脑操作持续运行。";
+"Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working." = "任务运行期间，Yardlet 已经会阻止 Mac 进入睡眠。开启此项可同时保持显示器亮起并处于解锁状态，确保电脑操作持续运行。";
 "Agents sign in with what is saved here in the browser panel, without seeing the passwords." = "代理在浏览器面板中使用此处保存的信息登录，但无法看到密码内容。";
 "Offers to save them from forms you send in the browser panel, and fills them there for you. Agents can't fill a card." = "在浏览器面板提交表单时提示保存，并为你自动填充。代理无法填充银行卡信息。";
 "Macs on your account" = "你账号下的 Mac";

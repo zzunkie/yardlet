@@ -1175,6 +1175,7 @@
 "Quota not reported" = "Quota not reported";
 "Search accounts" = "Search accounts";
 "Add account" = "Add account";
+"Add account…" = "Add account…";
 "Add another account" = "Add another account";
 "Manage accounts" = "Manage accounts";
 "No matching accounts." = "No matching accounts.";
@@ -4439,7 +4440,7 @@
 "theme color, custom color, background color" = "theme color, custom color, background color";
 "Lists running, unread and recent tasks and your usage from the menu bar." = "Lists running, unread and recent tasks and your usage from the menu bar.";
 "Lets agents open and use pages in the task's browser panel. Tasks follow a change from their next start or resume." = "Lets agents open and use pages in the task's browser panel. Tasks follow a change from their next start or resume.";
-"While a task works, the display doesn't sleep, so the screen doesn't lock and computer use keeps working." = "While a task works, the display doesn't sleep, so the screen doesn't lock and computer use keeps working.";
+"Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working." = "Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working.";
 "Agents sign in with what is saved here in the browser panel, without seeing the passwords." = "Agents sign in with what is saved here in the browser panel, without seeing the passwords.";
 "Offers to save them from forms you send in the browser panel, and fills them there for you. Agents can't fill a card." = "Offers to save them from forms you send in the browser panel, and fills them there for you. Agents can't fill a card.";
 "Macs on your account" = "Macs on your account";

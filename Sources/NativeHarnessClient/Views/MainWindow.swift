@@ -120,7 +120,7 @@ struct MainWindow: View {
     /// window rather than inside Settings.
     @State private var connectorAddStart: ConnectorAddSheet.Start?
     /// The section and account filter the next Settings presentation opens on; General by default.
-    @State private var settingsRoute: (destination: SettingsDestination, harness: HarnessKind?)?
+    @State private var settingsRoute: (destination: SettingsDestination, harness: HarnessKind?, startsAddingAccount: Bool)?
     @State private var isPresentingCommandPalette = false
     @State private var isPresentingImport = false
     @State private var isPresentingOtherAppImport = false
@@ -367,9 +367,9 @@ struct MainWindow: View {
     }
 
     /// Opens Settings at a destination: its section, and the row it names scrolled to and highlighted.
-    private func presentSettings(_ destination: SettingsDestination, harness: HarnessKind? = nil) {
+    private func presentSettings(_ destination: SettingsDestination, harness: HarnessKind? = nil, startsAddingAccount: Bool = false) {
         rememberShellFocus()
-        settingsRoute = (destination, harness)
+        settingsRoute = (destination, harness, startsAddingAccount)
         isPresentingSettings = true
     }
 
@@ -1347,6 +1347,7 @@ struct MainWindow: View {
         case let .settingsSection(section): presentSettings(section)
         case let .accountUsage(harness): presentAccounts(harness)
         case .usage: presentAccounts()
+        case .addAccount: presentSettings(SettingsDestination(.accounts), startsAddingAccount: true)
         case .archivedTasks: showArchivedTasks()
         case .taskResourceUsage: openWindow(id: TaskResourceUsageWindow.sceneID)
         case .importConversation: rememberShellFocus(); isPresentingImport = true
@@ -2751,6 +2752,7 @@ struct MainWindow: View {
                 accounts: SettingsAccountsContext(
                     runtimeSelections: model.runtimeSelections, connections: model.connections,
                     initialHarness: settingsRoute?.harness,
+                    startsAddingAccount: settingsRoute?.startsAddingAccount ?? false,
                     harnessUsage: AccountHarnessScope.Usage(withTasks: Set(model.store.sessions.map(\.harness)),
                         chosenForNewTask: newTaskDraft.harness,
                         withSubagents: AccountHarnessScope.SubagentUse.harnesses(in: model.preferences)),
