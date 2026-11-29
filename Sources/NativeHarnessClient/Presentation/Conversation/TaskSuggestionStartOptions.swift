@@ -60,7 +60,8 @@ enum TaskSuggestionStartOptions {
     static func choosing(harness: HarnessKind, in choice: TaskSuggestionStartChoice, options: [String: String],
                          connection: ProviderConnection?) -> TaskSuggestionStartChoice? {
         guard harness != choice.harness else { return nil }
-        return TaskSuggestionStartChoice(harness: harness, providerOptions: options, place: choice.place, connection: connection)
+        return TaskSuggestionStartChoice(harness: harness, providerOptions: options, place: choice.place,
+                                         connection: connection, registersProject: choice.registersProject)
     }
 
     /// `choice` after a pick in one of those controls, by the new-task screen's own rule

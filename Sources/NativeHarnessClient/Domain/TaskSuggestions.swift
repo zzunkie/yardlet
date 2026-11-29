@@ -283,13 +283,18 @@ struct TaskSuggestionStartChoice: Equatable {
     var place: SuggestedTaskPlace
     /// The account the task starts on; nil is the harness's own login.
     var connection: ProviderConnection? = nil
+    /// Whether the person chose the folder via Choose folder…, so starting the task registers a
+    /// real non-chat, non-hidden folder (or its linked worktree's repository root) as a project.
+    var registersProject = false
 
     /// Starting in `folder` (nil starts a chat) and its project. A new worktree stays chosen where
     /// the folder can have one.
-    func moving(to folder: URL?, project: Project?, isRepository: (URL) -> Bool) -> TaskSuggestionStartChoice {
+    func moving(to folder: URL?, project: Project?, isRepository: (URL) -> Bool,
+                registersProject: Bool = false) -> TaskSuggestionStartChoice {
         var choice = self
         choice.place = SuggestedTaskPlace(folder: folder, project: project,
                                           startsInNewWorktree: place.startsInNewWorktree && folder.map(isRepository) == true)
+        choice.registersProject = folder != nil && registersProject
         return choice
     }
 

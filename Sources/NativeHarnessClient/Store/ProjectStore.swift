@@ -260,8 +260,8 @@ final class ProjectStore {
 
     /// Converts the folder-path keyed settings and the existing tasks' folders into one-folder
     /// projects, once: the sidebar of a version before projects showed each task's folder as a
-    /// group. After that a folder becomes a project only when the person adds it, so running it
-    /// again adds nothing, and the original settings record is only read.
+    /// group. After that, relaunches do not retroactively convert existing Chats into projects, so
+    /// running this again adds nothing, and the original settings record is only read.
     func importFolderPreferences(
         _ preferences: LegacyProjectFolderPreferences,
         sessionWorkspaceURLs: [URL] = [],
@@ -301,8 +301,10 @@ final class ProjectStore {
     // MARK: - Writing
 
     /// Returns the project owning this folder, shown again if it was hidden, creating a one-folder
-    /// project when none does. This is how a folder becomes a project: the person adds it (Add
-    /// project, a chat made a project, `create_project`); a task running in a folder makes none.
+    /// project when none does. Explicit registration (Add project, New project on a chat,
+    /// `create_project`) calls this directly; starting a task in a chosen real folder or importing
+    /// or following a conversation calls it only after confirming no hidden project owns the folder
+    /// and the folder is not a chat workspace (`AppModel.projectForNewTask`).
     @discardableResult
     func ensureProject(forRoot root: URL, name: String? = nil) -> Project {
         if let existing = project(containingRoot: root) {

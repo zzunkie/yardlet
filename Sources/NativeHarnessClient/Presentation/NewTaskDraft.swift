@@ -206,6 +206,11 @@ final class NewTaskDraft {
         /// Sent from the new-task screen that shows the draft's terminal, browser and side panel: the
         /// task takes them over as soon as it exists (`AppModel.handOffDraftWorkspace`).
         var takesDraftWorkspace = false
+        /// Whether starting this task registers an unregistered real non-chat, non-hidden folder (or
+        /// its linked worktree's repository root) as a project. True for a folder started from the
+        /// new-task screen or chosen via Choose folder… in a suggestion's Options; false for nested
+        /// chats, schedules, remote starts, and agent-created tasks.
+        var registersProject = false
 
         var startsChat: Bool { workspaceURL == nil }
         var prompt: String { originalText.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -223,7 +228,8 @@ final class NewTaskDraft {
 
     /// A draft left in a project that has since been hidden or removed starts over in the first
     /// visible project instead of offering a destination the sidebar no longer shows. A folder
-    /// chosen on its own (no `projectID`) is no project's and stays: its task starts there as a chat.
+    /// chosen on its own (no `projectID`) stays; starting a task there registers a real folder
+    /// unless it is a chat folder or belongs to a hidden project.
     func dropUnavailableProject(visible projects: [Project]) {
         guard workspaceURL != nil, let projectID, !projects.contains(where: { $0.id == projectID }) else { return }
         self.workspaceURL = projects.first?.primaryRoot
@@ -280,7 +286,10 @@ final class NewTaskDraft {
             // A chat's folder is made for it; it has no repository to make a worktree of.
             startsInNewWorktree: workspaceURL != nil && startsInNewWorktree,
             providerOptions: modelChoices[harness]?.providerOptions(for: harness) ?? [:],
-            suggestion: suggestion, sentByPerson: true, parentTaskID: parentTask?.id
+            suggestion: suggestion, sentByPerson: true, parentTaskID: parentTask?.id,
+            // A folder started from New Task registers as a project on creation; a nested task under
+            // an existing unprojected chat stays in Chats rather than promoting the parent's folder.
+            registersProject: workspaceURL != nil && (parentTask == nil || projectID != nil)
         )
         pendingSubmission = submission
         creationFailed = false

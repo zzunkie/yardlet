@@ -1529,6 +1529,20 @@ final class SessionToolTests: XCTestCase {
         await model.respond(to: request.id, decision: .deny, in: child)
         let refused = await away.value
         XCTAssertTrue(refused.isError && refused.text.contains("did not approve"), refused.text)
+
+        // Even when approved, agent-initiated create_task does not auto-register an unregistered folder as a project.
+        let approvedAway = Task { await self.call(model, "create_task",
+                                                  ["prompt": "Inspect elsewhere", "project": outside.path(percentEncoded: false)],
+                                                  from: child) }
+        let approvedRequest = try await waitForApproval(in: child.id, model: model)
+        await model.respond(to: approvedRequest.id, decision: .allow, in: child)
+        let createdElsewhere = await approvedAway.value
+        XCTAssertFalse(createdElsewhere.isError, createdElsewhere.text)
+        let elsewhereTask = try XCTUnwrap(model.store.sessions.first { createdElsewhere.text.contains($0.id.uuidString) })
+        XCTAssertNil(elsewhereTask.projectID)
+        XCTAssertNil(model.projects.project(containingRoot: outside),
+                     "Agent create_task must not auto-create projects without create_project")
+        XCTAssertTrue(model.projects.isChat(elsewhereTask))
         await model.shutdown()
     }
 

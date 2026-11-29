@@ -195,6 +195,122 @@ final class ChatPlacementTests: XCTestCase {
         XCTAssertEqual(model.projects.project(id: added.id)?.isHidden, true)
     }
 
+    func testStartingATaskInAChosenRealFolderRegistersAProjectWithoutTouchingChatsOrHiddenProjects() async throws {
+        let realFolder = root.appending(path: "chosen-repo", directoryHint: .isDirectory)
+        let mainRepo = root.appending(path: "main-repo", directoryHint: .isDirectory)
+        let worktree = root.appending(path: "main-repo-wt", directoryHint: .isDirectory)
+        let hiddenRepo = root.appending(path: "hidden-repo", directoryHint: .isDirectory)
+        let hiddenWorktree = root.appending(path: "hidden-repo-wt", directoryHint: .isDirectory)
+        let codexChat = home.appending(path: "Documents/Codex/2026-10-09/new-chat", directoryHint: .isDirectory)
+        for folder in [realFolder, mainRepo, worktree, hiddenRepo, hiddenWorktree, codexChat] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let fixture = try makeModel { url in
+            if Project.isSamePath(url, worktree) {
+                return WorkspaceGitOrigin(originWorkspacePath: mainRepo.path(percentEncoded: false),
+                                          worktreeName: "main-repo-wt", branch: "feat")
+            }
+            if Project.isSamePath(url, hiddenWorktree) {
+                return WorkspaceGitOrigin(originWorkspacePath: hiddenRepo.path(percentEncoded: false),
+                                          worktreeName: "hidden-repo-wt", branch: "secret")
+            }
+            return .none
+        }
+        let model = fixture.model
+
+        // Picking a folder in the draft without starting a task must not create a project yet.
+        let draft = NewTaskDraft()
+        draft.prepare(defaultWorkspaceURL: nil, availableHarnesses: [.claudeCode])
+        draft.workspaceURL = realFolder
+        draft.projectID = nil
+        XCTAssertTrue(model.projects.projects.isEmpty, "Merely selecting a folder in the draft registers nothing")
+
+        // Starting the task registers the real folder as a project.
+        draft.text = "Inspect the repo"
+        let firstSubmission = try XCTUnwrap(draft.beginSubmission(runtimeURL: fixture.cli))
+        let firstResult = try await model.createTask(firstSubmission)
+        let firstTask = try XCTUnwrap(firstResult)
+        let registered = try XCTUnwrap(model.projects.project(containingRoot: realFolder))
+        XCTAssertEqual(firstTask.projectID, registered.id)
+        XCTAssertEqual(model.projects.projects.count, 1)
+        draft.complete(firstSubmission, succeeded: true)
+
+        // Starting again in the same folder reuses the existing shown project.
+        draft.text = "Follow up"
+        let secondSubmission = try XCTUnwrap(draft.beginSubmission(runtimeURL: fixture.cli))
+        let secondResult = try await model.createTask(secondSubmission)
+        let secondTask = try XCTUnwrap(secondResult)
+        XCTAssertEqual(secondTask.projectID, registered.id)
+        XCTAssertEqual(model.projects.projects.count, 1)
+        draft.complete(secondSubmission, succeeded: true)
+
+        // Choosing a linked git worktree registers the main repository root, not the worktree.
+        draft.workspaceURL = worktree
+        draft.projectID = nil
+        draft.text = "Work in a worktree"
+        let wtSubmission = try XCTUnwrap(draft.beginSubmission(runtimeURL: fixture.cli))
+        let wtResult = try await model.createTask(wtSubmission)
+        let wtTask = try XCTUnwrap(wtResult)
+        let mainProject = try XCTUnwrap(model.projects.project(containingRoot: mainRepo))
+        XCTAssertEqual(wtTask.projectID, mainProject.id)
+        XCTAssertTrue(Project.isSamePath(wtTask.workspaceURL, worktree), "The worktree stays the task's cwd")
+        XCTAssertNil(model.projects.project(containingRoot: worktree), "No duplicate project for the worktree")
+        draft.complete(wtSubmission, succeeded: true)
+
+        // Choosing a chat folder never creates a project and lands in Chats.
+        draft.workspaceURL = codexChat
+        draft.projectID = nil
+        draft.text = "Scratch question"
+        let chatSubmission = try XCTUnwrap(draft.beginSubmission(runtimeURL: fixture.cli))
+        let chatResult = try await model.createTask(chatSubmission)
+        let chatTask = try XCTUnwrap(chatResult)
+        XCTAssertNil(chatTask.projectID)
+        XCTAssertNil(model.projects.project(containingRoot: codexChat))
+        XCTAssertTrue(model.projects.chats(sessions: model.store.sessions).contains { $0.id == chatTask.id })
+        draft.complete(chatSubmission, succeeded: true)
+
+        // Choosing a hidden project's folder (or its worktree) keeps it hidden and puts the task in Chats.
+        let hidden = model.projects.ensureProject(forRoot: hiddenRepo, name: "Hidden")
+        model.projects.hide(hidden.id)
+        let projectCount = model.projects.projects.count
+        for folder in [hiddenRepo, hiddenWorktree] {
+            draft.workspaceURL = folder
+            draft.projectID = nil
+            draft.text = "Hidden folder task"
+            let submission = try XCTUnwrap(draft.beginSubmission(runtimeURL: fixture.cli))
+            let taskResult = try await model.createTask(submission)
+            let task = try XCTUnwrap(taskResult)
+            XCTAssertNil(task.projectID)
+            XCTAssertTrue(task.isMovedToChats)
+            XCTAssertEqual(model.projects.project(id: hidden.id)?.isHidden, true)
+            XCTAssertEqual(model.projects.projects.count, projectCount, "No duplicate project for a hidden repo")
+            XCTAssertTrue(model.projects.chats(sessions: model.store.sessions).contains { $0.id == task.id })
+            draft.complete(submission, succeeded: true)
+        }
+
+        // Single-conversation import from a linked worktree without a pre-filled origin resolves
+        // to the main repository root (reusing its project, or staying in Chats when hidden).
+        let wtImport = ImportableConversation(
+            harness: .claudeCode, providerSessionID: "66666666-2222-4333-8444-777777777777", title: "WT import",
+            workspaceURL: worktree, updatedAt: Date(), isOpenElsewhere: false)
+        XCTAssertEqual(model.importDestination(for: wtImport),
+                       ConversationImportDestination(id: mainProject.id.uuidString, name: mainProject.name))
+        let importedWTResult = await model.importConversation(wtImport, connection: nil)
+        let importedWT = try XCTUnwrap(importedWTResult)
+        XCTAssertEqual(importedWT.projectID, mainProject.id)
+        XCTAssertNil(model.projects.project(containingRoot: worktree))
+
+        let hiddenWTImport = ImportableConversation(
+            harness: .claudeCode, providerSessionID: "77777777-2222-4333-8444-888888888888", title: "Hidden WT import",
+            workspaceURL: hiddenWorktree, updatedAt: Date(), isOpenElsewhere: false)
+        XCTAssertEqual(model.importDestination(for: hiddenWTImport), .chats)
+        let importedHiddenWTResult = await model.importConversation(hiddenWTImport, connection: nil)
+        let importedHiddenWT = try XCTUnwrap(importedHiddenWTResult)
+        XCTAssertNil(importedHiddenWT.projectID)
+        XCTAssertTrue(importedHiddenWT.isMovedToChats)
+        XCTAssertEqual(model.projects.project(id: hidden.id)?.isHidden, true)
+    }
+
     func testAConversationImportedFromAChatFolderStaysAChat() async throws {
         let fixture = try makeModel()
         let model = fixture.model
@@ -265,12 +381,14 @@ final class ChatPlacementTests: XCTestCase {
         let cli: URL
     }
 
-    private func makeModel() throws -> Fixture {
+    private func makeModel(
+        workspaceOrigin: @escaping (URL) -> WorkspaceGitOrigin = { GitWorktreeOriginResolver.resolve(workspaceURL: $0) }
+    ) throws -> Fixture {
         let cli = root.appending(path: "claude")
         try Data("#!/bin/sh\n".utf8).write(to: cli)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path(percentEncoded: false))
         let adapter = ChatRecorder()
-        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository(), workspaceOrigin: workspaceOrigin),
                              runtimeSelections: RuntimeSelectionStore(discoversRuntimes: false),
                              registry: HarnessRegistry { _, _ in adapter }, chatWorkspaceHome: home,
                              restoresIndexOnLaunch: false)

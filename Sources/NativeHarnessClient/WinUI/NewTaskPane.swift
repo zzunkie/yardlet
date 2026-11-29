@@ -545,11 +545,12 @@ final class NewTaskPane {
         return menu
     }
 
-    /// Choose folder…: a folder from Windows' own dialog, in the project that holds it or as a chat in that folder,
-    /// as the Mac's Choose folder… does.
+    /// Choose folder…: a folder from Windows' own dialog, kept on the draft without registering a
+    /// project yet; starting a task in a real non-chat, non-hidden folder registers it, as on Mac.
     private func chooseFolder() {
         guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project"))
         else { return }
+        draft.parentTask = nil
         draft.workspaceURL = folder
         draft.projectID = visibleProjects.first { $0.contains(root: folder) }?.id
         log.write("new task place: \(folder.lastPathComponent)")

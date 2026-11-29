@@ -560,20 +560,22 @@ homes, and stores the provider session ID, the `.native` scope and the account b
     `yardlet.codex.history.interactive`), and also drops from the response threads whose `source` is `exec` or
     `subAgent`, threads that have a `parentThreadId` and `ephemeral` threads. Codex app threads have the `vscode` source
     (codex-cli 0.157.1). The account is the default Codex sign-in (no binding).
-  - Placement is decided in one place, `ConversationImportPlacement`, and creates no project: a conversation joins a
-    shown project whose root is its folder, its worktree's origin (a Claude app worktree, `cwd` inside `originCwd`) or
-    a folder it is inside, and otherwise comes in under Chats, in its own folder. A folder of a hidden project keeps
-    its conversation in Chats too (`moved_to_chats` 1), and the project stays hidden. The task folder is always the conversation's
-    `cwd`, and the worktree's origin, name and branch go into the existing `origin_workspace_path`, `worktree_name` and
-    `branch` columns. The folder's Git records come first, and if the folder does not exist, the session file's values
-    are used.
+  - Placement is decided in one place, `ConversationImportPlacement`: a conversation joins a shown project whose root is
+    its folder, its worktree's origin (a Claude app worktree, `cwd` inside `originCwd`, or a linked Git worktree) or a
+    folder it is inside. An unregistered real folder (or its worktree's repository root) is registered as a project on
+    import and grouped under its folder name in the import preview. Chat folders (`ChatWorkspaces.isChat`) never create
+    a project and come in under Chats. A folder of a hidden project keeps its conversation in Chats too
+    (`moved_to_chats` 1), and the project stays hidden without creating a duplicate project. The task folder is always
+    the conversation's `cwd`, and the worktree's origin, name and branch go into the existing `origin_workspace_path`,
+    `worktree_name` and `branch` columns. The folder's Git records come first, and if the folder does not exist, the
+    session file's values are used.
   - Values carried over: the title (`titleOrigin` provider), Claude's model, effort and permissionMode
     (`ClaudeLaunchOption` keys, `default` becomes `manual`, others stay as they are), and the Claude app's
     `additionalDirectories`, which join the task's `additional_roots` after its project's other roots. Codex values are not carried over
     because the thread holds the model. The task's recent activity is the other app's last activity.
   - The folder-to-project conversion of the folder settings from before projects runs once
-    (`didImportFolderPreferences` in `~/.yardlet/projects.json`); after that only Add project, New project on a chat
-    and `create_project` make a project, and a relaunch makes none.
+    (`didImportFolderPreferences` in `~/.yardlet/projects.json`), so a relaunch does not retroactively promote existing
+    tasks already in Chats into projects.
 - **Claude conversations held by another app:** the Claude app keeps the CLI process of an open session alive, and one
   process streams only to its own client. Two processes must not both continue one conversation, so if a live process of
   another app holds that session ID in the chosen account's `sessions/<pid>.json` (child and grandchild processes
@@ -776,9 +778,11 @@ Create makes the project and moves the chat. Another Mac's window does not offer
   is copied or moved, and nothing is written to the provider (no Codex `thread/metadata/update`).
 - **Where a task is listed:** a task's project is, in order, the one its stored ID names, none when `moved_to_chats`
   is 1, the one holding its folder, and the one holding its worktree's origin (`ProjectProjection.project(for:in:)`).
-  A folder is a project only when the person registers it (Add project, New project on a chat, `create_project`):
-  a task in no project is listed under Chats, whatever its folder (`ProjectProjection.isChat`). Which folders a harness
-  app makes for chats (`ChatWorkspaces.isChat`) only decides titles and the cleanup of an empty chat folder. A new
+  A folder becomes a project when the person adds it (Add project, New project on a chat, `create_project`), when the
+  person starts a task in a real folder chosen via Choose folder… (New task or a suggestion's Options), or when a
+  conversation in a real folder is imported or followed from another app (mapping linked Git worktrees to their main
+  repository root). Chat folders (`ChatWorkspaces.isChat`), agent-initiated `create_task`, and relaunches never
+  auto-create a project; any task in no project is listed under Chats (`ProjectProjection.isChat`). A new
   or imported task in the folder of a hidden project is kept in Chats (`moved_to_chats` 1, `AppModel.startsInChats`)
   and does not show the project again, even when a child task, a suggestion or a schedule names that project; the project's earlier tasks stay hidden with it. The sidebar, the menu bar, `list_tasks`, the place
   a title bar or menu names (`ProjectStore.displayName(for:)`), the phone's snapshot and another Mac's window all

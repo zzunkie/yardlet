@@ -648,8 +648,9 @@ enum NewTaskDestination {
         draft.workspaceURL = project.primaryRoot
     }
 
-    /// A folder chosen from disk is where the task starts and is made no project: the task joins
-    /// a shown project that holds the folder, else it is a chat there. Add project registers one.
+    /// A folder chosen from disk is kept on the draft without registering a project yet; starting a
+    /// task in a real non-chat, non-hidden folder (or its linked worktree's repository root)
+    /// registers it as a project.
     @MainActor
     static func chooseFolder(draft: NewTaskDraft, projects: [Project]) {
         guard let selectedURL = askForFolder() else { return }

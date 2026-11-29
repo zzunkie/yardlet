@@ -86,9 +86,11 @@ extension TaskSuggestionOptionsContext: TaskSuggestionOptionsSource {
             },
             chooseFolder: {
                 guard let chosen = NewTaskDestination.askForFolder() else { return }
-                // A folder chosen from disk joins the project that holds it; else the task is a chat there.
+                // Picking a folder does not register a project yet; starting the task registers a
+                // real non-chat, non-hidden folder (or its linked worktree's repository root).
                 let project = context.projects.first { $0.contains(root: chosen) }
-                context.save(context.choice().moving(to: chosen, project: project, isRepository: context.isRepository))
+                context.save(context.choice().moving(to: chosen, project: project, isRepository: context.isRepository,
+                                                     registersProject: true))
             },
             run: run,
             chooseWorktree: { context.save(choice.startingInNewWorktree($0, isRepository: context.isRepository)) },

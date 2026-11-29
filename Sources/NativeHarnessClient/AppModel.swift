@@ -778,13 +778,22 @@ final class AppModel {
 
     /// The project a task about to start in this folder belongs to. The stored choice wins, then
     /// the project that owns the folder itself, then (for a linked worktree) the project that owns
-    /// the repository it came from. None is made: a folder is a project only when the person adds
-    /// it, and a task in any other folder is a chat. A project the person hid stays hidden, though a
-    /// child, a suggestion or a schedule names it: its folder's new task is a chat (`startsInChats(in:)`).
-    func projectForNewTask(workspaceURL: URL, projectID: UUID?) -> Project? {
-        if let chosen = projects.project(id: projectID), !chosen.isHidden { return chosen }
-        guard let owner = folderProject(of: workspaceURL), !owner.isHidden else { return nil }
-        return owner
+    /// the repository it came from. When `registersProject` is true — a task the person starts in
+    /// a chosen folder, or an imported or followed conversation — an unregistered real folder (or
+    /// its linked worktree's repository root) is registered as a project. Chat folders
+    /// (`ChatWorkspaces.isChat`) never become projects, and a project the person hid stays hidden
+    /// (`startsInChats(in:)`), even when a child, a suggestion or a schedule names it.
+    func projectForNewTask(workspaceURL: URL, projectID: UUID?, registersProject: Bool = false) -> Project? {
+        if let chosen = projects.project(id: projectID) {
+            return chosen.isHidden ? nil : chosen
+        }
+        if let owner = folderProject(of: workspaceURL) {
+            return owner.isHidden ? nil : owner
+        }
+        guard registersProject, !projects.isChatFolder(workspaceURL) else { return nil }
+        let root = store.workspaceOrigin(for: workspaceURL).originWorkspaceURL ?? workspaceURL
+        guard !projects.isChatFolder(root) else { return nil }
+        return projects.ensureProject(forRoot: root)
     }
 
     /// The project that owns `folder`, or, for a linked worktree, the repository it came from.
@@ -851,22 +860,23 @@ final class AppModel {
                 connection: submission.connection, projectID: submission.projectID,
                 providerOptions: submission.providerOptions,
                 selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
-                takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson
+                takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson,
+                registersProject: submission.registersProject
             )
         }
-        // A start that would fail anyway should not leave a worktree behind first.
+        // A start that would fail anyway should not leave a worktree or project behind first.
         try submission.connection?.validate(for: submission.harness)
-        let project = projectForNewTask(workspaceURL: folder, projectID: submission.projectID)
         let worktree = try await worktrees.create(from: folder, prompt: submission.prompt)
         let created = await createSession(
             id: submission.taskID, harness: submission.harness, workspaceURL: worktree.workspaceURL,
             runtimeExecutableURL: submission.runtimeURL, title: submission.title,
             titleOrigin: submission.titleOrigin,
             initialPrompt: submission.prompt, initialAttachments: submission.attachments,
-            connection: submission.connection, projectID: project?.id,
+            connection: submission.connection, projectID: submission.projectID,
             sourceFolder: folder, providerOptions: submission.providerOptions,
             selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
-            takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson
+            takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson,
+            registersProject: submission.registersProject
         )
         // A task that started but then failed keeps its worktree, like any failed task keeps its
         // folder. One that never came to exist takes its worktree with it.
@@ -906,25 +916,17 @@ final class AppModel {
         takesDraftWorkspace: Bool = false,
         holdsInitialPrompt: Bool = false,
         isMovedToChats: Bool = false,
-        sentByPerson: Bool = false
+        sentByPerson: Bool = false,
+        registersProject: Bool = false
     ) async -> SessionRecord? {
         // The task records its runtime; the harness's runtime stays the person's choice or the
         // newest install (`RuntimeSelectionStore`), not whichever runtime the last task started with.
-        // A folder chosen directly joins the project that owns it, if any; else the task is a chat
-        // in that folder, which stays the task's cwd either way. A folder that is a worktree of a
-        // repository a project already owns joins that project; the task still runs in the
-        // worktree. A chat gets no other roots; a task started beside one the person moved to
-        // Chats (`isMovedToChats`) stays there with it, and so does one in a hidden project's folder.
-        let project = isMovedToChats ? nil : projectForNewTask(workspaceURL: workspaceURL, projectID: projectID)
+        // A folder chosen directly joins the project that owns it, or — when `registersProject` is
+        // true — registers a real non-chat, non-hidden folder (or its linked worktree's repository
+        // root) as a project. The chosen folder stays the task's cwd either way. A chat gets no
+        // other roots; a task started beside one the person moved to Chats (`isMovedToChats`) stays
+        // there with it, and so does one in a hidden project's folder.
         let primaryFolder = sourceFolder ?? workspaceURL
-        let staysInChats = isMovedToChats || (project == nil && startsInChats(in: primaryFolder))
-        let additionalRoots = project.map { project in
-            project.contains(root: primaryFolder)
-                ? project.roots
-                    .filter { !Project.isSamePath($0, primaryFolder) }
-                    .map { ProjectSidebarPresentation.normalizedPath(for: $0) }
-                : []
-        } ?? []
         var createdSessionID: UUID?
         // The first message as it goes to the harness: from another task, in Yardlet's envelope.
         let firstMessage = initialPrompt.map { prompt in
@@ -937,6 +939,22 @@ final class AppModel {
         let connection = connections.startConnection(connection)
         do {
             try connection?.validate(for: harness)
+            let project = isMovedToChats
+                ? nil
+                : projectForNewTask(workspaceURL: primaryFolder, projectID: projectID, registersProject: registersProject)
+            let staysInChats = isMovedToChats || (project == nil && startsInChats(in: primaryFolder))
+            let matchedRoot: URL = if let project, project.contains(root: primaryFolder) {
+                primaryFolder
+            } else {
+                store.workspaceOrigin(for: primaryFolder).originWorkspaceURL ?? primaryFolder
+            }
+            let additionalRoots = project.map { project in
+                project.contains(root: matchedRoot)
+                    ? project.roots
+                        .filter { !Project.isSamePath($0, matchedRoot) }
+                        .map { ProjectSidebarPresentation.normalizedPath(for: $0) }
+                    : []
+            } ?? []
             let session = try await store.createSession(
                 id: id,
                 harness: harness,
@@ -4643,7 +4661,7 @@ final class AppModel {
         onEach: (ImportableConversation) -> Void = { _ in }
     ) async -> [String: String] {
         var failures: [String: String] = [:]
-        let roots = importProjectRoots()
+        let enclosing = importEnclosingRoots(among: conversations)
         for conversation in conversations {
             let connection: ProviderConnection? = switch conversation.harness {
             case .claudeCode: claudeConnection
@@ -4652,7 +4670,8 @@ final class AppModel {
             }
             do {
                 _ = try await importTask(conversation, connection: connection,
-                                         selects: false, lastActivityAt: conversation.updatedAt, projectRoots: roots)
+                                         selects: false, lastActivityAt: conversation.updatedAt,
+                                         enclosingRoots: enclosing)
             } catch {
                 failures[conversation.id] = error.localizedDescription
             }
@@ -4671,7 +4690,7 @@ final class AppModel {
         connection: ProviderConnection?,
         selects: Bool,
         lastActivityAt: Date? = nil,
-        projectRoots: [URL]? = nil
+        enclosingRoots: [URL] = []
     ) async throws -> SessionRecord {
         if let existing = existingTask(for: conversation, connection: connection) {
             if selects { store.selectedSessionID = existing.id }
@@ -4688,29 +4707,30 @@ final class AppModel {
         try connection?.validate(for: conversation.harness)
         // A folder found with a login becomes a saved account once a conversation comes in under it.
         try connections.saveIfFound(connection)
-        let project = importProject(for: conversation, projectRoots: projectRoots ?? importProjectRoots())
+        let resolved = resolvingOrigin(for: conversation)
+        let project = importProject(for: resolved, enclosingRoots: enclosingRoots)
         // A worktree stands in for its repository's folder; the project's other roots come along,
         // and so do the other folders the other app gave the conversation.
-        let primaryFolder = conversation.workspaceOrigin?.originWorkspaceURL ?? conversation.workspaceURL
+        let primaryFolder = ConversationImportPlacement.folder(of: resolved)
         let projectRoots = project.map { project in
             project.contains(root: primaryFolder) ? project.roots : []
         } ?? []
-        var seenRoots = Set([primaryFolder, conversation.workspaceURL].map(ProjectSidebarPresentation.folderKey(for:)))
-        let additionalRoots = (projectRoots + conversation.additionalDirectories)
+        var seenRoots = Set([primaryFolder, resolved.workspaceURL].map(ProjectSidebarPresentation.folderKey(for:)))
+        let additionalRoots = (projectRoots + resolved.additionalDirectories)
             .filter { seenRoots.insert(ProjectSidebarPresentation.folderKey(for: $0)).inserted }
             .map { ProjectSidebarPresentation.normalizedPath(for: $0) }
         return try await store.createSession(
-            harness: conversation.harness, workspaceURL: conversation.workspaceURL, runtimeExecutableURL: runtime,
-            title: conversation.title, titleOrigin: .provider, providerSessionID: conversation.providerSessionID,
-            environmentScope: .native, selectsSession: selects, providerOptions: conversation.providerOptions,
+            harness: resolved.harness, workspaceURL: resolved.workspaceURL, runtimeExecutableURL: runtime,
+            title: resolved.title, titleOrigin: .provider, providerSessionID: resolved.providerSessionID,
+            environmentScope: .native, selectsSession: selects, providerOptions: resolved.providerOptions,
             connection: connection, projectID: project?.id, additionalRoots: additionalRoots,
             isMovedToChats: project == nil
-                && (startsInChats(in: primaryFolder) || startsInChats(in: conversation.workspaceURL)),
-            workspaceOrigin: conversation.workspaceOrigin, lastActivityAt: lastActivityAt,
-            parentTaskID: TaskLineage.task(continuing: conversation.parentProviderSessionID,
-                                           harness: conversation.harness, among: store.sessions,
+                && (startsInChats(in: primaryFolder) || startsInChats(in: resolved.workspaceURL)),
+            workspaceOrigin: resolved.workspaceOrigin, lastActivityAt: lastActivityAt,
+            parentTaskID: TaskLineage.task(continuing: resolved.parentProviderSessionID,
+                                           harness: resolved.harness, among: store.sessions,
                                            archived: store.archivedSessions?.map(\.session) ?? [],
-                                           environmentScope: conversation.harness == .codex ? .native : nil,
+                                           environmentScope: resolved.harness == .codex ? .native : nil,
                                            connection: connection))
     }
 
@@ -4762,26 +4782,152 @@ final class AppModel {
         defaults.set(true, forKey: key)
     }
 
-    /// The project an imported conversation joins, or none for a chat (`ConversationImportPlacement`).
-    private func importProject(for conversation: ImportableConversation, projectRoots: [URL]) -> Project? {
-        switch ConversationImportPlacement.of(conversation, projectRoots: projectRoots) {
-        case .chat: nil
-        case let .project(root): projectForNewTask(workspaceURL: root, projectID: nil)
-        }
+    /// Resolves a linked Git worktree's repository root when `conversation.workspaceOrigin` was not
+    /// already populated, so single-folder imports and destination previews match bulk imports.
+    private func resolvingOrigin(
+        for conversation: ImportableConversation,
+        origin: (URL) -> WorkspaceGitOrigin
+    ) -> ImportableConversation {
+        guard conversation.workspaceOrigin == nil else { return conversation }
+        let resolved = origin(conversation.workspaceURL)
+        guard resolved.isWorktree else { return conversation }
+        var copy = conversation
+        copy.workspaceOrigin = resolved
+        return copy
     }
 
-    /// The folders a conversation in a folder inside them joins: the roots of the projects the
-    /// sidebar shows. A conversation in any other folder comes in as a chat.
-    private func importProjectRoots() -> [URL] {
+    private func resolvingOrigin(for conversation: ImportableConversation) -> ImportableConversation {
+        resolvingOrigin(for: conversation, origin: store.workspaceOrigin(for:))
+    }
+
+    private func shownProjectRoots() -> [URL] {
         projects.projects.filter { !$0.isHidden }.flatMap(\.roots)
     }
 
-    /// Where the import list says a conversation goes: the shown project that owns its folder (or
-    /// its worktree's repository, or a folder it is inside), else Chats.
-    func importDestination(for conversation: ImportableConversation) -> ConversationImportDestination {
-        guard case let .project(root) = ConversationImportPlacement.of(conversation, projectRoots: importProjectRoots()),
-              let owner = projects.project(containingRoot: root) else { return .chats }
-        return ConversationImportDestination(id: owner.id.uuidString, name: owner.name)
+    private func hiddenProjectRoots() -> [URL] {
+        projects.projects.filter(\.isHidden).flatMap(\.roots)
+    }
+
+    /// The project an imported conversation joins or registers, or none for a chat or hidden project
+    /// (`ConversationImportPlacement`).
+    private func importProject(for conversation: ImportableConversation, enclosingRoots: [URL]) -> Project? {
+        switch ConversationImportPlacement.of(
+            conversation,
+            home: projects.chatWorkspaceHome,
+            projectRoots: shownProjectRoots(),
+            enclosingRoots: enclosingRoots,
+            hiddenProjectRoots: hiddenProjectRoots()
+        ) {
+        case .chat: nil
+        case let .project(root): projectForNewTask(workspaceURL: root, projectID: nil, registersProject: true)
+        }
+    }
+
+    /// The top-level real non-chat, non-hidden folders of the conversations being imported together,
+    /// so a conversation in a subfolder joins its enclosing folder instead of creating a second project.
+    private func importEnclosingRoots(among conversations: [ImportableConversation]) -> [URL] {
+        importEnclosingRoots(amongResolved: conversations.map(resolvingOrigin(for:)),
+                             shown: shownProjectRoots(), hidden: hiddenProjectRoots())
+    }
+
+    private func importEnclosingRoots(
+        amongResolved conversations: [ImportableConversation],
+        shown: [URL],
+        hidden: [URL]
+    ) -> [URL] {
+        let candidates = conversations.compactMap { conversation -> URL? in
+            let folder = ConversationImportPlacement.folder(of: conversation)
+            guard !projects.isChatFolder(conversation.workspaceURL),
+                  !projects.isChatFolder(folder),
+                  !hidden.contains(where: {
+                      Project.isSamePath($0, folder) || Project.isSamePath($0, conversation.workspaceURL)
+                  }) else { return nil }
+            return folder
+        }
+        let all = shown + candidates
+        return candidates.filter { folder in
+            ConversationImportPlacement.nearestEnclosing(folder, in: all, home: projects.chatWorkspaceHome) == nil
+        }
+    }
+
+    /// Where each conversation in `conversations` goes in the import preview, computing shared
+    /// roots and caching worktree origin lookups once per folder key for the whole list.
+    func importDestinations(for conversations: [ImportableConversation]) -> [String: ConversationImportDestination] {
+        var originsByFolderKey: [String: WorkspaceGitOrigin] = [:]
+        func origin(for folder: URL) -> WorkspaceGitOrigin {
+            let key = ProjectSidebarPresentation.folderKey(for: folder)
+            if let cached = originsByFolderKey[key] { return cached }
+            let resolved = store.workspaceOrigin(for: folder)
+            originsByFolderKey[key] = resolved
+            return resolved
+        }
+        let resolved = conversations.map { resolvingOrigin(for: $0, origin: origin) }
+        let shown = shownProjectRoots()
+        let hidden = hiddenProjectRoots()
+        let enclosing = importEnclosingRoots(amongResolved: resolved, shown: shown, hidden: hidden)
+        return Dictionary(
+            resolved.map {
+                ($0.id, importDestination(forResolved: $0, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin))
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    /// Where the import list says a conversation goes, without making a project: Chats (for chat
+    /// folders and hidden projects), the shown project that already owns its folder (or its
+    /// worktree's repository, or a folder it is inside), else the real folder that will become a
+    /// project on import. `conversations` is the whole list, whose folders a conversation inside
+    /// one joins.
+    func importDestination(
+        for conversation: ImportableConversation,
+        among conversations: [ImportableConversation] = []
+    ) -> ConversationImportDestination {
+        var originsByFolderKey: [String: WorkspaceGitOrigin] = [:]
+        func origin(for folder: URL) -> WorkspaceGitOrigin {
+            let key = ProjectSidebarPresentation.folderKey(for: folder)
+            if let cached = originsByFolderKey[key] { return cached }
+            let resolved = store.workspaceOrigin(for: folder)
+            originsByFolderKey[key] = resolved
+            return resolved
+        }
+        let shown = shownProjectRoots()
+        let hidden = hiddenProjectRoots()
+        let resolved = resolvingOrigin(for: conversation, origin: origin)
+        let enclosing = importEnclosingRoots(amongResolved: conversations.map { resolvingOrigin(for: $0, origin: origin) },
+                                             shown: shown, hidden: hidden)
+        return importDestination(forResolved: resolved, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin)
+    }
+
+    private func importDestination(
+        forResolved resolved: ImportableConversation,
+        shown: [URL],
+        enclosing: [URL],
+        hidden: [URL],
+        origin: (URL) -> WorkspaceGitOrigin
+    ) -> ConversationImportDestination {
+        switch ConversationImportPlacement.of(
+            resolved,
+            home: projects.chatWorkspaceHome,
+            projectRoots: shown,
+            enclosingRoots: enclosing,
+            hiddenProjectRoots: hidden
+        ) {
+        case .chat:
+            return .chats
+        case let .project(root):
+            let rootOrigin = origin(root).originWorkspaceURL
+            let owner = projects.project(containingRoot: root)
+                ?? rootOrigin.flatMap { projects.project(containingRoot: $0) }
+            if let owner {
+                return owner.isHidden ? .chats : ConversationImportDestination(id: owner.id.uuidString, name: owner.name)
+            }
+            let target = rootOrigin ?? root
+            if projects.isChatFolder(target) { return .chats }
+            return ConversationImportDestination(
+                id: ProjectSidebarPresentation.folderKey(for: target),
+                name: target.lastPathComponent
+            )
+        }
     }
 
     /// The conversations open in the Claude and Codex apps, to import them all at once. Claude's are
