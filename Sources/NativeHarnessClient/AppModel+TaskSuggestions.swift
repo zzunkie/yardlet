@@ -204,7 +204,7 @@ extension AppModel: TaskSuggestionToolHandling {
             suggestion: NewTaskSuggestionOrigin(sourceTaskID: sourceID, suggestionID: suggestion.id,
                                                 title: suggestion.title, prompt: suggestion.prompt,
                                                 parentTaskID: parent.id == sourceID ? nil : parent.id),
-            selectsTask: false, parentTaskID: parent.id)
+            selectsTask: false, parentTaskID: parent.id, registersProject: choice.registersProject)
         let previousError = bootstrapError
         let failure: String?
         do {

@@ -274,6 +274,10 @@ final class SessionListFollowTests: XCTestCase {
         let chat = Self.chatFolder()
         let scratch = root.appending(path: "scratch/run")
         let lone = root.appending(path: "lone")
+        let hiddenRepo = root.appending(path: "hidden-follow")
+        try FileManager.default.createDirectory(at: hiddenRepo, withIntermediateDirectories: true)
+        let hiddenProject = fixture.model.projects.ensureProject(forRoot: hiddenRepo, name: "Hidden follow")
+        fixture.model.projects.hide(hiddenProject.id)
         try writeSession(fixture.desktop, sessionFile(id: Self.ids[0], cwd: fixture.project, title: "Plain project",
                                                       activity: 1_791_000_000_000))
         try writeSession(fixture.desktop, sessionFile(id: Self.ids[1], cwd: fixture.project, title: "Archived there",
@@ -292,6 +296,8 @@ final class SessionListFollowTests: XCTestCase {
         await fixture.codex.enqueue(method: "thread/list", result: .object([
             "data": .array([
                 thread("t-new", "Codex in a folder", in: lone, updatedAt: 1_791_000_900, recencyAt: 1_791_000_500),
+                thread("t-hidden", "Codex in hidden folder", in: hiddenRepo, updatedAt: 1_791_000_800,
+                       recencyAt: 1_791_000_450),
                 thread("t-exec", "An automation run", in: lone, source: .string("exec")),
                 thread("t-temp", "A test thread", in: scratch)]),
             "nextCursor": .null]))
@@ -303,7 +309,7 @@ final class SessionListFollowTests: XCTestCase {
         await fixture.model.followSessionLists()
 
         let sessions = fixture.model.store.sessions
-        XCTAssertEqual(Set(sessions.compactMap(\.providerSessionID)), [Self.ids[0], Self.ids[3], "t-new"])
+        XCTAssertEqual(Set(sessions.compactMap(\.providerSessionID)), [Self.ids[0], Self.ids[3], "t-new", "t-hidden"])
         func task(_ id: String) throws -> SessionRecord { try XCTUnwrap(sessions.first { $0.providerSessionID == id }) }
         let plain = try task(Self.ids[0])
         XCTAssertEqual(plain.connection, fixture.claudeAccount, "The account the import sheet starts on")
@@ -311,12 +317,22 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(plain.titleOrigin, .provider)
         XCTAssertEqual(plain.title, "Plain project")
         XCTAssertEqual(plain.updatedAt, Date(timeIntervalSince1970: 1_791_000_000))
-        XCTAssertEqual(plain.projectID, fixture.model.projects.project(containingRoot: fixture.project)?.id)
+        let plainProject = try XCTUnwrap(fixture.model.projects.project(containingRoot: fixture.project),
+                                         "Following a real folder registers it as a project")
+        XCTAssertEqual(plain.projectID, plainProject.id)
         XCTAssertNil(try task(Self.ids[3]).projectID, "A Claude app scratch workspace is a chat: no project")
         XCTAssertNil(fixture.model.projects.project(containingRoot: chat))
         let codex = try task("t-new")
+        let loneProject = try XCTUnwrap(fixture.model.projects.project(containingRoot: lone),
+                                        "Following a real Codex folder registers it as a project")
+        XCTAssertEqual(codex.projectID, loneProject.id)
         XCTAssertNil(codex.connection, "Codex's default login")
         XCTAssertEqual(codex.updatedAt, Date(timeIntervalSince1970: 1_791_000_500), "When a person last worked in it")
+        let hiddenTask = try task("t-hidden")
+        XCTAssertNil(hiddenTask.projectID)
+        XCTAssertTrue(hiddenTask.isMovedToChats)
+        XCTAssertEqual(fixture.model.projects.project(id: hiddenProject.id)?.isHidden, true,
+                       "Following a hidden project's folder keeps it hidden")
         XCTAssertNil(fixture.model.store.selectedSessionID, "Nothing opens")
         XCTAssertTrue(sessions.allSatisfy { !fixture.model.isAttached($0.id) })
 
@@ -337,7 +353,7 @@ final class SessionListFollowTests: XCTestCase {
             "data": .array([thread("t-new", "Codex in a folder", in: lone, updatedAt: 1_791_000_900,
                                    recencyAt: 1_791_000_500)]), "nextCursor": .null]))
         await fixture.model.followSessionLists()
-        XCTAssertEqual(fixture.model.store.sessions.count, 3)
+        XCTAssertEqual(fixture.model.store.sessions.count, 4)
     }
 
     /// Tasks already in Yardlet follow their source: the last activity forward, a provider title,

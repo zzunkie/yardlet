@@ -301,8 +301,10 @@ final class ProjectStore {
     // MARK: - Writing
 
     /// Returns the project owning this folder, shown again if it was hidden, creating a one-folder
-    /// project when none does. This is how a folder becomes a project: the person adds it (Add
-    /// project, a chat made a project, `create_project`); a task running in a folder makes none.
+    /// project when none does. Explicit registration (Add project, New project on a chat,
+    /// `create_project`) calls this directly; starting a task in a chosen real folder or importing
+    /// or following a conversation calls it only after confirming no hidden project owns the folder
+    /// and the folder is not a chat workspace (`AppModel.projectForNewTask`).
     @discardableResult
     func ensureProject(forRoot root: URL, name: String? = nil) -> Project {
         if let existing = project(containingRoot: root) {

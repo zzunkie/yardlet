@@ -53,7 +53,8 @@ struct OtherAppImportSheet: View {
 
     /// Projects by their most recent conversation, then Chats; each group most recent first.
     private func grouped(_ conversations: [ImportableConversation]) -> [Group] {
-        Dictionary(grouping: conversations) { model.importDestination(for: $0) }
+        let destinations = model.importDestinations(for: conversations)
+        return Dictionary(grouping: conversations) { destinations[$0.id] ?? .chats }
             .map { destination, conversations in
                 Group(destination: destination, conversations: conversations.sorted { $0.updatedAt > $1.updatedAt })
             }

@@ -100,6 +100,9 @@ import XCTest
 
         let result = await model.importConversation(conversation, connection: account)
         let imported = try XCTUnwrap(result)
+        let registered = try XCTUnwrap(model.projects.project(containingRoot: workspace),
+                                       "Importing from a real folder registers it as a project")
+        XCTAssertEqual(imported.projectID, registered.id)
         XCTAssertEqual(imported.providerSessionID, id)
         XCTAssertEqual(imported.connection, account)
         XCTAssertEqual(imported.title, "Continue me")

@@ -248,10 +248,10 @@ final class OtherAppImportTests: XCTestCase {
 
     // MARK: - Placement
 
-    /// A conversation joins a project only when its folder, or its worktree's repository, is one the
-    /// person registered; a chat's folder and any other folder come in as chats. The task's folder
-    /// stays the conversation's own.
-    func testPlacementSendsWorktreesToTheirRepositoryAndAnyFolderThatIsNoProjectToChats() {
+    /// A real non-chat, non-hidden folder (or a worktree's repository root) lands in a project; a
+    /// chat folder or a hidden project's folder stays in Chats. The task's folder stays the
+    /// conversation's own.
+    func testPlacementSendsWorktreesToTheirRepositoryAndChatOrHiddenFoldersToChats() {
         let home = URL(filePath: "/Users/someone")
         func conversation(_ path: String, origin: String? = nil) -> ImportableConversation {
             var value = ImportableConversation(harness: .claudeCode, providerSessionID: Self.ids[0], title: "x",
@@ -260,6 +260,8 @@ final class OtherAppImportTests: XCTestCase {
             return value
         }
         let app = URL(filePath: "/Users/someone/w/app")
+        let hidden = URL(filePath: "/Users/someone/w/secret")
+        let hiddenWT = URL(filePath: "/Users/someone/w/unregistered/.claude/worktrees/w")
         let roots = [app]
         XCTAssertEqual(ConversationImportPlacement.of(conversation("/Users/someone/Documents/Codex/2026-10-12/plan"),
                                                       home: home, projectRoots: roots), .chat)
@@ -271,8 +273,25 @@ final class OtherAppImportTests: XCTestCase {
                        .project(root: app))
         XCTAssertEqual(ConversationImportPlacement.of(conversation("/Users/someone/w/app"), home: home, projectRoots: roots),
                        .project(root: app))
-        XCTAssertEqual(ConversationImportPlacement.of(conversation("/Users/someone/w/app"), home: home), .chat,
-                       "A folder that is no project comes in as a chat")
+        XCTAssertEqual(ConversationImportPlacement.of(conversation("/Users/someone/w/app"), home: home),
+                       .project(root: app),
+                       "A real non-chat folder registers as a project on import")
+        XCTAssertEqual(ConversationImportPlacement.of(conversation("/Users/someone/w/app/.claude/worktrees/w",
+                                                                   origin: "/Users/someone/w/app"),
+                                                      home: home),
+                       .project(root: URL(filePath: "/Users/someone/w/app", directoryHint: .isDirectory)),
+                       "An unregistered worktree resolves to its repository root")
+        XCTAssertEqual(ConversationImportPlacement.of(conversation(hidden.path(percentEncoded: false)), home: home,
+                                                      hiddenProjectRoots: [hidden]), .chat,
+                       "A hidden project's folder stays in Chats")
+        XCTAssertEqual(ConversationImportPlacement.of(conversation("/Users/someone/w/secret/.claude/worktrees/w",
+                                                                   origin: hidden.path(percentEncoded: false)),
+                                                      home: home, hiddenProjectRoots: [hidden]), .chat,
+                       "A worktree of a hidden project stays in Chats")
+        XCTAssertEqual(ConversationImportPlacement.of(conversation(hiddenWT.path(percentEncoded: false),
+                                                                   origin: "/Users/someone/w/unregistered"),
+                                                      home: home, hiddenProjectRoots: [hiddenWT]), .chat,
+                       "A worktree whose own folder is a hidden project stays in Chats when its repo is not a shown project")
         let chats = URL(filePath: "/Users/someone/Documents/Codex/2026-10-12/plan")
         XCTAssertEqual(ConversationImportPlacement.of(conversation(chats.path(percentEncoded: false)), home: home,
                                                       projectRoots: [chats]),
@@ -295,10 +314,12 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(placement("/Users/someone/w/rental/backend/api", roots: [workspace, workspace + "/backend"]),
                        .project(root: URL(filePath: workspace + "/backend")), "The nearest enclosing folder wins")
         XCTAssertEqual(placement(workspace, roots: [workspace]), .project(root: URL(filePath: workspace)))
-        XCTAssertEqual(placement("/Users/someone/w/rentals", roots: [workspace]), .chat,
-                       "A sibling with a longer name is not inside")
-        XCTAssertEqual(placement("/Users/someone/w/shop", roots: ["/Users/someone", "/Users"]), .chat,
-                       "The home folder takes in nothing")
+        XCTAssertEqual(placement("/Users/someone/w/rentals", roots: [workspace]),
+                       .project(root: URL(filePath: "/Users/someone/w/rentals")),
+                       "A sibling with a longer name is not inside and gets its own project")
+        XCTAssertEqual(placement("/Users/someone/w/shop", roots: ["/Users/someone", "/Users"]),
+                       .project(root: URL(filePath: "/Users/someone/w/shop")),
+                       "The home folder takes in nothing, so the real folder becomes its own project")
     }
 
     /// A conversation in a worktree another app made (the Codex app's `~/.codex/worktrees`) is given
@@ -332,15 +353,22 @@ final class OtherAppImportTests: XCTestCase {
     }
 
     /// Importing a mixed list places each conversation (a worktree joins its repository's project and
-    /// keeps its origin even when the folder is gone; a chat, and a conversation in a folder that is no
-    /// project, comes in under Chats and makes none), carries the title, settings, the Claude app's
-    /// other folders and the account over, keeps the other app's last activity, opens nothing, and
-    /// adds no second task for one already imported.
+    /// keeps its origin even when the folder is gone; a real non-chat, non-hidden folder registers as
+    /// a project and groups its subfolders under it; a chat folder or a hidden project's folder comes
+    /// in under Chats without creating or unhiding a project), carries the title, settings, the Claude
+    /// app's other folders and the account over, keeps the other app's last activity, opens nothing,
+    /// and adds no second task for one already imported.
     func testBulkImportPlacesEachConversationAndAddsNoSecondTask() async throws {
         let fixture = try makeFixture()
         let repo = root.appending(path: "repo")
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let hiddenRepo = root.appending(path: "hidden-repo")
+        let subfolder = fixture.project.appending(path: "sub")
+        for dir in [repo, hiddenRepo, subfolder] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
         let existing = fixture.model.projects.ensureProject(forRoot: repo, name: "Repository")
+        let hidden = fixture.model.projects.ensureProject(forRoot: hiddenRepo, name: "Hidden")
+        fixture.model.projects.hide(hidden.id)
         let worktree = repo.appending(path: ".claude/worktrees/gone-otter")
         let claudeChat = Self.chatFolder("Claude")
         let codexChat = Self.chatFolder("Codex")
@@ -354,20 +382,32 @@ final class OtherAppImportTests: XCTestCase {
             extra: ["branch": .string("claude/gone-otter")]))
         try writeSession(fixture.desktop, sessionFile(id: Self.ids[2], cwd: claudeChat, origin: claudeChat,
             title: "Claude chat", activity: 1_791_000_200_000))
-        for (id, folder) in [(Self.ids[0], fixture.project), (Self.ids[1], worktree), (Self.ids[2], claudeChat)] {
+        try writeSession(fixture.desktop, sessionFile(id: Self.ids[3], cwd: hiddenRepo, origin: hiddenRepo,
+            title: "In hidden repo", activity: 1_791_000_250_000))
+        for (id, folder) in [(Self.ids[0], fixture.project), (Self.ids[1], worktree), (Self.ids[2], claudeChat),
+                             (Self.ids[3], hiddenRepo)] {
             try transcript(fixture.config, folder, id, lines: [user("Hello", id: id)])
         }
         await fixture.codex.enqueue(method: "thread/list", result: .object([
             "data": .array([thread("t-plain", "Codex in the project", in: fixture.project, source: .string("vscode")),
+                            thread("t-sub", "Codex in subfolder", in: subfolder, source: .string("vscode")),
                             thread("t-chat", "Codex chat", in: codexChat, source: .string("vscode"))]),
             "nextCursor": .null]))
         let projectsBefore = fixture.model.projects.projects.count
         let selectedBefore = fixture.model.store.selectedSessionID
 
         let listed = await fixture.model.otherAppConversations(claudeConnection: fixture.claudeAccount)
-        XCTAssertEqual(listed.all.count, 5)
-        XCTAssertEqual(Set(listed.all.map { fixture.model.importDestination(for: $0).name }),
-                       ["Repository", L10n.string("Chats")])
+        XCTAssertEqual(listed.all.count, 7)
+        let preview = fixture.model.importDestinations(for: listed.all)
+        XCTAssertEqual(Set(preview.values.map(\.name)),
+                       ["Repository", fixture.project.lastPathComponent, L10n.string("Chats")])
+        let subConversation = try XCTUnwrap(listed.all.first { $0.providerSessionID == "t-sub" })
+        let hiddenConversation = try XCTUnwrap(listed.all.first { $0.providerSessionID == Self.ids[3] })
+        XCTAssertEqual(preview[subConversation.id]?.name, fixture.project.lastPathComponent,
+                       "Subfolder groups under its enclosing folder in the import preview")
+        XCTAssertEqual(preview[hiddenConversation.id], .chats, "Hidden project previews under Chats")
+        XCTAssertEqual(fixture.model.projects.projects.count, projectsBefore, "Previewing creates no projects")
+
         var reported: [String] = []
         let failures = await fixture.model.importConversations(listed.all, claudeConnection: fixture.claudeAccount) {
             reported.append($0.id)
@@ -375,14 +415,15 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(failures, [:])
         XCTAssertEqual(reported, listed.all.map(\.id))
         let sessions = fixture.model.store.sessions
-        XCTAssertEqual(sessions.count, 5)
+        XCTAssertEqual(sessions.count, 7)
         XCTAssertEqual(fixture.model.store.selectedSessionID, selectedBefore, "A bulk import opens nothing")
         func task(_ id: String) throws -> SessionRecord { try XCTUnwrap(sessions.first { $0.providerSessionID == id }) }
 
         let plain = try task(Self.ids[0])
-        XCTAssertNil(fixture.model.projects.project(containingRoot: fixture.project), "A folder is no project until added")
-        XCTAssertNil(plain.projectID)
-        XCTAssertTrue(fixture.model.projects.isChat(plain))
+        let autoProject = try XCTUnwrap(fixture.model.projects.project(containingRoot: fixture.project),
+                                        "Importing a real folder registers it as a project")
+        XCTAssertEqual(plain.projectID, autoProject.id)
+        XCTAssertFalse(fixture.model.projects.isChat(plain))
         XCTAssertEqual(plain.additionalRoots, [ProjectSidebarPresentation.normalizedPath(for: docs)],
                        "The Claude app's other folder comes along")
         XCTAssertEqual(plain.title, "Plain project")
@@ -407,15 +448,25 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertTrue(claudeChatTask.additionalRoots.isEmpty)
         XCTAssertNil(fixture.model.projects.project(containingRoot: claudeChat))
 
+        let hiddenTask = try task(Self.ids[3])
+        XCTAssertNil(hiddenTask.projectID)
+        XCTAssertTrue(hiddenTask.isMovedToChats)
+        XCTAssertEqual(fixture.model.projects.project(id: hidden.id)?.isHidden, true,
+                       "Importing from a hidden project's folder keeps it hidden")
+
         let codexPlain = try task("t-plain")
-        XCTAssertNil(codexPlain.projectID)
+        XCTAssertEqual(codexPlain.projectID, autoProject.id)
         XCTAssertNil(codexPlain.connection, "Codex tasks use the default Codex login")
         XCTAssertTrue(codexPlain.providerOptions.isEmpty, "The thread keeps its own model")
         XCTAssertEqual(codexPlain.titleOrigin, .provider)
+        let codexSub = try task("t-sub")
+        XCTAssertEqual(codexSub.projectID, autoProject.id, "Subfolder joins its enclosing imported project")
+        XCTAssertNil(fixture.model.projects.project(containingRoot: subfolder))
         let codexChatTask = try task("t-chat")
         XCTAssertNil(codexChatTask.projectID)
         XCTAssertNil(fixture.model.projects.project(containingRoot: codexChat))
-        XCTAssertEqual(fixture.model.projects.projects.count, projectsBefore, "Importing makes no project")
+        XCTAssertEqual(fixture.model.projects.projects.count, projectsBefore + 1,
+                       "Only the unregistered real folder registers a new project")
 
         XCTAssertTrue(sessions.allSatisfy { !fixture.model.isAttached($0.id) })
         let resumed = await fixture.claude.calls
@@ -426,7 +477,7 @@ final class OtherAppImportTests: XCTestCase {
         // Importing the same list again adds nothing.
         let again = await fixture.model.importConversations(listed.all, claudeConnection: fixture.claudeAccount)
         XCTAssertEqual(again, [:])
-        XCTAssertEqual(fixture.model.store.sessions.count, 5)
+        XCTAssertEqual(fixture.model.store.sessions.count, 7)
         XCTAssertTrue(listed.all.allSatisfy {
             fixture.model.existingTask(for: $0, connection: $0.harness == .claudeCode ? fixture.claudeAccount : nil) != nil
         })

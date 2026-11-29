@@ -13,8 +13,9 @@ struct ImportConversationSheet: View {
 
     @State private var harness: HarnessKind
     @State private var workspacePath: String
-    /// A folder no shown project holds, chosen from disk ("Choose folder…") or the draft's own: its
-    /// conversations come in as chats there (`ConversationImportPlacement`).
+    /// A folder no shown project holds, chosen from disk ("Choose folder…") or the draft's own:
+    /// importing a conversation from a real non-chat, non-hidden folder registers it as a project
+    /// (`ConversationImportPlacement`).
     @State private var otherFolder: URL?
     @State private var accountID: String
     @State private var page = ImportableConversationPage(conversations: [])
