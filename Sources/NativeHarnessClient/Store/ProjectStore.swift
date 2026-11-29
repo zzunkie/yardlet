@@ -260,8 +260,8 @@ final class ProjectStore {
 
     /// Converts the folder-path keyed settings and the existing tasks' folders into one-folder
     /// projects, once: the sidebar of a version before projects showed each task's folder as a
-    /// group. After that a folder becomes a project only when the person adds it, so running it
-    /// again adds nothing, and the original settings record is only read.
+    /// group. After that, relaunches do not retroactively convert existing Chats into projects, so
+    /// running this again adds nothing, and the original settings record is only read.
     func importFolderPreferences(
         _ preferences: LegacyProjectFolderPreferences,
         sessionWorkspaceURLs: [URL] = [],

@@ -4784,13 +4784,20 @@ final class AppModel {
 
     /// Resolves a linked Git worktree's repository root when `conversation.workspaceOrigin` was not
     /// already populated, so single-folder imports and destination previews match bulk imports.
-    private func resolvingOrigin(for conversation: ImportableConversation) -> ImportableConversation {
+    private func resolvingOrigin(
+        for conversation: ImportableConversation,
+        origin: (URL) -> WorkspaceGitOrigin
+    ) -> ImportableConversation {
         guard conversation.workspaceOrigin == nil else { return conversation }
-        let origin = store.workspaceOrigin(for: conversation.workspaceURL)
-        guard origin.isWorktree else { return conversation }
+        let resolved = origin(conversation.workspaceURL)
+        guard resolved.isWorktree else { return conversation }
         var copy = conversation
-        copy.workspaceOrigin = origin
+        copy.workspaceOrigin = resolved
         return copy
+    }
+
+    private func resolvingOrigin(for conversation: ImportableConversation) -> ImportableConversation {
+        resolvingOrigin(for: conversation, origin: store.workspaceOrigin(for:))
     }
 
     private func shownProjectRoots() -> [URL] {
@@ -4844,15 +4851,23 @@ final class AppModel {
     }
 
     /// Where each conversation in `conversations` goes in the import preview, computing shared
-    /// roots once for the list so large import lists avoid repeated worktree lookups.
+    /// roots and caching worktree origin lookups once per folder key for the whole list.
     func importDestinations(for conversations: [ImportableConversation]) -> [String: ConversationImportDestination] {
-        let resolved = conversations.map(resolvingOrigin(for:))
+        var originsByFolderKey: [String: WorkspaceGitOrigin] = [:]
+        func origin(for folder: URL) -> WorkspaceGitOrigin {
+            let key = ProjectSidebarPresentation.folderKey(for: folder)
+            if let cached = originsByFolderKey[key] { return cached }
+            let resolved = store.workspaceOrigin(for: folder)
+            originsByFolderKey[key] = resolved
+            return resolved
+        }
+        let resolved = conversations.map { resolvingOrigin(for: $0, origin: origin) }
         let shown = shownProjectRoots()
         let hidden = hiddenProjectRoots()
         let enclosing = importEnclosingRoots(amongResolved: resolved, shown: shown, hidden: hidden)
         return Dictionary(
             resolved.map {
-                ($0.id, importDestination(forResolved: $0, shown: shown, enclosing: enclosing, hidden: hidden))
+                ($0.id, importDestination(forResolved: $0, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin))
             },
             uniquingKeysWith: { first, _ in first }
         )
@@ -4867,19 +4882,28 @@ final class AppModel {
         for conversation: ImportableConversation,
         among conversations: [ImportableConversation] = []
     ) -> ConversationImportDestination {
+        var originsByFolderKey: [String: WorkspaceGitOrigin] = [:]
+        func origin(for folder: URL) -> WorkspaceGitOrigin {
+            let key = ProjectSidebarPresentation.folderKey(for: folder)
+            if let cached = originsByFolderKey[key] { return cached }
+            let resolved = store.workspaceOrigin(for: folder)
+            originsByFolderKey[key] = resolved
+            return resolved
+        }
         let shown = shownProjectRoots()
         let hidden = hiddenProjectRoots()
-        let resolved = resolvingOrigin(for: conversation)
-        let enclosing = importEnclosingRoots(amongResolved: conversations.map(resolvingOrigin(for:)),
+        let resolved = resolvingOrigin(for: conversation, origin: origin)
+        let enclosing = importEnclosingRoots(amongResolved: conversations.map { resolvingOrigin(for: $0, origin: origin) },
                                              shown: shown, hidden: hidden)
-        return importDestination(forResolved: resolved, shown: shown, enclosing: enclosing, hidden: hidden)
+        return importDestination(forResolved: resolved, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin)
     }
 
     private func importDestination(
         forResolved resolved: ImportableConversation,
         shown: [URL],
         enclosing: [URL],
-        hidden: [URL]
+        hidden: [URL],
+        origin: (URL) -> WorkspaceGitOrigin
     ) -> ConversationImportDestination {
         switch ConversationImportPlacement.of(
             resolved,
@@ -4891,10 +4915,13 @@ final class AppModel {
         case .chat:
             return .chats
         case let .project(root):
-            if let owner = folderProject(of: root) {
+            let rootOrigin = origin(root).originWorkspaceURL
+            let owner = projects.project(containingRoot: root)
+                ?? rootOrigin.flatMap { projects.project(containingRoot: $0) }
+            if let owner {
                 return owner.isHidden ? .chats : ConversationImportDestination(id: owner.id.uuidString, name: owner.name)
             }
-            let target = store.workspaceOrigin(for: root).originWorkspaceURL ?? root
+            let target = rootOrigin ?? root
             if projects.isChatFolder(target) { return .chats }
             return ConversationImportDestination(
                 id: ProjectSidebarPresentation.folderKey(for: target),

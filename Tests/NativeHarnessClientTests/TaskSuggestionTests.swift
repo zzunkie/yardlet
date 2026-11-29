@@ -786,9 +786,12 @@ final class TaskSuggestionTests: XCTestCase {
         defer { fixture.remove() }
         let here = try fixture.makeRepository(named: "uploader")
         let chosenRepo = try fixture.makeRepository(named: "chosen-extra")
+        let switchedHarnessRepo = try fixture.makeRepository(named: "switched-harness-extra")
         let hiddenRepo = try fixture.makeRepository(named: "hidden-extra")
         let model = makeModel(worktrees: fixture.service())
-        model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .openCode)
+        for harness in [HarnessKind.openCode, .kimiCode] {
+            model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: harness)
+        }
         let hidden = model.projects.ensureProject(forRoot: hiddenRepo, name: "hidden-extra")
         model.projects.hide(hidden.id)
         let source = try await model.store.createSession(
@@ -809,6 +812,27 @@ final class TaskSuggestionTests: XCTestCase {
         let task = try XCTUnwrap(model.store.sessions.first { $0.id == resolution.startedTaskID })
         let registered = try XCTUnwrap(model.projects.project(containingRoot: chosenRepo))
         XCTAssertEqual(task.projectID, registered.id)
+
+        // Switching harness in Options after Choose folder… preserves project registration on Start.
+        var switchedChip = suggestion(startsInNewWorktree: false)
+        switchedChip.id = "task_3c4d5e6f"
+        let pickedThenSwitched = try XCTUnwrap(TaskSuggestionStartOptions.choosing(
+            harness: .kimiCode,
+            in: defaults.moving(to: switchedHarnessRepo, project: nil, isRepository: SuggestedTaskPlace.isInRepository,
+                                registersProject: true),
+            options: ["model": "k2"],
+            connection: nil
+        ))
+        XCTAssertTrue(pickedThenSwitched.registersProject,
+                      "Changing harness after Choose folder… must keep registersProject")
+        model.taskSuggestions.setChoice(pickedThenSwitched, of: switchedChip.id, in: source.id)
+        XCTAssertNil(model.projects.project(containingRoot: switchedHarnessRepo))
+        await model.startTaskSuggestion(switchedChip, from: source.id)
+        let switchedResolution = try XCTUnwrap(model.taskSuggestions.resolution(of: switchedChip.id, in: source.id))
+        let switchedTask = try XCTUnwrap(model.store.sessions.first { $0.id == switchedResolution.startedTaskID })
+        let switchedProject = try XCTUnwrap(model.projects.project(containingRoot: switchedHarnessRepo))
+        XCTAssertEqual(switchedTask.harness, .kimiCode)
+        XCTAssertEqual(switchedTask.projectID, switchedProject.id)
 
         // Choosing a hidden project's folder via Options keeps it hidden and starts in Chats.
         var secondChip = suggestion(startsInNewWorktree: false)

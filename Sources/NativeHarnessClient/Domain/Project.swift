@@ -215,10 +215,10 @@ enum ProjectProjection {
         }
     }
 
-    /// Whether the task is a chat: it belongs to no project the person registered. A folder is a
-    /// project only when the person adds it (`ProjectStore.ensureProject(forRoot:)`); a task in any
-    /// other folder, a harness app's chat folder or one of the person's own, is listed under Chats.
-    /// Which folders a harness app makes for chats is a separate question (`ChatWorkspaces.isChat`).
+    /// Whether the task is a chat: it belongs to no registered project. Any task outside a
+    /// registered project — whether in a harness chat folder, a hidden project's folder, or an
+    /// unregistered folder from an agent-created task — is listed under Chats. Which folders a
+    /// harness app makes for chats is a separate question (`ChatWorkspaces.isChat`).
     static func isChat(_ session: SessionRecord, in projects: [Project]) -> Bool {
         project(for: session, in: projects) == nil
     }
