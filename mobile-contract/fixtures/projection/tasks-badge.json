@@ -1,0 +1,213 @@
+{
+  "description": "The mark on a phone's Tasks tab: the most pressing of what the tasks show, in this order: awaitingApproval, needsInput, usageLimit, failed, then unread (a task waiting on the person or with unread words). Null when nothing asks for a look. Each platform shows it in its status color (tokens.json: approval, question, limit, failed, unread).",
+  "cases": [
+    {
+      "name": "Nothing to look at",
+      "tasks": [
+        {
+          "id": "a",
+          "title": "Task a",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1
+        },
+        {
+          "id": "b",
+          "title": "Task b",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "active",
+          "unread": false,
+          "running": true,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "running"
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "Unread words",
+      "tasks": [
+        {
+          "id": "a",
+          "title": "Task a",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "unread",
+          "unread": true,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "unread"
+        }
+      ],
+      "expect": "unread"
+    },
+    {
+      "name": "A waiting task without an indicator still marks the tab",
+      "tasks": [
+        {
+          "id": "a",
+          "title": "Task a",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "waiting",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1
+        }
+      ],
+      "expect": "unread"
+    },
+    {
+      "name": "A failure over unread",
+      "tasks": [
+        {
+          "id": "a",
+          "title": "Task a",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "unread",
+          "unread": true,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1
+        },
+        {
+          "id": "b",
+          "title": "Task b",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "failed"
+        }
+      ],
+      "expect": "failed"
+    },
+    {
+      "name": "A usage limit over a failure",
+      "tasks": [
+        {
+          "id": "a",
+          "title": "Task a",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "failed"
+        },
+        {
+          "id": "b",
+          "title": "Task b",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "usageLimit"
+        }
+      ],
+      "expect": "usageLimit"
+    },
+    {
+      "name": "A question over a usage limit",
+      "tasks": [
+        {
+          "id": "a",
+          "title": "Task a",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "usageLimit"
+        },
+        {
+          "id": "b",
+          "title": "Task b",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "waiting",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "needsInput"
+        }
+      ],
+      "expect": "needsInput"
+    },
+    {
+      "name": "An approval over everything",
+      "tasks": [
+        {
+          "id": "a",
+          "title": "Task a",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "waiting",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "needsInput"
+        },
+        {
+          "id": "b",
+          "title": "Task b",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "waiting",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "awaitingApproval"
+        },
+        {
+          "id": "c",
+          "title": "Task c",
+          "harness": "codex",
+          "harnessName": "Codex",
+          "projectId": "p1",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 1,
+          "indicator": "failed"
+        }
+      ],
+      "expect": "awaitingApproval"
+    }
+  ]
+}

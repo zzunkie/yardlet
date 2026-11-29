@@ -1,5 +1,6 @@
 import AuthenticationServices
 import SwiftUI
+import YardletMobileCore
 import YardletRemote
 
 /// Main connected mobile shell: top MacHeader, 3-tab bottom bar (`Tasks · Mail · Calendar`),
@@ -56,22 +57,14 @@ struct HomeView: View {
     }
 
     private var tasksBadge: (color: Color, label: String)? {
-        if session.tasks.contains(where: { $0.indicator == .awaitingApproval }) {
-            return (YardletPalette.Status.approval, String(localized: "Awaiting approval"))
+        switch MobileTaskList.badge(session.tasks) {
+        case .awaitingApproval: (YardletPalette.Status.approval, String(localized: "Awaiting approval"))
+        case .needsInput: (YardletPalette.Status.question, String(localized: "Awaiting an answer"))
+        case .usageLimit: (YardletPalette.Status.limit, String(localized: "Stopped at a usage limit"))
+        case .failed: (YardletPalette.Status.failed, String(localized: "Failed"))
+        case .unread: (YardletPalette.Status.unread, String(localized: "Unread"))
+        case nil: nil
         }
-        if session.tasks.contains(where: { $0.indicator == .needsInput }) {
-            return (YardletPalette.Status.question, String(localized: "Awaiting an answer"))
-        }
-        if session.tasks.contains(where: { $0.indicator == .usageLimit }) {
-            return (YardletPalette.Status.limit, String(localized: "Stopped at a usage limit"))
-        }
-        if session.tasks.contains(where: { $0.indicator == .failed }) {
-            return (YardletPalette.Status.failed, String(localized: "Failed"))
-        }
-        if session.tasks.contains(where: { $0.attention == .waiting || $0.unread }) {
-            return (YardletPalette.Status.unread, String(localized: "Unread"))
-        }
-        return nil
     }
 
     var body: some View {
@@ -420,7 +413,8 @@ struct HomeView: View {
 
     @ViewBuilder
     private var sections: some View {
-        let waiting = session.tasks.filter { $0.attention == .waiting }
+        let home = MobileTaskList.home(session.tasks, expanded: expanded)
+        let waiting = home.waiting
         if !waiting.isEmpty {
             Section {
                 ForEach(waiting, id: \.id) { task in
@@ -430,9 +424,7 @@ struct HomeView: View {
                 sectionHeader("Waiting for You", count: waiting.count)
             }
         }
-        let rest = session.tasks.filter { $0.attention != .waiting }
-        // The sidebar's Pinned is a list of its own, so a pinned task's pinned subtasks fold under it there.
-        let pinned = Array(trees(rest.filter(\.pinned)).joined())
+        let pinned = home.pinned
         if !pinned.isEmpty {
             Section {
                 rows(pinned, showsProject: true)
@@ -442,11 +434,10 @@ struct HomeView: View {
         }
         switch view {
         case .home:
-            // By time alone: a chat that moved a minute ago comes before a project's task idle since morning.
-            let recent = trees(rest.filter { !$0.pinned }).sorted { $0[0].latestActivityAt > $1[0].latestActivityAt }
+            let recent = home.recent
             if !recent.isEmpty {
                 Section {
-                    rows(Array(recent.joined()), showsProject: true)
+                    rows(recent, showsProject: true)
                 } header: {
                     sectionHeader("Recent", count: nil)
                 }
@@ -506,56 +497,12 @@ struct HomeView: View {
         }
     }
 
-    private struct Row {
-        var task: RemoteTask
-        var depth: Int
-        var children: Int
-        /// When this task or one folded under it last moved, which places a parent in Recent.
-        var latestActivityAt: Int64
-    }
-
-    /// `tasks` with each one whose parent is among them folded under that parent: one group of rows per top-level
-    /// task, in the order given, with a parent's subtasks listed while it is opened.
-    private func trees(_ tasks: [RemoteTask]) -> [[Row]] {
-        let ids = Set(tasks.map(\.id))
-        var children: [String: [RemoteTask]] = [:]
-        for task in tasks {
-            if let parent = task.parentTaskId, ids.contains(parent) { children[parent, default: []].append(task) }
-        }
-        let expanded = expanded
-        func latest(_ task: RemoteTask, depth: Int) -> Int64 {
-            guard depth < 8 else { return task.lastActivityAt }
-            return (children[task.id] ?? []).reduce(task.lastActivityAt) { max($0, latest($1, depth: depth + 1)) }
-        }
-        func add(_ task: RemoteTask, depth: Int, to rows: inout [Row]) {
-            let kids = children[task.id] ?? []
-            rows.append(Row(task: task, depth: depth, children: kids.count,
-                            latestActivityAt: depth == 0 ? latest(task, depth: 0) : task.lastActivityAt))
-            guard expanded.contains(task.id), depth < 8 else { return }
-            for child in kids { add(child, depth: depth + 1, to: &rows) }
-        }
-        return tasks.filter { !($0.parentTaskId.map(ids.contains) ?? false) }.map { task in
-            var rows: [Row] = []
-            add(task, depth: 0, to: &rows)
-            return rows
-        }
-    }
+    private typealias Row = MobileTaskList.Row
 
     /// Each project's tasks in the Mac's sidebar order, top-level ones by recent activity.
     private var projectsWithTasks: [(project: RemoteProject, rows: [Row])] {
-        let listed = session.tasks.filter { !$0.pinned && $0.attention != .waiting }
-        var projects = session.projects
-        // A task under a project the snapshot did not name still shows.
-        let named = Set(projects.map(\.id))
-        for task in listed where !named.contains(task.projectId ?? "") {
-            if !projects.contains(where: { $0.id == (task.projectId ?? "") }) {
-                projects.append(RemoteProject(id: task.projectId ?? "", name: String(localized: "Other"), kind: .folder))
-            }
-        }
-        return projects.compactMap { project in
-            let rows = Array(trees(listed.filter { ($0.projectId ?? "") == project.id }).joined())
-            return rows.isEmpty ? nil : (project, rows)
-        }
+        MobileTaskList.projects(session.tasks, projects: session.projects, expanded: expanded,
+                                otherName: String(localized: "Other"))
     }
 
     private var matches: [RemoteTask] {
@@ -1316,35 +1263,29 @@ private struct MailCalendarPlaceholderView: View {
     }
 
     private var statusMessage: String {
-        if !session.isConnected {
-            return String(localized: "Connect to \(session.name) to check Mail and Calendar availability.")
-        }
-        if !hostSupportsKind {
-            return switch kind {
-            case .mail:
-                String(localized: "\(session.name) doesn't offer Mail over remote yet. Update Yardlet on your Mac to enable it.")
-            case .calendar:
-                String(localized: "\(session.name) doesn't offer Calendar over remote yet. Update Yardlet on your Mac to enable it.")
-            }
-        }
-        guard let state = session.mailCalendarState else {
-            return String(localized: "Checking Mail and Calendar access on \(session.name)…")
-        }
-        if !state.permitted {
-            return String(localized: "To use Mail and Calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on \(session.name).")
-        }
-        if !hostHasService {
-            return switch kind {
-            case .mail:
-                String(localized: "Connect a mail account in Yardlet on \(session.name) to view your inbox here.")
-            case .calendar:
-                String(localized: "Connect a calendar account in Yardlet on \(session.name) to view your schedule here.")
-            }
-        }
-        return switch kind {
-        case .mail:
+        let availability = MobileMailCalendar.availability(kind == .mail ? .mail : .calendar,
+                                                           connected: session.isConnected,
+                                                           hostMail: session.capabilities.hostMail,
+                                                           hostCalendar: session.capabilities.hostCalendar,
+                                                           state: session.mailCalendarState)
+        return switch (availability, kind) {
+        case (.disconnected, _):
+            String(localized: "Connect to \(session.name) to check Mail and Calendar availability.")
+        case (.hostUnsupported, .mail):
+            String(localized: "\(session.name) doesn't offer Mail over remote yet. Update Yardlet on your Mac to enable it.")
+        case (.hostUnsupported, .calendar):
+            String(localized: "\(session.name) doesn't offer Calendar over remote yet. Update Yardlet on your Mac to enable it.")
+        case (.checking, _):
+            String(localized: "Checking Mail and Calendar access on \(session.name)…")
+        case (.notPermitted, _):
+            String(localized: "To use Mail and Calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on \(session.name).")
+        case (.noService, .mail):
+            String(localized: "Connect a mail account in Yardlet on \(session.name) to view your inbox here.")
+        case (.noService, .calendar):
+            String(localized: "Connect a calendar account in Yardlet on \(session.name) to view your schedule here.")
+        case (.ready, .mail):
             String(localized: "Mail on \(session.name) is permitted and ready. Mobile Mail view is coming soon.")
-        case .calendar:
+        case (.ready, .calendar):
             String(localized: "Calendar on \(session.name) is permitted and ready. Mobile Calendar view is coming soon.")
         }
     }

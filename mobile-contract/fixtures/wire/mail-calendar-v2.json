@@ -1,0 +1,166 @@
+{
+  "description": "Mail and Calendar v2: the state, a thread list and its next page, an event range, and the change event.",
+  "messages": [
+    {
+      "json": {
+        "id": "mcState",
+        "type": "mailCalendarV2State"
+      },
+      "name": "stateRequest",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "mailCalendarV2State": {
+          "calendarAccounts": [
+            {
+              "canRespond": true,
+              "displayName": "dana@acme.example",
+              "email": "dana@acme.example",
+              "id": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+              "provider": "google"
+            }
+          ],
+          "calendarConnected": true,
+          "calendarEnabled": true,
+          "mailAccounts": [
+            {
+              "displayName": "dana",
+              "email": "dana@acme.example",
+              "id": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+              "provider": "gmail",
+              "unreadCount": 3
+            }
+          ],
+          "mailConnected": true,
+          "mailEnabled": true,
+          "permitted": true
+        },
+        "ok": true,
+        "re": "mcState"
+      },
+      "name": "state",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "id": "threads",
+        "mailCalendarV2": {
+          "accountId": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+          "action": "listThreads",
+          "folder": "inbox",
+          "limit": 25
+        },
+        "type": "mailCalendarV2"
+      },
+      "name": "listThreadsRequest",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "mailCalendarV2Result": {
+          "nextPageToken": "page-2",
+          "threads": [
+            {
+              "accountId": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+              "dateMs": 1792195200000,
+              "fromEmail": "alex@example.com",
+              "fromName": "Alex",
+              "hasAttachments": true,
+              "hasDraft": false,
+              "id": "t-1",
+              "messageCount": 2,
+              "snippet": "Draft slides attached",
+              "starred": true,
+              "subject": "Quarterly review",
+              "threadId": "t-1",
+              "unread": true
+            }
+          ]
+        },
+        "ok": true,
+        "re": "threads"
+      },
+      "name": "listThreads",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "id": "events",
+        "mailCalendarV2": {
+          "accountId": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+          "action": "listEvents",
+          "endMs": 1792800000000,
+          "startMs": 1792195200000
+        },
+        "type": "mailCalendarV2"
+      },
+      "name": "listEventsRequest",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "mailCalendarV2Result": {
+          "events": [
+            {
+              "accountId": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+              "allDay": false,
+              "attendees": [
+                {
+                  "email": "dana@acme.example",
+                  "name": "Dana",
+                  "responseStatus": "accepted"
+                }
+              ],
+              "calendarColor": "#4A7BD0",
+              "calendarId": "primary",
+              "calendarName": "Work",
+              "canRespond": true,
+              "endMs": 1792197000000,
+              "id": "evt-1",
+              "isOrganizer": false,
+              "location": "Room 4B",
+              "meetingUrl": "https://meet.example.com/abc",
+              "notes": "Agenda",
+              "organizer": {
+                "email": "sam@example.com",
+                "name": "Sam"
+              },
+              "responseStatus": "needsAction",
+              "startMs": 1792195200000,
+              "title": "Design sync"
+            }
+          ],
+          "eventsTruncated": false
+        },
+        "ok": true,
+        "re": "events"
+      },
+      "name": "listEvents",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "id": "respond",
+        "mailCalendarV2": {
+          "accountId": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+          "action": "respondEvent",
+          "calendarId": "primary",
+          "eventId": "evt-1",
+          "response": "accepted"
+        },
+        "type": "mailCalendarV2"
+      },
+      "name": "respondEventRequest",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "event": "mailCalendarChanged",
+        "seq": 9
+      },
+      "name": "mailCalendarChanged",
+      "type": "RemoteEvent"
+    }
+  ]
+}
