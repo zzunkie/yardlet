@@ -574,7 +574,7 @@ final class BrowserHostVaultQA {
             record["virtualAuthenticator"] = .object(detail)
             return check("CDP WebAuthn: CEF 154 has the virtual authenticator", false, "\(addError ?? "no id")")
         }
-        let mark = devTools.events.count
+        let mark = devTools.eventCount
         let created = await pageValue("""
             navigator.credentials.create({publicKey: {challenge: new Uint8Array(32), rp: {id: 'localhost', name: 'QA'},
               user: {id: new Uint8Array([1, 2, 3, 4]), name: 'qa', displayName: 'QA'},
@@ -582,7 +582,7 @@ final class BrowserHostVaultQA {
               authenticatorSelection: {residentKey: 'required', userVerification: 'required'}}})
               .then(c => ({ok: true, id: c.id, attachment: c.authenticatorAttachment})).catch(e => ({ok: false, error: String(e)}))
             """, awaitPromise: true)
-        let addedEvent = devTools.events[mark...].contains { $0.method == "WebAuthn.credentialAdded" }
+        let addedEvent = devTools.events(since: mark).contains { $0.method == "WebAuthn.credentialAdded" }
         let (listed, _) = await send("WebAuthn.getCredentials", ["authenticatorId": .string(authenticator)])
         let credential = listed?["credentials"]?.arrayValue?.first
         detail["create"] = created ?? .null
@@ -598,12 +598,12 @@ final class BrowserHostVaultQA {
             if let id = second?["authenticatorId"]?.stringValue {
                 let (_, putError) = await send("WebAuthn.addCredential", ["authenticatorId": .string(id), "credential": credential])
                 detail["addCredential"] = .string(putError ?? "ok")
-                let assertMark = devTools.events.count
+                let assertMark = devTools.eventCount
                 signedIn = await pageValue("""
                     navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId: 'localhost', userVerification: 'required'}})
                       .then(c => ({ok: true, id: c.id})).catch(e => ({ok: false, error: String(e)}))
                     """, awaitPromise: true)
-                asserted = devTools.events[assertMark...].contains { $0.method == "WebAuthn.credentialAsserted" }
+                asserted = devTools.events(since: assertMark).contains { $0.method == "WebAuthn.credentialAsserted" }
                 _ = await send("WebAuthn.removeVirtualAuthenticator", ["authenticatorId": .string(id)])
             }
         }

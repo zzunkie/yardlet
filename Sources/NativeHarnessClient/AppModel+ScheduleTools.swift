@@ -872,28 +872,103 @@ enum ScheduleToolText {
         }
     }
 
+    /// Thread-safe cache of `ISO8601DateFormatter` and local `DateFormatter` instances so formatting or parsing
+    /// many scheduled-task timestamps does not re-create ICU calendars and `CFDateFormatter` objects on every call.
+    private final class FormatterCache: @unchecked Sendable {
+        static let shared = FormatterCache()
+
+        private struct LocalKey: Hashable {
+            let calendarIdentifier: Calendar.Identifier
+            let timeZone: TimeZone
+        }
+
+        private static let maxCachedTimeZones = 16
+        private static let localFormats = [
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm"
+        ]
+
+        private let lock = NSLock()
+        private var isoByTimeZone: [TimeZone: ISO8601DateFormatter] = [:]
+        private lazy var parseWithOffset: ISO8601DateFormatter = {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            return formatter
+        }()
+        private lazy var parseWithFractional: ISO8601DateFormatter = {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter
+        }()
+        private var localParsers: [LocalKey: [DateFormatter]] = [:]
+
+        private static func resolvedTimeZone(_ timeZone: TimeZone) -> TimeZone {
+            timeZone == .autoupdatingCurrent ? (TimeZone(identifier: timeZone.identifier) ?? timeZone) : timeZone
+        }
+
+        func formatISO(_ date: Date, timeZone: TimeZone) -> String {
+            let key = Self.resolvedTimeZone(timeZone)
+            lock.lock()
+            defer { lock.unlock() }
+            let formatter: ISO8601DateFormatter
+            if let cached = isoByTimeZone[key] {
+                formatter = cached
+            } else {
+                if isoByTimeZone.count >= Self.maxCachedTimeZones {
+                    isoByTimeZone.removeAll(keepingCapacity: true)
+                }
+                let created = ISO8601DateFormatter()
+                created.formatOptions = [.withInternetDateTime]
+                created.timeZone = key
+                isoByTimeZone[key] = created
+                formatter = created
+            }
+            return formatter.string(from: date)
+        }
+
+        func parseMoment(_ text: String, calendar: Calendar) -> Date? {
+            let zone = Self.resolvedTimeZone(calendar.timeZone)
+            let localKey = LocalKey(calendarIdentifier: calendar.identifier, timeZone: zone)
+            lock.lock()
+            defer { lock.unlock() }
+            if let date = parseWithOffset.date(from: text) { return date }
+            if let date = parseWithFractional.date(from: text) { return date }
+            let formatters: [DateFormatter]
+            if let cached = localParsers[localKey] {
+                formatters = cached
+            } else {
+                if localParsers.count >= Self.maxCachedTimeZones {
+                    localParsers.removeAll(keepingCapacity: true)
+                }
+                var localCalendar = Calendar(identifier: calendar.identifier)
+                localCalendar.timeZone = zone
+                let posix = Locale(identifier: "en_US_POSIX")
+                let created = Self.localFormats.map { format -> DateFormatter in
+                    let formatter = DateFormatter()
+                    formatter.calendar = localCalendar
+                    formatter.timeZone = zone
+                    formatter.locale = posix
+                    formatter.dateFormat = format
+                    return formatter
+                }
+                localParsers[localKey] = created
+                formatters = created
+            }
+            for formatter in formatters {
+                if let date = formatter.date(from: text) { return date }
+            }
+            return nil
+        }
+    }
+
     static func iso(_ date: Date, calendar: Calendar) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        formatter.timeZone = calendar.timeZone
-        return formatter.string(from: date)
+        FormatterCache.shared.formatISO(date, timeZone: calendar.timeZone)
     }
 
     /// An ISO 8601 time; one without an offset is read in the calendar's time zone.
     static func moment(_ text: String, calendar: Calendar) -> Date? {
-        let withOffset = ISO8601DateFormatter()
-        withOffset.formatOptions = [.withInternetDateTime]
-        if let date = withOffset.date(from: text) { return date }
-        withOffset.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withOffset.date(from: text) { return date }
-        let local = DateFormatter()
-        local.calendar = calendar
-        local.timeZone = calendar.timeZone
-        local.locale = Locale(identifier: "en_US_POSIX")
-        for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
-            local.dateFormat = format
-            if let date = local.date(from: text) { return date }
-        }
-        return nil
+        FormatterCache.shared.parseMoment(text, calendar: calendar)
     }
 }

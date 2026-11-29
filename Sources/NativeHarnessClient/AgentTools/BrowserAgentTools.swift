@@ -413,6 +413,13 @@ final class BrowserAgentTools {
             }
             // A file a link, a script or an iframe brought into the page is let in as browser_navigate lets it.
             if tool != AgentToolCatalog.navigate, tool != AgentToolCatalog.handleDialog {
+                if page.needsFrameTreeRefreshForShownFiles {
+                    let mark = page.cdp.eventLogMark
+                    page.seedFrames(try await send(page, "Page.getFrameTree"), eventMark: mark)
+                    if page.needsFrameTreeRefreshForShownFiles {
+                        throw BrowserAgentToolError("The page changed frames too quickly to check its file addresses.")
+                    }
+                }
                 for address in page.shownFiles().sorted() {
                     try await allowFile(address, on: page, sessionID: sessionID, shown: true)
                 }
@@ -423,7 +430,7 @@ final class BrowserAgentTools {
             var acted = false
             if acts { page.agentActs() }
             defer { if acts, !acted { page.agentActFailed() } }
-            let mark = page.cdp.eventLog.count
+            let mark = page.cdp.eventLogMark
             var result = try await perform(tool, arguments, on: page, sessionID: sessionID)
             acted = !result.isError
             result.content += notices(after: tool, on: page, sessionID: sessionID, since: mark).map { .text($0) }
@@ -469,9 +476,14 @@ final class BrowserAgentTools {
            let index = history["currentIndex"]?.integerValue, let entries = history["entries"]?.arrayValue,
            entries.indices.contains(Int(index)), let url = entries[Int(index)]["url"]?.stringValue {
             let title = entries[Int(index)]["title"]?.stringValue ?? ""
-            let log = page.cdp.eventLog
-            let loaded = log.lastIndex { $0.method == "Page.frameNavigated" && $0.params["frame"]?["parentId"] == nil }
-                .map { commit in log[commit...].contains { $0.method == "Page.loadEventFired" } }
+            let loaded: Bool?
+            if let last = page.cdp.lastMainNavigation {
+                loaded = last.loaded
+            } else {
+                let log = page.cdp.eventLog
+                loaded = log.lastIndex { $0.method == "Page.frameNavigated" && $0.params["frame"]?["parentId"] == nil }
+                    .map { commit in log[commit...].contains { $0.method == "Page.loadEventFired" } }
+            }
             lines.append("The tab shows \(url)" + (title.isEmpty ? "" : " (“\(title)”)")
                 + (loaded.map { $0 ? ", loaded." : ", still loading." } ?? "."))
         }
@@ -756,7 +768,7 @@ final class BrowserAgentTools {
         // Frames from other sites (a payment form, an embedded sign-in) answer on sessions of their own.
         try? await page.cdp.attachFrames()
         // The files the page shows already; the frame navigations logged since Page.enable follow.
-        let mark = page.cdp.eventLog.count
+        let mark = page.cdp.eventLogMark
         page.seedFrames(try await send(page, "Page.getFrameTree"), eventMark: mark)
         page.domainsEnabled = true
     }
@@ -803,7 +815,7 @@ final class BrowserAgentTools {
         // A file the agent opens here, the person allowing it where it lies outside the task's folders, is one a remote
         // device may see in this tab.
         page.agentOpens(url)
-        let mark = page.cdp.eventLog.count
+        let mark = page.cdp.eventLogMark
         let blockedMark = page.blockedNavigations.count
         let result: JSONValue
         do {
@@ -945,7 +957,7 @@ final class BrowserAgentTools {
         } else {
             maxResults = BrowserAgentSnapshot.defaultMaxSearchResults
         }
-        let mark = page.cdp.eventLog.count
+        let mark = page.cdp.eventLogMark
         // On a filled page, the fields that took a value and the text that shows one are left out by node: a code split
         // over one-digit boxes, or a part of a value, matches no scrubbed string.
         guard let hidden = await vaultSecretNodes(on: page) else {
@@ -1668,7 +1680,10 @@ final class BrowserAgentTools {
         // them, and a later document's messages are no safer for them once the values' scrub has lapsed.
         let log = page.cdp.eventLog
         let documents = page.vaultFills.documents
-        var inFilled = page.vaultFills.holdsFirstDocument(of: log)
+        var inFilled = page.vaultFills.holdsFirstDocument(
+            of: log,
+            startMark: page.cdp.eventLogStartMark,
+            lastEvictedMainNavigation: page.cdp.lastEvictedMainNavigation)
         var withheld = 0
         for event in log {
             if BrowserVaultFills.isMainNavigation(event) {
@@ -2055,10 +2070,10 @@ final class BrowserAgentTools {
         let deadline = ContinuousClock.now + timeout
         var checked = mark
         while true {
-            let log = page.cdp.eventLog
-            if log.count > checked {
-                if log[checked...].contains(where: { matches($0.method, $0.params) }) { return true }
-                checked = log.count
+            let slice = page.cdp.events(since: checked)
+            if !slice.isEmpty {
+                if slice.contains(where: { matches($0.method, $0.params) }) { return true }
+                checked = page.cdp.eventLogMark
             }
             guard ContinuousClock.now < deadline, !shouldStop() else { return false }
             try? await Task.sleep(for: .milliseconds(50))

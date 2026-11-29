@@ -357,6 +357,76 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(cdp.params(of: "Page.navigate").last?["url"], .string("about:blank"))
     }
 
+    /// Flooding more than `BrowserDevToolsClient.maxEvictedFileFrameUpdates` evicted `file:` frames cannot bypass
+    /// `allowFile`: `BrowserAgentTools` forces a fresh `Page.getFrameTree` re-seed and refuses disallowed files.
+    func testEvictedFileFrameOverflowForcesFrameTreeReseedAndBlocksDisallowedFile() async throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: "yardlet-overflow-\(UUID().uuidString)")
+        let root = base.appending(path: "workspace")
+        let secret = base.appending(path: "secret")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: secret, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        let allowedPage = root.appending(path: "index.html")
+        let outsideFile = secret.appending(path: "late.txt")
+        try Data("ok".utf8).write(to: allowedPage)
+        try Data("secret".utf8).write(to: outsideFile)
+        let allowedURL = allowedPage.absoluteString
+        let outsidePath = outsideFile.resolvingSymlinksInPath().path(percentEncoded: false)
+        let outsideURL = URL(filePath: outsidePath).absoluteString
+
+        var getFrameTreeCalls = 0
+        var devToolsRef: BrowserDevToolsClient?
+        let devTools = BrowserDevToolsClient(maxRetainedEvents: 100) { raw in
+            guard let message = try? JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8)),
+                  let id = message["id"]?.integerValue,
+                  let method = message["method"]?.stringValue else { return false }
+            let result: JSONValue
+            if method == "Page.getFrameTree" {
+                getFrameTreeCalls += 1
+                result = .object(["frameTree": .object([
+                    "frame": .object(["id": .string("main"), "url": .string(allowedURL)]),
+                    "childFrames": .array([
+                        .object(["frame": .object(["id": .string("late-frame"), "url": .string(outsideURL)])])
+                    ])
+                ])])
+            } else {
+                result = .object([:])
+            }
+            let reply = String(decoding: (try? JSONEncoder().encode(JSONValue.object([
+                "id": .integer(id), "result": result
+            ]))) ?? Data(), as: UTF8.self)
+            Task { @MainActor in devToolsRef?.receive(reply) }
+            return true
+        }
+        devToolsRef = devTools
+
+        let overflowPage = BrowserAgentPage(cdp: devTools, tabID: 9)
+        overflowPage.workspaceRoots = [root]
+        overflowPage.domainsEnabled = true
+        overflowPage.seedFrames(.object(["frameTree": .object([
+            "frame": .object(["id": .string("main"), "url": .string(allowedURL)])
+        ])]), eventMark: devTools.eventCount)
+
+        // Fill past the evicted file: frame cap with allowed workspace frames, then add a disallowed frame beyond the cap.
+        for index in 0..<BrowserDevToolsClient.maxEvictedFileFrameUpdates {
+            devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"ok-\#(index)","parentId":"main","url":"\#(allowedURL)"}}}"#)
+        }
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"late-frame","parentId":"main","url":"\#(outsideURL)"}}}"#)
+        for index in 0..<200 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"noise-\#(index)"}]}}"#)
+        }
+        XCTAssertTrue(overflowPage.needsFrameTreeRefreshForShownFiles)
+
+        var asked: [String] = []
+        let localTools = BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in overflowPage })
+        localTools.allowsFileOutsideFolders = { _, path in asked.append(path); return false }
+        let result = await localTools.run(tool: AgentToolCatalog.consoleMessages, arguments: .object([:]), sessionID: UUID())
+        XCTAssertTrue(result.isError, result.text)
+        XCTAssertEqual(getFrameTreeCalls, 1, "overflow must trigger a fresh Page.getFrameTree before running the tool")
+        XCTAssertEqual(asked, [outsidePath])
+        XCTAssertEqual(result.text, "The page shows \(outsidePath), a file outside this task's folders, and the person did not allow opening it.")
+    }
+
     /// The host checks every navigation, the agent's included, and says so with an event.
     func testANavigationTheHostBlocksIsAnErrorAndAPageLedOneIsANotice() async {
         let page = page!

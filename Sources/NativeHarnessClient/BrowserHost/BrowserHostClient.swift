@@ -1770,7 +1770,7 @@ final class BrowserTab {
     /// beforeunload handlers run, the page answers as ever.
     var navigationHoldsCalls: Bool {
         guard let requestMark,
-              let pending = BrowserDevToolsClient.pendingNavigation(in: devTools.events, mainFrame: devTools.mainFrameID)
+              let pending = devTools.pendingNavigation()
         else { return false }
         return requestMark > pending.index
     }
@@ -2492,7 +2492,7 @@ final class BrowserTab {
 
     fileprivate func markClosed() {
         isClosed = true
-        devTools.failPending()
+        devTools.close()
     }
 
     /// What the person is waited on for in the tab's own state, to tell when it changes.
@@ -2508,7 +2508,7 @@ final class BrowserTab {
         case .devTools(_, let message):
             devTools.receive(message)
         case .navigationRequest:
-            requestMark = devTools.events.count
+            requestMark = devTools.eventCount
             client?.reportsNavigationRequests = true
         case .address(_, let url):
             currentURL = url
@@ -2665,7 +2665,7 @@ final class BrowserTab {
             closeQuestion = nil
             javaScriptDialog = nil
             fileDialog = nil
-            devTools.failPending()
+            devTools.close()
         case .hidden:
             invalidateSurfaceSequence()
         case .frame(_, let frame) where frame.layer == .view:

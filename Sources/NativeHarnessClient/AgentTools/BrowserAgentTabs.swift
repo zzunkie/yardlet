@@ -294,7 +294,12 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         page.endSetupAsk = { [weak tab] in tab?.endSetupAsk() }
         page.vaultFills = tab.vaultFills
         page.linkedVaultFill = { [weak tab] in
-            tab?.linkedTabs.first { $0.vaultFills.holdShownDocument(in: $0.devTools.events) }?.id
+            tab?.linkedTabs.first {
+                $0.vaultFills.holdShownDocument(
+                    in: $0.devTools.events,
+                    startMark: $0.devTools.eventBaseOffset,
+                    lastMainNavigation: $0.devTools.lastMainNavigation)
+            }?.id
         }
         page.noteScriptInLinkedTabs = { [weak tab] in
             let linked = tab?.linkedTabs ?? []

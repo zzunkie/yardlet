@@ -280,4 +280,177 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertEqual(agent, [.address(tab: tab.id, url: "https://a.test/next")])
         XCTAssertEqual(tab.currentURL, "https://a.test/next")
     }
+
+    func testDevToolsClientBoundsEventRetentionAndPreservesConsumerSemanticsAcrossTrims() {
+        let devTools = BrowserDevToolsClient(maxRetainedEvents: 100) { _ in true }
+        let page = BrowserAgentPage(cdp: devTools, tabID: 1)
+
+        // Initial main-frame commit and vault fill in doc-1.
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-1","url":"https://a.test/login"}}}"#)
+        devTools.receive(#"{"method":"Page.loadEventFired","params":{}}"#)
+        page.seedFrames(.object(["frameTree": .object(["frame": .object(["id": .string("main"), "url": .string("https://a.test/login")])])]),
+                        eventMark: devTools.eventCount)
+        let fillMark = devTools.eventCount
+        page.vaultFills.record(BrowserAgentVaultFill(loaderID: "doc-1", eventMark: fillMark))
+        let snapshotMark = devTools.eventCount
+        page.replaceRefs(["@e1": .init(node: 1, session: nil)], eventMark: snapshotMark)
+
+        // Subframe navigates to a file:// URL, then 500 noisy events evict both the initial commit and subframe navigation.
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"sub","parentId":"main","url":"file:///tmp/secret.txt"}}}"#)
+        for index in 0..<500 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"noise-\#(index)"}]}}"#)
+        }
+        XCTAssertLessThanOrEqual(devTools.events.count, 100, "retained events stay bounded")
+        XCTAssertGreaterThan(devTools.eventBaseOffset, 0)
+        XCTAssertEqual(devTools.eventCount, 503)
+        XCTAssertTrue(page.vaultFills.holdShownDocument(in: devTools.events, startMark: devTools.eventBaseOffset,
+                                                        lastMainNavigation: devTools.lastMainNavigation),
+                      "filled document stays protected even after its navigation event was trimmed")
+        XCTAssertTrue(page.vaultFills.holdsFirstDocument(of: devTools.events, startMark: devTools.eventBaseOffset,
+                                                         lastEvictedMainNavigation: devTools.lastEvictedMainNavigation),
+                      "console withholding still knows the active document was filled")
+        XCTAssertFalse(page.navigatedSinceSnapshot, "no main-frame navigation happened since snapshot")
+        XCTAssertEqual(page.shownFiles(), ["file:///tmp/secret.txt"],
+                       "evicted subframe file:// navigation is preserved for shownFiles()")
+        XCTAssertEqual(devTools.lastMainNavigation?.loaded, true)
+
+        // Navigate main frame to an unfilled document, then flood 500 more events so the navigation is evicted.
+        devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"main","url":"https://a.test/dashboard"}}"#)
+        let pendingStartMark = devTools.eventCount - 1
+        for index in 0..<200 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"pending-\#(index)"}]}}"#)
+        }
+        let pending = devTools.pendingNavigation()
+        XCTAssertEqual(pending?.index, pendingStartMark, "pending navigation mark stays monotonic across trims")
+        XCTAssertEqual(pending?.url, "https://a.test/dashboard")
+
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-2","url":"https://a.test/dashboard"}}}"#)
+        XCTAssertNil(devTools.pendingNavigation())
+        for index in 0..<500 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"after-\#(index)"}]}}"#)
+        }
+        XCTAssertTrue(page.navigatedSinceSnapshot, "main-frame navigation since snapshot survives eviction")
+        XCTAssertEqual(page.mainFrameNavigation(since: snapshotMark), "https://a.test/dashboard")
+        XCTAssertFalse(page.vaultFills.holdShownDocument(in: devTools.events, startMark: devTools.eventBaseOffset,
+                                                         lastMainNavigation: devTools.lastMainNavigation),
+                       "moving to an unfilled document lifts the vault hold even after eviction")
+        XCTAssertFalse(page.vaultFills.holdsFirstDocument(of: devTools.events, startMark: devTools.eventBaseOffset,
+                                                          lastEvictedMainNavigation: devTools.lastEvictedMainNavigation),
+                       "console withholding lifts for an unfilled document after eviction")
+        XCTAssertEqual(page.shownFiles(), [], "main-frame navigation clears prior subframe file:// entries")
+
+        // Cursor-based reads with events(since:) return exact slices after trimming.
+        let recentMark = devTools.eventCount
+        devTools.receive(#"{"method":"WebAuthn.credentialAsserted","params":{"authenticatorId":"a1"}}"#)
+        let recent = devTools.events(since: recentMark)
+        XCTAssertEqual(recent.count, 1)
+        XCTAssertEqual(recent.first?.method, "WebAuthn.credentialAsserted")
+
+        // browserReleased() resets all event-log state.
+        devTools.browserReleased()
+        XCTAssertTrue(devTools.events.isEmpty)
+        XCTAssertEqual(devTools.eventBaseOffset, 0)
+        XCTAssertEqual(devTools.eventCount, 0)
+        XCTAssertNil(devTools.lastMainNavigation)
+        XCTAssertNil(devTools.pendingNavigation())
+    }
+
+    func testDevToolsClientCapsHeavyEventStreamAndReleasesOffMainActor() {
+        var client: BrowserDevToolsClient? = BrowserDevToolsClient { _ in true }
+        let payload = #"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"object","preview":{"properties":[{"name":"a","value":"1"},{"name":"b","value":"2"},{"name":"c","value":"3"},{"name":"d","value":"4"}]}}]}}"#
+        for _ in 0..<20_000 {
+            client?.receive(payload)
+        }
+        XCTAssertLessThanOrEqual(client?.events.count ?? Int.max, BrowserDevToolsClient.defaultMaxRetainedEvents)
+        XCTAssertGreaterThan(client?.eventBaseOffset ?? 0, 0)
+        XCTAssertEqual(client?.eventCount, 20_000)
+
+        client?.close()
+        XCTAssertEqual(client?.events.count, 0)
+        XCTAssertEqual(client?.eventBaseOffset, 0)
+        XCTAssertEqual(client?.eventCount, 0)
+
+        // Populate again and drop directly to exercise deinit's background release path.
+        for _ in 0..<2_000 {
+            client?.receive(payload)
+        }
+        XCTAssertLessThanOrEqual(client?.events.count ?? Int.max, BrowserDevToolsClient.defaultMaxRetainedEvents)
+        client = nil
+    }
+
+    func testDevToolsClientNeverDropsEvictedFileFramesAndFlagsOverflowForReseed() {
+        let devTools = BrowserDevToolsClient(maxRetainedEvents: 100) { _ in true }
+        let page = BrowserAgentPage(cdp: devTools, tabID: 1)
+
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-1","url":"file:///workspace/index.html"}}}"#)
+        page.seedFrames(.object(["frameTree": .object(["frame": .object(["id": .string("main"), "url": .string("file:///workspace/index.html")])])]),
+                        eventMark: devTools.eventCount)
+
+        // Disallowed file: iframe f0 followed by 300 non-file frame churn + console noise must never evict f0.
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"f0","parentId":"main","url":"file:///outside/secret.txt"}}}"#)
+        for index in 0..<300 {
+            devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"web-\#(index)","parentId":"main","url":"https://example.test/\#(index)"}}}"#)
+            devTools.receive(#"{"method":"Page.frameDetached","params":{"frameId":"web-\#(index)"}}"#)
+        }
+        for index in 0..<200 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"n-\#(index)"}]}}"#)
+        }
+        XCTAssertNil(devTools.evictedFileFramesOverflowMark, "non-file tombstones must not trigger file overflow")
+        XCTAssertFalse(page.needsFrameTreeRefreshForShownFiles)
+        XCTAssertTrue(page.shownFiles().contains("file:///outside/secret.txt"),
+                      "non-file frame churn must never drop an evicted file: frame")
+
+        // Now flood more than maxEvictedFileFrameUpdates distinct file: iframes so overflow triggers fail-closed refresh.
+        let beforeFloodMark = devTools.eventCount
+        page.seedFrames(.object(["frameTree": .object(["frame": .object(["id": .string("main"), "url": .string("file:///workspace/index.html")])])]),
+                        eventMark: beforeFloodMark)
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"f0","parentId":"main","url":"file:///outside/secret.txt"}}}"#)
+        for index in 1...(BrowserDevToolsClient.maxEvictedFileFrameUpdates + 10) {
+            devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"f\#(index)","parentId":"main","url":"file:///workspace/child-\#(index).html"}}}"#)
+        }
+        for index in 0..<200 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"overflow-\#(index)"}]}}"#)
+        }
+        XCTAssertEqual(devTools.evictedFrameUpdates["f0"]?.fileURL, "file:///outside/secret.txt",
+                       "existing active file: entries are never arbitrarily pruned")
+        XCTAssertNotNil(devTools.evictedFileFramesOverflowMark)
+        XCTAssertTrue(page.needsFrameTreeRefreshForShownFiles,
+                      "exceeding the evicted file: frame cap must force a Page.getFrameTree re-seed")
+
+        // A main-frame navigation clears the evicted file: frame map and overflow flag once evicted.
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-2","url":"https://example.test/"}}}"#)
+        for index in 0..<200 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"post-nav-\#(index)"}]}}"#)
+        }
+        XCTAssertNil(devTools.evictedFileFramesOverflowMark)
+        XCTAssertFalse(page.needsFrameTreeRefreshForShownFiles)
+        XCTAssertEqual(page.shownFiles(), [])
+    }
+
+    func testDevToolsClientEvictedMainNavWithoutFrameIDAndPendingNavBeforeMainFrameKnown() {
+        let devTools = BrowserDevToolsClient(maxRetainedEvents: 20) { _ in true }
+
+        // While mainFrameID is nil, a subframe starting navigation must not shadow the main frame's pending navigation.
+        devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"sub-1","url":"https://ads.test/frame"}}"#)
+        devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"main-1","url":"https://app.test/next"}}"#)
+        let mainStartMark = devTools.eventCount - 1
+        for index in 0..<40 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"p-\#(index)"}]}}"#)
+        }
+        devTools.mainFrameID = "main-1"
+        let pending = devTools.pendingNavigation()
+        XCTAssertEqual(pending?.index, mainStartMark)
+        XCTAssertEqual(pending?.url, "https://app.test/next")
+
+        // A main-frame commit without frame.id clears pending navigations and stays symmetric across eviction.
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"loaderId":"doc-no-id","url":"https://app.test/landed"}}}"#)
+        XCTAssertNil(devTools.pendingNavigation())
+        XCTAssertEqual(devTools.lastMainNavigation?.loaderID, "doc-no-id")
+        XCTAssertEqual(devTools.lastMainNavigation?.url, "https://app.test/landed")
+        for index in 0..<40 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"evict-\#(index)"}]}}"#)
+        }
+        XCTAssertEqual(devTools.lastEvictedMainNavigation?.loaderID, "doc-no-id")
+        XCTAssertEqual(devTools.lastEvictedMainNavigation?.url, "https://app.test/landed")
+    }
 }
