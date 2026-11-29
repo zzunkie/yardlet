@@ -3270,6 +3270,26 @@ private final class BrowserHostQARunner {
         let otherGone = await waitUntil(.seconds(3)) { window(over: otherTab) == nil }
         step("the other task's agent closes its own", otherGone, "\(closedOther.prefix(160)); gone \(otherGone)")
 
+        // A tab closed while its sign-in window is open takes the window with it, and the host goes on. Chromium closes
+        // the window only after the tab's browser has gone; the window's teardown then reached the tab's freed dialog
+        // host and the host crashed.
+        let hostBefore = client.hostProcessID
+        if let closing = try? client.newTab(forSession: session, url: base + "basic-auth?closing", viewport: .offscreenDefault,
+                                            select: false) {
+            let opened = await waitUntil(.seconds(8)) { window(over: closing) != nil }
+            closing.close()
+            let windowGone = await waitUntil(.seconds(5)) { window(over: closing) == nil }
+            // Long enough for the window's close animation to end.
+            try? await Task.sleep(for: .seconds(3))
+            let hostGoesOn = hostBefore.map { kill(pid_t($0), 0) == 0 } == true && client.hostProcessID == hostBefore
+            step("a tab closed with its sign-in window open takes the window, and the host goes on",
+                 opened && windowGone && hostGoesOn,
+                 "window opened \(opened), gone \(windowGone); host \(hostBefore.map(String.init) ?? "none") → "
+                    + "\(client.hostProcessID.map(String.init) ?? "none"), running \(hostGoesOn)")
+        } else {
+            step("a tab closed with its sign-in window open takes the window, and the host goes on", false, "no tab")
+        }
+
         if let panelTab {
             controller.onShowTab?(panelTab.key)
             _ = await waitUntil(.seconds(5)) { controller.tab === panelTab }

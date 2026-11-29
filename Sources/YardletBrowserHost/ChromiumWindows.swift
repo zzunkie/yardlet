@@ -103,8 +103,18 @@ final class ChromiumWindows {
         shownTabs.insert(tab)
     }
 
+    /// The engine's browser for a tab has gone (its BeforeClose callback, called here before it returns). Chromium
+    /// closes the tab's dialogs only later, after their close animation or on the next turn of the run loop, and
+    /// their teardown stops observing the tab's dialog host, which CEF frees as soon as that callback returns: CEF's
+    /// host (`AlloyWebContentsDialogHelper`) never tells its observers it is going, as Chrome's browser window does
+    /// (`OnHostDestroying`), and the late teardown crashed the host on freed memory. Each window of the tab is closed
+    /// now, while that host is still there, as Views closes a dialog at once (`CloseWindowNow`).
     func closed(_ tab: Int) {
         shownTabs.remove(tab)
+        let numbers = Set(owners.filter { $0.value == tab }.keys)
+        for window in NSApp.windows where numbers.contains(window.windowNumber) && Self.isTabDialog(window) {
+            window.close()
+        }
     }
 
     /// Hides or shows a tab in the engine, and notes which windows went or came with it: they are its dialogs.
