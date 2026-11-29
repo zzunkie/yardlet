@@ -1133,6 +1133,7 @@
 "Quota not reported" = "利用枠が報告されていません";
 "Search accounts" = "アカウントを検索";
 "Add account" = "アカウントを追加";
+"Add account…" = "アカウントを追加…";
 "Add another account" = "別のアカウントを追加";
 "Manage accounts" = "アカウントを管理";
 "No matching accounts." = "一致するアカウントがありません。";
@@ -4238,7 +4239,7 @@
 "theme color, custom color, background color" = "テーマカラー, カスタムカラー, 背景色";
 "Lists running, unread and recent tasks and your usage from the menu bar." = "メニューバーから実行中、未読、最近のタスクと使用状況を表示します。";
 "Lets agents open and use pages in the task's browser panel. Tasks follow a change from their next start or resume." = "エージェントがタスクのブラウザパネルでページを開いて操作できるようにします。設定の変更は次回タスクの開始時または再開時から適用されます。";
-"While a task works, the display doesn't sleep, so the screen doesn't lock and computer use keeps working." = "タスクの実行中はディスプレイをスリープさせないため、画面がロックされず、コンピュータ操作が中断されません。";
+"Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working." = "Yardlet はタスクの実行中、すでに Mac のスリープを防いでいます。これをオンにするとディスプレイも点灯したままロックされず、コンピュータ操作が継続します。";
 "Agents sign in with what is saved here in the browser panel, without seeing the passwords." = "エージェントはパスワードを直接見ることなく、ブラウザパネルに保存された情報を使ってサインインします。";
 "Offers to save them from forms you send in the browser panel, and fills them there for you. Agents can't fill a card." = "ブラウザパネルで送信したフォームの情報を保存するか確認し、次回から自動入力します。エージェントがカード情報を入力することはできません。";
 "Macs on your account" = "アカウント内の Mac";

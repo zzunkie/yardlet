@@ -63,13 +63,14 @@ final class SidebarShellTests: XCTestCase {
             usage: Self.usage)
         XCTAssertEqual(menu.items.map(\.destination), [
             .settings, .settingsSection(.accounts), .settingsSection(.connectors), .settingsSection(.remote),
-            .settingsSection(.harnesses), .accountUsage(.claudeCode), .accountUsage(.codex), .archivedTasks,
-            .taskResourceUsage, .importConversation, .importFromOtherApps, .refreshFromOtherApps, .installUpdate,
+            .settingsSection(.harnesses), .accountUsage(.claudeCode), .accountUsage(.codex), .addAccount,
+            .archivedTasks, .taskResourceUsage, .importConversation, .importFromOtherApps, .refreshFromOtherApps,
+            .installUpdate,
         ])
         XCTAssertEqual(menu.items.map(\.title), [
             L10n.string("Settings…"), L10n.string("Harness Accounts"), L10n.string("Connectors"), L10n.string("Remote"),
-            L10n.string("Harnesses"), Self.usage[0].line, Self.usage[1].line, L10n.string("Archived tasks"),
-            L10n.string("Task Resource Usage"), L10n.string("Import conversation…"),
+            L10n.string("Harnesses"), Self.usage[0].line, Self.usage[1].line, L10n.string("Add account…"),
+            L10n.string("Archived tasks"), L10n.string("Task Resource Usage"), L10n.string("Import conversation…"),
             L10n.string("Import Conversations from Other Apps…"), L10n.string("Refresh from the Claude App and Codex"),
             L10n.string("Install Update…"),
         ])
@@ -88,7 +89,7 @@ final class SidebarShellTests: XCTestCase {
         let bare = SidebarAccountMenu.make(
             settingsSections: SettingsSection.available(hasAccounts: true, hasConnectors: false))
         XCTAssertEqual(bare.items.map(\.destination), [
-            .settings, .settingsSection(.accounts), .settingsSection(.harnesses), .usage, .archivedTasks,
+            .settings, .settingsSection(.accounts), .settingsSection(.harnesses), .usage, .addAccount, .archivedTasks,
             .taskResourceUsage, .importConversation, .importFromOtherApps, .refreshFromOtherApps, .installUpdate,
         ])
         XCTAssertEqual(bare.items[3].title, L10n.string("Usage"))
@@ -101,13 +102,54 @@ final class SidebarShellTests: XCTestCase {
         // the accounts, archived tasks, connectors, remote, usage and updates.
         for menu in [menu, bare] {
             let destinations = Set(menu.items.map(\.destination))
-            XCTAssertTrue(destinations.isSuperset(of: [.settings, .settingsSection(.accounts), .archivedTasks,
-                                                       .installUpdate]))
+            XCTAssertTrue(destinations.isSuperset(of: [.settings, .settingsSection(.accounts), .addAccount,
+                                                       .archivedTasks, .installUpdate]))
             XCTAssertTrue(destinations.contains(.usage)
                 || destinations.contains { if case .accountUsage = $0 { true } else { false } })
         }
         XCTAssertTrue(Set(menu.items.map(\.destination)).isSuperset(of: [.settingsSection(.connectors),
                                                                           .settingsSection(.remote)]))
+    }
+
+    /// Add account… sits at the end of the Usage section whenever Harness Accounts is offered,
+    /// whether or not usage readings are present, and is omitted when Harness Accounts is absent.
+    func testAddAccountAppearsOnlyWhenAccountsSectionIsOffered() throws {
+        let withAccounts = SettingsSection.available(hasAccounts: true, hasConnectors: false)
+        for usage in [[], Self.usage] {
+            let menu = SidebarAccountMenu.make(settingsSections: withAccounts, usage: usage)
+            let usageSection = try XCTUnwrap(menu.sections.dropFirst().first)
+            let addItem = try XCTUnwrap(usageSection.items.last)
+            XCTAssertEqual(addItem.destination, .addAccount)
+            XCTAssertEqual(addItem.title, L10n.string("Add account…"))
+            XCTAssertEqual(addItem.systemName, "person.badge.plus")
+            XCTAssertNotNil(NSImage(systemSymbolName: "person.badge.plus", accessibilityDescription: nil))
+        }
+
+        let withoutAccounts = SettingsSection.available(hasAccounts: false, hasConnectors: true)
+        let menu = SidebarAccountMenu.make(settingsSections: withoutAccounts, usage: Self.usage)
+        XCTAssertFalse(menu.items.contains { $0.destination == .addAccount })
+
+        // Opening Settings › Harness Accounts with startsAddingAccount enters the existing Add Account flow.
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-add-account-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("SidebarAccountAdd")))
+        let accounts = SettingsAccountsContext(
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false,
+                                                     loadsPersistedSelections: false),
+            connections: ProviderConnectionStore(fileURL: root.appending(path: "connections.json"),
+                                                 snapshotCacheURL: root.appending(path: "snapshots.json")),
+            startsAddingAccount: true, fixtureSnapshots: [])
+        let host = WindowlessRender.Host(
+            SettingsCenterView(destination: SettingsDestination(.accounts),
+                               notificationCenter: MenuBarQuietNotificationCenter(), accounts: accounts),
+            size: NSSize(width: 820, height: 620))
+        defer { host.close() }
+        host.settle()
+        let elements = host.accessibilityElements()
+        XCTAssertTrue(elements.contains {
+            $0.label == L10n.string("Add another account") || $0.value == L10n.string("Add another account")
+        }, elements.description)
+        XCTAssertTrue(elements.contains { $0.label == L10n.string("Continue to sign in") }, elements.description)
     }
 
     /// The menu AppKit shows: Settings with ⌘, first as in the app

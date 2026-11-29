@@ -463,7 +463,7 @@ extension YardletSetting {
     static let keepScreenUnlocked = YardletSetting(
         id: "keep_screen_unlocked", section: .general, generalGroup: .tasks, symbol: "lock.open.display",
         title: L10n.string("Keep the screen unlocked while tasks work"),
-        detail: L10n.string("While a task works, the display doesn't sleep, so the screen doesn't lock and computer use keeps working."),
+        detail: L10n.string("Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working."),
         values: .onOff, storage: .flag(key: KeepScreenAwakePreference.key, defaultValue: false), asksEveryTime: true,
         keywords: "lock screen, sleep, display, awake")
 
