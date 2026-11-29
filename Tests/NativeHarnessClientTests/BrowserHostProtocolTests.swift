@@ -280,4 +280,95 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertEqual(agent, [.address(tab: tab.id, url: "https://a.test/next")])
         XCTAssertEqual(tab.currentURL, "https://a.test/next")
     }
+
+    func testDevToolsClientBoundsEventRetentionAndPreservesConsumerSemanticsAcrossTrims() {
+        let devTools = BrowserDevToolsClient(maxRetainedEvents: 100) { _ in true }
+        let page = BrowserAgentPage(cdp: devTools, tabID: 1)
+
+        // Initial main-frame commit and vault fill in doc-1.
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-1","url":"https://a.test/login"}}}"#)
+        devTools.receive(#"{"method":"Page.loadEventFired","params":{}}"#)
+        page.seedFrames(.object(["frameTree": .object(["frame": .object(["id": .string("main"), "url": .string("https://a.test/login")])])]),
+                        eventMark: devTools.eventCount)
+        let fillMark = devTools.eventCount
+        page.vaultFills.record(BrowserAgentVaultFill(loaderID: "doc-1", eventMark: fillMark))
+        let snapshotMark = devTools.eventCount
+        page.replaceRefs(["@e1": .init(node: 1, session: nil)], eventMark: snapshotMark)
+
+        // Subframe navigates to a file:// URL, then 500 noisy events evict both the initial commit and subframe navigation.
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"sub","parentId":"main","url":"file:///tmp/secret.txt"}}}"#)
+        for index in 0..<500 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"noise-\#(index)"}]}}"#)
+        }
+        XCTAssertLessThanOrEqual(devTools.events.count, 100, "retained events stay bounded")
+        XCTAssertGreaterThan(devTools.eventBaseOffset, 0)
+        XCTAssertEqual(devTools.eventCount, 503)
+        XCTAssertTrue(page.vaultFills.holdShownDocument(in: devTools.events, startMark: devTools.eventBaseOffset,
+                                                        lastMainNavigation: devTools.lastMainNavigation),
+                      "filled document stays protected even after its navigation event was trimmed")
+        XCTAssertTrue(page.vaultFills.holdsFirstDocument(of: devTools.events, startMark: devTools.eventBaseOffset,
+                                                         lastEvictedMainNavigation: devTools.lastEvictedMainNavigation),
+                      "console withholding still knows the active document was filled")
+        XCTAssertFalse(page.navigatedSinceSnapshot, "no main-frame navigation happened since snapshot")
+        XCTAssertEqual(page.shownFiles(), ["file:///tmp/secret.txt"],
+                       "evicted subframe file:// navigation is preserved for shownFiles()")
+        XCTAssertEqual(devTools.lastMainNavigation?.loaded, true)
+
+        // Navigate main frame to an unfilled document, then flood 500 more events so the navigation is evicted.
+        devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"main","url":"https://a.test/dashboard"}}"#)
+        let pendingStartMark = devTools.eventCount - 1
+        for index in 0..<200 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"pending-\#(index)"}]}}"#)
+        }
+        let pending = devTools.pendingNavigation()
+        XCTAssertEqual(pending?.index, pendingStartMark, "pending navigation mark stays monotonic across trims")
+        XCTAssertEqual(pending?.url, "https://a.test/dashboard")
+
+        devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-2","url":"https://a.test/dashboard"}}}"#)
+        XCTAssertNil(devTools.pendingNavigation())
+        for index in 0..<500 {
+            devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"after-\#(index)"}]}}"#)
+        }
+        XCTAssertTrue(page.navigatedSinceSnapshot, "main-frame navigation since snapshot survives eviction")
+        XCTAssertEqual(page.mainFrameNavigation(since: snapshotMark), "https://a.test/dashboard")
+        XCTAssertFalse(page.vaultFills.holdShownDocument(in: devTools.events, startMark: devTools.eventBaseOffset,
+                                                         lastMainNavigation: devTools.lastMainNavigation),
+                       "moving to an unfilled document lifts the vault hold even after eviction")
+        XCTAssertFalse(page.vaultFills.holdsFirstDocument(of: devTools.events, startMark: devTools.eventBaseOffset,
+                                                          lastEvictedMainNavigation: devTools.lastEvictedMainNavigation),
+                       "console withholding lifts for an unfilled document after eviction")
+        XCTAssertEqual(page.shownFiles(), [], "main-frame navigation clears prior subframe file:// entries")
+
+        // Cursor-based reads with events(since:) return exact slices after trimming.
+        let recentMark = devTools.eventCount
+        devTools.receive(#"{"method":"WebAuthn.credentialAsserted","params":{"authenticatorId":"a1"}}"#)
+        let recent = devTools.events(since: recentMark)
+        XCTAssertEqual(recent.count, 1)
+        XCTAssertEqual(recent.first?.method, "WebAuthn.credentialAsserted")
+
+        // browserReleased() resets all event-log state.
+        devTools.browserReleased()
+        XCTAssertTrue(devTools.events.isEmpty)
+        XCTAssertEqual(devTools.eventBaseOffset, 0)
+        XCTAssertEqual(devTools.eventCount, 0)
+        XCTAssertNil(devTools.lastMainNavigation)
+        XCTAssertNil(devTools.pendingNavigation())
+    }
+
+    func testDevToolsClientCapsHeavyEventStreamAndReleasesOffMainActor() {
+        var client: BrowserDevToolsClient? = BrowserDevToolsClient { _ in true }
+        let payload = #"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"object","preview":{"properties":[{"name":"a","value":"1"},{"name":"b","value":"2"},{"name":"c","value":"3"},{"name":"d","value":"4"}]}}]}}"#
+        for _ in 0..<20_000 {
+            client?.receive(payload)
+        }
+        XCTAssertLessThanOrEqual(client?.events.count ?? Int.max, BrowserDevToolsClient.defaultMaxRetainedEvents)
+        XCTAssertEqual(client?.eventCount, 20_000)
+
+        let clock = ContinuousClock()
+        let teardownDuration = clock.measure {
+            client = nil
+        }
+        XCTAssertLessThan(teardownDuration, .milliseconds(50),
+                          "teardown on @MainActor should offload retained event storage rather than stalling")
+    }
 }

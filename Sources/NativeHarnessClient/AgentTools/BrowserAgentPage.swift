@@ -7,8 +7,19 @@ protocol BrowserAgentCDP: AnyObject {
     func send(_ method: String, _ params: [String: JSONValue], timeout: Duration) async throws -> JSONValue
     /// A command for a frame from another site, on its own session (`frameSessions`); nil is the tab's own.
     func send(_ method: String, _ params: [String: JSONValue], session: String?, timeout: Duration) async throws -> JSONValue
-    /// Every CDP event of the tab's own session received so far, oldest first.
+    /// Recent CDP events of the tab's own session, oldest first. Older entries may be trimmed;
+    /// their count is `eventLogStartMark`, so `eventLogMark` increases monotonically.
     var eventLog: [(method: String, params: JSONValue)] { get }
+    /// Number of events trimmed from the front of `eventLog`.
+    var eventLogStartMark: Int { get }
+    /// The latest main-frame navigation committed in this session, preserved across event-log trimming.
+    var lastMainNavigation: BrowserDevToolsClient.MainNavigation? { get }
+    /// The latest main-frame navigation trimmed out of `eventLog`.
+    var lastEvictedMainNavigation: BrowserDevToolsClient.MainNavigation? { get }
+    /// Frame `file:` state changes from events trimmed out of `eventLog`.
+    var evictedFrameUpdates: [String: (mark: Int, fileURL: String?)] { get }
+    /// A main-frame navigation that started and has neither committed nor ended.
+    func pendingNavigation() -> (index: Int, url: String)?
     /// The page's frames from other sites, each on a session of its own, once `attachFrames()` asked for them.
     var frameSessions: [BrowserFrameSession] { get }
     /// The page's main frame, which keeps its id for the tab's life (`BrowserDevToolsClient.mainFrameID`).
@@ -22,12 +33,27 @@ extension BrowserAgentCDP {
         guard session == nil else { throw BrowserDevToolsError.closed }
         return try await send(method, params, timeout: timeout)
     }
+    var eventLogStartMark: Int { 0 }
+    var eventLogMark: Int { eventLogStartMark + eventLog.count }
+    var lastMainNavigation: BrowserDevToolsClient.MainNavigation? { nil }
+    var lastEvictedMainNavigation: BrowserDevToolsClient.MainNavigation? { nil }
+    var evictedFrameUpdates: [String: (mark: Int, fileURL: String?)] { [:] }
+    func pendingNavigation() -> (index: Int, url: String)? {
+        BrowserDevToolsClient.pendingNavigation(in: eventLog, mainFrame: mainFrameID, baseOffset: eventLogStartMark)
+    }
+    func events(since mark: Int) -> ArraySlice<(method: String, params: JSONValue)> {
+        let log = eventLog
+        let offset = max(0, mark - eventLogStartMark)
+        guard offset < log.count else { return log[log.endIndex...] }
+        return log[offset...]
+    }
     var frameSessions: [BrowserFrameSession] { [] }
     func attachFrames() async throws {}
 }
 
 extension BrowserDevToolsClient: BrowserAgentCDP {
     var eventLog: [(method: String, params: JSONValue)] { events }
+    var eventLogStartMark: Int { eventBaseOffset }
 
     func send(_ method: String, _ params: [String: JSONValue], timeout: Duration) async throws -> JSONValue {
         try await send(method, params, session: nil, timeout: timeout)
@@ -186,16 +212,21 @@ final class BrowserAgentPage {
 
     /// The address the main frame went to since `mark` in the event log, if it went to another document.
     func mainFrameNavigation(since mark: Int) -> String? {
-        let log = cdp.eventLog
-        guard log.count > mark else { return nil }
-        return log[mark...].last { $0.method == "Page.frameNavigated" && $0.params["frame"]?["parentId"] == nil }
-            .map { $0.params["frame"]?["url"]?.stringValue ?? "" }
+        if let found = cdp.events(since: mark).last(where: {
+            $0.method == "Page.frameNavigated" && $0.params["frame"]?["parentId"] == nil
+        }) {
+            return found.params["frame"]?["url"]?.stringValue ?? ""
+        }
+        if mark < cdp.eventLogStartMark, let last = cdp.lastMainNavigation, last.mark >= mark {
+            return last.url
+        }
+        return nil
     }
 
     /// The address of a navigation of the main frame to another document that Chromium started and that has neither
     /// committed nor ended (`BrowserDevToolsClient.pendingNavigation`).
     func pendingNavigation() -> String? {
-        BrowserDevToolsClient.pendingNavigation(in: cdp.eventLog, mainFrame: cdp.mainFrameID)?.url
+        cdp.pendingNavigation()?.url
     }
     /// Whether the navigation under way sent its request, so that Chromium holds calls to the page until it ends
     /// (`BrowserTab.navigationRequestSent`); nil when nothing tells, as in tests or with a host that does not say.
@@ -203,11 +234,15 @@ final class BrowserAgentPage {
 
     /// True when the main frame navigated since the latest snapshot.
     var navigatedSinceSnapshot: Bool {
-        let log = cdp.eventLog
-        guard log.count > snapshotEventMark else { return false }
-        return log[snapshotEventMark...].contains {
+        if cdp.events(since: snapshotEventMark).contains(where: {
             $0.method == "Page.frameNavigated" && $0.params["frame"]?["parentId"] == nil
+        }) {
+            return true
         }
+        if snapshotEventMark < cdp.eventLogStartMark, let last = cdp.lastMainNavigation, last.mark >= snapshotEventMark {
+            return true
+        }
+        return false
     }
 
     // MARK: Files the page shows
@@ -235,9 +270,19 @@ final class BrowserAgentPage {
     /// The `file:` addresses the page's frames show now: a link, a script or an iframe can bring one in
     /// without `browser_navigate`.
     func shownFiles() -> Set<String> {
-        let log = cdp.eventLog
-        if fileFrameMark < log.count {
-            for event in log[fileFrameMark...] {
+        let startMark = cdp.eventLogStartMark
+        if fileFrameMark < startMark {
+            if let evictedMain = cdp.lastEvictedMainNavigation, evictedMain.mark >= fileFrameMark {
+                fileFrames = [:]
+            }
+            for (id, update) in cdp.evictedFrameUpdates where update.mark >= fileFrameMark {
+                fileFrames[id] = update.fileURL
+            }
+            fileFrameMark = startMark
+        }
+        let slice = cdp.events(since: fileFrameMark)
+        if !slice.isEmpty {
+            for event in slice {
                 switch event.method {
                 case "Page.frameNavigated":
                     guard let frame = event.params["frame"], let id = frame["id"]?.stringValue else { continue }
@@ -251,7 +296,7 @@ final class BrowserAgentPage {
                     break
                 }
             }
-            fileFrameMark = log.count
+            fileFrameMark = cdp.eventLogMark
         }
         return Set(fileFrames.values)
     }

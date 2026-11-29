@@ -192,15 +192,36 @@ final class BrowserVaultFills {
 
     /// Whether the tab shows a filled document now: the one filled last, until the main frame opens another by a
     /// navigation or a reload, or one filled earlier that going back brought again.
-    func holdShownDocument(in log: [(method: String, params: JSONValue)]) -> Bool {
+    func holdShownDocument(
+        in log: [(method: String, params: JSONValue)],
+        startMark: Int = 0,
+        lastMainNavigation: BrowserDevToolsClient.MainNavigation? = nil
+    ) -> Bool {
         guard let last = fills.last else { return false }
-        guard log.count > last.eventMark, let shown = log[last.eventMark...].last(where: Self.isMainNavigation) else { return true }
-        return shown.params["frame"]?["loaderId"]?.stringValue.map(documents.contains) ?? false
+        let endMark = startMark + log.count
+        if endMark > last.eventMark {
+            let offset = max(0, last.eventMark - startMark)
+            if offset < log.count, let shown = log[offset...].last(where: Self.isMainNavigation) {
+                return shown.params["frame"]?["loaderId"]?.stringValue.map(documents.contains) ?? false
+            }
+        }
+        if last.eventMark < startMark, let nav = lastMainNavigation, nav.mark >= last.eventMark {
+            return nav.loaderID.map(documents.contains) ?? false
+        }
+        return true
     }
 
     /// Whether the document the log starts in, which no navigation in it names, was filled.
-    func holdsFirstDocument(of log: [(method: String, params: JSONValue)]) -> Bool {
-        let first = log.firstIndex(where: Self.isMainNavigation) ?? log.count
+    func holdsFirstDocument(
+        of log: [(method: String, params: JSONValue)],
+        startMark: Int = 0,
+        lastEvictedMainNavigation: BrowserDevToolsClient.MainNavigation? = nil
+    ) -> Bool {
+        let first = startMark + (log.firstIndex(where: Self.isMainNavigation) ?? log.count)
+        if let evicted = lastEvictedMainNavigation {
+            if evicted.loaderID.map(documents.contains) == true { return true }
+            return fills.contains { $0.eventMark >= evicted.mark && $0.eventMark <= first }
+        }
         return fills.contains { $0.eventMark <= first }
     }
 
@@ -916,7 +937,7 @@ enum VaultPageScripts {
     static func fillNewPassword(_ cdp: any BrowserAgentCDP, frame: VaultFillFrame, fills: BrowserVaultFills,
                                 into objectID: String, password: String, timeout: Duration = .seconds(10)) async -> NewPasswordFill {
         guard (try? await mainFrame(cdp, timeout: timeout))?.loaderID == frame.pageLoaderID else { return .nothing }
-        let record = BrowserAgentVaultFill(loaderID: frame.pageLoaderID, eventMark: cdp.eventLog.count, frame: frame.recordedPlace)
+        let record = BrowserAgentVaultFill(loaderID: frame.pageLoaderID, eventMark: cdp.eventLogMark, frame: frame.recordedPlace)
         fills.record(record)
         let filled = try? await cdp.send("Runtime.callFunctionOn", [
             "functionDeclaration": .string(BrowserAgentTools.fillFunction), "objectId": .string(objectID),
@@ -1015,7 +1036,7 @@ enum VaultPageScripts {
                            timeout: Duration = .seconds(10)) async -> [String]? {
         guard let context = try? await vaultWorld(cdp, frame: frame.id, timeout: timeout),
               (try? await mainFrame(cdp, timeout: timeout))?.loaderID == frame.loaderID else { return nil }
-        let record = BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLog.count)
+        let record = BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLogMark)
         if secret { fills.record(record) }
         let filled = try? await cdp.send("Runtime.callFunctionOn", [
             "functionDeclaration": .string(walletFillFunction), "executionContextId": .integer(context),
@@ -1383,7 +1404,7 @@ enum VaultPageScripts {
         let values: [String?] = codeOnly ? [nil, nil, code] : [username, password, code]
         let secretFields = codeOnly ? nil : secretFields
         let secret = values[1] != nil || values[2] != nil || secretFields != nil
-        let record = BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLog.count,
+        let record = BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLogMark,
                                            frame: field.frame.recordedPlace)
         if secret { fills.record(record) }
         let filled = try? await cdp.send("Runtime.callFunctionOn", [
@@ -1423,7 +1444,7 @@ enum VaultPageScripts {
     static func noteSecretsShown(_ secrets: [String], on cdp: any BrowserAgentCDP, fills: BrowserVaultFills,
                                  in place: VaultFrame.Place? = nil, timeout: Duration = .seconds(10)) async -> Bool {
         guard let frame = try? await mainFrame(cdp, timeout: timeout) else { return false }
-        fills.record(BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLog.count, frame: place))
+        fills.record(BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLogMark, frame: place))
         guard !secrets.isEmpty,
               let context = try? await vaultWorld(cdp, frame: place?.id ?? frame.id, session: place?.session, timeout: timeout) else {
             return !frame.loaderID.isEmpty
@@ -1675,7 +1696,7 @@ extension BrowserAgentTools {
         // takes its record back.
         secretValues.forEach { vaultScrub.add($0) }
         let record = !secretValues.isEmpty
-            ? BrowserAgentVaultFill(loaderID: frame.pageLoaderID, eventMark: page.cdp.eventLog.count, frame: frame.recordedPlace) : nil
+            ? BrowserAgentVaultFill(loaderID: frame.pageLoaderID, eventMark: page.cdp.eventLogMark, frame: frame.recordedPlace) : nil
         if let record { page.vaultFills.record(record) }
         page.guardFilledValues(([grant.password] + (grant.secretFields ?? []).map(\.value)).compactMap { $0 }
             .filter { $0.count >= VaultScrubList.shortest }.flatMap(VaultScrubList.spellings(of:)))
@@ -1932,7 +1953,7 @@ extension BrowserAgentTools {
         let grant = VaultFillGrant(item: item, password: password, confirmedBy: confirmation)
         // Before the value goes in, as for a saved password (`fillCredential`).
         vaultScrub.add(password)
-        let record = BrowserAgentVaultFill(loaderID: frame.pageLoaderID, eventMark: page.cdp.eventLog.count,
+        let record = BrowserAgentVaultFill(loaderID: frame.pageLoaderID, eventMark: page.cdp.eventLogMark,
                                            frame: frame.recordedPlace)
         page.vaultFills.record(record)
         if password.count >= VaultScrubList.shortest {
@@ -1995,7 +2016,10 @@ extension BrowserAgentTools {
     /// filled earlier that going back brought again. A page can copy what it was given, so an emptied field
     /// does not end it. While it holds, the page's scripts are not run for the agent.
     func vaultFilledDocument(_ page: BrowserAgentPage) -> Bool {
-        page.vaultFills.holdShownDocument(in: page.cdp.eventLog)
+        page.vaultFills.holdShownDocument(
+            in: page.cdp.eventLog,
+            startMark: page.cdp.eventLogStartMark,
+            lastMainNavigation: page.cdp.lastMainNavigation)
     }
 
     /// Why the agent may not run `what` on the page now, or nil: the page is a document the vault filled, or a tab

@@ -48,10 +48,10 @@ enum VaultPasskeyAuthenticator {
         let deadline = ContinuousClock.now + limit
         var checked = mark
         while ContinuousClock.now < deadline, !stop() {
-            let log = cdp.eventLog
-            if log.count > checked {
-                if let found = log[checked...].first(where: { $0.method == method }) { return found.params }
-                checked = log.count
+            let slice = cdp.events(since: checked)
+            if !slice.isEmpty {
+                if let found = slice.first(where: { $0.method == method }) { return found.params }
+                checked = cdp.eventLogMark
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -113,7 +113,7 @@ extension BrowserAgentTools {
         }
         page.armedPasskey = BrowserAgentArmedPasskey(authenticatorID: authenticator, itemID: grant.item.id, generation: generation)
         vault.record(grant, for: request, filled: ["passkey"])
-        let mark = page.cdp.eventLog.count
+        let mark = page.cdp.eventLogMark
         // The authenticator answers one request, then goes; unused, it goes after the window.
         Task { @MainActor [weak self, weak page] in
             guard let page else { return }

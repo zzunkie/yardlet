@@ -26,7 +26,7 @@ enum VaultPasskeyEnrollment {
         } catch {
             return .failed(L10n.string("The browser did not make an authenticator for the passkey."))
         }
-        let mark = cdp.eventLog.count
+        let mark = cdp.eventLogMark
         let added = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAdded", on: cdp, after: mark, limit: window,
                                                           stop: cancelled)
         var credential = added?["credential"]

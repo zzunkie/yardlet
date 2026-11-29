@@ -1055,6 +1055,84 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(remote.title, L10n.format("Created scheduled task: %@", "Morning \"check\""))
     }
 
+    func testScheduleToolTextISOAndMomentMatchISO8601DateFormatterAcrossTimeZonesAndDST() async throws {
+        let zones: [TimeZone] = try [
+            XCTUnwrap(TimeZone(secondsFromGMT: 0)),
+            XCTUnwrap(TimeZone(identifier: "UTC")),
+            XCTUnwrap(TimeZone(identifier: "Asia/Seoul")),
+            XCTUnwrap(TimeZone(identifier: "Asia/Kolkata")),
+            XCTUnwrap(TimeZone(identifier: "Pacific/Chatham")),
+            XCTUnwrap(TimeZone(identifier: "America/New_York")),
+            XCTUnwrap(TimeZone(identifier: "America/St_Johns")),
+            XCTUnwrap(TimeZone(secondsFromGMT: -25_200)),
+            TimeZone.autoupdatingCurrent
+        ]
+        let referenceISO = ISO8601DateFormatter()
+        referenceISO.formatOptions = [.withInternetDateTime]
+        let sampleDates: [Date] = try [
+            "2026-01-15T00:00:00Z",
+            "2026-03-08T06:59:59Z", // America/New_York right before spring-forward DST
+            "2026-03-08T07:00:00Z", // America/New_York at spring-forward DST
+            "2026-07-04T12:34:56Z", // Northern summer DST
+            "2026-11-01T05:59:59Z", // America/New_York right before fall-back DST
+            "2026-11-01T06:00:00Z", // America/New_York at fall-back DST
+            "2026-12-31T23:59:59Z"
+        ].map { try XCTUnwrap(referenceISO.date(from: $0)) }
+
+        for zone in zones {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            let expectedFormatter = ISO8601DateFormatter()
+            expectedFormatter.formatOptions = [.withInternetDateTime]
+            expectedFormatter.timeZone = zone
+            for sample in sampleDates {
+                XCTAssertEqual(ScheduleToolText.iso(sample, calendar: calendar),
+                               expectedFormatter.string(from: sample),
+                               "ISO parity failed for \(zone.identifier) at \(sample)")
+            }
+        }
+
+        // Non-Gregorian calendar still emits Gregorian ISO-8601 matching ISO8601DateFormatter.
+        var japanese = Calendar(identifier: .japanese)
+        japanese.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let tokyoExpected = ISO8601DateFormatter()
+        tokyoExpected.formatOptions = [.withInternetDateTime]
+        tokyoExpected.timeZone = japanese.timeZone
+        XCTAssertEqual(ScheduleToolText.iso(sampleDates[0], calendar: japanese),
+                       tokyoExpected.string(from: sampleDates[0]))
+
+        // Moment parsing matches offset, fractional seconds, and local offset-less inputs.
+        var nyCalendar = Calendar(identifier: .gregorian)
+        nyCalendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        XCTAssertEqual(ScheduleToolText.moment("2026-07-04T12:34:56Z", calendar: nyCalendar), sampleDates[3])
+        XCTAssertEqual(ScheduleToolText.moment("2026-07-04T12:34:56.000Z", calendar: nyCalendar), sampleDates[3])
+        XCTAssertEqual(ScheduleToolText.moment("2026-07-04T08:34:56", calendar: nyCalendar), sampleDates[3])
+        XCTAssertEqual(ScheduleToolText.moment("2026-07-04 08:34:56", calendar: nyCalendar), sampleDates[3])
+        XCTAssertEqual(ScheduleToolText.moment("2026-07-04T08:34", calendar: nyCalendar),
+                       try XCTUnwrap(referenceISO.date(from: "2026-07-04T12:34:00Z")))
+        XCTAssertEqual(ScheduleToolText.moment("2026-07-04 08:34", calendar: nyCalendar),
+                       try XCTUnwrap(referenceISO.date(from: "2026-07-04T12:34:00Z")))
+        XCTAssertNil(ScheduleToolText.moment("not-a-date", calendar: nyCalendar))
+
+        // Concurrent formatting across tasks stays thread-safe and exact.
+        let targetDate = sampleDates[3]
+        let expectedSeoul = "2026-07-04T21:34:56+09:00"
+        let results = await withTaskGroup(of: String.self, returning: [String].self) { group in
+            for _ in 0..<32 {
+                group.addTask {
+                    var cal = Calendar(identifier: .gregorian)
+                    cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
+                    return ScheduleToolText.iso(targetDate, calendar: cal)
+                }
+            }
+            var out: [String] = []
+            for await value in group { out.append(value) }
+            return out
+        }
+        XCTAssertEqual(results.count, 32)
+        XCTAssertTrue(results.allSatisfy { $0 == expectedSeoul })
+    }
+
     // MARK: - Helpers
 
     private func kind(of activity: HarnessActivity) -> ConversationItemKind {
