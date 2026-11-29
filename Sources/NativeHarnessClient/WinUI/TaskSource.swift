@@ -50,28 +50,24 @@ enum TaskSource {
         }
     }
 
+    /// What the computer lets this window do (`DesktopHostCapabilities`), as the Mac's windows read it.
+    var capabilities: DesktopHostCapabilities {
+        switch self {
+        case .local: .local
+        case let .remote(model): .remote(model)
+        }
+    }
+
     /// Whether the menus change this computer's projects and folders: Edit project, Remove project, Add project and
     /// the folder in File Explorer, which another computer's projects do not offer here, as on the Mac.
-    var managesProjects: Bool {
-        if case .local = self { true } else { false }
-    }
+    var managesProjects: Bool { capabilities.canManageLocalProjects }
 
     /// Whether this computer may rename, delete, mark unread and move the tasks, and archive a project's chats: always
     /// its own, another computer's when that computer allows it.
-    var managesTasks: Bool {
-        switch self {
-        case .local: true
-        case let .remote(model): model.taskActions
-        }
-    }
+    var managesTasks: Bool { capabilities.canManageTasks }
 
     /// Whether Home is listed: always here, and for another computer while it can start a task.
-    var startsTasks: Bool {
-        switch self {
-        case .local: true
-        case let .remote(model): model.newTask != nil
-        }
-    }
+    var startsTasks: Bool { capabilities.canStartTasks }
 
     /// Whether a Codex task is still attached to the Codex app, which the questions before deleting and archiving say.
     func isAttached(_ session: SessionRecord) -> Bool {

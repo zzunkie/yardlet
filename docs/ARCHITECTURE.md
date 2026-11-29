@@ -145,6 +145,7 @@ Some rules are kept by tests that read the source, so a change that breaks one f
 | `AppModelStateLintTests` | `AppModel` gains no stored properties and no dictionaries keyed by an ID; a feature's state gets an owner of its own. |
 | `TaskRuntimeLintTests` | Only `AppModel+TaskRuntime.swift` decides which CLI a task runs. |
 | `ViewSourceLintTests` | Every prominent button takes the accent. |
+| `SurfaceParityLintTests` | Another computer's window draws the platform's own screens through an adapter, and the engine's desktop projections reach both the Mac's views and the Windows app (see "Desktop cross-surface parity"). |
 
 Where a rule has existing exceptions, the test lists them with a count or a limit that may only fall. A change
 that removes some lowers the number in the same change; a change that must add some raises it and says why in
@@ -153,6 +154,22 @@ its pull request.
 CI workflows are in `.github/workflows/`: `ci.yml` (build, warnings, quick suite), `linux-engine.yml` (engine-only build),
 `windows-engine.yml` (engine-only build, the Windows app build and `YardletWindowsTests`), `linux-host.yml`, `windows-app.yml`, `ios.yml`, `relay.yml` and the
 nightly `full-tests.yml`.
+
+### Desktop cross-surface parity
+
+A desktop surface is drawn in four windows: this computer's tasks and another computer's, on the Mac and in the
+Windows app. Each surface has one engine adapter and one thin renderer per platform: the engine decides what it shows
+(a projection, and `TaskSource` or `RemoteHostModel` for whose tasks they are), and `Views/` and `WinUI/` only draw it.
+What a window may do comes from `DesktopHostCapabilities` (`Presentation/Surfaces/`): `.local` for this computer, and
+`.remote(...)` for another, which offers only what its snapshot answer advertises and never this computer's own
+folders, sign-ins or accounts. A screen asks the capability, not which kind of window it is in.
+
+`DesktopSurfaceRegistry` records where each surface stands on each window: one shared screen (`unified`), the same
+screen fed by an adapter or shown where the host offers it, a remote screen of its own (`parallelLegacy`, with its
+files), or not drawn in the Windows app yet. No new parallel `Remote*` screen is added: a remote window draws the local
+screen from the host's facts. `SurfaceParityLintTests` lists the existing parallel remote screens and the projections
+the Windows app does not read yet; both lists and the ceiling only fall, and a change that folds a remote screen into
+the local one removes it from the list, the registry and the ceiling together.
 
 ## Documents
 
