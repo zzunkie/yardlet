@@ -1,5 +1,4 @@
 import AppKit
-import AuthenticationServices
 import CryptoKit
 import Foundation
 import XCTest
@@ -7,7 +6,7 @@ import XCTest
 @testable import YardletRemote
 
 /// The Mac's side of the relay's accounts (docs/REMOTE_PROTOCOL.md §14.4, §12.1): signing in with PKCE
-/// in the browser sheet, with remote connections on or off, putting this Mac on the account with a
+/// in the default browser, with remote connections on or off, putting this Mac on the account with a
 /// signature the relay can check, taking link requests only while signed in, and signing out. The relay
 /// is a stub on `relay.example.test`.
 @MainActor
@@ -179,17 +178,13 @@ final class RemoteAccountTests: XCTestCase {
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
         let identity = RemoteIdentity.generate()
         let token = RemoteMemorySecret()
-        var sheet: URL?
+        var opened: URL?
         let service = RemoteControlService(
             bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
             identityStore: RemoteMemoryIdentityStore(identity), accountToken: token,
-            webSignIn: { url, scheme in
-                sheet = url
-                XCTAssertEqual(scheme, "yardlet-remote")
-                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-                StubRelay.challenge = items.first { $0.name == "code_challenge" }?.value
-                let state = items.first { $0.name == "state" }?.value ?? ""
-                return URL(string: "yardlet-remote://auth?code=C1&state=\(state)")!
+            openInBrowser: { url in
+                opened = url
+                return true
             },
             defaults: defaults, environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false,
             macName: "MacBook Pro", appVersion: "test")
@@ -207,8 +202,20 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(StubRelay.calls, ["GET /v1/auth/providers", "GET /v1/auth/providers"])
 
         await service.signIn(with: "github")
+        let start = try XCTUnwrap(opened)
+        XCTAssertEqual(start.path(), "/v1/auth/github/start")
+        XCTAssertTrue(service.awaitsBrowserSignIn)
+        XCTAssertEqual(service.browserSignInURL, start)
+        XCTAssertFalse(service.isSigningIn, "Sign-in buttons stay enabled while waiting on the browser")
+        let items = URLComponents(url: start, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(items.first { $0.name == "redirect_uri" }?.value, "yardlet-remote://auth")
+        StubRelay.challenge = items.first { $0.name == "code_challenge" }?.value
+        let state = try XCTUnwrap(items.first { $0.name == "state" }?.value)
+        XCTAssertTrue(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(state)")!))
+        try await waitUntil { service.account != nil && !service.isSigningIn }
         XCTAssertFalse(service.isEnabled, "Signing in leaves remote connections as they were")
-        XCTAssertEqual(sheet?.path(), "/v1/auth/github/start")
+        XCTAssertFalse(service.awaitsBrowserSignIn)
+        XCTAssertNil(service.browserSignInURL)
         XCTAssertEqual(service.account?.name, "octocat")
         XCTAssertEqual(token.load(), "ACC.secret")
         let registered = try XCTUnwrap(StubRelay.registered)
@@ -263,37 +270,53 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(refused.reply.error?.code, .linkUnavailable)
     }
 
-    /// The sheet can't be shown (another default browser failed to take it, or the session would not start):
-    /// the sign-in opens in the default browser and finishes from the `yardlet-remote://auth` link the app gets,
-    /// taking only the return for the sign-in in progress. A long computer name is cut to what the relay keeps.
-    func testSignInFallsBackToTheDefaultBrowserAndTakesOnlyItsOwnReturn() async throws {
+    /// Signing in opens the default browser directly and finishes from the `yardlet-remote://auth` link the
+    /// app gets, taking only the latest pending sign-in's state. Starting a second sign-in replaces the pending
+    /// state and URL, `signOut()` clears a pending browser sign-in, and a long computer name is cut to what the
+    /// relay keeps.
+    func testBrowserSignInReplacesPendingStateRejectsOldReturnAndClearsOnSignOut() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteAccountBrowser")))
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
         let token = RemoteMemorySecret()
-        var opened: URL?
+        var opened: [URL] = []
         // 55 + 13 + 5 = 73 UTF-16 code units: the relay refuses it whole.
         let longName = String(repeating: "가", count: 55) + " MacBook Pro 👩‍💻"
         XCTAssertGreaterThan(longName.utf16.count, RemoteAccountClient.maxNameLength)
         let service = RemoteControlService(
             bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
             identityStore: RemoteMemoryIdentityStore(.generate()), accountToken: token,
-            webSignIn: { _, _ in throw RemoteWebSignInUnavailable(code: "asweb_2") },
-            openInBrowser: { opened = $0 },
+            openInBrowser: { url in
+                opened.append(url)
+                return true
+            },
             defaults: defaults, environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false,
             macName: longName, appVersion: "test")
         await service.signIn(with: "github")
-        let start = try XCTUnwrap(opened)
+        let firstStart = try XCTUnwrap(opened.last)
         XCTAssertTrue(service.awaitsBrowserSignIn)
+        XCTAssertEqual(service.browserSignInURL, firstStart)
         XCTAssertFalse(service.isSigningIn, "Signing in again stays possible while the browser is open")
         XCTAssertNil(service.accountError)
-        let items = URLComponents(url: start, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let firstState = try XCTUnwrap(URLComponents(url: firstStart, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "state" }?.value)
+
+        // A second sign-in replaces the pending state and link, and rejects the first sign-in's return.
+        await service.signIn(with: "google")
+        let secondStart = try XCTUnwrap(opened.last)
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertNotEqual(secondStart, firstStart)
+        XCTAssertEqual(secondStart.path(), "/v1/auth/google/start")
+        XCTAssertEqual(service.browserSignInURL, secondStart)
+        let items = URLComponents(url: secondStart, resolvingAgainstBaseURL: false)?.queryItems ?? []
         StubRelay.challenge = items.first { $0.name == "code_challenge" }?.value
         let state = try XCTUnwrap(items.first { $0.name == "state" }?.value)
+        XCTAssertNotEqual(state, firstState)
 
-        // A pairing link, another sign-in's return, or one for a different host are not this sign-in's.
+        // A pairing link, the replaced sign-in's return, or an unknown state are not taken.
         let pairing = try XCTUnwrap(URL(string: "yardlet-remote://pair?k=x"))
         XCTAssertFalse(RemoteAccountClient.isSignInCallback(pairing))
         XCTAssertFalse(service.receiveSignInCallback(pairing))
+        XCTAssertFalse(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(firstState)")!))
         XCTAssertFalse(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=other")!))
         XCTAssertTrue(service.awaitsBrowserSignIn)
 
@@ -301,9 +324,10 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertTrue(RemoteAccountClient.isSignInCallback(callback))
         XCTAssertTrue(service.receiveSignInCallback(callback))
         XCTAssertFalse(service.receiveSignInCallback(callback), "A return is taken once")
-        try await waitUntil { service.account != nil }
+        try await waitUntil { service.account != nil && !service.isSigningIn }
         XCTAssertEqual(token.load(), "ACC.secret")
         XCTAssertFalse(service.awaitsBrowserSignIn)
+        XCTAssertNil(service.browserSignInURL)
         let name = try XCTUnwrap(StubRelay.registered?.name)
         XCTAssertTrue(StubRelay.registered?.signatureValid == true, "The signature covers the name the relay keeps")
         XCTAssertEqual(name, String(longName.prefix(64)))
@@ -321,8 +345,16 @@ final class RemoteAccountTests: XCTestCase {
                                                  to: "https://relay.example.test/v1/auth/token")
         XCTAssertEqual(refused, 400)
 
-        // Nothing that can't present the sign-in is its anchor: a panel, or a window not on screen.
-        XCTAssertNil(RemoteAccountSignIn.anchor(among: [NSPanel(), NSWindow()]))
+        // Signing out while a browser sign-in is waiting clears the pending state and link.
+        await service.signIn(with: "github")
+        let pendingStart = try XCTUnwrap(service.browserSignInURL)
+        let pendingState = try XCTUnwrap(URLComponents(url: pendingStart, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "state" }?.value)
+        XCTAssertTrue(service.awaitsBrowserSignIn)
+        await service.signOut()
+        XCTAssertFalse(service.awaitsBrowserSignIn)
+        XCTAssertNil(service.browserSignInURL)
+        XCTAssertFalse(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(pendingState)")!))
     }
 
     /// What Settings shows and a problem report carries when signing in fails: a sentence instead of
@@ -340,60 +372,41 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertNil(RemoteControlService.failureCode(RemoteAccountClient.Failure(status: 400, code: "token ACC.secret")),
                      "A relay's error text that isn't a code is left out")
 
-        // The session's own outcomes: a quick "cancel" is a sheet that never showed, a later one the person.
-        let quick = RemoteAccountSignIn.outcome(callback: nil, error: NSError(
-            domain: ASWebAuthenticationSessionErrorDomain, code: ASWebAuthenticationSessionError.canceledLogin.rawValue), after: 0.2)
-        XCTAssertEqual((quick.failureValue as? RemoteWebSignInUnavailable)?.code, "asweb_1")
-        let closed = RemoteAccountSignIn.outcome(callback: nil, error: NSError(
-            domain: ASWebAuthenticationSessionErrorDomain, code: ASWebAuthenticationSessionError.canceledLogin.rawValue), after: 5)
-        XCTAssertTrue(closed.failureValue is CancellationError)
-        let invalid = RemoteAccountSignIn.outcome(callback: nil, error: NSError(
-            domain: ASWebAuthenticationSessionErrorDomain, code: 2), after: 0.1)
-        XCTAssertEqual((invalid.failureValue as? RemoteWebSignInUnavailable)?.code, "asweb_2")
-
-        // The relay sent its error back instead of a code.
+        // When the browser won't open, Settings reports it without hanging and still exposes the link to copy.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteAccountFailure")))
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
+        var shouldOpen = false
         let service = RemoteControlService(
             bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
             identityStore: RemoteMemoryIdentityStore(.generate()),
-            webSignIn: { url, _ in
-                let state = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value ?? ""
-                return URL(string: "yardlet-remote://auth?error=providerFailed&state=\(state)")!
-            },
+            openInBrowser: { _ in shouldOpen },
             defaults: defaults, environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false,
             macName: "Mac", appVersion: "test")
         await service.signIn(with: "github")
+        XCTAssertFalse(service.isSigningIn)
+        XCTAssertEqual(service.accountError, L10n.string("Yardlet could not open the browser to sign in."))
+        XCTAssertEqual(service.accountErrorCode, "browser_openFailed")
+        let fallbackStart = try XCTUnwrap(service.browserSignInURL)
+        let fallbackItems = URLComponents(url: fallbackStart, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        StubRelay.challenge = fallbackItems.first { $0.name == "code_challenge" }?.value
+        let fallbackState = try XCTUnwrap(fallbackItems.first { $0.name == "state" }?.value)
+        // Finishing manually from the copied link clears the error and signs in.
+        XCTAssertTrue(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(fallbackState)")!))
+        try await waitUntil { service.account != nil && !service.isSigningIn }
+        XCTAssertNil(service.accountError)
+        XCTAssertNil(service.browserSignInURL)
+
+        // The relay sent its error back instead of a code.
+        shouldOpen = true
+        await service.signIn(with: "github")
+        let start = try XCTUnwrap(service.browserSignInURL)
+        let state = try XCTUnwrap(URLComponents(url: start, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "state" }?.value)
+        XCTAssertTrue(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?error=providerFailed&state=\(state)")!))
+        try await waitUntil { service.accountError != nil && !service.isSigningIn }
         XCTAssertEqual(service.accountError, L10n.string("The sign-in did not finish."))
         XCTAssertEqual(service.accountErrorCode, "relay_providerFailed")
-    }
-
-    /// The session's completion, a failed start and the task's cancellation may each resume the sign-in;
-    /// only the first does, and a cancellation that comes first still ends it.
-    func testTheSignInContinuationResumesOnce() async throws {
-        let once = SignInResumeOnce<Int>()
-        let value = try await withCheckedThrowingContinuation { continuation in
-            once.set(continuation)
-            once.resume(with: .success(1))
-            once.resume(throwing: CancellationError())
-            once.resume(with: .success(2))
-        }
-        XCTAssertEqual(value, 1)
-        let early = SignInResumeOnce<Int>()
-        early.resume(throwing: CancellationError())
-        do {
-            _ = try await withCheckedThrowingContinuation { early.set($0) }
-            XCTFail("An early cancellation ends the wait")
-        } catch {
-            XCTAssertTrue(error is CancellationError)
-        }
-    }
-}
-
-private extension Result {
-    var failureValue: Failure? {
-        if case let .failure(error) = self { return error }
-        return nil
+        XCTAssertNil(service.browserSignInURL)
     }
 }
 

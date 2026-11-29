@@ -79,8 +79,11 @@ final class RemoteControlService {
     private(set) var accountError: String?
     /// What failed, for a problem report: the step and the error's code, never a token or a name.
     private(set) var accountErrorCode: String?
+    /// The sign-in address opened in the default browser while waiting for its `yardlet-remote://auth` return,
+    /// so Settings can offer Copy link if the browser stayed behind or another profile is wanted.
+    private(set) var browserSignInURL: URL?
     /// The sign-in goes on in the default browser, which returns to `yardlet-remote://auth`.
-    private(set) var awaitsBrowserSignIn = false
+    var awaitsBrowserSignIn: Bool { browserSignInURL != nil }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let environment: [String: String]
@@ -100,8 +103,7 @@ final class RemoteControlService {
     @ObservationIgnored private var relayClient: RemoteRelayClient?
     @ObservationIgnored private var accountGeneration = UUID()
     @ObservationIgnored private let accountToken: any RemoteSecretStoring
-    @ObservationIgnored private let webSignIn: @MainActor (URL, String) async throws -> URL
-    @ObservationIgnored private let openInBrowser: @MainActor (URL) -> Void
+    @ObservationIgnored private let openInBrowser: @MainActor (URL) -> Bool
     /// The sign-in the default browser finishes, matched by its state when the app gets the return address.
     @ObservationIgnored private var browserSignIn: BrowserSignIn?
     @ObservationIgnored private var stopWatchingNetwork: (() -> Void)?
@@ -123,8 +125,7 @@ final class RemoteControlService {
         audit: RemoteAuditLog?,
         identityStore: any RemoteIdentityStoring = RemoteMemoryIdentityStore(),
         accountToken: any RemoteSecretStoring = RemoteMemorySecret(),
-        webSignIn: @escaping @MainActor (URL, String) async throws -> URL = { _, _ in throw CancellationError() },
-        openInBrowser: @escaping @MainActor (URL) -> Void = { _ in },
+        openInBrowser: @escaping @MainActor (URL) -> Bool = { _ in false },
         defaults: UserDefaults = .yardlet,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         platform: RemoteHostPlatform = .current,
@@ -146,7 +147,6 @@ final class RemoteControlService {
         self.deviceStore = deviceStore
         self.identityStore = RemoteIdentityLoader(store: identityStore)
         self.accountToken = accountToken
-        self.webSignIn = webSignIn
         self.openInBrowser = openInBrowser
         self.listens = listens
         self.isOnPower = isOnPower ?? platform.isOnPower
@@ -203,8 +203,7 @@ final class RemoteControlService {
     /// before turning them on, and whether a token is still kept. Nothing reads them on a schedule.
     func refreshAccountPage() async {
         if let pending = browserSignIn, Date() >= pending.expires {
-            browserSignIn = nil
-            awaitsBrowserSignIn = false
+            setBrowserSignIn(nil)
         }
         if isEnabled { return await refreshAccount() }
         guard let client = accountClient else { return }
@@ -275,38 +274,40 @@ final class RemoteControlService {
         }
     }
 
-    /// Signs in with a provider in the browser sheet and puts this Mac on the account. It works with remote
-    /// connections off; the account finds this Mac once they are on. When the sheet can't be shown, the
-    /// sign-in opens in the default browser and finishes when its return address reaches the app
-    /// (`receiveSignInCallback`); signing in again starts over.
+    /// Opens a provider's sign-in address in the default browser and waits for its `yardlet-remote://auth`
+    /// return (`receiveSignInCallback`). It works with remote connections off; the account finds this Mac once
+    /// they are on. Signing in again replaces the pending sign-in and rejects the old one's return.
     func signIn(with provider: String) async {
         guard let client = accountClient, !isSigningIn else { return }
-        accountGeneration = UUID()
-        browserSignIn = nil
-        awaitsBrowserSignIn = false
+        let generation = UUID()
+        accountGeneration = generation
+        setBrowserSignIn(nil)
         isSigningIn = true
         accountError = nil
         accountErrorCode = nil
-        defer { isSigningIn = false }
-        guard let identity = await ensureIdentity() else { return }
+        let identity = await ensureIdentity()
+        guard generation == accountGeneration, let identity else {
+            isSigningIn = false
+            return
+        }
         let pkce = RemoteAccountClient.PKCE()
         let state = RemoteEncoding.base64url(Data(RemoteRandom.bytes(16)))
-        guard let url = client.startURL(provider: provider, pkce: pkce, state: state) else { return }
-        let callback: URL
-        do {
-            callback = try await webSignIn(url, RemoteAccountClient.callbackScheme)
-        } catch is CancellationError {
+        guard let url = client.startURL(provider: provider, pkce: pkce, state: state) else {
+            isSigningIn = false
             return
-        } catch is RemoteWebSignInUnavailable {
-            browserSignIn = BrowserSignIn(state: state, pkce: pkce, identity: identity, client: client,
-                                          generation: accountGeneration, expires: Date().addingTimeInterval(Self.browserSignInLifetime))
-            awaitsBrowserSignIn = true
-            openInBrowser(url)
-            return
-        } catch {
-            return failAccount(error, step: "sheet")
         }
-        await finishSignIn(callback: callback, state: state, pkce: pkce, identity: identity, client: client)
+        setBrowserSignIn(BrowserSignIn(state: state, pkce: pkce, identity: identity, client: client, startURL: url,
+                                       generation: generation, expires: Date().addingTimeInterval(Self.browserSignInLifetime)))
+        isSigningIn = false
+        if !openInBrowser(url), browserSignIn?.generation == generation {
+            accountError = L10n.string("Yardlet could not open the browser to sign in.")
+            accountErrorCode = "browser_openFailed"
+        }
+    }
+
+    private func setBrowserSignIn(_ pending: BrowserSignIn?) {
+        browserSignIn = pending
+        browserSignInURL = pending?.startURL
     }
 
     /// How long a sign-in opened in the default browser waits for its return address.
@@ -320,14 +321,12 @@ final class RemoteControlService {
         guard RemoteAccountClient.isSignInCallback(callback), let pending = browserSignIn,
               pending.generation == accountGeneration, !isSigningIn else { return false }
         guard Date() < pending.expires else {
-            browserSignIn = nil
-            awaitsBrowserSignIn = false
+            setBrowserSignIn(nil)
             return false
         }
         guard URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?
             .first(where: { $0.name == "state" })?.value == pending.state else { return false }
-        browserSignIn = nil
-        awaitsBrowserSignIn = false
+        setBrowserSignIn(nil)
         // A new generation, so an account refresh already under way can't undo this sign-in when it returns.
         accountGeneration = UUID()
         accountError = nil
@@ -336,18 +335,18 @@ final class RemoteControlService {
         Task {
             defer { isSigningIn = false }
             await finishSignIn(callback: callback, state: pending.state, pkce: pending.pkce, identity: pending.identity,
-                               client: pending.client, step: "browser")
+                               client: pending.client)
         }
         return true
     }
 
     private func finishSignIn(callback: URL, state: String, pkce: RemoteAccountClient.PKCE, identity: RemoteIdentity,
-                              client: RemoteAccountClient, step: String = "sheet") async {
+                              client: RemoteAccountClient) async {
         let generation = accountGeneration
         guard let code = RemoteAccountClient.code(from: callback, state: state) else {
             accountError = L10n.string("The sign-in did not finish.")
             let relayError = RemoteAccountClient.callbackError(from: callback)
-            accountErrorCode = Self.safeCode(relayError.map { "relay_\($0)" } ?? "\(step)_noCode")
+            accountErrorCode = Self.safeCode(relayError.map { "relay_\($0)" } ?? "browser_noCode")
             return
         }
         do {
@@ -362,7 +361,7 @@ final class RemoteControlService {
             return
         } catch {
             guard generation == accountGeneration else { return }
-            failAccount(error, step: step)
+            failAccount(error, step: "browser")
         }
     }
 
@@ -378,8 +377,6 @@ final class RemoteControlService {
         switch error {
         case let failure as RemoteAccountClient.Failure:
             code = "http_\(failure.status)_\(failure.code)"
-        case let unavailable as RemoteWebSignInUnavailable:
-            code = unavailable.code
         case is DecodingError:
             code = "decode"
         default:
@@ -388,7 +385,6 @@ final class RemoteControlService {
             case "NSURLErrorDomain": code = "url_\(error.code)"
             case NSCocoaErrorDomain where (4097...4099).contains(error.code): code = "xpc_\(error.code)"
             case NSCocoaErrorDomain: code = "cocoa_\(error.code)"
-            case "com.apple.AuthenticationServices.WebAuthenticationSession": code = "asweb_\(error.code)"
             default: code = "error_\(error.code)"
             }
         }
@@ -405,8 +401,7 @@ final class RemoteControlService {
         isSigningIn = true
         defer { isSigningIn = false }
         accountGeneration = UUID()
-        browserSignIn = nil
-        awaitsBrowserSignIn = false
+        setBrowserSignIn(nil)
         keep(account: nil)
         await server.setAcceptsLinks(false)
         if let client = accountClient, let token = await withAccountToken({ $0.load() }) {
@@ -917,12 +912,6 @@ final class RemoteMemorySecret: RemoteSecretStoring, @unchecked Sendable {
     func delete() { lock.withLock { value = nil } }
 }
 
-/// The sign-in sheet could not be shown; the sign-in goes on in the default browser. `code` says why, for a
-/// problem report (`asweb_2`, `start_failed`).
-struct RemoteWebSignInUnavailable: Error, Equatable {
-    var code: String
-}
-
 /// A sign-in opened in the default browser, waiting for its return address.
 private struct BrowserSignIn {
     var state: String
@@ -930,6 +919,7 @@ private struct BrowserSignIn {
     var identity: RemoteIdentity
     /// The relay the sign-in started on, which the code is exchanged with.
     var client: RemoteAccountClient
+    var startURL: URL
     var generation: UUID
     var expires: Date
 }

@@ -51,3 +51,40 @@ struct KeychainRemoteIdentityStore: RemoteIdentityStoring {
         var status: OSStatus
     }
 }
+
+/// The account token in the login keychain under the remote's own service (`<bundle identifier>.remote`).
+struct KeychainRemoteSecret: RemoteSecretStoring {
+    let service: String
+    let account: String
+
+    static func accountToken(bundleIdentifier: String = Bundle.main.bundleIdentifier ?? YardletProduct.bundleIdentifier) -> Self {
+        KeychainRemoteSecret(service: "\(bundleIdentifier).remote", account: "account-token")
+    }
+
+    private var query: [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
+    }
+
+    func load() -> String? {
+        var search = query
+        search[kSecReturnData] = true
+        search[kSecMatchLimit] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func save(_ value: String) {
+        let data = Data(value.utf8)
+        if SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary) == errSecItemNotFound {
+            var item = query
+            item[kSecValueData] = data
+            item[kSecAttrLabel] = "Yardlet remote account"
+            _ = SecItemAdd(item as CFDictionary, nil)
+        }
+    }
+
+    func delete() {
+        _ = SecItemDelete(query as CFDictionary)
+    }
+}

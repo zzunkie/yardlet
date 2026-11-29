@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import YardletRemote
 
@@ -8,6 +9,7 @@ import YardletRemote
 /// (`RemoteControlService.refreshAccountPage`); nothing reads them on a schedule. Rows follow Settings › Remote.
 struct YardletAccountSettingsView: View {
     let service: RemoteControlService
+    @State private var copiedLink: URL?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -18,6 +20,18 @@ struct YardletAccountSettingsView: View {
                     .foregroundStyle(service.accountError == nil ? Color.secondary : Color.orange)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                if let url = service.browserSignInURL {
+                    HStack(spacing: 8) {
+                        Button(L10n.string("Copy link")) { copy(url) }
+                            .controlSize(.small)
+                        if copiedLink == url {
+                            Text(L10n.string("Copied"))
+                                .font(SettingsMetrics.detailFont)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
                 if let error = service.accountError {
                     SendProblemReportLink(surface: .settings, failure: .init(
                         kind: "yardletSignIn", code: service.accountErrorCode ?? PrivateFeedbackContext.errorCode(in: error)))
@@ -42,6 +56,17 @@ struct YardletAccountSettingsView: View {
         .padding(.horizontal, SettingsMetrics.groupHorizontalPadding)
         .parityCard()
         .task { await service.refreshAccountPage() }
+    }
+
+    private func copy(_ url: URL) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(url.absoluteString, forType: .string)
+        copiedLink = url
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if copiedLink == url { copiedLink = nil }
+        }
     }
 
     @ViewBuilder

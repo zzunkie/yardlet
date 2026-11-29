@@ -576,8 +576,8 @@ struct MainWindow: View {
                         newTaskDraft.takeReference(MailText.handoff(thread, account: account, accounts: model.mailbox.accounts))
                         showNewTask()
                     },
-                    openOriginal: { url in model.openMailLink(url, elsewhere: OutsideBrowser.open) },
-                    openLink: { url in model.openMailLink(url, elsewhere: OutsideBrowser.open) },
+                    openOriginal: { url in model.openMailLink(url, elsewhere: { OutsideBrowser.open($0) }) },
+                    openLink: { url in model.openMailLink(url, elsewhere: { OutsideBrowser.open($0) }) },
                     openSettings: { presentSettings(.connectors) })
     }
 

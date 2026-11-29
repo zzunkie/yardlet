@@ -301,25 +301,38 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         let directory = try WindowlessRender.directory("remote-qa")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteSettingsRenderingTests.account")))
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
+        var opened: URL?
         let service = RemoteControlService(
             bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
             identityStore: RemoteMemoryIdentityStore(RemoteIdentity.generate()), accountToken: RemoteMemorySecret(),
-            webSignIn: { url, _ in
-                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-                StubRelay.challenge = items.first { $0.name == "code_challenge" }?.value
-                let state = items.first { $0.name == "state" }?.value ?? ""
-                return URL(string: "yardlet-remote://auth?code=C1&state=\(state)")!
+            openInBrowser: { url in
+                opened = url
+                return true
             },
             defaults: defaults, environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false,
             isOnPower: { true }, macName: "MacBook Pro", appVersion: "test")
         await service.start()
         let offLine = L10n.string("Turn on remote connections to connect to this Mac from another device.")
+        let awaitingLine = L10n.string("Finish signing in in your browser.")
 
-        for (name, enabled, signedIn) in [("yardlet-account-remote-off", false, false), ("yardlet-account-signed-out", true, false),
-                                          ("yardlet-account-signed-in", true, true),
-                                          ("yardlet-account-signed-in-remote-off", false, true)] {
+        for (name, enabled, awaiting, signedIn) in [("yardlet-account-remote-off", false, false, false),
+                                                    ("yardlet-account-signed-out", true, false, false),
+                                                    ("yardlet-account-awaiting-browser", true, true, false),
+                                                    ("yardlet-account-signed-in", true, false, true),
+                                                    ("yardlet-account-signed-in-remote-off", false, false, true)] {
             service.setEnabled(enabled)
-            if signedIn, service.account == nil { await service.signIn(with: "github") }
+            if awaiting, !service.awaitsBrowserSignIn {
+                await service.signIn(with: "github")
+            }
+            if signedIn, service.account == nil {
+                if !service.awaitsBrowserSignIn { await service.signIn(with: "github") }
+                let start = try XCTUnwrap(opened)
+                let items = URLComponents(url: start, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                StubRelay.challenge = items.first { $0.name == "code_challenge" }?.value
+                let state = try XCTUnwrap(items.first { $0.name == "state" }?.value)
+                XCTAssertTrue(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(state)")!))
+                try await waitUntil { service.account != nil && !service.isSigningIn }
+            }
             for appearance in WindowlessRender.Appearance.allCases {
                 let host = WindowlessRender.Host(SettingsCenterView(initialSection: SettingsSection.yardletAccount.rawValue,
                     notificationCenter: MenuBarQuietNotificationCenter(), remote: service)
@@ -334,6 +347,8 @@ final class RemoteSettingsRenderingTests: XCTestCase {
                 let labels = host.accessibilityElements().map(\.label)
                 let texts = host.accessibilityElements().map { "\($0.label) \($0.value)" }
                 XCTAssertEqual(texts.contains { $0.contains(offLine) }, !enabled, "\(name): \(texts)")
+                XCTAssertEqual(texts.contains { $0.contains(awaitingLine) }, awaiting, "\(name): \(texts)")
+                XCTAssertEqual(labels.contains(L10n.string("Copy link")), awaiting, name)
                 XCTAssertEqual(labels.contains(L10n.format("Sign in with %@", "Google")), !signedIn, name)
                 XCTAssertEqual(labels.contains(L10n.string("Sign out")), signedIn, name)
                 XCTAssertTrue(host.accessibilityElements().contains { $0.label == SettingsSection.yardletAccount.title

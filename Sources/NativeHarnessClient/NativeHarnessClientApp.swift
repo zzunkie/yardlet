@@ -293,7 +293,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         else { return }
         let links = pendingLinks
         pendingLinks = []
-        model.openExternalLinks(links, elsewhere: OutsideBrowser.open)
+        model.openExternalLinks(links, elsewhere: { OutsideBrowser.open($0) })
         // As Chrome shows the window it opens a link in: out of the Dock, or opened again once closed. Bringing Yardlet
         // in front is Launch Services' part, as the app that opened the link asked, and brings a hidden Yardlet back with
         // its windows; a window already showing is left as it is, so the window the person types in keeps the keyboard.
