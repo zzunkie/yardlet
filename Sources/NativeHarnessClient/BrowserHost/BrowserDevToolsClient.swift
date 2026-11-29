@@ -33,8 +33,13 @@ struct BrowserFrameSession: Equatable, Sendable {
 final class BrowserDevToolsClient {
     /// Maximum number of recent main-session CDP events retained in `events`.
     static let defaultMaxRetainedEvents = 1_000
-    /// Maximum number of evicted frame file-URL updates kept for `BrowserAgentPage.shownFiles()`.
-    private static let maxEvictedFrameUpdates = 256
+    /// Maximum number of evicted non-file frame tombstones kept for `BrowserAgentPage.shownFiles()`.
+    private static let maxEvictedNonFileFrameUpdates = 256
+    /// Maximum number of evicted active `file:` frame entries kept before flagging overflow for a fail-closed
+    /// `Page.getFrameTree` refresh.
+    static let maxEvictedFileFrameUpdates = 256
+    /// Maximum number of per-frame pending navigations tracked while `mainFrameID` is still unknown.
+    private static let maxPendingNavigationsBeforeMainFrame = 64
 
     /// The latest main-frame navigation committed in this session, preserved even when older entries in `events`
     /// have been trimmed.
@@ -63,17 +68,35 @@ final class BrowserDevToolsClient {
     private(set) var lastMainNavigation: MainNavigation?
     /// The latest main-frame `Page.frameNavigated` trimmed out of `events`.
     private(set) var lastEvictedMainNavigation: MainNavigation?
-    /// A main-frame navigation that started (`Page.frameStartedNavigating`) and has neither committed nor ended,
-    /// preserved across event-log trimming.
-    private var activePendingNavigation: (mark: Int, frameID: String, url: String)?
+    /// Pending navigations (`Page.frameStartedNavigating`) that have neither committed nor ended, preserved across
+    /// event-log trimming. Keyed by frame ID so subframe navigations arriving while `mainFrameID == nil` cannot
+    /// shadow the main frame; once `mainFrameID` is known, only the main frame's entry is retained.
+    private var activePendingNavigations: [String: (mark: Int, url: String)] = [:]
     /// Frame `file:` state changes from events trimmed out of `events`, so `shownFiles()` cannot miss a `file:`
-    /// navigation that occurred before a trim.
+    /// navigation that occurred before a trim. Active `file:` entries are never dropped; if more than
+    /// `maxEvictedFileFrameUpdates` distinct active `file:` frames are evicted, `evictedFileFramesOverflowMark` is set
+    /// so `BrowserAgentTools` forces a fail-closed `Page.getFrameTree` refresh.
     private(set) var evictedFrameUpdates: [String: (mark: Int, fileURL: String?)] = [:]
+    private var evictedFileFrameCount = 0
+    private var evictedNonFileFrameCount = 0
+    /// Monotonic mark of the latest evicted active `file:` frame update that exceeded `maxEvictedFileFrameUpdates`.
+    private(set) var evictedFileFramesOverflowMark: Int?
     /// The frames from other sites attached now, in the order they attached (`attachFrames()`).
     private(set) var frameSessions: [BrowserFrameSession] = []
     /// The page's main frame, which keeps its id for the tab's life: from the tree a caller read (`Page.getFrameTree`),
     /// and from each main-frame commit after.
-    var mainFrameID: String?
+    var mainFrameID: String? {
+        didSet {
+            guard let mainFrameID, !activePendingNavigations.isEmpty else { return }
+            if let mainPending = activePendingNavigations[mainFrameID] {
+                if activePendingNavigations.count > 1 {
+                    activePendingNavigations = [mainFrameID: mainPending]
+                }
+            } else {
+                activePendingNavigations.removeAll()
+            }
+        }
+    }
     /// Whether each frame session attaches the frames it holds in turn.
     private var attachesFrames = false
     /// Called when a call times out, and when one is answered, with its method: whether the page
@@ -218,25 +241,28 @@ final class BrowserDevToolsClient {
                 url: frame["url"]?.stringValue ?? "",
                 loaderID: frame["loaderId"]?.stringValue,
                 loaded: false)
-            if id == nil || activePendingNavigation?.frameID == id {
-                activePendingNavigation = nil
-            }
+            activePendingNavigations.removeAll()
         case "Page.loadEventFired":
             lastMainNavigation?.loaded = true
         case "Page.frameStoppedLoading":
-            if let id = params["frameId"]?.stringValue,
-               id == mainFrameID || activePendingNavigation?.frameID == id {
-                activePendingNavigation = nil
+            if let id = params["frameId"]?.stringValue {
+                activePendingNavigations.removeValue(forKey: id)
             }
         case "Page.frameStartedNavigating":
             guard let id = params["frameId"]?.stringValue,
                   !["sameDocument", "historySameDocument"].contains(params["navigationType"]?.stringValue) else { return }
+            let url = params["url"]?.stringValue ?? ""
             if let main = mainFrameID {
                 if id == main {
-                    activePendingNavigation = (mark: mark, frameID: id, url: params["url"]?.stringValue ?? "")
+                    activePendingNavigations = [id: (mark: mark, url: url)]
                 }
-            } else if activePendingNavigation == nil || activePendingNavigation?.frameID == id {
-                activePendingNavigation = (mark: mark, frameID: id, url: params["url"]?.stringValue ?? "")
+            } else {
+                if activePendingNavigations[id] == nil,
+                   activePendingNavigations.count >= Self.maxPendingNavigationsBeforeMainFrame,
+                   let oldest = activePendingNavigations.min(by: { $0.value.mark < $1.value.mark })?.key {
+                    activePendingNavigations.removeValue(forKey: oldest)
+                }
+                activePendingNavigations[id] = (mark: mark, url: url)
             }
         default:
             break
@@ -262,7 +288,7 @@ final class BrowserDevToolsClient {
     private func recordEvictedEvent(_ event: (method: String, params: JSONValue), mark: Int) {
         switch event.method {
         case "Page.frameNavigated":
-            guard let frame = event.params["frame"], let id = frame["id"]?.stringValue else { return }
+            guard let frame = event.params["frame"] else { return }
             let url = frame["url"]?.stringValue ?? ""
             if frame["parentId"] == nil {
                 let loaded = lastMainNavigation?.mark == mark ? (lastMainNavigation?.loaded ?? false) : false
@@ -272,34 +298,65 @@ final class BrowserDevToolsClient {
                     loaderID: frame["loaderId"]?.stringValue,
                     loaded: loaded)
                 evictedFrameUpdates.removeAll(keepingCapacity: true)
+                evictedFileFrameCount = 0
+                evictedNonFileFrameCount = 0
+                evictedFileFramesOverflowMark = nil
             }
-            evictedFrameUpdates[id] = (mark: mark, fileURL: BrowserURLPolicy.scheme(of: url) == "file" ? url : nil)
-            pruneEvictedFrameUpdatesIfNeeded()
+            guard let id = frame["id"]?.stringValue else { return }
+            recordEvictedFrameUpdate(id: id, mark: mark, fileURL: BrowserURLPolicy.scheme(of: url) == "file" ? url : nil)
         case "Page.frameDetached":
             guard let id = event.params["frameId"]?.stringValue else { return }
-            evictedFrameUpdates[id] = (mark: mark, fileURL: nil)
-            pruneEvictedFrameUpdatesIfNeeded()
+            recordEvictedFrameUpdate(id: id, mark: mark, fileURL: nil)
         default:
             break
         }
     }
 
-    private func pruneEvictedFrameUpdatesIfNeeded() {
-        guard evictedFrameUpdates.count > Self.maxEvictedFrameUpdates else { return }
-        // Drop oldest non-file frame updates first so retained `file:` entries are never lost under frame churn.
-        let nonFileOldest = evictedFrameUpdates
+    private func recordEvictedFrameUpdate(id: String, mark: Int, fileURL: String?) {
+        if let fileURL {
+            if let existing = evictedFrameUpdates[id] {
+                if existing.fileURL == nil {
+                    guard evictedFileFrameCount < Self.maxEvictedFileFrameUpdates else {
+                        evictedFileFramesOverflowMark = mark
+                        return
+                    }
+                    evictedNonFileFrameCount -= 1
+                    evictedFileFrameCount += 1
+                }
+                evictedFrameUpdates[id] = (mark: mark, fileURL: fileURL)
+            } else {
+                guard evictedFileFrameCount < Self.maxEvictedFileFrameUpdates else {
+                    evictedFileFramesOverflowMark = mark
+                    return
+                }
+                evictedFrameUpdates[id] = (mark: mark, fileURL: fileURL)
+                evictedFileFrameCount += 1
+            }
+            return
+        }
+
+        if let existing = evictedFrameUpdates[id] {
+            if existing.fileURL != nil {
+                evictedFileFrameCount -= 1
+                evictedNonFileFrameCount += 1
+            }
+            evictedFrameUpdates[id] = (mark: mark, fileURL: nil)
+        } else {
+            evictedFrameUpdates[id] = (mark: mark, fileURL: nil)
+            evictedNonFileFrameCount += 1
+        }
+        pruneEvictedNonFileFrameUpdatesIfNeeded()
+    }
+
+    private func pruneEvictedNonFileFrameUpdatesIfNeeded() {
+        guard evictedNonFileFrameCount > Self.maxEvictedNonFileFrameUpdates else { return }
+        let overflow = evictedNonFileFrameCount - Self.maxEvictedNonFileFrameUpdates
+        let oldestTombstones = evictedFrameUpdates
             .filter { $0.value.fileURL == nil }
             .sorted { $0.value.mark < $1.value.mark }
-        var overflow = evictedFrameUpdates.count - Self.maxEvictedFrameUpdates
-        for (id, _) in nonFileOldest where overflow > 0 {
+        for (id, _) in oldestTombstones.prefix(overflow) {
             evictedFrameUpdates.removeValue(forKey: id)
-            overflow -= 1
-        }
-        if overflow > 0 {
-            let remainingOldest = evictedFrameUpdates.sorted { $0.value.mark < $1.value.mark }
-            for (id, _) in remainingOldest.prefix(overflow) {
-                evictedFrameUpdates.removeValue(forKey: id)
-            }
+            evictedNonFileFrameCount -= 1
         }
     }
 
@@ -372,11 +429,10 @@ final class BrowserDevToolsClient {
         if let found = Self.pendingNavigation(in: events, mainFrame: mainFrameID, baseOffset: eventBaseOffset) {
             return found
         }
-        guard let active = activePendingNavigation,
-              let main = mainFrameID ?? events.last(where: {
+        guard let main = mainFrameID ?? events.last(where: {
                   $0.method == "Page.frameNavigated" && $0.params["frame"]?["parentId"] == nil
               })?.params["frame"]?["id"]?.stringValue,
-              active.frameID == main else {
+              let active = activePendingNavigations[main] else {
             return nil
         }
         return (active.mark, active.url)
@@ -389,8 +445,11 @@ final class BrowserDevToolsClient {
         eventBaseOffset = 0
         lastMainNavigation = nil
         lastEvictedMainNavigation = nil
-        activePendingNavigation = nil
+        activePendingNavigations = [:]
         evictedFrameUpdates = [:]
+        evictedFileFrameCount = 0
+        evictedNonFileFrameCount = 0
+        evictedFileFramesOverflowMark = nil
         Self.releaseInBackground(stale)
         mainFrameID = nil
         attachesFrames = false

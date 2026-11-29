@@ -18,6 +18,8 @@ protocol BrowserAgentCDP: AnyObject {
     var lastEvictedMainNavigation: BrowserDevToolsClient.MainNavigation? { get }
     /// Frame `file:` state changes from events trimmed out of `eventLog`.
     var evictedFrameUpdates: [String: (mark: Int, fileURL: String?)] { get }
+    /// Monotonic mark of the latest evicted active `file:` frame update that exceeded the retained map cap.
+    var evictedFileFramesOverflowMark: Int? { get }
     /// A main-frame navigation that started and has neither committed nor ended.
     func pendingNavigation() -> (index: Int, url: String)?
     /// The page's frames from other sites, each on a session of its own, once `attachFrames()` asked for them.
@@ -38,6 +40,7 @@ extension BrowserAgentCDP {
     var lastMainNavigation: BrowserDevToolsClient.MainNavigation? { nil }
     var lastEvictedMainNavigation: BrowserDevToolsClient.MainNavigation? { nil }
     var evictedFrameUpdates: [String: (mark: Int, fileURL: String?)] { [:] }
+    var evictedFileFramesOverflowMark: Int? { nil }
     func pendingNavigation() -> (index: Int, url: String)? {
         BrowserDevToolsClient.pendingNavigation(in: eventLog, mainFrame: mainFrameID, baseOffset: eventLogStartMark)
     }
@@ -265,6 +268,14 @@ final class BrowserAgentPage {
         }
         visit(tree["frameTree"] ?? .null)
         fileFrameMark = eventMark
+    }
+
+    /// True when evicted `file:` frame updates overflowed the retained cap since `fileFrameMark`, requiring a fresh
+    /// `Page.getFrameTree` (`seedFrames`) before trusting `shownFiles()`.
+    var needsFrameTreeRefreshForShownFiles: Bool {
+        guard fileFrameMark < cdp.eventLogStartMark,
+              let overflowMark = cdp.evictedFileFramesOverflowMark else { return false }
+        return overflowMark >= fileFrameMark
     }
 
     /// The `file:` addresses the page's frames show now: a link, a script or an iframe can bring one in

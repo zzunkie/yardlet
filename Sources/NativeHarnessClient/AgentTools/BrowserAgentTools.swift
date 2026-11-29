@@ -413,6 +413,13 @@ final class BrowserAgentTools {
             }
             // A file a link, a script or an iframe brought into the page is let in as browser_navigate lets it.
             if tool != AgentToolCatalog.navigate, tool != AgentToolCatalog.handleDialog {
+                if page.needsFrameTreeRefreshForShownFiles {
+                    let mark = page.cdp.eventLogMark
+                    page.seedFrames(try await send(page, "Page.getFrameTree"), eventMark: mark)
+                    if page.needsFrameTreeRefreshForShownFiles {
+                        throw BrowserAgentToolError("The page changed frames too quickly to check its file addresses.")
+                    }
+                }
                 for address in page.shownFiles().sorted() {
                     try await allowFile(address, on: page, sessionID: sessionID, shown: true)
                 }
