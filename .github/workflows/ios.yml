@@ -1,8 +1,9 @@
 name: iOS app
 
 # Builds the phone app (Apps/iOS) for the iOS Simulator, unsigned: the app and its notification service extension
-# against YardletRemote, the package target they share with the Mac. It runs only when one of them, or what they
-# build from, changes, so a pull request that touches neither spends no macOS time on it.
+# against YardletRemote, the package target they share with the Mac. It first checks the phone apps' contract
+# (mobile-contract/README.md). It runs only when one of them, or what they build from, changes, so a pull request
+# that touches neither spends no macOS time on it.
 on:
   push:
     branches: [main]
@@ -11,6 +12,9 @@ on:
       - Apps/iOS/**
       - Sources/YardletRemote/**
       - Sources/YardletRemoteFixtureSupport/**
+      - Sources/YardletMobileCore/**
+      - mobile-contract/**
+      - scripts/check-mobile-parity.py
       - Package.swift
       - Package.resolved
   pull_request:
@@ -19,6 +23,9 @@ on:
       - Apps/iOS/**
       - Sources/YardletRemote/**
       - Sources/YardletRemoteFixtureSupport/**
+      - Sources/YardletMobileCore/**
+      - mobile-contract/**
+      - scripts/check-mobile-parity.py
       - Package.swift
       - Package.resolved
   workflow_dispatch:
@@ -39,6 +46,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the mobile contract
+        run: python3 -I scripts/check-mobile-parity.py
       - name: Show the toolchain
         run: |
           xcodebuild -version

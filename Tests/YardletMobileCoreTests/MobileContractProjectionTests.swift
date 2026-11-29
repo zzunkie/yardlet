@@ -1,0 +1,93 @@
+import Foundation
+import XCTest
+import YardletMobileCore
+import YardletRemote
+
+/// The projections both phone apps implement (mobile-contract/fixtures/projection), run through the iPhone app's own
+/// code in YardletMobileCore. The Android app runs the same files through its own.
+final class MobileContractProjectionTests: XCTestCase {
+    private func cases(_ file: String, _ key: String = "cases") throws -> [[String: Any]] {
+        try XCTUnwrap(MobileContract.json("fixtures/projection/\(file)")[key] as? [[String: Any]], "\(file) \(key)")
+    }
+
+    private func rows(_ rows: [MobileTaskList.Row]) -> [[String: AnyHashable]] {
+        rows.map { ["id": $0.task.id, "depth": $0.depth, "children": $0.children, "latestActivityAt": Int($0.latestActivityAt)] }
+    }
+
+    private func expectedRows(_ value: Any?) throws -> [[String: AnyHashable]] {
+        try XCTUnwrap(value as? [[String: Any]]).map { row in
+            ["id": try XCTUnwrap(row["id"] as? String), "depth": try XCTUnwrap(row["depth"] as? Int),
+             "children": try XCTUnwrap(row["children"] as? Int), "latestActivityAt": try XCTUnwrap(row["latestActivityAt"] as? Int)]
+        }
+    }
+
+    func testTaskListSections() throws {
+        for entry in try cases("task-list.json") {
+            let name = entry["name"] as? String ?? "?"
+            let tasks = try MobileContract.decode([RemoteTask].self, entry["tasks"])
+            let projects = try MobileContract.decode([RemoteProject].self, entry["projects"])
+            let expanded = Set(try XCTUnwrap(entry["expanded"] as? [String]))
+            let expect = try XCTUnwrap(entry["expect"] as? [String: Any])
+
+            let home = MobileTaskList.home(tasks, expanded: expanded)
+            XCTAssertEqual(home.waiting.map(\.id), expect["waiting"] as? [String], name)
+            XCTAssertEqual(rows(home.pinned), try expectedRows(expect["pinned"]), name)
+            XCTAssertEqual(rows(home.recent), try expectedRows(expect["recent"]), name)
+
+            let listed = MobileTaskList.projects(tasks, projects: projects, expanded: expanded,
+                                                 otherName: try XCTUnwrap(entry["otherName"] as? String))
+            let expected = try XCTUnwrap(expect["projects"] as? [[String: Any]])
+            XCTAssertEqual(listed.map(\.project.id), expected.map { $0["id"] as? String ?? "?" }, name)
+            XCTAssertEqual(listed.map(\.project.name), expected.map { $0["name"] as? String ?? "?" }, name)
+            for (project, rowsExpected) in zip(listed, expected) {
+                XCTAssertEqual(rows(project.rows), try expectedRows(rowsExpected["rows"]), "\(name): \(project.project.id)")
+            }
+        }
+    }
+
+    func testTasksBadge() throws {
+        for entry in try cases("tasks-badge.json") {
+            let tasks = try MobileContract.decode([RemoteTask].self, entry["tasks"])
+            XCTAssertEqual(MobileTaskList.badge(tasks)?.rawValue, entry["expect"] as? String, entry["name"] as? String ?? "?")
+        }
+    }
+
+    func testApprovalAnswers() throws {
+        func answers(_ value: Any?) throws -> [MobileApproval.Answer] {
+            try XCTUnwrap(value as? [[String: String]]).map {
+                MobileApproval.Answer(id: try XCTUnwrap($0["id"]), title: try XCTUnwrap($0["title"]), role: try XCTUnwrap($0["role"]))
+            }
+        }
+        for entry in try cases("approval-answers.json", "layout") {
+            let name = entry["name"] as? String ?? "?"
+            let layout = MobileApproval.layout(try answers(entry["answers"]))
+            let expect = try XCTUnwrap(entry["expect"] as? [String: Any])
+            XCTAssertEqual(layout.deny?.id, expect["deny"] as? String, name)
+            XCTAssertEqual(layout.lead?.id, expect["lead"] as? String, name)
+            XCTAssertEqual(layout.more.map(\.id), expect["more"] as? [String], name)
+        }
+        for entry in try cases("approval-answers.json", "legacy") {
+            let built = MobileApproval.legacyAnswers(options: try XCTUnwrap(entry["options"] as? [String]),
+                                                     titles: entry["optionTitles"] as? [String: String],
+                                                     defaultTitles: try XCTUnwrap(entry["defaultTitles"] as? [String: String]))
+            XCTAssertEqual(built, try answers(entry["expect"]), entry["name"] as? String ?? "?")
+        }
+        for entry in try cases("approval-answers.json", "split") {
+            let title = try XCTUnwrap(entry["title"] as? String)
+            let parts = MobileApproval.split(title)
+            XCTAssertEqual(parts.answer, entry["answer"] as? String, title)
+            XCTAssertEqual(parts.note, entry["note"] as? String, title)
+        }
+    }
+
+    func testMailCalendarAvailability() throws {
+        for entry in try cases("mail-calendar-availability.json") {
+            let kind = try XCTUnwrap(MobileMailCalendar.Kind(rawValue: try XCTUnwrap(entry["kind"] as? String)))
+            let state = entry["state"] is NSNull ? nil : try MobileContract.decode(RemoteMailCalendarState.self, entry["state"])
+            let availability = MobileMailCalendar.availability(
+                kind, connected: try XCTUnwrap(entry["connected"] as? Bool), hostMail: try XCTUnwrap(entry["hostMail"] as? Bool),
+                hostCalendar: try XCTUnwrap(entry["hostCalendar"] as? Bool), state: state)
+            XCTAssertEqual(availability.rawValue, entry["expect"] as? String, entry["name"] as? String ?? "?")
+        }
+    }
+}

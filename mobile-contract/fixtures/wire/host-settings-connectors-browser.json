@@ -1,0 +1,136 @@
+{
+  "description": "The host's Settings page, its accounts and connectors, and a watched tab whose focused field asks for an email keyboard.",
+  "messages": [
+    {
+      "json": {
+        "ok": true,
+        "re": "settings",
+        "settingsPage": {
+          "instructions": {
+            "hasEvaluation": true,
+            "text": "Prefer small changes."
+          },
+          "values": {
+            "appearance": "system",
+            "follow_up_behavior": "queue"
+          },
+          "writable": true
+        }
+      },
+      "name": "hostSettings",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "event": "hostSettingsChanged",
+        "seq": 13
+      },
+      "name": "hostSettingsChanged",
+      "type": "RemoteEvent"
+    },
+    {
+      "json": {
+        "hostAccountsState": {
+          "accounts": [],
+          "claudeAIConnectors": false,
+          "connectorSetup": true,
+          "connectors": [
+            {
+              "authorization": "oauth",
+              "enabled": true,
+              "id": "connector-1",
+              "name": "Linear",
+              "slug": "linear",
+              "status": "connected",
+              "toolCount": 12
+            }
+          ],
+          "continuesAtUsageLimit": true,
+          "editable": true,
+          "harnesses": [
+            {
+              "choices": [
+                {
+                  "id": "bundled",
+                  "label": "Bundled",
+                  "selected": true
+                }
+              ],
+              "harness": "claude",
+              "installed": true,
+              "label": "Claude Code"
+            }
+          ],
+          "movesTasksToAccountWithRoom": false,
+          "picksNewTaskAccount": true
+        },
+        "ok": true,
+        "re": "accounts"
+      },
+      "name": "hostAccounts",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "ok": true,
+        "re": "watch",
+        "tabId": "tab-1",
+        "tabs": [
+          {
+            "active": true,
+            "canGoBack": true,
+            "canGoForward": false,
+            "editableField": true,
+            "editableFocusCount": 2,
+            "inputMode": "email",
+            "loading": false,
+            "passwordField": false,
+            "tabId": "tab-1",
+            "title": "Sign in",
+            "url": "https://example.com/login"
+          }
+        ]
+      },
+      "name": "watchTab",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "event": "browserTabsChanged",
+        "seq": 12,
+        "tabs": [
+          {
+            "active": true,
+            "canGoBack": true,
+            "canGoForward": false,
+            "editableField": true,
+            "editableFocusCount": 2,
+            "inputMode": "email",
+            "loading": false,
+            "passwordField": false,
+            "tabId": "tab-1",
+            "title": "Sign in",
+            "url": "https://example.com/login"
+          }
+        ],
+        "taskId": "0F1E0001-0000-4000-8000-000000000001"
+      },
+      "name": "browserTabsChanged",
+      "type": "RemoteEvent"
+    },
+    {
+      "json": {
+        "id": "key",
+        "input": {
+          "key": "Enter",
+          "kind": "key"
+        },
+        "tabId": "tab-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "tabInput"
+      },
+      "name": "tabInputKey",
+      "type": "RemoteRequestEnvelope"
+    }
+  ]
+}

@@ -1,0 +1,211 @@
+{
+  "description": "A subscribeTask page in full detail: a turn, a message, an approval with choices, a subagent, an image, a provider notice, a compaction, a plan limit and a widget.",
+  "messages": [
+    {
+      "json": {
+        "detail": "full",
+        "id": "subscribe",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "subscribeTask"
+      },
+      "name": "subscribeTaskRequest",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "hasOlder": false,
+        "items": [
+          {
+            "foldsWork": false,
+            "id": "turn:release-1",
+            "kind": "turn",
+            "startedAt": 1795977037084,
+            "status": "running",
+            "turnId": "release-1"
+          },
+          {
+            "id": "i:release-1-user",
+            "kind": "user",
+            "text": "Build the release bundle and summarize what changed",
+            "turnId": "release-1"
+          },
+          {
+            "choices": [
+              {
+                "id": "0",
+                "role": "destructive",
+                "title": "Deny"
+              },
+              {
+                "id": "1",
+                "role": "secondary",
+                "standing": true,
+                "title": "Always allow in this project (saved to .claude/settings.local.json)"
+              },
+              {
+                "id": "2",
+                "role": "secondary",
+                "title": "Allow for session"
+              },
+              {
+                "id": "3",
+                "role": "primary",
+                "title": "Allow"
+              }
+            ],
+            "command": "swift test --filter Migration",
+            "detail": "Run the migration tests",
+            "id": "req:toolu_fixture_1",
+            "kind": "approval",
+            "macNote": "Only on the Mac: Always allow in this project (saved to .claude/settings.local.json)",
+            "moreOnMac": true,
+            "optionTitles": {
+              "allowForSession": "Allow for session"
+            },
+            "options": [
+              "allowOnce",
+              "allowForSession",
+              "deny"
+            ],
+            "requestId": "toolu_fixture_1",
+            "requestKind": "approval",
+            "status": "pending",
+            "title": "Bash",
+            "turnId": "migration-1"
+          },
+          {
+            "activity": "tool",
+            "body": {
+              "mcp": [
+                {
+                  "kind": "text",
+                  "text": "Privacy and Terms wrap to a second line at 320 pt."
+                },
+                {
+                  "image": {
+                    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+                    "name": "footer-320.png",
+                    "type": "image/png"
+                  },
+                  "kind": "image"
+                }
+              ],
+              "toolName": "browser_screenshot"
+            },
+            "id": "i:release-1-screenshot",
+            "imageCount": 1,
+            "images": [
+              {
+                "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+                "name": "footer-320.png",
+                "type": "image/png"
+              }
+            ],
+            "inWork": true,
+            "kind": "activity",
+            "status": "completed",
+            "title": "Took a screenshot at 320 pt",
+            "turnId": "release-1"
+          },
+          {
+            "activity": "subagent",
+            "id": "i:migration-1-reviewer",
+            "inWork": true,
+            "kind": "activity",
+            "status": "running",
+            "subagent": {
+              "activityId": "agent_fixture_review",
+              "background": true,
+              "canStop": true,
+              "input": "Read the new migration in SessionRepository.swift and tell me whether any path can drop a session row.",
+              "kind": "Agent",
+              "model": "claude-haiku-4-5"
+            },
+            "title": "Review the migration for data loss",
+            "turnId": "migration-1"
+          },
+          {
+            "id": "i:crash-30-rerouted",
+            "kind": "notice",
+            "providerNotice": {
+              "fromModel": "gpt-6",
+              "kind": "modelRerouted",
+              "message": "gpt-5.5",
+              "reason": "highRiskCyberActivity"
+            },
+            "text": "Your request was routed to gpt-5.5.",
+            "turnId": "crash-30"
+          },
+          {
+            "compaction": {
+              "phase": "completed",
+              "tokensAfter": 42000,
+              "tokensBefore": 180000
+            },
+            "id": "i:crash-30-compacted",
+            "kind": "notice",
+            "text": "Compacted session · saved 138K tokens",
+            "turnId": "crash-30"
+          },
+          {
+            "errorKind": "usageLimit",
+            "id": "outcome:guide-1",
+            "kind": "error",
+            "limit": {
+              "status": "rejected",
+              "usedFraction": 1,
+              "window": "session",
+              "windows": [
+                {
+                  "resetsAt": 1795984237051,
+                  "usedFraction": 1,
+                  "window": "session"
+                },
+                {
+                  "resetsAt": 1796254237051,
+                  "usedFraction": 0.62,
+                  "window": "weekly"
+                }
+              ]
+            },
+            "message": "Resets in 2 hours",
+            "options": [
+              "continueWithAccount",
+              "autoContinue"
+            ],
+            "resetsAt": 1795984237051,
+            "title": "You've hit your session limit",
+            "turnId": "guide-1"
+          },
+          {
+            "id": "i:release-1-answer",
+            "kind": "assistant",
+            "role": "answer",
+            "streaming": true,
+            "text": "## Release 1.0\n\nThe release bundle is",
+            "turnId": "release-1"
+          },
+          {
+            "activity": "tool",
+            "body": {
+              "widget": {
+                "code": "<h2>Build times</h2><p>Release 4m 12s</p>",
+                "title": "Build times"
+              }
+            },
+            "id": "item-widget",
+            "kind": "activity",
+            "status": "completed",
+            "title": "show_widget",
+            "turnId": "release-1"
+          }
+        ],
+        "ok": true,
+        "re": "subscribe",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001"
+      },
+      "name": "subscribeTask",
+      "type": "RemoteResponse"
+    }
+  ]
+}

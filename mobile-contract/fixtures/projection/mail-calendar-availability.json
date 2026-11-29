@@ -1,0 +1,114 @@
+{
+  "description": "What a phone's Mail or Calendar tab says before it can show the host's mail or events (docs/REMOTE_PROTOCOL.md §15.38): the first thing missing, in this order: the connection, the host's offer in its snapshot (hostMail, hostCalendar), the host's mailCalendarState, this device's permission, an account of that kind. state is null until mailCalendarState answers.",
+  "cases": [
+    {
+      "name": "Not connected",
+      "kind": "mail",
+      "connected": false,
+      "hostMail": true,
+      "hostCalendar": true,
+      "state": {
+        "mailbox": true,
+        "calendar": true,
+        "permitted": true
+      },
+      "expect": "disconnected"
+    },
+    {
+      "name": "The host does not offer mail",
+      "kind": "mail",
+      "connected": true,
+      "hostMail": false,
+      "hostCalendar": true,
+      "state": {
+        "mailbox": true,
+        "calendar": true,
+        "permitted": true
+      },
+      "expect": "hostUnsupported"
+    },
+    {
+      "name": "The host offers mail but not calendar",
+      "kind": "calendar",
+      "connected": true,
+      "hostMail": true,
+      "hostCalendar": false,
+      "state": null,
+      "expect": "hostUnsupported"
+    },
+    {
+      "name": "Waiting for the host's state",
+      "kind": "calendar",
+      "connected": true,
+      "hostMail": true,
+      "hostCalendar": true,
+      "state": null,
+      "expect": "checking"
+    },
+    {
+      "name": "This device is not permitted",
+      "kind": "mail",
+      "connected": true,
+      "hostMail": true,
+      "hostCalendar": true,
+      "state": {
+        "mailbox": true,
+        "calendar": true,
+        "permitted": false
+      },
+      "expect": "notPermitted"
+    },
+    {
+      "name": "No mail account",
+      "kind": "mail",
+      "connected": true,
+      "hostMail": true,
+      "hostCalendar": true,
+      "state": {
+        "mailbox": false,
+        "calendar": true,
+        "permitted": true
+      },
+      "expect": "noService"
+    },
+    {
+      "name": "No calendar account",
+      "kind": "calendar",
+      "connected": true,
+      "hostMail": true,
+      "hostCalendar": true,
+      "state": {
+        "mailbox": true,
+        "calendar": false,
+        "permitted": true
+      },
+      "expect": "noService"
+    },
+    {
+      "name": "Mail ready",
+      "kind": "mail",
+      "connected": true,
+      "hostMail": true,
+      "hostCalendar": true,
+      "state": {
+        "mailbox": true,
+        "calendar": false,
+        "permitted": true
+      },
+      "expect": "ready"
+    },
+    {
+      "name": "Calendar ready",
+      "kind": "calendar",
+      "connected": true,
+      "hostMail": true,
+      "hostCalendar": true,
+      "state": {
+        "mailbox": false,
+        "calendar": true,
+        "permitted": true
+      },
+      "expect": "ready"
+    }
+  ]
+}

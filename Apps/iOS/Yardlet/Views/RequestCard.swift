@@ -1,4 +1,5 @@
 import SwiftUI
+import YardletMobileCore
 import YardletRemote
 
 /// A request the task waits on, answered with the same choices the Mac's card gives (docs/REMOTE_PROTOCOL.md §6.5,
@@ -165,34 +166,16 @@ private struct ApprovalAnswer: View {
     }
 
     private var legacyButtons: some View {
-        let options = item.options ?? []
-        var answers: [Answer] = []
-        if options.contains("deny") {
-            answers.append(Answer(id: "deny", title: item.optionTitles?["deny"] ?? String(localized: "Deny"),
-                                  role: "destructive") { answer(.deny) })
-        }
-        if options.contains("allowForSession") {
-            answers.append(Answer(id: "allowForSession",
-                                  title: item.optionTitles?["allowForSession"] ?? String(localized: "Allow for This Session"),
-                                  role: "secondary", locked: hidesCommand) { answer(.allowForSession) })
-        }
-        if options.contains("allowOnce") {
-            answers.append(Answer(id: "allowOnce", title: item.optionTitles?["allowOnce"] ?? String(localized: "Allow Once"),
-                                  role: "primary", locked: hidesCommand) { answer(.allowOnce) })
-        }
-        return AnswerRow(answers: answers)
-    }
-
-    /// "Always allow in this project (saved to .claude/settings.local.json)" as the answer and its note.
-    static func split(_ title: String) -> (answer: String, note: String?) {
-        let trimmed = title.trimmingCharacters(in: .whitespaces)
-        guard trimmed.hasSuffix(")"), let open = trimmed.range(of: " (", options: .backwards) else {
-            return (title, nil)
-        }
-        let answer = trimmed[..<open.lowerBound].trimmingCharacters(in: .whitespaces)
-        let note = trimmed[open.upperBound..<trimmed.index(before: trimmed.endIndex)].trimmingCharacters(in: .whitespaces)
-        guard !answer.isEmpty, !note.isEmpty else { return (title, nil) }
-        return (answer, note)
+        let defaults = ["deny": String(localized: "Deny"),
+                        "allowForSession": String(localized: "Allow for This Session"),
+                        "allowOnce": String(localized: "Allow Once")]
+        let answers = MobileApproval.legacyAnswers(options: item.options ?? [], titles: item.optionTitles,
+                                                   defaultTitles: defaults)
+        return AnswerRow(answers: answers.compactMap { shown in
+            guard let reply = RemoteApprovalAnswer(rawValue: shown.id) else { return nil }
+            return Answer(id: shown.id, title: shown.title, role: shown.role,
+                          locked: shown.role != "destructive" && hidesCommand) { answer(reply) }
+        })
     }
 
     private func choose(_ choice: RemoteChoice, note: String?) {
@@ -231,17 +214,21 @@ private struct Answer: Identifiable {
 private struct AnswerRow: View {
     let answers: [Answer]
 
-    private var lead: Answer? {
-        answers.first { $0.role == "primary" } ?? answers.first { $0.role != "destructive" }
+    private var layout: MobileApproval.Layout {
+        MobileApproval.layout(answers.map { MobileApproval.Answer(id: $0.id, title: $0.title, role: $0.role) })
     }
 
-    private var deny: Answer? { answers.first { $0.role == "destructive" } }
-
-    /// The rest: the session's and the project's allows, and any answer beyond the two. The card lists them from the
-    /// widest to the narrowest toward its primary answer; the menu starts from the narrowest, next to "Allow once".
-    private var more: [Answer] {
-        answers.filter { $0.id != lead?.id && $0.id != deny?.id }.reversed()
+    private func shown(_ answer: MobileApproval.Answer?) -> Answer? {
+        answer.flatMap { shown in answers.first { $0.id == shown.id } }
     }
+
+    private var lead: Answer? { shown(layout.lead) }
+
+    private var deny: Answer? { shown(layout.deny) }
+
+    /// The rest: the session's and the project's allows, and any answer beyond the two, the narrowest first, next to
+    /// "Allow once".
+    private var more: [Answer] { layout.more.compactMap(shown) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -256,7 +243,7 @@ private struct AnswerRow: View {
                 }
             }
             ForEach([deny, lead].compactMap { $0 }) { answer in
-                if let note = ApprovalAnswer.split(answer.title).note {
+                if let note = MobileApproval.split(answer.title).note {
                     Text(verbatim: note)
                         .font(.caption)
                         .foregroundStyle(YardletPalette.onSurfaceVariant)
@@ -273,7 +260,7 @@ private struct AnswerRow: View {
 
     private func button(_ answer: Answer) -> some View {
         Button(action: answer.action) {
-            Text(verbatim: ApprovalAnswer.split(answer.title).answer)
+            Text(verbatim: MobileApproval.split(answer.title).answer)
                 .lineLimit(1)
                 .fixedSize()
                 .frame(maxWidth: .infinity)
@@ -286,7 +273,7 @@ private struct AnswerRow: View {
     private var moreMenu: some View {
         Menu {
             ForEach(more) { answer in
-                let parts = ApprovalAnswer.split(answer.title)
+                let parts = MobileApproval.split(answer.title)
                 Button(action: answer.action) {
                     Text(verbatim: parts.answer)
                     if let note = parts.note { Text(verbatim: note) }

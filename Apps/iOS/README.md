@@ -19,7 +19,10 @@ sheet, and lists the Mac's scheduled tasks to run, pause or resume them. It noti
 
 It is a SwiftUI app for iOS 17 and later. It builds `YardletRemote`, the package target the Mac's own remote is
 built from, so the protocol's types, the Noise channel, pairing links, the race between the same network, Tailscale
-and the relay, and the store of a conversation's items are the Mac's code, not a second copy.
+and the relay, and the store of a conversation's items are the Mac's code, not a second copy. What its screens make of
+them (the task list's sections, an approval's answers, what the Mail and Calendar tabs say before they can show
+anything) is in `YardletMobileCore`, which comes with the same package product and which `swift test` checks on a
+Mac against the phone apps' contract (`mobile-contract/README.md`).
 
 ## Build and run
 
@@ -31,8 +34,9 @@ xcodebuild -project Apps/iOS/Yardlet.xcodeproj -scheme Yardlet \
 ```
 
 The project uses the repository's package by its path and the versions in the root `Package.resolved`; its own
-copy in `Yardlet.xcodeproj/project.xcworkspace` keeps the same pins. CI builds it when the app or `YardletRemote`
-changes (`.github/workflows/ios.yml`).
+copy in `Yardlet.xcodeproj/project.xcworkspace` keeps the same pins. CI builds it, after
+`scripts/check-mobile-parity.py`, when the app, `YardletRemote`, `YardletMobileCore` or the contract changes
+(`.github/workflows/ios.yml`).
 
 **Without a Mac:** "Try Without a Mac" on the first screen serves the fixture Mac (docs/REMOTE_PROTOCOL.md §17) inside
 the app on loopback and connects to it through the same pairing, handshake and screens as a real Mac. Nothing leaves

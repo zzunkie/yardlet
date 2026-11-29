@@ -1,0 +1,702 @@
+{
+  "description": "One of each request a phone sends, as RemoteRequestEnvelope writes it.",
+  "messages": [
+    {
+      "json": {
+        "id": "snapshot",
+        "type": "snapshot"
+      },
+      "name": "snapshot",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "ping",
+        "type": "ping"
+      },
+      "name": "ping",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "detail": "full",
+        "id": "subscribeTask",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "subscribeTask"
+      },
+      "name": "subscribeTask",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "cursor": "cursor-1",
+        "id": "loadOlder",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "loadOlder"
+      },
+      "name": "loadOlder",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "unsubscribeTask",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "unsubscribeTask"
+      },
+      "name": "unsubscribeTask",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "files": [
+          "8E5C1A2B-3D4F-4A6B-9C7D-0E1F2A3B4C5D"
+        ],
+        "followUp": "queue",
+        "id": "sendMessage",
+        "images": [
+          {
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            "type": "image/png"
+          }
+        ],
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "text": "Also update the changelog",
+        "type": "sendMessage"
+      },
+      "name": "sendMessage",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "answer": "deny",
+        "id": "answerApproval",
+        "note": "Run only the unit tests",
+        "requestId": "req-approval",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "answerApproval"
+      },
+      "name": "answerApproval",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "stopTurn",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "stopTurn"
+      },
+      "name": "stopTurn",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "markRead",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "markRead"
+      },
+      "name": "markRead",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "answers": [
+          {
+            "options": [
+              "0.12"
+            ],
+            "questionId": "q1"
+          }
+        ],
+        "id": "answerQuestion",
+        "requestId": "req-question",
+        "taskId": "0F1E0005-0000-4000-8000-000000000005",
+        "type": "answerQuestion"
+      },
+      "name": "answerQuestion",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "decision": "keepPlanning",
+        "id": "reviewPlan",
+        "reason": "Keep the API",
+        "requestId": "req-plan",
+        "taskId": "0F1E0009-0000-4000-8000-000000000009",
+        "type": "reviewPlan"
+      },
+      "name": "reviewPlan",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "harness": "claude",
+        "id": "createTask",
+        "images": [
+          {
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            "type": "image/png"
+          }
+        ],
+        "projectId": "project-yardlet",
+        "text": "Check the footer on mobile",
+        "type": "createTask"
+      },
+      "name": "createTask",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "harness": "claude",
+        "id": "newTaskOptions",
+        "projectId": "project-yardlet",
+        "settings": {
+          "model": "opus"
+        },
+        "type": "newTaskOptions"
+      },
+      "name": "newTaskOptions",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "limitAccounts",
+        "taskId": "0F1E000A-0000-4000-8000-00000000000A",
+        "type": "limitAccounts"
+      },
+      "name": "limitAccounts",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "accountId": "fixture-home",
+        "id": "continueWithAccount",
+        "taskId": "0F1E000A-0000-4000-8000-00000000000A",
+        "type": "continueWithAccount"
+      },
+      "name": "continueWithAccount",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "answer",
+        "id": "nextStep",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "text": "Use 0.12",
+        "turnId": "turn-1",
+        "type": "nextStep"
+      },
+      "name": "nextStep",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "enabled": true,
+        "id": "setAutoContinue",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "setAutoContinue"
+      },
+      "name": "setAutoContinue",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "sendNow",
+        "id": "actOnQueued",
+        "itemId": "item-queued",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "actOnQueued"
+      },
+      "name": "actOnQueued",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "answer": "done",
+        "id": "answerHandoff",
+        "requestId": "req-handoff",
+        "taskId": "0F1E000B-0000-4000-8000-00000000000B",
+        "type": "answerHandoff"
+      },
+      "name": "answerHandoff",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "choice": "accept",
+        "id": "chooseAnswer",
+        "requestId": "req-form",
+        "taskId": "0F1E000C-0000-4000-8000-00000000000C",
+        "type": "chooseAnswer",
+        "values": {
+          "count": 2,
+          "draft": true,
+          "name": "Release 0.12"
+        }
+      },
+      "name": "chooseAnswer",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "data": "bm90ZXM=",
+        "id": "uploadFile",
+        "mediaType": "text/plain",
+        "name": "notes.txt",
+        "offset": 0,
+        "size": 5,
+        "type": "uploadFile",
+        "uploadId": "8E5C1A2B-3D4F-4A6B-9C7D-0E1F2A3B4C5D"
+      },
+      "name": "uploadFile",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "registerPush",
+        "provider": "apns",
+        "token": "push-target-1",
+        "type": "registerPush"
+      },
+      "name": "registerPush",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "unregisterPush",
+        "type": "unregisterPush"
+      },
+      "name": "unregisterPush",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "forgetDevice",
+        "type": "forgetDevice"
+      },
+      "name": "forgetDevice",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "itemDetail",
+        "itemId": "item-command",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "itemDetail"
+      },
+      "name": "itemDetail",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "start",
+        "harness": "codex",
+        "id": "actOnSuggestion",
+        "settings": {
+          "model": "gpt-6"
+        },
+        "suggestionId": "suggestion-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "actOnSuggestion"
+      },
+      "name": "actOnSuggestion",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "harness": "codex",
+        "id": "suggestionOptions",
+        "projectId": "project-yardlet",
+        "settings": {
+          "model": "gpt-6"
+        },
+        "suggestionId": "suggestion-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "suggestionOptions"
+      },
+      "name": "suggestionOptions",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "setPinned",
+        "pinned": true,
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "setPinned"
+      },
+      "name": "setPinned",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "archiveTask",
+        "taskId": "0F1E0004-0000-4000-8000-000000000004",
+        "type": "archiveTask"
+      },
+      "name": "archiveTask",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "approve": true,
+        "id": "answerLink",
+        "requestId": "link-1",
+        "type": "answerLink"
+      },
+      "name": "answerLink",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "revealLink",
+        "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+        "type": "revealLink"
+      },
+      "name": "revealLink",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "scheduledTasks",
+        "type": "scheduledTasks"
+      },
+      "name": "scheduledTasks",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "runScheduledTask",
+        "scheduleId": "0F1E5001-0000-4000-8000-000000005001",
+        "type": "runScheduledTask"
+      },
+      "name": "runScheduledTask",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "enabled": false,
+        "id": "setScheduledTaskEnabled",
+        "scheduleId": "0F1E5001-0000-4000-8000-000000005001",
+        "type": "setScheduledTaskEnabled"
+      },
+      "name": "setScheduledTaskEnabled",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "taskOutputs",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "taskOutputs"
+      },
+      "name": "taskOutputs",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "readFile",
+        "offset": 0,
+        "path": "/Users/dana/yardlet/report.md",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "readFile"
+      },
+      "name": "readFile",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "taskSettings",
+        "prepare": true,
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "taskSettings"
+      },
+      "name": "taskSettings",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "confirmed": true,
+        "id": "setTaskSetting",
+        "setting": "model",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "setTaskSetting",
+        "value": "opus"
+      },
+      "name": "setTaskSetting",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "composerState",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "composerState"
+      },
+      "name": "composerState",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "connector",
+        "id": "composerAction",
+        "itemId": "connector-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "composerAction",
+        "value": "on"
+      },
+      "name": "composerAction",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "composerCommands",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "composerCommands"
+      },
+      "name": "composerCommands",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "arguments": "keep the plan",
+        "command": "compact",
+        "id": "runComposerCommand",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "runComposerCommand"
+      },
+      "name": "runComposerCommand",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "editMessage",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "text": "Run the migration tests again",
+        "turnId": "turn-1",
+        "type": "editMessage"
+      },
+      "name": "editMessage",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "forkTask",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "turnId": "turn-1",
+        "type": "forkTask"
+      },
+      "name": "forkTask",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "framesInFlight": 2,
+        "id": "watchTab",
+        "maxHeight": 2532,
+        "maxWidth": 1170,
+        "tabId": "tab-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "watchTab",
+        "viewport": {
+          "height": 844,
+          "mobile": true,
+          "width": 390
+        }
+      },
+      "name": "watchTab",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "unwatchTab",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "unwatchTab"
+      },
+      "name": "unwatchTab",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "frame": 3,
+        "id": "tabFrameAck",
+        "tabId": "tab-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "tabFrameAck"
+      },
+      "name": "tabFrameAck",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "tabInput",
+        "input": {
+          "kind": "text",
+          "text": "hello"
+        },
+        "tabId": "tab-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "tabInput"
+      },
+      "name": "tabInput",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "address": "https://example.com",
+        "id": "openTab",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "openTab"
+      },
+      "name": "openTab",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "closeTab",
+        "tabId": "tab-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "closeTab"
+      },
+      "name": "closeTab",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "answer": "allow",
+        "id": "answerTabPermission",
+        "prompt": 1,
+        "tabId": "tab-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "answerTabPermission"
+      },
+      "name": "answerTabPermission",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "read",
+        "id": "subtask",
+        "itemId": "item-subagent",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "subtask"
+      },
+      "name": "subtask",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "cancelAccountMove",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "cancelAccountMove"
+      },
+      "name": "cancelAccountMove",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "hostSettings",
+        "type": "hostSettings"
+      },
+      "name": "hostSettings",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "setHostSetting",
+        "setting": "follow_up_behavior",
+        "type": "setHostSetting",
+        "value": "queue"
+      },
+      "name": "setHostSetting",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "saveHostInstructions",
+        "text": "Prefer small changes.",
+        "type": "saveHostInstructions"
+      },
+      "name": "saveHostInstructions",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "check",
+        "harness": "codex",
+        "id": "hostCLIUpdate",
+        "type": "hostCLIUpdate"
+      },
+      "name": "hostCLIUpdate",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "harnesses": [
+          "claude"
+        ],
+        "id": "hostAccounts",
+        "type": "hostAccounts"
+      },
+      "name": "hostAccounts",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "accountId": "account-1",
+        "harness": "claude",
+        "id": "setHostAccount",
+        "type": "setHostAccount"
+      },
+      "name": "setHostAccount",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "enabled": true,
+        "id": "setHostConnector",
+        "targetId": "connector-1",
+        "type": "setHostConnector"
+      },
+      "name": "setHostConnector",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "connectorSetup": {
+          "action": "poll",
+          "operationID": "3F2A9C1E-7B6D-4E5F-8A9B-0C1D2E3F4A5B"
+        },
+        "id": "connectorSetup",
+        "type": "connectorSetup"
+      },
+      "name": "connectorSetup",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "mailCalendarState",
+        "type": "mailCalendarState"
+      },
+      "name": "mailCalendarState",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "mailCalendarV2State",
+        "type": "mailCalendarV2State"
+      },
+      "name": "mailCalendarV2State",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "mailCalendarV2",
+        "mailCalendarV2": {
+          "accountId": "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01",
+          "action": "listThreads",
+          "folder": "inbox",
+          "limit": 25
+        },
+        "type": "mailCalendarV2"
+      },
+      "name": "mailCalendarV2",
+      "type": "RemoteRequestEnvelope"
+    }
+  ]
+}

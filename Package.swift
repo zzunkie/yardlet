@@ -84,6 +84,10 @@ let portableFilesLinuxReplaces = ["Platform/Portable/PortableProcesses.swift", "
                                   "Platform/Portable/PortableScopedFiles.swift",
                                   "Platform/Portable/PortableWorkspaceFileReplacement.swift"]
 
+// The phone apps' shared logic (mobile-contract/README.md), which the iPhone app links through the YardletRemote
+// product and the Mac checks against the contract's fixtures. The Linux host and the Windows app have no phone screens.
+let mobileCore = !(linuxHost || windowsApp)
+
 // The phone remote's direct-path listener on the Mac uses Network.framework, which a build on another platform
 // leaves out. Windows has its own on Winsock (RemoteWinsockListener.swift, which builds only there); elsewhere the
 // remote serves the relay alone.
@@ -225,7 +229,8 @@ let package = Package(
         .executable(name: "yardlet-remote-fixture", targets: ["YardletRemoteFixture"]),
         // The remote protocol and its client, for the phone app (Apps/iOS), which also runs the fixture Mac
         // in its demo.
-        .library(name: "YardletRemote", targets: ["YardletRemote", "YardletRemoteFixtureSupport"])
+        .library(name: "YardletRemote", targets: ["YardletRemote", "YardletRemoteFixtureSupport"]
+                    + (mobileCore ? ["YardletMobileCore"] : []))
     ] + (simulatorHost ? [
         // build-app.sh places it in Contents/Helpers as Yardlet Simulator Host.app.
         .executable(name: "YardletSimulatorHost", targets: ["YardletSimulatorHost"]),
@@ -346,7 +351,10 @@ let package = Package(
             ]
         ),
         appTarget
-    ] + (linuxHost ? [
+    ] + (mobileCore ? [
+        // Foundation only, so `swift test` checks it on a Mac without a simulator.
+        .target(name: "YardletMobileCore", dependencies: ["YardletRemote"])
+    ] : []) + (linuxHost ? [
         // The Linux layer's own tests, which build against the Linux host.
         .testTarget(
             name: "YardletHostTests",
@@ -380,6 +388,11 @@ let package = Package(
             // Recorded fixtures are read from the source tree, so the target keeps no resource
             // bundle of its own (tests use the app module's `Bundle.module`).
             exclude: ["Fixtures"]
+        ),
+        // The phone apps' contract (mobile-contract/) against YardletMobileCore and the iPhone app's sources.
+        .testTarget(
+            name: "YardletMobileCoreTests",
+            dependencies: ["YardletMobileCore", "YardletRemote"]
         )
     ]) + cefTargets
 )

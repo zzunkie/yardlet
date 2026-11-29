@@ -109,8 +109,9 @@ on their actual composite background; the table alone does not establish contras
 The phone apps keep one quiet palette of their own rather than the Mac's canvas tones: a list stands
 on the canvas, and each step up the ladder (a field, a card, a control's fill) reads apart from the one
 under it. The values are the iPhone app's (`YardletPalette` in `Apps/iOS/Yardlet/Views/YardletTheme.swift`).
-The Android app's `Theme.kt` still has the ladder these replaced (#161618 to #2E2E31 in dark) and is to
-take the same values. The Mac column
+`mobile-contract/tokens.json` holds them for both phone apps, and `scripts/check-mobile-parity.py` checks the iPhone
+app's against it. The Android app's `Theme.kt` still has the ladder these replaced (#161618 to #2E2E31 in dark) and is
+to take the same values. The Mac column
 names the nearest Mac role for comparison; the values are not meant to match it.
 
 | Role / `YardletPalette` | Mac nearest (light / dark) | Mobile light | Mobile dark | Use |

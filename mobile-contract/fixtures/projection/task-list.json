@@ -1,0 +1,320 @@
+{
+  "description": "How a phone lists a Mac's tasks: Waiting for You (every waiting task, subtasks too), Pinned (pinned tasks with pinned subtasks folded under them), Recent (the rest, top-level by when they or a folded subtask last moved, newest first) and Projects (the rest under their projects, an unnamed project last as otherName). An opened (expanded) parent lists its subtasks under it, one level deeper. Rows give the task, its depth, how many tasks fold directly under it, and for a top-level row when it or a folded task last moved.",
+  "cases": [
+    {
+      "name": "Waiting, pinned, recent and projects",
+      "tasks": [
+        {
+          "id": "A",
+          "title": "Task A",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "waiting",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 100,
+          "projectId": "p1",
+          "indicator": "awaitingApproval"
+        },
+        {
+          "id": "B",
+          "title": "Task B",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": true,
+          "lastActivityAt": 50,
+          "projectId": "p1"
+        },
+        {
+          "id": "B1",
+          "title": "Task B1",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": true,
+          "lastActivityAt": 300,
+          "projectId": "p1",
+          "parentTaskId": "B"
+        },
+        {
+          "id": "C",
+          "title": "Task C",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 200,
+          "projectId": "p1"
+        },
+        {
+          "id": "C1",
+          "title": "Task C1",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "active",
+          "unread": false,
+          "running": true,
+          "pinned": false,
+          "lastActivityAt": 500,
+          "projectId": "p1",
+          "parentTaskId": "C",
+          "indicator": "running"
+        },
+        {
+          "id": "A1",
+          "title": "Task A1",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "waiting",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 150,
+          "projectId": "p1",
+          "parentTaskId": "C",
+          "indicator": "needsInput"
+        },
+        {
+          "id": "D",
+          "title": "Task D",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 400,
+          "projectId": "p2"
+        },
+        {
+          "id": "E",
+          "title": "Task E",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "unread",
+          "unread": true,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 10,
+          "projectId": "gone"
+        }
+      ],
+      "projects": [
+        {
+          "id": "p1",
+          "name": "yardlet",
+          "kind": "project"
+        },
+        {
+          "id": "p2",
+          "name": "Chats",
+          "kind": "chats"
+        }
+      ],
+      "expanded": [
+        "C"
+      ],
+      "otherName": "Other",
+      "expect": {
+        "waiting": [
+          "A",
+          "A1"
+        ],
+        "pinned": [
+          {
+            "id": "B",
+            "depth": 0,
+            "children": 1,
+            "latestActivityAt": 300
+          }
+        ],
+        "recent": [
+          {
+            "id": "C",
+            "depth": 0,
+            "children": 1,
+            "latestActivityAt": 500
+          },
+          {
+            "id": "C1",
+            "depth": 1,
+            "children": 0,
+            "latestActivityAt": 500
+          },
+          {
+            "id": "D",
+            "depth": 0,
+            "children": 0,
+            "latestActivityAt": 400
+          },
+          {
+            "id": "E",
+            "depth": 0,
+            "children": 0,
+            "latestActivityAt": 10
+          }
+        ],
+        "projects": [
+          {
+            "id": "p1",
+            "name": "yardlet",
+            "rows": [
+              {
+                "id": "C",
+                "depth": 0,
+                "children": 1,
+                "latestActivityAt": 500
+              },
+              {
+                "id": "C1",
+                "depth": 1,
+                "children": 0,
+                "latestActivityAt": 500
+              }
+            ]
+          },
+          {
+            "id": "p2",
+            "name": "Chats",
+            "rows": [
+              {
+                "id": "D",
+                "depth": 0,
+                "children": 0,
+                "latestActivityAt": 400
+              }
+            ]
+          },
+          {
+            "id": "gone",
+            "name": "Other",
+            "rows": [
+              {
+                "id": "E",
+                "depth": 0,
+                "children": 0,
+                "latestActivityAt": 10
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A subtask whose parent is in another section stands on its own",
+      "tasks": [
+        {
+          "id": "F",
+          "title": "Task F",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": true,
+          "lastActivityAt": 10,
+          "projectId": "p1"
+        },
+        {
+          "id": "F1",
+          "title": "Task F1",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 20,
+          "projectId": "p1",
+          "parentTaskId": "F"
+        },
+        {
+          "id": "G",
+          "title": "Task G",
+          "harness": "claude",
+          "harnessName": "Claude Code",
+          "attention": "idle",
+          "unread": false,
+          "running": false,
+          "pinned": false,
+          "lastActivityAt": 30
+        }
+      ],
+      "projects": [
+        {
+          "id": "p1",
+          "name": "yardlet",
+          "kind": "project"
+        },
+        {
+          "id": "p2",
+          "name": "Chats",
+          "kind": "chats"
+        }
+      ],
+      "expanded": [
+        "F"
+      ],
+      "otherName": "Other",
+      "expect": {
+        "waiting": [],
+        "pinned": [
+          {
+            "id": "F",
+            "depth": 0,
+            "children": 0,
+            "latestActivityAt": 10
+          }
+        ],
+        "recent": [
+          {
+            "id": "G",
+            "depth": 0,
+            "children": 0,
+            "latestActivityAt": 30
+          },
+          {
+            "id": "F1",
+            "depth": 0,
+            "children": 0,
+            "latestActivityAt": 20
+          }
+        ],
+        "projects": [
+          {
+            "id": "p1",
+            "name": "yardlet",
+            "rows": [
+              {
+                "id": "F1",
+                "depth": 0,
+                "children": 0,
+                "latestActivityAt": 20
+              }
+            ]
+          },
+          {
+            "id": "",
+            "name": "Other",
+            "rows": [
+              {
+                "id": "G",
+                "depth": 0,
+                "children": 0,
+                "latestActivityAt": 30
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

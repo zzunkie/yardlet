@@ -1,0 +1,161 @@
+{
+  "description": "How a phone lays out a request's answers on one line (docs/DESIGN_SYSTEM.md, \"Mobile\"): deny is the first destructive answer; lead is the first primary answer, else the first that is not destructive; more holds the rest under one \"Allow More\" menu in the reverse of the Mac's order, so it starts from the narrowest allow next to the lead. A Mac that sends options rather than choices gives Deny, Allow for This Session and Allow Once in that order, in its own words where it sent optionTitles. A title ending in \" (…)\" shows as the answer with the parenthesis as its note.",
+  "layout": [
+    {
+      "name": "Claude Code's four answers",
+      "answers": [
+        {
+          "id": "deny",
+          "title": "Deny",
+          "role": "destructive"
+        },
+        {
+          "id": "allowProject",
+          "title": "Always allow in this project (saved to .claude/settings.local.json)",
+          "role": "secondary"
+        },
+        {
+          "id": "allowSession",
+          "title": "Allow for This Session",
+          "role": "secondary"
+        },
+        {
+          "id": "allowOnce",
+          "title": "Allow Once",
+          "role": "primary"
+        }
+      ],
+      "expect": {
+        "deny": "deny",
+        "more": [
+          "allowSession",
+          "allowProject"
+        ],
+        "lead": "allowOnce"
+      }
+    },
+    {
+      "name": "No primary answer: the first that is not destructive leads",
+      "answers": [
+        {
+          "id": "decline",
+          "title": "Decline",
+          "role": "destructive"
+        },
+        {
+          "id": "accept",
+          "title": "Accept",
+          "role": "secondary"
+        },
+        {
+          "id": "later",
+          "title": "Later",
+          "role": "secondary"
+        }
+      ],
+      "expect": {
+        "deny": "decline",
+        "more": [
+          "later"
+        ],
+        "lead": "accept"
+      }
+    },
+    {
+      "name": "Only a denial",
+      "answers": [
+        {
+          "id": "deny",
+          "title": "Deny",
+          "role": "destructive"
+        }
+      ],
+      "expect": {
+        "deny": "deny",
+        "more": [],
+        "lead": null
+      }
+    }
+  ],
+  "legacy": [
+    {
+      "name": "Options in any order, one in the Mac's words",
+      "options": [
+        "allowOnce",
+        "deny",
+        "allowForSession"
+      ],
+      "optionTitles": {
+        "deny": "No, and tell Claude what to do"
+      },
+      "defaultTitles": {
+        "deny": "Deny",
+        "allowForSession": "Allow for This Session",
+        "allowOnce": "Allow Once"
+      },
+      "expect": [
+        {
+          "id": "deny",
+          "title": "No, and tell Claude what to do",
+          "role": "destructive"
+        },
+        {
+          "id": "allowForSession",
+          "title": "Allow for This Session",
+          "role": "secondary"
+        },
+        {
+          "id": "allowOnce",
+          "title": "Allow Once",
+          "role": "primary"
+        }
+      ]
+    },
+    {
+      "name": "Allow once only",
+      "options": [
+        "allowOnce"
+      ],
+      "optionTitles": null,
+      "defaultTitles": {
+        "deny": "Deny",
+        "allowForSession": "Allow for This Session",
+        "allowOnce": "Allow Once"
+      },
+      "expect": [
+        {
+          "id": "allowOnce",
+          "title": "Allow Once",
+          "role": "primary"
+        }
+      ]
+    }
+  ],
+  "split": [
+    {
+      "title": "Always allow in this project (saved to .claude/settings.local.json)",
+      "answer": "Always allow in this project",
+      "note": "saved to .claude/settings.local.json"
+    },
+    {
+      "title": "Allow Once",
+      "answer": "Allow Once",
+      "note": null
+    },
+    {
+      "title": "Allow ()",
+      "answer": "Allow ()",
+      "note": null
+    },
+    {
+      "title": "(only a note)",
+      "answer": "(only a note)",
+      "note": null
+    },
+    {
+      "title": "Yes (for now) (until restart)",
+      "answer": "Yes (for now)",
+      "note": "until restart"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "source": {
+    "document": "docs/CONVERSATION_MEDIA.md",
+    "ios": "Apps/iOS/Yardlet/Views/WidgetView.swift",
+    "android": "ui/conversation/WidgetCard.kt"
+  },
+  "contentSecurityPolicy": [
+    ["default-src", "'none'"],
+    ["script-src", "'unsafe-inline'", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://unpkg.com", "https://esm.sh"],
+    ["style-src", "'unsafe-inline'", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://unpkg.com", "https://esm.sh", "https://fonts.googleapis.com", "https://fonts.bunny.net"],
+    ["font-src", "data:", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://unpkg.com", "https://esm.sh", "https://fonts.gstatic.com", "https://fonts.bunny.net"],
+    ["img-src", "data:", "blob:"],
+    ["media-src", "data:", "blob:"],
+    ["connect-src", "blob:", "data:"],
+    ["frame-src", "'none'"],
+    ["object-src", "'none'"],
+    ["base-uri", "'none'"],
+    ["form-action", "'none'"]
+  ],
+  "allowedHosts": {
+    "scripts": ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh"],
+    "styles": ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh", "fonts.googleapis.com", "fonts.bunny.net"],
+    "fonts": ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh", "fonts.gstatic.com", "fonts.bunny.net"]
+  },
+  "document": {
+    "metaReferrer": "no-referrer",
+    "metaContentSecurityPolicy": true,
+    "responseHeaders": {
+      "Content-Type": "text/html; charset=utf-8",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff"
+    }
+  },
+  "storage": {
+    "persistent": false,
+    "ios": "WKWebsiteDataStore.nonPersistent()",
+    "rule": "A widget keeps no cookies, storage or cache beyond its view, and runs in an opaque origin of its own."
+  },
+  "inlineHeight": {
+    "min": 120,
+    "max": 640,
+    "initial": 200
+  }
+}
