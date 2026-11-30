@@ -275,7 +275,7 @@ struct ConnectionCenterContent: View {
                     onCancel: {
                         if returnsSetupToTask { onFinish() }
                         else { addingAccount = false; connectChoice = nil; setupExpanded = false }
-                    }, onLogin: startAccountLogin)
+                    }, onLogin: { startAccountLogin($0, $1) })
             } else if tab == .accounts {
                 accountsList
                     .padding(.horizontal, ParitySpace.s16).padding(.top, ParitySpace.s16)
@@ -375,6 +375,7 @@ struct ConnectionCenterContent: View {
             runtimeSelections: runtimeSelections,
             onChoose: { connections.choose($0) },
             onConnect: onConnect,
+            onRenew: allowsAccountManagement ? { renewAccount($0) } : nil,
             onAdd: onAdd,
             onShare: onShare,
             onRemove: onRemove,
@@ -431,16 +432,14 @@ struct ConnectionCenterContent: View {
             pendingRemoval = (connection, kind)
             return
         }
-        let choices = connections.choices(for: [connection.harness], includingMoving: true)
         movingRemoval = AccountRemovalSheet.Request(connection: connection, targets: targets.map { target in
-            AccountRemovalSheet.Target(connection: target, title: choices.first { $0.connection?.id == target.id }
-                .map { AccountGroupProjection.memberTitle($0, among: choices) } ?? target.name)
-        }, tasks: tasks)
+            AccountRemovalSheet.Target(connection: target, title: connections.displayName(of: target))
+        }, tasks: tasks, title: connections.displayName(of: connection))
     }
 
     private var removalTitle: String {
         guard let pending = pendingRemoval else { return "" }
-        return L10n.format(pending.kind == .fromList ? "Remove %@ from the List?" : "Sign Out of %@ and Delete It?", pending.connection.name)
+        return L10n.format(pending.kind == .fromList ? "Remove %@ from the List?" : "Sign Out of %@ and Delete It?", connections.displayName(of: pending.connection))
     }
 
     /// One or two sentences, as the Claude and Codex apps confirm a sign-out: what stays, what goes,
@@ -502,14 +501,27 @@ struct ConnectionCenterContent: View {
             accountFilter = choice.harness
             connectChoice = choice
             addingAccount = true
-        } else { startAccountLogin(choice.harness, choice.connection) }
+        } else {
+            // A saved account's folder signs in to the account it last reported, filled in where the sign-in takes one.
+            startAccountLogin(choice.harness, choice.connection,
+                              email: choice.connection == nil ? nil : choice.snapshot?.accountLabel ?? choice.knownLabel)
+        }
     }
 
-    private func startAccountLogin(_ harness: HarnessKind, _ connection: ProviderConnection?) {
+    /// Signs a signed-in account in again in its own folder, with the address it reported filled
+    /// in where the harness's sign-in takes one.
+    private func renewAccount(_ choice: AccountChoice) {
+        startAccountLogin(choice.harness, choice.connection, email: choice.snapshot?.accountLabel)
+    }
+
+    private func startAccountLogin(_ harness: HarnessKind, _ connection: ProviderConnection?, email: String? = nil) {
         guard let descriptor = HarnessCatalog.descriptor(for: harness) else { return }
         addingAccount = false
         connectChoice = nil
-        Task { await model.login(descriptor: descriptor, connection: connection, runtimeSelections: runtimeSelections) }
+        Task {
+            await model.login(descriptor: descriptor, connection: connection, email: email,
+                              runtimeSelections: runtimeSelections)
+        }
     }
 
     private var harnessGrid: some View {
@@ -1311,7 +1323,10 @@ struct ConnectionCenterContent: View {
     }
 
     private func connectionHeading(descriptor: HarnessDescriptor) -> String {
-        if let connection = model.activeConnection { return connection.consoleTitle }
+        if let connection = model.activeConnection {
+            let shown = connections.displayName(of: connection)
+            return shown == descriptor.displayName ? shown : "\(shown) · \(descriptor.displayName)"
+        }
         return switch model.loginController.operation {
         case .connect:
             L10n.format("Connect %@", descriptor.displayName)

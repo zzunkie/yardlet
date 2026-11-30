@@ -20,7 +20,7 @@ struct SessionRailAccount: Equatable, Sendable {
         let named = [MenuBarMenuProjection.LimitWindowKind.fiveHour, .weekly].compactMap { kind in
             metrics.first { MenuBarMenuProjection.windowKind(of: $0) == kind }
         }
-        self.init(name: choice.title, windows: (named.isEmpty ? metrics : named).map(AccountLimitWindow.init(metric:)),
+        self.init(name: choice.fullTitle, windows: (named.isEmpty ? metrics : named).map(AccountLimitWindow.init(metric:)),
                   checkedAt: choice.snapshot?.checkedAt)
     }
 }

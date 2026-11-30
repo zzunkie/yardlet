@@ -28,7 +28,8 @@ share an email or a provider.
   filter and search, grouped by account). Where an account is chosen for a task, its limits are bars with their reset
   times. Settings › Harness Accounts is about the accounts themselves (sign-in, which account new tasks use, adding and
   removing), so it says the limits on one line in the menus' words ("5h 72% left · Weekly 41% left", a nearly spent
-  window in orange); the bars, resets and pace are in Settings › Usage. An account with only one connection is one row, and when several connections
+  window in orange) with when those windows reset under it ("Resets 5h 3:00 PM · Weekly Dec 4, 9:00 AM", a line each
+  where the address needs the room); the bars and pace are in Settings › Usage. An account with only one connection is one row, and when several connections
   are the same account, their connection rows sit under an account header. In the list for moving a task, the current
   account is only shown, accounts that came out signed out at the last check cannot be chosen, and there is no sign-in
   button.
@@ -39,7 +40,18 @@ share an email or a provider.
   connection and additional accounts together, and **Add another account** and **Manage accounts** open directly for
   that harness.
 - Adding an account keeps the harness context and leads into sign-in. The account name and folder choice are advanced
-  settings. Pi picks the provider first. Sign-in for each provider and API-key entry belong to the CLI.
+  settings. An account added without a name is saved under its harness's name and never shows a number. Rows name an
+  account by the address it signed in to, with its organization after it ("jordan@example.com (Example Team)", or
+  "(Personal)" for the address's own), and its harness and plan on the line under it; a saved account's folder keeps
+  that address after a sign-out. Until an account says which account it is, it reads as its harness and its folder.
+  A name the person gave stays, and earlier versions' numbered names ("Claude Code account 6") read as the address.
+  Messages that name a saved account (removing it, moving its tasks, a task's menu) use the same words, with the
+  folder when two folders of one account would read the same. Pi picks the provider first. Sign-in for each provider
+  and API-key entry belong to the CLI.
+- In Settings › Harness Accounts, a signed-in account's menu has **Sign In Again…**, which opens the harness's sign-in
+  for the same folder, so the account keeps its conversations; Claude Code's sign-in page gets the account's address
+  (`claude auth login --email`). While a Claude Code sign-in expires within ten days or has expired, the row also shows
+  **Renew sign-in** under its limits. **Sign In With Another Account…** on a default login still signs out first.
 - Cancelling a new sign-in flow does not change the existing default account. The new task's choice changes when **Use
   this account** is clicked after a successful sign-in, or when a sign-in opened from a task's account controls finishes
   and the sheet closes with **Done**. Files the CLI created while trying to sign in are not deleted on Yardlet's own

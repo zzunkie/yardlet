@@ -4,7 +4,8 @@ import SwiftUI
 /// "Continue with another account" and Settings › Harness Accounts all show it, each in its own mode: the
 /// same rows, freshness wording and refresh button in the same places for every harness. Where an account
 /// is chosen for a task its limits are bars with their resets; Settings › Harness Accounts says them on one
-/// line, and Settings › Usage has the bars. Readings and checks belong to the `ProviderConnectionStore`.
+/// line with their resets under it, and Settings › Usage has the bars. Readings and checks belong to the
+/// `ProviderConnectionStore`.
 struct AccountList: View {
     let mode: AccountListMode
     @Bindable var store: ProviderConnectionStore
@@ -16,6 +17,9 @@ struct AccountList: View {
     var onChooseAutomatic: (() -> Void)? = nil
     /// The harness's own sign-in for a row that needs it (new task and Settings only).
     var onConnect: ((AccountChoice) -> Void)? = nil
+    /// Settings only: the harness's sign-in again for a signed-in row, in its own folder
+    /// (`AccountListProjection.offersRenewal`).
+    var onRenew: ((AccountChoice) -> Void)? = nil
     /// Adding an account: for the new task's harness, or for the Settings filter's harness.
     var onAdd: ((HarnessKind?) -> Void)? = nil
     /// Opening Settings › Harness Accounts (new task only).
@@ -237,7 +241,7 @@ struct AccountList: View {
         AccountListSection(group: group, mode: mode, store: store,
             showsHarness: mode == .manage, canChooseAccounts: canChooseAccounts, highlightedID: highlighted,
             onChoose: onChoose,
-            onConnect: onConnect, onShare: onShare, onRemove: onRemove, onSignOut: onSignOut)
+            onConnect: onConnect, onRenew: onRenew, onShare: onShare, onRemove: onRemove, onSignOut: onSignOut)
     }
 
     /// Folders with a login that are not saved accounts, for the harnesses and search the list shows.
@@ -335,6 +339,7 @@ struct AccountListSection: View {
     var highlightedID: String? = nil
     let onChoose: (AccountChoice) -> Void
     var onConnect: ((AccountChoice) -> Void)? = nil
+    var onRenew: ((AccountChoice) -> Void)? = nil
     var onShare: ((ProviderConnection) -> Void)? = nil
     var onRemove: ((ProviderConnection, AccountRemoval) -> Void)? = nil
     var onSignOut: ((HarnessKind, DefaultLoginAction) -> Void)? = nil
@@ -366,6 +371,7 @@ struct AccountListSection: View {
         let canChoose = canChooseAccounts && AccountListProjection.canChoose(choice, mode: mode)
         // A harness automatic assignment never uses has nothing to include or leave out.
         let managesAssignment = mode == .manage && ProviderConnectionStore.allowsAutomaticAssignment(choice.harness)
+        let taskMove = mode == .manage ? choice.connection.flatMap { store.taskMoves[$0.id] } : nil
         return AccountRow(choice: choice, style: style, memberTitle: group.memberTitle(choice),
             selected: AccountListProjection.isSelected(choice, mode: mode, store: store),
             canChoose: canChoose,
@@ -376,11 +382,16 @@ struct AccountListSection: View {
             freshness: style == .account ? freshness : nil,
             usage: style == .account ? group : nil,
             automaticAssignment: managesAssignment ? store.isInAutomaticAssignment(choice) : nil,
-            taskMove: mode == .manage ? choice.connection.flatMap { store.taskMoves[$0.id] } : nil,
+            taskMove: taskMove,
+            taskMoveTargetTitle: taskMove.map { store.displayName(of: $0.target) },
             onSelect: { if canChoose { onChoose(choice) } },
             onConnect: onConnect.flatMap { connect in
                 AccountListProjection.offersConnect(choice, mode: mode) ? { connect(choice) } : nil
             },
+            onRenew: onRenew.flatMap { renew in
+                AccountListProjection.offersRenewal(choice, mode: mode) ? { renew(choice) } : nil
+            },
+            showsRenewal: AccountListProjection.offersRenewalOnRow(choice, mode: mode),
             onSetAutomaticAssignment: managesAssignment && canChooseAccounts ? { store.setInAutomaticAssignment($0, for: choice) } : nil,
             onShare: sharing(choice),
             onRemove: removals(choice),
@@ -442,8 +453,13 @@ struct AccountRow: View {
     var automaticAssignment: Bool? = nil
     /// How moving its tasks to another folder of the account goes, while it does (Settings only).
     var taskMove: AccountTaskMove? = nil
+    /// How the move's message names the folder the tasks go to, as the account list names it.
+    var taskMoveTargetTitle: String? = nil
     let onSelect: () -> Void
     var onConnect: (() -> Void)? = nil
+    /// The row's menu item that signs it in again, and whether the row also shows it as a button.
+    var onRenew: (() -> Void)? = nil
+    var showsRenewal = false
     /// The row's menu item that includes it in automatic assignment or leaves it out (Settings only).
     var onSetAutomaticAssignment: ((Bool) -> Void)? = nil
     /// The row's menu items that link its folder with the default folder and remove the account.
@@ -481,7 +497,7 @@ struct AccountRow: View {
 
     private var hasMenu: Bool {
         (onSetAutomaticAssignment != nil && automaticAssignment != nil) || onShare != nil || !onRemove.isEmpty
-            || !onSignOut.isEmpty
+            || !onSignOut.isEmpty || onRenew != nil
     }
 
     @ViewBuilder private var menuItems: some View {
@@ -490,6 +506,7 @@ struct AccountRow: View {
                 get: { automaticAssignment }, set: { onSetAutomaticAssignment($0) }))
         }
         if let onShare { Button(L10n.string("Share With the Default Folder…"), action: onShare) }
+        if let onRenew { Button(L10n.string("Sign In Again…"), action: onRenew) }
         if let signIn = onSignOut[.signInWithAnotherAccount] {
             Button(L10n.string("Sign In With Another Account…"), action: signIn)
         }
@@ -516,8 +533,9 @@ struct AccountRow: View {
     private var taskMoveLine: String? {
         guard let taskMove else { return nil }
         if let failure = taskMove.failure { return failure }
-        return taskMove.waiting == 0 ? L10n.format("Moving its tasks to %@…", taskMove.target.name)
-            : L10n.format("%lld tasks move to %@ when their turns end", Int64(taskMove.waiting), taskMove.target.name)
+        let target = taskMoveTargetTitle ?? taskMove.target.name
+        return taskMove.waiting == 0 ? L10n.format("Moving its tasks to %@…", target)
+            : L10n.format("%lld tasks move to %@ when their turns end", Int64(taskMove.waiting), target)
     }
 
     private var identityButton: some View {
@@ -565,14 +583,28 @@ struct AccountRow: View {
         .help(choice.snapshot?.detail ?? choice.status)
     }
 
-    @ViewBuilder private var trailing: some View {
+    /// The limits or status, with the sign-in again under them while the login expires, so the button
+    /// takes no width from the account's address.
+    private var trailing: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            trailingStatus
+            if showsRenewal, let onRenew {
+                Button(L10n.string("Renew sign-in"), action: onRenew).controlSize(.small).fixedSize()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder private var trailingStatus: some View {
         if let usage, !usage.usageBlocks.isEmpty {
             VStack(alignment: .trailing, spacing: 8) {
                 ForEach(usage.usageBlocks) { block in
-                    AccountUsageBlockView(title: choice.title, block: block, resetChoice: usage.resetChoice(for: block),
+                    AccountUsageBlockView(title: choice.fullTitle, block: block, resetChoice: usage.resetChoice(for: block),
                                           isSummary: isManaged)
                 }
             }
+            // Against the row's end when the column is wider than its lines (their resets on lines of their own).
+            .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             let status = usage == nil ? choice.status : (usage?.usageUnavailableText ?? choice.usageUnavailableText)
             // A login named by its state says it once, in its title.
@@ -611,10 +643,12 @@ private struct AccountGroupHeader: View {
             } else {
                 VStack(alignment: .trailing, spacing: 8) {
                     ForEach(group.usageBlocks) { block in
-                        AccountUsageBlockView(title: group.identity.displayLabel, block: block,
+                        AccountUsageBlockView(title: group.identity.displayLabel + (organization.map { " (\($0))" } ?? ""),
+                                              block: block,
                                               resetChoice: group.resetChoice(for: block), isSummary: isManaged)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, isManaged ? 0 : 12).padding(.top, isManaged ? 8 : 12).padding(.bottom, isManaged ? 8 : 4)
@@ -683,22 +717,60 @@ enum AccountRemoval: Hashable {
     case signOutAndDelete
 }
 
-/// An account's address with its organization after it ("· Personal", "· Example Team"), so one
+/// An account's address with its organization after it ("(Personal)", "(Example Team)"), so one
 /// address's two accounts read apart. In a narrow row the address shortens in the middle first,
-/// because the organization is what tells the two apart.
+/// because the organization is what tells the two apart; the line never wraps.
 struct AccountTitleLine: View {
     let title: String
     let organization: String?
     var weight: Font.Weight = .medium
 
     var body: some View {
-        HStack(spacing: 4) {
+        TitleAndOrganization {
             Text(title).lineLimit(1).truncationMode(organization == nil ? .tail : .middle)
             if let organization {
-                Text("· " + organization).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                Text("(\(organization))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
         }
         .font(.system(size: 13, weight: weight))
+    }
+
+    /// The address, then its organization 4 points after it. In a narrow line the address shortens first,
+    /// down to 72 points; only a team name longer than what is left shortens too.
+    private struct TitleAndOrganization: Layout {
+        private let spacing: CGFloat = 4
+        private let leastAddress: CGFloat = 72
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let frames = arrange(width: proposal.width, subviews: subviews)
+            return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for (subview, frame) in zip(subviews, arrange(width: bounds.width, subviews: subviews)) {
+                subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                              proposal: ProposedViewSize(frame.size))
+            }
+        }
+
+        private func arrange(width proposed: CGFloat?, subviews: Subviews) -> [CGRect] {
+            let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+            guard ideal.count == 2 else {
+                let width = min(proposed ?? ideal.first?.width ?? 0, ideal.first?.width ?? 0)
+                return ideal.first.map { [CGRect(x: 0, y: 0, width: width, height: $0.height)] } ?? []
+            }
+            var address = ideal[0].width, organization = ideal[1].width
+            if let proposed, address + spacing + organization > proposed {
+                address = max(min(address, leastAddress), proposed - spacing - organization)
+                organization = max(0, min(organization, proposed - spacing - address))
+                // A shortened address is narrower than the room it was given; the organization follows what it draws.
+                address = min(address, subviews[0].sizeThatFits(ProposedViewSize(width: address, height: nil)).width)
+            }
+            let height = max(ideal[0].height, ideal[1].height)
+            return [CGRect(x: 0, y: (height - ideal[0].height) / 2, width: address, height: ideal[0].height),
+                    CGRect(x: address + spacing, y: (height - ideal[1].height) / 2, width: organization,
+                           height: ideal[1].height)]
+        }
     }
 }
 
@@ -767,8 +839,8 @@ struct AccountUsageBlockView: View {
     let block: AccountUsageBlock
     /// The connection whose harness reported resets of these limits.
     var resetChoice: AccountChoice? = nil
-    /// Settings › Harness Accounts: what is left on one line, in the menus' words. The bars, resets and pace
-    /// are Settings › Usage's.
+    /// Settings › Harness Accounts: what is left on one line, in the menus' words, and when those windows
+    /// reset under it. The bars and pace are Settings › Usage's.
     var isSummary = false
     @State private var showsAllLimits = false
 
@@ -801,7 +873,9 @@ struct AccountUsageBlockView: View {
             .buttonStyle(.plain)
             .help(lastChecked)
             .accessibilityLabel(L10n.string("View all limits"))
-            .accessibilityValue(block.metrics.map { "\($0.label): \($0.detail)" }.joined(separator: ", "))
+            .accessibilityValue((block.metrics.map { "\($0.label): \($0.detail)" }
+                + (isSummary ? [MenuBarMenuProjection.windowResetSummary(block.metrics)].compactMap { $0 } : []))
+                .joined(separator: ", "))
             .popover(isPresented: $showsAllLimits) {
                 AccountLimitsView(title: title, metrics: block.metrics, checkedAt: block.checkedAt)
             }
@@ -817,14 +891,34 @@ struct AccountUsageBlockView: View {
                 + Text(verbatim: part.element.text)
                 .foregroundStyle(part.element.window.isNearlySpent ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
         }
-        return HStack(spacing: 6) {
-            line.font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-            if block.metrics.count > parts.count {
-                Text("+\(block.metrics.count - parts.count)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+        return VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: 6) {
+                line.font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                if block.metrics.count > parts.count {
+                    Text("+\(block.metrics.count - parts.count)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
             }
-            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
+            .fixedSize()
+            // Under what is left, when each of those windows resets, so it reads without opening the limits:
+            // on one line, or a line each where the account's address needs the room.
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let resets = MenuBarMenuProjection.windowResets(block.metrics, now: context.date)
+                if !resets.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        resetLine(resets.joined(separator: " · "))
+                        VStack(alignment: .trailing, spacing: 1) {
+                            ForEach(Array(resets.enumerated()), id: \.offset) { resetLine($0.element) }
+                        }
+                    }
+                }
+            }
         }
-        .fixedSize()
+    }
+
+    private func resetLine(_ times: String) -> some View {
+        Text(L10n.format("Resets %@", times)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondary)
+            .lineLimit(1).fixedSize()
     }
 
     private var lastChecked: String {

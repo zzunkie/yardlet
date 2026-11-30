@@ -104,6 +104,20 @@ enum AccountListProjection {
         return choice.snapshot?.canLogin == true && (choice.needsLogin || choice.snapshot?.state == .unknown)
     }
 
+    /// Whether a signed-in row offers its harness's sign-in again, in place: the login renews in the
+    /// same folder, so the account keeps its conversations, before the old one expires. Settings
+    /// only, and only for a harness that signs in to an account rather than connecting providers.
+    static func offersRenewal(_ choice: AccountChoice, mode: AccountListMode) -> Bool {
+        mode == .manage && choice.snapshot?.state == .signedIn && HarnessCatalog.descriptor(for: choice.harness) != nil
+            && !AccountConnectionPresentation.usesProviderLanguage(choice.harness)
+    }
+
+    /// Whether the row shows that sign-in as a button of its own, not only in its menu: while its
+    /// login is about to expire or has (`HarnessAccountSnapshot.expiryWarning`).
+    static func offersRenewalOnRow(_ choice: AccountChoice, mode: AccountListMode, now: Date = Date()) -> Bool {
+        offersRenewal(choice, mode: mode) && choice.snapshot?.expiryWarning(now: now) != nil
+    }
+
     /// What the default login's row offers besides choosing it, as the Harnesses page offers it:
     /// the harness's own sign-out, and for an account login, signing out to sign in with another
     /// account (the only way to change a login a harness cannot keep in a separate folder). Only
@@ -151,6 +165,11 @@ enum AccountListProjection {
     /// names, the plan, and an unknown account said as such.
     static func accountLine(_ choice: AccountChoice) -> String {
         var parts = [choice.connectionTitle]
+        // An account Yardlet named that has not yet said which account it is reads apart by its folder.
+        if choice.connection?.hasAutomaticName == true, choice.title == choice.harness.displayName,
+           let folder = choice.folderName {
+            parts.append(L10n.format("Folder %@", folder))
+        }
         if let provider = choice.connection?.providerID ?? choice.snapshot?.providerID {
             parts.append(ProviderConnection.providerDisplayName(provider))
         }

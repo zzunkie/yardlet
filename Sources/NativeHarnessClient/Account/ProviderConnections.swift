@@ -57,6 +57,24 @@ struct ProviderConnection: Identifiable, Codable, Hashable, Sendable {
 
     var providerDisplayName: String { Self.providerDisplayName(providerID) }
 
+    /// The numbered name earlier versions gave an account added without one ("Claude Code account 6"),
+    /// in each language the app has, so it is known whatever language the app shows now.
+    private static let numberedNameFormats = L10n.translations(of: "%@ account %lld")
+
+    /// Whether the account keeps a name Yardlet gave it rather than one the person chose: none, the
+    /// harness's name, or an earlier version's numbered name. Rows name such an account by the address
+    /// it signs in to (`AccountChoice.title`), and by its harness until that is known.
+    var hasAutomaticName: Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != harness.displayName else { return true }
+        return Self.numberedNameFormats.contains { format in
+            let parts = format.replacingOccurrences(of: "%@", with: harness.displayName).components(separatedBy: "%lld")
+            guard parts.count == 2, name.count > parts[0].count + parts[1].count,
+                  name.hasPrefix(parts[0]), name.hasSuffix(parts[1]) else { return false }
+            return name.dropFirst(parts[0].count).dropLast(parts[1].count).allSatisfy { $0.isASCII && $0.isNumber }
+        }
+    }
+
     static func providerDisplayName(_ providerID: String?) -> String {
         switch providerID {
         case "openai-codex", "openai_codex": "ChatGPT (OpenAI)"
@@ -274,15 +292,17 @@ final class ProviderConnectionStore {
     private(set) var checkingKeys: Set<String> = []
     private var remoteKnownLabels: [String: String] = [:]
     /// The account each choice last reported signed in, from the remembered readings, so a choice
-    /// names its account while it is being checked again. Display only: it binds nothing.
+    /// names its account while it is being checked again, and a saved account after it signed out.
+    /// Display only: it binds nothing.
     var knownAccountLabels: [String: String] {
         if isRemoteStore { return remoteKnownLabels }
-        return cache.entries.compactMapValues { entry in
-            guard entry.state == .signedIn,
-                  let label = entry.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty
-            else { return nil }
-            return label
-        }
+        return cache.entries.compactMap { key, entry -> (String, String)? in
+            // A saved account's folder keeps its account through a sign-out; a default login may sign in to any.
+            let reported = entry.state == .signedIn ? entry.accountLabel
+                : key.hasPrefix("native:") ? nil : entry.lastAccountLabel
+            guard let label = reported?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+            return (key, label)
+        }.reduce(into: [:]) { $0[$1.0] = $1.1 }
     }
     /// The person's own answers to which accounts automatic assignment may use,
     /// by `AccountChoice.id`. An account without one follows `isInAutomaticAssignmentByDefault`.
@@ -499,6 +519,26 @@ final class ProviderConnectionStore {
 
     func connections(for harness: HarnessKind) -> [ProviderConnection] {
         connections.filter { $0.harness == harness }
+    }
+
+    /// How a message names a saved account: the name the person gave it, or its address and organization
+    /// as its row shows them, with its folder when another saved account of the harness would read the same.
+    func displayName(of connection: ProviderConnection) -> String {
+        // A name that is the address itself (a folder found by its login) reads as the address does.
+        func name(_ choice: AccountChoice) -> String {
+            guard let connection = choice.connection, !connection.hasAutomaticName,
+                  connection.name.caseInsensitiveCompare(choice.title) != .orderedSame else { return choice.fullTitle }
+            return connection.name
+        }
+        let choices = choices(for: [connection.harness], includingMoving: true).filter { $0.connection != nil }
+        guard let choice = choices.first(where: { $0.connection?.id == connection.id }) else {
+            // An account no longer on the list (a task's, after its removal).
+            return connection.hasAutomaticName ? connection.harness.displayName : connection.name
+        }
+        let shown = name(choice)
+        guard choices.contains(where: { $0.id != choice.id && name($0) == shown }), let folder = choice.folderName
+        else { return shown }
+        return shown + " · " + L10n.format("Folder %@", folder)
     }
 
     func selected(for harness: HarnessKind) -> ProviderConnection? {
@@ -1265,7 +1305,8 @@ final class ProviderConnectionStore {
     func choice(for harness: HarnessKind, connection: ProviderConnection?) -> AccountChoice {
         let saved = connection.map { connection in connections.first { $0.id == connection.id } ?? connection }
         return AccountChoice(harness: harness, connection: saved,
-            snapshot: saved.map { snapshots[$0.id] } ?? defaultSnapshots[harness])
+            snapshot: saved.map { snapshots[$0.id] } ?? defaultSnapshots[harness],
+            knownLabel: knownAccountLabels[saved?.id ?? AccountChoice.nativeID(for: harness)])
     }
 
     /// Checks the one account `choice` names.

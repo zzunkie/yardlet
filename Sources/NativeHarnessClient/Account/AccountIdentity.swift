@@ -137,7 +137,7 @@ enum AccountIdentityProjection {
     /// What names a login that reported no account: a saved connection by its name, and the default
     /// login by the state it was read in, so a row never reads as a working account it is not.
     private static func unnamedLabel(_ connection: ProviderConnection?, _ snapshot: HarnessAccountSnapshot?) -> String {
-        if let name = connection?.name { return name }
+        if let connection { return connection.hasAutomaticName ? connection.harness.displayName : connection.name }
         guard let snapshot else { return L10n.string("Checking account…") }
         switch snapshot.state {
         case .signedOut:

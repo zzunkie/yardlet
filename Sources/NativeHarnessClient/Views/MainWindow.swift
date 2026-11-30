@@ -970,6 +970,7 @@ struct MainWindow: View {
     /// What a task's header offers, in the title bar for one task and in each split pane's header.
     private var taskHeaderActions: TaskHeaderActions {
         TaskHeaderActions(
+            accountName: { session in session.connection.map { model.connections.displayName(of: $0) } },
             isAttached: { model.isAttached($0.id) },
             onResume: { session in Task { await model.resume(session) } },
             onRename: presentTaskRename,
@@ -2496,6 +2497,7 @@ struct MainWindow: View {
             projectMoveOptions: projectMoveOptions(for:),
             onMoveToProject: moveTask,
             onMakeProject: makeProject,
+            accountName: { session in session.connection.map { model.connections.displayName(of: $0) } },
             onChooseAccount: { session in rememberShellFocus(); accountSwitchSession = session },
             canOpenOriginalConversation: { model.canOpenOriginalConversation(in: $0) },
             onOpenOriginalConversation: { session in Task { await model.openOriginalClaudeConversation(from: session) } },

@@ -20,6 +20,9 @@ struct AccountSnapshotCache {
         let checkedAt: Date
         let usage: [AccountUsageMetric]
         let usageResets: AccountUsageResets?
+        /// After a sign-out, the address the login last reported signed in, so a saved account still
+        /// reads as its account while it waits for its sign-in again.
+        var lastAccountLabel: String?
 
         /// A check that completed is remembered; one that needs attention, found no runtime or
         /// could not finish has nothing to remember.
@@ -32,6 +35,7 @@ struct AccountSnapshotCache {
             accountOrganization = snapshot.state == .signedIn ? snapshot.accountOrganization : nil
             accountPlan = snapshot.state == .signedIn ? snapshot.accountPlan : nil
             loginExpiresAt = snapshot.state == .signedIn ? snapshot.loginExpiresAt : nil
+            lastAccountLabel = nil
             checkedAt = snapshot.checkedAt
             usage = snapshot.state == .signedIn ? snapshot.usage.filter { $0.evidence != .localSession } : []
             // A use reads the account again first, so the reset it takes needs no remembered ID.
@@ -82,7 +86,11 @@ struct AccountSnapshotCache {
     }
 
     mutating func remember(_ snapshot: HarnessAccountSnapshot, key: String) {
-        guard let entry = Entry(snapshot), entries[key] != entry else { return }
+        guard var entry = Entry(snapshot) else { return }
+        if entry.state == .signedOut, let previous = entries[key] {
+            entry.lastAccountLabel = previous.accountLabel ?? previous.lastAccountLabel
+        }
+        guard entries[key] != entry else { return }
         entries[key] = entry
         write()
     }

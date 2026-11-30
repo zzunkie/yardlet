@@ -190,6 +190,129 @@ import XCTest
         XCTAssertEqual(freshness, [L10n.string("Updated just now")])
     }
 
+    func testAnAccountYardletNamedReadsAsItsAddressAndOrganization() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "account-names-\(UUID().uuidString)")
+        roots.append(root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let cacheURL = root.appending(path: "account-snapshots.json")
+        let store = ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
+        let harness = HarnessKind.claudeCode
+        func save(_ id: String, _ name: String) throws -> ProviderConnection {
+            let connection = ProviderConnection(id: id, name: name, harness: harness, providerID: nil,
+                homePath: root.appending(path: id).path, credentialSelector: nil)
+            try store.save(connection)
+            return connection
+        }
+        // Names earlier versions gave, in English and in Korean, the harness's name new accounts get, and the person's.
+        let numbered = try save("numbered", "Claude Code account 6")
+        let korean = try save("korean", "Claude Code 계정 5")
+        let fresh = try save("fresh", harness.displayName)
+        let work = try save("work", "Work")
+        XCTAssertTrue([numbered, korean, fresh].allSatisfy(\.hasAutomaticName))
+        XCTAssertFalse(work.hasAutomaticName)
+        XCTAssertFalse(ProviderConnection(id: "x", name: "Claude Code account 6b", harness: harness, providerID: nil,
+            homePath: nil, credentialSelector: nil).hasAutomaticName)
+
+        // Before it says which account it is, a row reads as the harness and its folder, never a number.
+        let unread = store.choice(for: harness, connection: numbered)
+        XCTAssertEqual(unread.title, harness.displayName)
+        XCTAssertEqual(AccountListProjection.accountLine(unread), "Claude Code · " + L10n.format("Folder %@", "numbered"))
+
+        func reading(_ email: String, organization: String?) -> HarnessAccountSnapshot {
+            HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: .signedIn,
+                accountLabel: email, accountOrganization: organization, accountPlan: "Claude Max plan", detail: "",
+                credentialOwner: "", checkedAt: Date(), usage: [], canLogin: false, canLogout: true)
+        }
+        store.publish(reading("owner@example.test", organization: "owner@example.test's Organization"), for: numbered)
+        store.publish(reading("owner@example.test", organization: "Example Team"), for: korean)
+        store.publish(reading("owner@example.test", organization: "owner@example.test's Organization"), for: work)
+        let personal = store.choice(for: harness, connection: numbered)
+        XCTAssertEqual(personal.title, "owner@example.test")
+        XCTAssertEqual(personal.fullTitle, "owner@example.test (\(L10n.string("Personal")))")
+        XCTAssertEqual(AccountListProjection.accountLine(personal), "Claude Code · Claude Max plan")
+        XCTAssertEqual(store.choice(for: harness, connection: korean).fullTitle, "owner@example.test (Example Team)")
+        XCTAssertEqual(store.choice(for: harness, connection: work).connectionTitle, "Work", "The person's name stays")
+        XCTAssertEqual(store.displayName(of: korean), "owner@example.test (Example Team)")
+        XCTAssertEqual(store.displayName(of: numbered), "owner@example.test (\(L10n.string("Personal")))",
+            "Its own account's other folder is named by the person")
+        store.publish(reading("owner@example.test", organization: "owner@example.test's Organization"), for: fresh)
+        XCTAssertEqual(store.displayName(of: numbered),
+            "owner@example.test (\(L10n.string("Personal"))) · " + L10n.format("Folder %@", "numbered"),
+            "Two folders of one account that read the same add their folder")
+
+        // Signed out, a saved account's folder still reads as its account; the store has stored no new name.
+        store.publish(HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: .signedOut,
+            accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
+            canLogout: false), for: numbered)
+        XCTAssertEqual(store.choice(for: harness, connection: numbered).title, "owner@example.test")
+        XCTAssertEqual(ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
+            .choice(for: harness, connection: numbered).title, "owner@example.test", "And after the next launch")
+        XCTAssertEqual(store.connections(for: harness).first { $0.id == "numbered" }?.name, "Claude Code account 6")
+
+        // A folder found by its login is saved under its address, and reads with its organization as well.
+        let found = try save("found", "owner@example.test")
+        store.publish(reading("owner@example.test", organization: "Example Team"), for: found)
+        XCTAssertTrue(store.displayName(of: found).hasPrefix("owner@example.test (Example Team)"))
+        // A task's account no longer on the list keeps no number either.
+        XCTAssertEqual(store.displayName(of: ProviderConnection(id: "gone", name: "Claude Code 계정 3", harness: harness,
+            providerID: nil, homePath: nil, credentialSelector: nil)), harness.displayName)
+
+        // Folders Yardlet makes (`<UUID>/<harness>`) read apart by their UUID, not by the harness's folder name.
+        store.accountsRoot = root.appending(path: "made")
+        let made = try (0..<2).map { _ in
+            try store.add(name: HarnessKind.codex.displayName, harness: .codex, home: try store.makeAccountHome(for: .codex))
+        }
+        let folders = made.map { store.choice(for: .codex, connection: $0).folderName }
+        XCTAssertEqual(folders.map { $0?.count }, [8, 8])
+        XCTAssertNotEqual(folders[0], folders[1])
+        XCTAssertEqual(folders[0], made[0].homePath.map { String(URL(filePath: $0).deletingLastPathComponent().lastPathComponent.prefix(8)) })
+    }
+
+    func testSettingsSignsASignedInAccountInAgainAndShowsItWhileItsLoginExpires() throws {
+        let fixture = try makeFixture()
+        let store = fixture.store
+        let b = store.choice(for: .claudeCode, connection: fixture.b)
+        XCTAssertTrue(AccountListProjection.offersRenewal(b, mode: .manage))
+        XCTAssertFalse(AccountListProjection.offersRenewalOnRow(b, mode: .manage), "In its menu while the login is good")
+        XCTAssertFalse(AccountListProjection.offersConnect(b, mode: .manage))
+        for mode in [AccountListMode.newTask(.claudeCode), .switchTask(fixture.task)] {
+            XCTAssertFalse(AccountListProjection.offersRenewal(b, mode: mode), "Only Settings signs in again")
+        }
+        XCTAssertFalse(AccountListProjection.offersRenewal(store.choice(for: .claudeCode, connection: fixture.signedOut),
+            mode: .manage), "A signed-out account signs in, not again")
+        XCTAssertTrue(AccountListProjection.offersRenewal(store.choice(for: .codex, connection: nil), mode: .manage),
+            "A default login signs in again as well as with another account")
+
+        store.publish(signedIn("personal@example.test", left: 0.8, expiresAt: Date().addingTimeInterval(3 * 86_400)),
+                      for: fixture.b)
+        XCTAssertTrue(AccountListProjection.offersRenewalOnRow(store.choice(for: .claudeCode, connection: fixture.b),
+            mode: .manage))
+
+        let provider = AccountChoice(harness: .openCode, connection: nil, snapshot: signedIn("x@example.test",
+            harness: .openCode, provider: "anthropic", left: 0.5))
+        XCTAssertFalse(AccountListProjection.offersRenewal(provider, mode: .manage),
+            "A harness that connects providers connects another instead")
+    }
+
+    func testSettingsSaysWhenTheSummarizedWindowsReset() {
+        let now = Date()
+        let soon = now.addingTimeInterval(2 * 3600), later = now.addingTimeInterval(4 * 86_400)
+        func metric(_ id: String, _ label: String, _ resetsAt: Date?) -> AccountUsageMetric {
+            AccountUsageMetric(id: id, label: label, usedFraction: 0.3, detail: "70% remaining", resetsAt: resetsAt,
+                               evidence: .exactQuota)
+        }
+        let metrics = [metric("session", "5 hour limit", soon), metric("weekly", "7 day limit", later),
+                       metric("fable", "Fable · 7 day limit", later)]
+        let names = MenuBarMenuProjection.windowSummary(metrics).map { $0.text.components(separatedBy: " ")[0] }
+        XCTAssertEqual(MenuBarMenuProjection.windowResetSummary(metrics, now: now), L10n.format("Resets %@",
+            "\(names[0]) \(ProviderNoticeText.resetTime(soon, now: now)) · \(names[1]) \(ProviderNoticeText.resetTime(later, now: now))"),
+            "In the summary's order and words, a day away with its date")
+        XCTAssertEqual(MenuBarMenuProjection.windowResetSummary([metrics[1], metric("session", "5 hour limit",
+            now.addingTimeInterval(-60))], now: now), L10n.format("Resets %@", ProviderNoticeText.resetTime(later, now: now)),
+            "A window already reset is left out, and a lone one needs no name")
+        XCTAssertNil(MenuBarMenuProjection.windowResetSummary([metric("session", "5 hour limit", nil)], now: now))
+    }
+
     func testSortingByTheLimitLeftKeepsTiesAndPutsUncheckedLast() {
         func choice(_ id: String, left: Double?) -> AccountChoice {
             let connection = ProviderConnection(id: id, name: id, harness: .claudeCode, providerID: nil,
@@ -264,9 +387,10 @@ import XCTest
 }
 
 private func signedIn(_ email: String, harness: HarnessKind = .claudeCode, provider: String? = nil,
-                      left: Double) -> HarnessAccountSnapshot {
+                      left: Double, expiresAt: Date? = nil) -> HarnessAccountSnapshot {
     HarnessAccountSnapshot(id: harness.rawValue, harness: harness, providerID: provider, state: .signedIn,
-        accountLabel: email, accountPlan: harness == .claudeCode ? "Claude Max plan" : "ChatGPT Pro", detail: "",
+        accountLabel: email, accountPlan: harness == .claudeCode ? "Claude Max plan" : "ChatGPT Pro",
+        loginExpiresAt: expiresAt, detail: "",
         credentialOwner: harness.displayName, checkedAt: Date(), usage: [
             AccountUsageMetric(id: "session", label: "5 hour limit", usedFraction: 1 - left,
                 detail: "\(Int(left * 100))% remaining", resetsAt: nil, evidence: .exactQuota),

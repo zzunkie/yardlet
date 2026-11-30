@@ -42,20 +42,24 @@ final class AccountCenterModel {
         loginController.start(command)
     }
 
+    /// Opens the harness's sign-in for the default login or `connection`. `email`, the address of an
+    /// account signing in again, is filled in where the harness's sign-in takes one.
     func login(
         descriptor: HarnessDescriptor,
         connection: ProviderConnection? = nil,
+        email: String? = nil,
         runtimeSelections: RuntimeSelectionStore
     ) async {
         guard let executableURL = runtimeSelections.selectedURL(for: descriptor.id),
-              let login = await prepareLogin(descriptor: descriptor, connection: connection, executableURL: executableURL),
+              let login = await prepareLogin(descriptor: descriptor, connection: connection, email: email,
+                                             executableURL: executableURL),
               runtimeSelections.selectedURL(for: descriptor.id) == executableURL else { return }
         startLogin(descriptor: descriptor, connection: login.connection, command: login.command,
                    executableURL: executableURL, runtimeSelections: runtimeSelections)
     }
 
     private func prepareLogin(
-        descriptor: HarnessDescriptor, connection: ProviderConnection?, executableURL: URL
+        descriptor: HarnessDescriptor, connection: ProviderConnection?, email: String?, executableURL: URL
     ) async -> (command: AccountInteractiveCommand, connection: ProviderConnection?)? {
         var connection = connection
         if descriptor.id == .pi, connection?.providerID == nil,
@@ -64,7 +68,7 @@ final class AccountCenterModel {
                 harness: .pi, providerID: provider, homePath: connection?.homePath, credentialSelector: nil)
         }
         guard let command = await (connection.map { HarnessAccountBroker(connection: $0) } ?? broker)
-            .loginCommand(for: descriptor.id, executableURL: executableURL) else { return nil }
+            .loginCommand(for: descriptor.id, executableURL: executableURL, email: email) else { return nil }
         return (command, connection)
     }
 
@@ -108,7 +112,7 @@ final class AccountCenterModel {
                 executableURL: executableURL
               ) else { return }
         let next = signsInAfter
-            ? await prepareLogin(descriptor: descriptor, connection: nil, executableURL: executableURL) : nil
+            ? await prepareLogin(descriptor: descriptor, connection: nil, email: nil, executableURL: executableURL) : nil
         guard (!signsInAfter || next != nil), runtimeSelections.selectedURL(for: descriptor.id) == executableURL
         else { return }
         stopConnectionVerification()

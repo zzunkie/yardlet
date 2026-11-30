@@ -9,7 +9,7 @@ enum ProviderConnectionService {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: home, isDirectory: &isDirectory), isDirectory.boolValue else {
                 return HarnessAccountSnapshot(id: connection.id, harness: connection.harness, providerID: connection.providerID,
-                    state: .actionRequired, accountLabel: connection.name,
+                    state: .actionRequired, accountLabel: nil,
                     detail: ProviderConnectionError.invalidBinding.localizedDescription, credentialOwner: descriptor.displayName,
                     checkedAt: Date(), usage: [], canLogin: false, canLogout: false)
             }

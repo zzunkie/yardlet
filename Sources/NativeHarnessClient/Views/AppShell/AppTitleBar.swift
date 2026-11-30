@@ -90,6 +90,8 @@ struct IntegratedTitleBar: View {
     var onMoveToProject: (SessionRecord, Project?) -> Void = { _, _ in }
     /// Makes a chat a project of its own folder; nil leaves the item out.
     var onMakeProject: ((SessionRecord) -> Void)? = nil
+    /// How the task's menu names its account; nil names it by the saved connection.
+    var accountName: ((SessionRecord) -> String?)? = nil
     var onChooseAccount: ((SessionRecord) -> Void)? = nil
     var canOpenOriginalConversation: (SessionRecord) -> Bool = { _ in false }
     var onOpenOriginalConversation: ((SessionRecord) -> Void)? = nil
@@ -123,7 +125,7 @@ struct IntegratedTitleBar: View {
 
     private var headerActions: TaskHeaderActions {
         TaskHeaderActions(
-            isAttached: { [isAttached] _ in isAttached }, onResume: onResume, onRename: onRename,
+            accountName: accountName, isAttached: { [isAttached] _ in isAttached }, onResume: onResume, onRename: onRename,
             onRenameFromConversation: onRenameFromConversation, onTogglePinned: onTogglePinned, onArchive: onArchive, onBackToConversation: onBackToConversation,
             projectName: projectName, projectMoveOptions: projectMoveOptions, onMoveToProject: onMoveToProject,
             onMakeProject: onMakeProject,

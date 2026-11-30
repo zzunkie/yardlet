@@ -18,7 +18,13 @@ struct AccountChoice: Identifiable, Equatable {
         if let label = snapshot?.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
             return label
         }
-        return (snapshot?.state == .signedOut ? nil : knownLabel) ?? identity.displayLabel
+        // A signed-out default login may sign in to any account; a saved account's folder keeps its own.
+        return (snapshot?.state == .signedOut && connection == nil ? nil : knownLabel) ?? identity.displayLabel
+    }
+    /// The title with its organization after it ("jordan@example.test (Personal)"), where one string names
+    /// the account: a message, a tooltip, the composer's account control.
+    var fullTitle: String {
+        organizationTitle.map { "\(title) (\($0))" } ?? title
     }
     /// The organization beside the address in an account row: a team's name, or "Personal" for
     /// the address's own (`AccountIdentityProjection.organizationTitle`).
@@ -37,18 +43,24 @@ struct AccountChoice: Identifiable, Equatable {
     }
     /// How this row names itself under an account block: the connection the user
     /// saved, instead of repeating the account name from the block header. A saved
-    /// name that is the account name itself falls back to the harness, as the default row does.
+    /// name that is the account name itself, or one Yardlet gave it, falls back to the harness, as the
+    /// default row does.
     var connectionTitle: String {
-        guard let name = connection?.name,
-              name.caseInsensitiveCompare(identity.displayLabel) != .orderedSame else { return harness.displayName }
-        return name
+        guard let connection, !connection.hasAutomaticName,
+              connection.name.caseInsensitiveCompare(identity.displayLabel) != .orderedSame,
+              connection.name.caseInsensitiveCompare(title) != .orderedSame else { return harness.displayName }
+        return connection.name
     }
     /// The folder a saved connection keeps its login in, as short as tells it apart: a folder named
-    /// by a UUID (Session Switch names its account folders so) by its first eight characters. Nil
+    /// by a UUID (Session Switch names its account folders so) by its first eight characters, and one
+    /// Yardlet made (`<UUID>/<harness>`, `ProviderConnectionStore.makeAccountHome`) by its UUID's. Nil
     /// for the default login.
     var folderName: String? {
         guard let path = connection?.homePath, !path.isEmpty else { return nil }
-        let name = URL(filePath: path).lastPathComponent
+        let url = URL(filePath: path)
+        let name = url.lastPathComponent
+        let parent = url.deletingLastPathComponent().lastPathComponent
+        if name == harness.rawValue, UUID(uuidString: parent) != nil { return String(parent.prefix(8)) }
         return UUID(uuidString: name) != nil ? String(name.prefix(8)) : name
     }
     var subtitle: String {
@@ -110,6 +122,6 @@ struct ProviderConnectionDisplay {
 
     init(choice: AccountChoice?, automatic: Bool = false) {
         title = automatic ? L10n.string("Automatic") : choice?.composerTitle ?? L10n.string("Account unavailable")
-        accessibilityTitle = automatic ? L10n.string("Automatic") : choice?.title ?? L10n.string("Account unavailable")
+        accessibilityTitle = automatic ? L10n.string("Automatic") : choice?.fullTitle ?? L10n.string("Account unavailable")
     }
 }
