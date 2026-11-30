@@ -161,6 +161,10 @@ final class ImageViewerRenderingTests: XCTestCase {
             XCTAssertNotNil(item.target, "\(item.title) has no target", file: file, line: line)
             XCTAssertNotNil(item.action, "\(item.title) has no action", file: file, line: line)
         }
+        // Edit › Copy and ⌘C copy the image, as the menu's Copy Image does.
+        TranscriptClipboard.pasteboard.clearContents()
+        canvas.copy(nil)
+        XCTAssertNotNil(TranscriptClipboard.pasteboard.data(forType: .tiff), file: file, line: line)
     }
 
     func testASavedImageKeepsItsNameAndTypeAndCopyPutsTheOriginalOnThePasteboard() async throws {

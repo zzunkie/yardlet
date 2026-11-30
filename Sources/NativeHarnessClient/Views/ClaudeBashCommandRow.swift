@@ -62,6 +62,9 @@ struct ClaudeBashCommandRow: View {
                 .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 8))
                 .overlay { RoundedRectangle(cornerRadius: 8).stroke(ParityTheme.separator) }
                 .accessibilityLabel(L10n.format("Shell command: %@", command))
+                // Its copy on hover, as a Codex command's, where Run in terminal does not take the corner.
+                .hoverCopy(terminalCommand == nil
+                           ? [HoverCopyItem(title: L10n.string("Copy command"), systemName: "terminal") { command }] : [])
                 .overlay(alignment: .topTrailing) {
                     if let terminalCommand {
                         ConversationRunInTerminalButton(action: terminalCommand)
@@ -69,7 +72,7 @@ struct ClaudeBashCommandRow: View {
                             .padding(.trailing, 6)
                     }
                 }
-            output(for: run)
+            output(for: run, command: terminalCommand == nil ? nil : command)
             if run?.state == .stopped {
                 Label(L10n.string("Stopped"), systemImage: "stop")
                     .font(.yardlet(.caption, scale: interfaceScale))
@@ -77,12 +80,21 @@ struct ClaudeBashCommandRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contextMenu {
+            Button(L10n.string("Copy command")) { TranscriptClipboard.copy(command) }
+            Button(L10n.string("Copy output")) { TranscriptClipboard.copy(run?.output ?? message.output) }
+        }
         .accessibilityElement(children: .contain)
     }
 
+    /// The output box; `command` adds its copy beside the output's when the command's own corner is taken.
     @ViewBuilder
-    private func output(for run: ClaudeShellCommandRun?) -> some View {
+    private func output(for run: ClaudeShellCommandRun?, command: String?) -> some View {
         let content = outputContent(for: run)
+        let output = run?.output ?? message.output
+        let copies = [command.map { command in
+            HoverCopyItem(title: L10n.string("Copy command"), systemName: "terminal") { command }
+        }, HoverCopyItem(title: L10n.string("Copy output"), systemName: "doc.on.doc") { output }].compactMap { $0 }
         let text = Text(verbatim: content.text)
             .font(codeFont.font(ofSize: codeFont.size(12, scale: interfaceScale))).fontDesign(nil)
             .foregroundStyle(content.isError ? Color.red : Color.secondary)
@@ -101,6 +113,7 @@ struct ClaudeBashCommandRow: View {
             }
         }
         .overlay { RoundedRectangle(cornerRadius: 8).stroke(ParityTheme.separator) }
+        .hoverCopy(output.isEmpty ? Array(copies.dropLast()) : copies)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(L10n.string("Shell command output"))
     }

@@ -46,6 +46,9 @@ final class CodexVisualizationRenderingTests: XCTestCase {
       probes.popup = window.open('https://popup.invalid/') ? 'opened' : 'none';
       probes.kit = getComputedStyle(document.documentElement).getPropertyValue('--yardlet-test-kit').trim() || 'none';
       probes.dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      probes.clipboard = typeof (navigator.clipboard && navigator.clipboard.writeText);
+      try { await navigator.clipboard.writeText('unasked'); probes.copiedUnasked = true; }
+      catch (error) { probes.copiedUnasked = false; }
       window.openai.setWidgetState({ probes });
     })();
     </script>
@@ -179,6 +182,8 @@ final class CodexVisualizationRenderingTests: XCTestCase {
             XCTAssertEqual(probes["parent"] as? String, "blocked")
             XCTAssertTrue((probes["blocked"] as? [String])?.contains("connect-src") == true, "\(probes)")
             XCTAssertEqual(probes["dark"] as? Bool, appearance == .dark)
+            XCTAssertEqual(probes["clipboard"] as? String, "function", "The page can write to the clipboard")
+            XCTAssertEqual(probes["copiedUnasked"] as? Bool, false, "but not without a click in it")
             XCTAssertEqual(drawn.display.height, 180, accuracy: 2)
 
             let webView = try XCTUnwrap(MCPAppViewRenderingTests.webView(in: host.hosting))
@@ -187,6 +192,20 @@ final class CodexVisualizationRenderingTests: XCTestCase {
             MCPAppViewRenderingTests.draw(snapshot, of: webView, into: capture.bitmap, hosting: host.hosting)
             try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(
                 path: "show-widget-\(appearance.suffix).png"))
+
+            // Its right-click menu: the selection's edits, the row's Expand, Copy HTML and Reload, in place of
+            // WebKit's own items.
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Back", action: nil, keyEquivalent: "")
+            drawn.fill(menu, for: webView)
+            XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
+                           ["Copy", "Paste", "Select All", "Expand visualization", "Copy HTML", "Reload"].map { L10n.string($0) })
+            menu.items.first { $0.title == L10n.string("Copy HTML") }.map { menu.performActionForItem(at: menu.index(of: $0)) }
+            XCTAssertTrue(TranscriptClipboard.pasteboard.string(forType: .string)?.contains("A view, 180 points tall") == true)
+            menu.items.last.map { menu.performActionForItem(at: menu.index(of: $0)) }
+            await host.settle(until: { drawn.display.state == .live && webView.window == nil }, timeout: 10)
+            let reloaded = try XCTUnwrap(MCPAppViewRenderingTests.webView(in: host.hosting))
+            XCTAssertFalse(reloaded === webView, "Reload draws the page again in a new web view")
             await drawn.park()
         }
     }

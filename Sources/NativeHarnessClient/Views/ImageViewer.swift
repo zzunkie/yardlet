@@ -151,14 +151,14 @@ final class ImageViewerModel {
 
     /// The image's original bytes and a TIFF copy, so it pastes into any app.
     @discardableResult
-    func copy(to pasteboard: NSPasteboard = .general) -> Bool {
+    func copy(to pasteboard: NSPasteboard = TranscriptClipboard.pasteboard) -> Bool {
         guard case let .image(image, data) = content else { return false }
         return Self.copy(data, image: image, to: pasteboard)
     }
 
     /// An image's original bytes and a TIFF copy on `pasteboard`, so it pastes into any app.
     @discardableResult
-    static func copy(_ data: Data, image: NSImage? = nil, to pasteboard: NSPasteboard = .general) -> Bool {
+    static func copy(_ data: Data, image: NSImage? = nil, to pasteboard: NSPasteboard = TranscriptClipboard.pasteboard) -> Bool {
         guard let image = image ?? NSImage(data: data) else { return false }
         let entry = NSPasteboardItem()
         if let type = type(of: data) {
@@ -172,19 +172,24 @@ final class ImageViewerModel {
     /// Asks where to save the original bytes, over `window`.
     func save(over window: NSWindow?) {
         guard case let .image(_, data) = content, let item else { return }
-        let type = Self.type(of: data) ?? .png
+        Self.save(data, name: item.name, over: window) { [weak self] in self?.canvas?.takeKeyboard() }
+    }
+
+    /// Asks where to save an image's original bytes, named `name` with its type's extension, over `window`.
+    static func save(_ data: Data, name: String, over window: NSWindow?, then: (@MainActor () -> Void)? = nil) {
+        let type = type(of: data) ?? .png
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = Self.fileName(for: item.name, type: type)
-        let write: @MainActor @Sendable (NSApplication.ModalResponse) -> Void = { [weak self] response in
+        panel.nameFieldStringValue = fileName(for: name, type: type)
+        let write: @MainActor @Sendable (NSApplication.ModalResponse) -> Void = { response in
+            defer { then?() }
             guard response == .OK, let url = panel.url else { return }
             do {
                 try data.write(to: url, options: .atomic)
             } catch {
                 if let window { NSAlert(error: error).beginSheetModal(for: window) } else { NSAlert(error: error).runModal() }
             }
-            self?.canvas?.takeKeyboard()
         }
         if let window { panel.beginSheetModal(for: window, completionHandler: write) } else { panel.begin(completionHandler: write) }
     }
@@ -639,6 +644,12 @@ final class ImageViewerCanvasView: NSScrollView {
     /// The right-click menu the canvas would build now, for tests.
     var contextMenu: NSMenu? { imageView.makeContextMenu() }
 
+    /// Edit › Copy and ⌘C copy the image shown, as its menu's Copy Image does.
+    @objc func copy(_ sender: Any?) {
+        guard imageView.canShowMenu(), let copyImage = imageView.copyImage else { return NSSound.beep() }
+        copyImage()
+    }
+
     /// The closures the image's right-click menu runs. `showInFinder` and `markUp` are nil when the
     /// image is not a file on disk (the Finder entry) or when the request did not offer markup.
     func setContextActions(copyImage: @escaping () -> Void,
@@ -759,4 +770,10 @@ private final class ImageViewerImageView: NSImageView {
     @objc private func runActualSize() { zoomActualSize?() }
     @objc private func runZoomFit() { zoomFit?() }
     @objc private func runMarkUp() { markUpImage?() }
+}
+
+extension ImageViewerCanvasView: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action == #selector(copy(_:)) ? imageView.canShowMenu() : true
+    }
 }

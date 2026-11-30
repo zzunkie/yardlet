@@ -26,8 +26,11 @@ the `.pictures` block of `TranscriptMarkdownDocument`). Images separated only by
 - **Size.** One image is as wide as the message at most, never larger than its own size (its DPI counted, so a
   Retina screenshot is half its pixels) and at most 480 points tall. Several share rows: each row's images take one
   height that fills the width together, at most 240 points, and a row wraps where they would be under 140 points.
-- **Actions.** A click opens the message's images in the image preview over the window. The context menu offers
-  View the image, Copy Image, Show in Finder and, for a linked image, Open Link.
+- **Actions.** A click opens the message's images in the image preview over the window. The context menu is every
+  image's (`ImageContextMenu`): View the image, Copy Image and Save Image…, and for a file on disk Open in its app,
+  Show in Finder and Copy path; a linked image adds Open Link. A sent message's thumbnails, a call's images, the
+  session rail's screen preview and an image in the Files panel have the same menu, and the preview's own canvas
+  answers Edit › Copy.
 - **Cost.** The size comes from the file's header (a small cache), so the row has its height before the image is
   read. The bitmap is decoded off the main thread at up to 1,600 pixels on its long side only while it is on
   screen, and let go when it leaves; decoded images share the 48 MB image cache. A long conversation holds only the
@@ -161,5 +164,11 @@ search, so it adds little to a turn's prompt.
   `y-kpi`, `y-badge`, `y-muted` and `y-num`. Every default is inside `:where(…)`, so the widget's own rules win, and
   the page stays transparent over the conversation. A whole document keeps its own head and gets none of it; a Codex
   visualization keeps the skill's kit, or the plain fallback without one.
+- **Menu and clipboard.** The page's right-click menu replaces WebKit's (whose Back, Forward, Reload and downloads have
+  nothing to do in the sandbox) with Copy, Paste and Select All, the row's Expand visualization, Copy HTML (the
+  widget's code), Open file (a Codex visualization's file) and a Reload that draws the page again. The page gets
+  `navigator.clipboard.writeText` (`CodexVisualizationPage.clipboardBridge`): the text goes to Yardlet on the page's
+  port only while the person is clicking, and Yardlet copies it only if the person pressed or typed in the page in the
+  last five seconds (`MCPAppWebView.isInteracting`).
 - **Leaving nothing behind.** There is no setting. Yardlet keeps no view; a harness's history keeps only the call.
 

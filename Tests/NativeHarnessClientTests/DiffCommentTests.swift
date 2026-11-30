@@ -94,6 +94,14 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertEqual(across.end, .init(side: .right, line: 82))
         let header = file.lines.first { $0.kind == .hunkHeader }!.id
         XCTAssertNil(file.commentRange(from: header, to: Self.lineID(.right, 41)))
+
+        // The same choice copies as code, without the diff's markers, and a line's hunk copies as diff.
+        XCTAssertEqual(file.code(from: Self.lineID(.right, 42), to: header),
+                       "    let tokens = lex(input)\n    let first = tokens[0]\n"
+                       + "    guard let first = tokens.first else { return nil }\n    let rest = tokens.dropFirst()")
+        XCTAssertEqual(file.hunk(containing: Self.lineID(.right, 41)), Self.firstHunk + "\n")
+        XCTAssertEqual(file.hunk(containing: Self.lineID(.right, 82)),
+                       Self.secondHunk + "\n\\ No newline at end of file\n")
     }
 
     func testLabelsAreTheCodexApps() {

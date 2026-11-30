@@ -376,7 +376,9 @@ private struct TranscriptMarkdownTable: View {
 
     var body: some View {
         if isExpanded {
+            // In the sheet the cells select as text does, to copy a part of the table.
             grid(maximumColumnWidth: 520 * interfaceScale, words: longestWords)
+                .textSelection(.enabled)
         } else {
             compact
         }
@@ -409,6 +411,10 @@ private struct TranscriptMarkdownTable: View {
             }
         }
         .pointerHover { isHovering = $0 }
+        .contextMenu {
+            Button(L10n.string("Copy table"), action: copy)
+            Button(L10n.string("Expand table"), action: expand)
+        }
         .conversationFindAnchor(findAnchorFraction)
         .accessibilityActions {
             Button(L10n.string("Copy table"), action: copy)

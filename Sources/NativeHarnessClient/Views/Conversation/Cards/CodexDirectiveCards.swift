@@ -390,6 +390,11 @@ struct CodexVisualizationView: View {
                 }
             }
             .pointerHover { isHovering = $0 }
+            // The page's right-click menu offers the row's own Expand and the file it was read from.
+            .onAppear {
+                controller.expand = expand
+                controller.file = widget == nil ? fileURL : nil
+            }
             // Also as the card appears: a row drawn again finds its pooled page still live, in the appearance it
             // started with.
             .onChange(of: colorScheme, initial: true) { _, scheme in controller.setDark(scheme == .dark) }

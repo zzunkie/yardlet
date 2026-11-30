@@ -191,6 +191,14 @@ final class ConversationSelectionTests: XCTestCase {
         let painted = try XCTUnwrap(Self.painted(answer))
         XCTAssertEqual((answer.string as NSString).substring(with: painted), "one.\nA second")
         XCTAssertEqual(try copied(from: answer), "one.\n\nA second")
+        // ⌘F starts from the selection across texts, which leaves the text's own empty.
+        XCTAssertEqual(ConversationFindSelection.text(in: answer), "one.\n\nA second")
+
+        // Select All then takes the text whole, and Copy copies that rather than the drag before it.
+        answer.selectAll(nil)
+        XCTAssertFalse(ConversationSelection.spans(answer))
+        XCTAssertEqual(answer.selectedRange().length, (answer.string as NSString).length)
+        XCTAssertTrue(try copied(from: answer).hasPrefix("Answer one."))
     }
 
     /// 2026-10-25 (a user reported that dragging still did not copy the conversation): a drag selected, and a render of the view showed it,

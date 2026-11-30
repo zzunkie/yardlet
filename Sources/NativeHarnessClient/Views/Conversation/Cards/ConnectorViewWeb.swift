@@ -74,6 +74,13 @@ final class MCPAppViewController: NSObject {
     private var loading: Task<Void, Never>?
     private var isDark = false
     private var maximumHeight: CGFloat = 600
+    /// Draws the page again from the start, for the right-click menu's Reload.
+    private var restart: (@MainActor () -> Void)?
+    /// The HTML the page was made from, for the right-click menu's Copy HTML.
+    private var sourceHTML: String?
+    /// The row's own actions, for the page's right-click menu: expanding it, and the file it was read from.
+    var expand: (@MainActor () -> Void)?
+    var file: URL?
 
     /// Reads the view and draws it; does nothing while it is loading or live.
     func start(_ view: ConversationConnectorView, host: ConnectorViewHost, isDark: Bool,
@@ -81,6 +88,10 @@ final class MCPAppViewController: NSObject {
         guard state == .idle || state == .parked else { return }
         if display.uri != view.uri { display.uri = view.uri }
         self.isDark = isDark
+        restart = { [weak self] in
+            guard let self else { return }
+            self.start(view, host: host, isDark: self.isDark, openLink: openLink)
+        }
         state = .loading
         loading = Task { [weak self] in
             do {
@@ -110,6 +121,7 @@ final class MCPAppViewController: NSObject {
     /// and bridge, with Yardlet's theme (`YardletWidgetTheme`) under the widget's own styles.
     func startWidget(_ widget: ConversationWidget, key: String, isDark: Bool, maximumHeight: CGFloat,
                      openLink: @escaping @MainActor (URL) -> Void, followUp: (@MainActor (String) -> Void)?) {
+        sourceHTML = widget.code
         startPage(uri: WidgetToolCatalog.showWidget, key: key, isDark: isDark, maximumHeight: maximumHeight,
                   openLink: openLink, followUp: followUp) { state in
             await Task.detached(priority: .userInitiated) {
@@ -127,6 +139,11 @@ final class MCPAppViewController: NSObject {
         if display.uri != uri { display.uri = uri }
         self.isDark = isDark
         self.maximumHeight = maximumHeight
+        restart = { [weak self] in
+            guard let self else { return }
+            self.startPage(uri: uri, key: key, isDark: self.isDark, maximumHeight: maximumHeight, openLink: openLink,
+                           followUp: followUp, page: makePage)
+        }
         state = .loading
         let states = CodexVisualizationStates.shared
         loading = Task { [weak self] in
@@ -140,6 +157,15 @@ final class MCPAppViewController: NSObject {
                 guard let self, !Task.isCancelled else { return }
                 self.state = .failed
             }
+        }
+    }
+
+    /// Draws a live page again from the start, as a browser's Reload does.
+    func reload() {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.park()
+            self.restart?()
         }
     }
 
@@ -188,6 +214,7 @@ final class MCPAppViewController: NSObject {
     }
 
     private func show(_ view: MCPAppView, host: MCPAppBridge.Host) {
+        sourceHTML = view.html
         show(html: view.html, policy: view.csp.header, prefersBorder: view.prefersBorder, bridge: .mcp(host))
     }
 
@@ -221,6 +248,7 @@ final class MCPAppViewController: NSObject {
         webView.setValue(false, forKey: "drawsBackground")
         webView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
         webView.allowedHosts = [outer, inner]
+        webView.controller = self
         display.prefersBorder = prefersBorder
         self.schemeHandler = handler
         self.world = world
@@ -245,6 +273,11 @@ final class MCPAppViewController: NSObject {
         case let .visualization(bridge):
             bridge.onHeight = onHeight
             bridge.post = { [weak self] text in self?.postToVisualization(text) }
+            bridge.copy = { [weak self] text in
+                // Only right after the person pressed or typed in the page, as a browser asks of the page's copy.
+                guard let webView = self?.webView, webView.isInteracting else { return }
+                TranscriptClipboard.copy(text)
+            }
             self.visualization = bridge
             isWaiting = { [weak self, weak bridge] in bridge != nil && self?.visualization === bridge && bridge?.phase == .loading }
         }
@@ -292,6 +325,28 @@ final class MCPAppViewController: NSObject {
         webView.callAsyncJavaScript(
             "const frame = document.getElementById('view'); if (frame && frame.contentWindow) { frame.contentWindow.postMessage(JSON.parse(message), '*'); }",
             arguments: ["message": text], in: nil, in: world, completionHandler: nil)
+    }
+
+    /// The page's right-click menu: the selection's edits, the row's own actions and Reload, in place of WebKit's,
+    /// whose Back, Forward, Reload and downloads have nothing to do in a sandboxed page.
+    func fill(_ menu: NSMenu, for webView: MCPAppWebView) {
+        menu.removeAllItems()
+        for (title, action) in [("Copy", "copy:"), ("Paste", "paste:"), ("Select All", "selectAll:")] {
+            let item = NSMenuItem(title: L10n.string(title), action: Selector(action), keyEquivalent: "")
+            item.target = webView
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        if expandedContainer == nil, let expand {
+            menu.addItem(ActionMenuItem(L10n.string("Expand visualization"), action: expand))
+        }
+        if let sourceHTML {
+            menu.addItem(ActionMenuItem(L10n.string("Copy HTML")) { TranscriptClipboard.copy(sourceHTML) })
+        }
+        if let file {
+            menu.addItem(ActionMenuItem(L10n.string("Open file")) { NSWorkspace.shared.open(file) })
+        }
+        menu.addItem(ActionMenuItem(L10n.string("Reload")) { [weak self] in self?.reload() })
     }
 
     /// Runs in the outer page's isolated world: what the view's frame posts goes to Yardlet as JSON text.
@@ -440,6 +495,29 @@ final class MCPAppWebView: WKWebView {
     var passesScrollToConversation = true
     /// The two documents still to load, by host (`MCPAppViewController.decidePolicyFor`).
     var allowedHosts: Set<String> = []
+    /// Its controller, which makes its right-click menu.
+    weak var controller: MCPAppViewController?
+    /// When the person last pressed or typed in the page.
+    private var lastInteraction = Date.distantPast
+
+    /// Whether the person pressed or typed in the page in the last few seconds, as a browser lets a page copy only
+    /// then.
+    var isInteracting: Bool { Date().timeIntervalSince(lastInteraction) < 5 }
+
+    override func mouseDown(with event: NSEvent) {
+        lastInteraction = Date()
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        lastInteraction = Date()
+        super.keyDown(with: event)
+    }
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        controller?.fill(menu, for: self)
+    }
 
     override func scrollWheel(with event: NSEvent) {
         if passesScrollToConversation { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }

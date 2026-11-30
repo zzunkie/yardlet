@@ -1203,10 +1203,10 @@ extension EnvironmentValues {
 }
 
 /// The terminal panel's view: SwiftTerm's, telling its session when the shell prints, so a command
-/// handed to the terminal waits for the prompt (`NativeTerminalSession.typeWhenReady`). While the
-/// terminal is shared (`TerminalSharingPreference`) its right-click menu and ⌘⇧L, the Claude app's
-/// "Attach selection as context" key, attach the selection to the person's message; otherwise it has
-/// no menu, as SwiftTerm's own view has none.
+/// handed to the terminal waits for the prompt (`NativeTerminalSession.typeWhenReady`). Its right-click
+/// menu copies, pastes, selects all and clears, as Terminal's does, and ⌘K clears it while it has the
+/// keyboard. While the terminal is shared (`TerminalSharingPreference`) the menu and ⌘⇧L, the Claude
+/// app's "Attach selection as context" key, also attach the selection to the person's message.
 final class NativeTerminalView: TerminalView {
     /// The host's emulator is answering the shell (a cursor position, its colors), not the person typing.
     private(set) var isAnswering = false
@@ -1225,17 +1225,34 @@ final class NativeTerminalView: TerminalView {
     var attachSelection: ((String) -> Void)? { didSet { updateAttachmentMonitor() } }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard attachSelection != nil else { return super.menu(for: event) }
         let menu = NSMenu()
-        let attach = NSMenuItem(title: L10n.string("Attach Selection to Message"),
-                                action: #selector(attachSelectionToMessage(_:)), keyEquivalent: MacShortcut.attachSelection.binding.map { String($0.key.character) } ?? "")
-        attach.keyEquivalentModifierMask = MacShortcut.attachSelection.binding?.modifiers.shortcutFlags ?? []
-        attach.target = self
-        menu.addItem(attach)
-        menu.addItem(.separator())
+        if attachSelection != nil {
+            let attach = NSMenuItem(title: L10n.string("Attach Selection to Message"),
+                                    action: #selector(attachSelectionToMessage(_:)), keyEquivalent: MacShortcut.attachSelection.binding.map { String($0.key.character) } ?? "")
+            attach.keyEquivalentModifierMask = MacShortcut.attachSelection.binding?.modifiers.shortcutFlags ?? []
+            attach.target = self
+            menu.addItem(attach)
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: L10n.string("Copy"), action: #selector(copy(_:)), keyEquivalent: "c").target = self
         menu.addItem(withTitle: L10n.string("Paste"), action: #selector(paste(_:)), keyEquivalent: "v").target = self
+        menu.addItem(withTitle: L10n.string("Select All"), action: #selector(selectAll(_:)), keyEquivalent: "a").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L10n.string("Clear"), action: #selector(clearTerminal(_:)), keyEquivalent: "k").target = self
         return menu
+    }
+
+    /// Clears the screen and its scrollback, as Terminal's ⌘K does: the line the cursor is on moves to
+    /// the top, so the prompt stays, and the shell is sent nothing. A full-screen program's screen is
+    /// its own to draw; only the scrollback behind it goes.
+    @objc func clearTerminal(_ sender: Any?) {
+        let terminal = getTerminal()
+        if !terminal.isCurrentBufferAlternate {
+            let row = terminal.getCursorLocation().y
+            if row > 0 { feed(text: "\u{1b}[\(row)S\u{1b}[\(row)A") }
+        }
+        terminal.clearScrollback()
+        selectNone()
     }
 
     private var attachmentMonitor: Any?
@@ -1264,6 +1281,12 @@ final class NativeTerminalView: TerminalView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self,
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+           event.charactersIgnoringModifiers == "k" {
+            clearTerminal(nil)
+            return true
+        }
         if attachSelection != nil, window?.firstResponder === self,
            MacShortcut.attachSelection.matches(MacShortcutEvent(event)) {
             attachSelectionToMessage(nil)
@@ -1274,6 +1297,9 @@ final class NativeTerminalView: TerminalView {
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(attachSelectionToMessage(_:)) { return selectionActive }
+        if item.action == #selector(copy(_:)) { return selectionActive }
+        if item.action == #selector(paste(_:)) { return NSPasteboard.general.string(forType: .string) != nil }
+        if item.action == #selector(selectAll(_:)) || item.action == #selector(clearTerminal(_:)) { return true }
         return super.validateUserInterfaceItem(item)
     }
 

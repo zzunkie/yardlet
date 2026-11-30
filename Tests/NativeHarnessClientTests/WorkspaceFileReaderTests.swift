@@ -158,6 +158,24 @@ final class WorkspaceFileReaderTests: XCTestCase {
         XCTAssertEqual(view.documentText, text + "y", "The added line break stays")
         XCTAssertEqual(view.textStorage?.length, 5_002)
 
+        // Code is edited as code: typing can be undone and redone, quotes stay straight, and Find is the file's.
+        XCTAssertTrue(view.allowsUndo)
+        XCTAssertFalse(view.isAutomaticQuoteSubstitutionEnabled)
+        XCTAssertFalse(view.isAutomaticDashSubstitutionEnabled)
+        XCTAssertFalse(view.isAutomaticTextReplacementEnabled)
+        XCTAssertTrue(view.usesFindBar)
+        XCTAssertTrue(TextFinderRouting.textWithFindBar(from: view) === view)
+        let undo = try XCTUnwrap(view.undoManager)
+        undo.removeAllActions()
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.insertText("\"z\"", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(view.documentText, "\"z\"" + text + "y")
+        XCTAssertTrue(undo.canUndo)
+        undo.undo()
+        XCTAssertEqual(view.documentText, text + "y")
+        undo.redo()
+        XCTAssertEqual(edits.last, "\"z\"" + text + "y")
+
         // A short last line, or one that ends with a line break, is shown as it is.
         for short in ["let a = 1", String(repeating: "x", count: 5_000) + "\n"] {
             let plain = reader(WorkspaceFileDocument(path: "a.swift", text: short))

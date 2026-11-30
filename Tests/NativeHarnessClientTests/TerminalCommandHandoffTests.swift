@@ -395,11 +395,29 @@ final class TerminalCommandHandoffTests: XCTestCase {
                                           to: directory.appending(path: "attach-light.png"))
 
             defaults.set(false, forKey: TerminalSharingPreference.key)
-            host.settle(until: { terminal.menu(for: click) == nil })
+            host.settle(until: { terminal.attachSelection == nil })
             let attached = draft.text
-            XCTAssertNil(terminal.menu(for: click), "Not shared, the terminal has no menu")
+            let titles = terminal.menu(for: click)?.items.filter { !$0.isSeparatorItem }.map(\.title)
+            XCTAssertEqual(titles, ["Copy", "Paste", "Select All", "Clear"].map { L10n.string($0) },
+                           "Not shared, the menu keeps the terminal's own items")
             XCTAssertFalse(terminal.performKeyEquivalent(with: key))
             XCTAssertEqual(draft.text, attached, "and the key attaches nothing")
+
+            // ⌘K clears the screen and scrollback and keeps the line the cursor is on.
+            let clear = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
+                windowNumber: host.window.windowNumber, context: nil, characters: "k",
+                charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+            XCTAssertTrue(host.window.makeFirstResponder(terminal))
+            XCTAssertTrue(terminal.performKeyEquivalent(with: clear))
+            let buffer = terminal.getTerminal()
+            XCTAssertEqual(buffer.getCursorLocation().y, 0)
+            XCTAssertFalse((0..<buffer.rows).contains {
+                buffer.getLine(row: $0)?.translateToString(trimRight: true) == "B2-selected"
+            }, "The output is gone")
+            // The dark pass draws the command and its output again.
+            shell.send("printf 'B2-%s\\n' selected\r")
+            try waitForLine("B2-selected", in: host)
             defaults.removeObject(forKey: TerminalSharingPreference.key)
             host.settle()
         }

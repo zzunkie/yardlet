@@ -623,9 +623,10 @@ execution). The tool is listed only while Settings › General › "Share the te
 `TerminalSharingPreference`), for every task that has the session tools. Turning the setting off or on changes the
 list of every running task through `tools/watch` (`MacAgentToolService` observes the setting); a call made while it is
 off is refused and reads nothing. Like the vault tool it is not in the fallback list built into the server
-(`builtInTools`). The same setting gives the terminal its right-click menu and ⌘⇧L (the Claude app's "Attach selection
-as context" key), which add the selection to the task's message as a fenced block under the tab's name
-(`TerminalSelectionText`); off, the terminal has no menu, as SwiftTerm's view has none.
+(`builtInTools`). The same setting adds Attach Selection to Message to the terminal's right-click menu and gives it ⌘⇧L
+(the Claude app's "Attach selection as context" key), which add the selection to the task's message as a fenced block
+under the tab's name (`TerminalSelectionText`). Shared or not, the menu has Copy, Paste, Select All and Clear, and ⌘K
+clears the screen and scrollback while the terminal has the keyboard, as Terminal's does (`NativeTerminalView`).
 
 | Tool | Arguments | Behavior |
 |---|---|---|

@@ -120,6 +120,7 @@ struct CodexVisualizationPage: Equatable, Sendable {
         let bridge = (kit?.bridge ?? CodexVisualizationKit.fallbackBridge).replacingOccurrences(of: "</script", with: "<\\/script")
         let start = """
         <script type="application/json" id="codex-visualization-widget-state">\(globals)</script>
+        <script>\(clipboardBridge)</script>
         <script>\(bridge)</script>
         """
         if isDocument(fragment) {
@@ -146,6 +147,36 @@ struct CodexVisualizationPage: Equatable, Sendable {
         </html>
         """
     }
+}
+
+extension CodexVisualizationPage {
+    /// `navigator.clipboard.writeText` for the page, which a sandboxed frame of Yardlet's scheme does not have: the
+    /// text goes to Yardlet on the port the outer page hands the page, while the person is clicking, and Yardlet
+    /// copies it only if the person pressed or typed in the page just before (`MCPAppWebView.isInteracting`). It
+    /// takes the port before the bridge does, without keeping it from the bridge.
+    static let clipboardBridge = """
+    (() => {
+      let port = null;
+      addEventListener("message", (event) => {
+        if (port || event.source !== parent || !event.data || event.data.type !== "codex-visualization-initialize"
+            || !event.ports || event.ports.length !== 1) { return; }
+        port = event.ports[0];
+      }, { capture: true });
+      const writeText = async (text) => {
+        if (!port || !(navigator.userActivation && navigator.userActivation.isActive === true)) {
+          throw new DOMException("Copying needs a click in the page.", "NotAllowedError");
+        }
+        port.postMessage({ type: "clipboard-write", text: String(text) });
+      };
+      try {
+        if (navigator.clipboard) {
+          Object.defineProperty(navigator.clipboard, "writeText", { value: writeText, configurable: true });
+        } else {
+          Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+        }
+      } catch (error) {}
+    })();
+    """
 }
 
 /// The `visualize` skill's page kit, read from the newest copy the Codex CLI installed in a Codex home on this Mac.
@@ -267,6 +298,8 @@ final class CodexVisualizationBridge {
     var onHeight: (@MainActor (Double) -> Void)?
     /// Posts a message to the page, as JSON text.
     var post: (@MainActor (String) -> Void)?
+    /// Copies text the page wrote with `navigator.clipboard.writeText` (`CodexVisualizationPage.clipboardBridge`).
+    var copy: (@MainActor (String) -> Void)?
     private let openLink: @MainActor (URL) -> Void
     private let followUp: (@MainActor (String) -> Void)?
     private let saveState: @MainActor (String) -> Void
@@ -297,6 +330,9 @@ final class CodexVisualizationBridge {
             let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, trimmed.utf8.count <= CodexVisualizationPage.maximumStateLength else { return }
             followUp?(trimmed)
+        case "clipboard-write":
+            guard let text = message["text"] as? String, !text.isEmpty else { return }
+            copy?(text)
         case "widget-state-write":
             guard let id = message["id"] as? Int, let state = message["state"] as? String else { return }
             let ok = state.utf8.count <= CodexVisualizationPage.maximumStateLength

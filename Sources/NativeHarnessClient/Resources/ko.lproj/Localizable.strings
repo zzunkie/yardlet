@@ -4381,3 +4381,12 @@
 "Yardlet Calendar and Mailbox" = "Yardlet 캘린더 및 메일함";
 "Yardlet Calendar connected" = "Yardlet 캘린더 연결됨";
 "For Workspace agent tools, select AI-powered agent when creating the desktop client. Use an Internal app for accounts in your organization." = "Workspace 에이전트 도구를 사용하려면 데스크톱 클라이언트를 만들 때 ‘AI-powered agent’를 선택하세요. 조직 내 계정에는 내부(Internal) 앱을 사용하세요.";
+"Copy HTML" = "HTML 복사";
+"Open in Preview" = "미리보기에서 열기";
+"Copy relative path" = "상대 경로 복사";
+"Copy selected lines" = "선택한 줄 복사";
+"Copy line" = "줄 복사";
+"Copy hunk" = "변경 묶음 복사";
+"Copy path and line" = "경로와 줄 번호 복사";
+"Open in Files" = "파일 패널에서 열기";
+"Copy diff" = "변경 내용 복사";

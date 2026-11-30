@@ -4586,3 +4586,12 @@
 "Yardlet Calendar and Mailbox" = "Yardlet Calendar and Mailbox";
 "Yardlet Calendar connected" = "Yardlet Calendar connected";
 "For Workspace agent tools, select AI-powered agent when creating the desktop client. Use an Internal app for accounts in your organization." = "For Workspace agent tools, select AI-powered agent when creating the desktop client. Use an Internal app for accounts in your organization.";
+"Copy HTML" = "Copy HTML";
+"Open in Preview" = "Open in Preview";
+"Copy relative path" = "Copy relative path";
+"Copy selected lines" = "Copy selected lines";
+"Copy line" = "Copy line";
+"Copy hunk" = "Copy hunk";
+"Copy path and line" = "Copy path and line";
+"Open in Files" = "Open in Files";
+"Copy diff" = "Copy diff";

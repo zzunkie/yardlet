@@ -19,13 +19,19 @@ struct YardletConversationFindCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button(L10n.string("Find")) { find?.openFromKeyWindow() }
+            Button(L10n.string("Find")) {
+                if !TextFinderRouting.perform(.showFindInterface) { find?.openFromKeyWindow() }
+            }
                 .keyboardShortcut(MacShortcut.conversationFind.menuBinding)
                 .disabled(find == nil)
-            Button(L10n.string("Next result")) { find?.next() }
+            Button(L10n.string("Next result")) {
+                if !TextFinderRouting.perform(.nextMatch) { find?.next() }
+            }
                 .keyboardShortcut(MacShortcut.nextResult.menuBinding)
                 .disabled(find == nil)
-            Button(L10n.string("Previous result")) { find?.previous() }
+            Button(L10n.string("Previous result")) {
+                if !TextFinderRouting.perform(.previousMatch) { find?.previous() }
+            }
                 .keyboardShortcut(MacShortcut.previousResult.menuBinding)
                 .disabled(find == nil)
         }
@@ -55,14 +61,57 @@ extension ConversationFindModel {
     }
 }
 
+/// Find, from the menu or its keys, in a text with a find bar of its own (the Files panel's file) while it or its
+/// find bar has the keyboard, rather than in the conversation.
+enum TextFinderRouting {
+    @MainActor
+    static func perform(_ action: NSTextFinder.Action, in window: NSWindow? = NSApp.keyWindow) -> Bool {
+        guard let text = textWithFindBar(from: window?.firstResponder) else { return false }
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        text.performTextFinderAction(item)
+        return true
+    }
+
+    /// The text with a find bar that `responder` is, or whose find bar it is typing in.
+    @MainActor
+    static func textWithFindBar(from responder: NSResponder?) -> NSTextView? {
+        var view: NSView?
+        if let editor = responder as? NSTextView, editor.isFieldEditor {
+            view = editor.delegate as? NSView
+        } else {
+            view = responder as? NSView
+        }
+        if let text = view as? NSTextView, text.usesFindBar { return text }
+        while let current = view {
+            if let scroll = current as? NSScrollView, let text = scroll.documentView as? NSTextView, text.usesFindBar {
+                return text
+            }
+            view = current.superview
+        }
+        return nil
+    }
+}
+
 enum ConversationFindSelection {
-    /// A short selection in a text view, the way ⌘F in the Codex app starts from selected text.
+    /// A short selection in a text view, the way ⌘F in the Codex app starts from selected text: the
+    /// text view's own, or the conversation's selection across messages (`ConversationSelection`),
+    /// which leaves each text's own selection empty.
     @MainActor
     static func text(in editor: NSTextView?) -> String? {
-        guard let editor else { return nil }
-        let range = editor.selectedRange()
-        guard range.location != NSNotFound, range.length > 0, range.length <= 500,
-              NSMaxRange(range) <= (editor.string as NSString).length else { return nil }
-        return (editor.string as NSString).substring(with: range)
+        let limit = 500
+        if let editor {
+            let range = editor.selectedRange()
+            if range.location != NSNotFound, range.length > 0 {
+                guard range.length <= limit, NSMaxRange(range) <= (editor.string as NSString).length else { return nil }
+                return (editor.string as NSString).substring(with: range)
+            }
+            // A field editor or an editable text holds its own selection, not the conversation's.
+            if editor.isFieldEditor || editor.isEditable { return nil }
+        }
+        guard !ConversationSelection.parts.isEmpty else { return nil }
+        let text = ConversationSelection.text
+        guard !text.isEmpty, (text as NSString).length <= limit else { return nil }
+        return text
     }
 }

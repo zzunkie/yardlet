@@ -60,6 +60,7 @@ private struct MarkdownReviewBlock: View {
 
     var body: some View {
         TranscriptMarkdownText(text: block.source)
+            .textSelection(.enabled)
             .opacity(block.change == .removed ? 0.6 : 1)
             .padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)

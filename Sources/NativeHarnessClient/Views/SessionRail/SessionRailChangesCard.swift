@@ -126,6 +126,13 @@ struct SessionRailPullRequestView: View {
                     .truncationMode(.middle)
             }
         }
+        .contextMenu {
+            let url = (detail?.summary ?? pullRequest).url
+            Button(L10n.string("Copy link")) { TranscriptClipboard.copy(url.absoluteString) }
+            if let head = detail?.headBranch {
+                Button(L10n.string("Copy branch name")) { TranscriptClipboard.copy(head) }
+            }
+        }
     }
 
     private func mergeStateLine(_ detail: PullRequestDetail, text: String) -> some View {

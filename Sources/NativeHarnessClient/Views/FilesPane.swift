@@ -21,7 +21,9 @@ struct FilesPane: View {
                 onClose: onClose
             ) {
                 if state.isDirty {
-                    Button(L10n.string("Save")) { Task { await state.save(in: workspaceURL) } }.disabled(state.isSaving)
+                    Button(L10n.string("Save")) { Task { await state.save(in: workspaceURL) } }
+                        .keyboardShortcut("s", modifiers: .command)
+                        .disabled(state.isSaving)
                     ParityIconButton(systemName: "arrow.uturn.backward", help: L10n.string("Discard changes")) { confirmsDiscard = true }
                         .disabled(state.isSaving)
                 }
@@ -127,6 +129,7 @@ struct FilesPane: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless).parityPointer().help(path)
+                            .contextMenu { fileMenu(path) }
                             .accessibilityLabel(path)
                         }
                     }.padding(.vertical, 4)
@@ -138,6 +141,21 @@ struct FilesPane: View {
             }
         }
         .taskFocus(.files, isFocused: $isSearchFocused)
+    }
+
+    /// A listed file's right-click menu: its app and Finder on this Mac, and its path either way.
+    @ViewBuilder
+    private func fileMenu(_ path: String) -> some View {
+        let url = fileURL(path)
+        if state.isLocal {
+            if !FileElsewhereButtons.runs(url) {
+                Button(L10n.string("Open in its app")) { FileMenuActions.open(url) }
+            }
+            Button(L10n.string("Show in Finder")) { FileMenuActions.reveal(url) }
+            Divider()
+        }
+        Button(L10n.string("Copy path")) { FileMenuActions.copyPath(url) }
+        Button(L10n.string("Copy relative path")) { TranscriptClipboard.copy(path) }
     }
 
     /// A path the panel holds: relative to the task's folder, or absolute for a file outside it.

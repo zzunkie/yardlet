@@ -4381,3 +4381,12 @@
 "Yardlet Calendar and Mailbox" = "Yardlet 日历和邮箱";
 "Yardlet Calendar connected" = "已连接 Yardlet 日历";
 "For Workspace agent tools, select AI-powered agent when creating the desktop client. Use an Internal app for accounts in your organization." = "如需使用 Workspace 智能体工具，请在创建桌面客户端时选择“AI-powered agent”。组织内的账号请使用内部 (Internal) 应用。";
+"Copy HTML" = "复制 HTML";
+"Open in Preview" = "在“预览”中打开";
+"Copy relative path" = "拷贝相对路径";
+"Copy selected lines" = "复制所选行";
+"Copy line" = "复制行";
+"Copy hunk" = "复制变更块";
+"Copy path and line" = "拷贝路径和行号";
+"Open in Files" = "在文件面板中打开";
+"Copy diff" = "复制差异";
