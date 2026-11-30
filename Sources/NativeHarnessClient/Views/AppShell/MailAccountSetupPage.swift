@@ -14,6 +14,7 @@ struct MailAccountSetupPage: View {
     @State private var custom: MailServerSettings
     @State private var busy = false
     @State private var error: String?
+    @FocusState private var isAddressFocused: Bool
     @AppStorage(ConnectorSetupProgress.key) private var openedSteps = ""
 
     /// The "Other IMAP server" choice, which shows the server fields.
@@ -132,7 +133,8 @@ struct MailAccountSetupPage: View {
 
     private var accountFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            field(L10n.string("Email address"), text: $address, prompt: "name@example.com")
+            field(L10n.string("Email address"), text: $address, prompt: "name@example.com", focus: $isAddressFocused)
+                .modalInitialFocus($isAddressFocused)
             HStack(spacing: 8) {
                 Text(L10n.string("App password")).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
                 SecureField("", text: $password)
@@ -161,13 +163,15 @@ struct MailAccountSetupPage: View {
         }
     }
 
-    private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
+    private func field(_ label: String, text: Binding<String>, prompt: String,
+                       focus: FocusState<Bool>.Binding? = nil) -> some View {
         HStack(spacing: 8) {
             Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
-            TextField("", text: text, prompt: Text(prompt))
+            let field = TextField("", text: text, prompt: Text(prompt))
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .accessibilityLabel(label)
+            if let focus { field.focused(focus) } else { field }
         }
     }
 
@@ -196,6 +200,7 @@ struct MailAccountSetupPage: View {
                     if busy { ProgressView().controlSize(.small) } else { Text(L10n.string("Connect")) }
                 }
                 .parityProminentButton()
+                .modalConfirm()
                 .disabled(!canConnect)
                 Spacer(minLength: 0)
             }
@@ -235,7 +240,7 @@ struct MailAccountSetupPage: View {
     }
 
     private func connect() {
-        guard let settings else { return }
+        guard let settings, canConnect, !busy else { return }
         busy = true
         error = nil
         let credential = normalizedPassword

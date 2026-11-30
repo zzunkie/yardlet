@@ -92,6 +92,8 @@ struct SettingsCenterView: View {
     @State private var accountCenter: AccountCenterModel
     @State private var hasShownConnectionSection = false
     @State private var addingAccount = false
+    /// Settings opened on adding an account.
+    private let opensAddingAccount: Bool
     @State private var setupExpanded = false
     @AppStorage(YardletPreferenceKeys.appearance) private var appearanceRawValue =
         YardletAppearancePreference.system.rawValue
@@ -185,7 +187,8 @@ struct SettingsCenterView: View {
                 hasInstructions: instructions != nil, hasUsage: usage != nil)
         let resolvedSection = SettingsSection.initial(initialSection, available: available)
         _section = State(initialValue: resolvedSection)
-        _addingAccount = State(initialValue: resolvedSection == .accounts && (accounts?.startsAddingAccount ?? false))
+        opensAddingAccount = resolvedSection == .accounts && (accounts?.startsAddingAccount ?? false)
+        _addingAccount = State(initialValue: opensAddingAccount)
         _visit = State(initialValue: destination?.anchor.map(SettingsVisit.init))
         if let query = destination?.shortcutQuery { _shortcutEditor.wrappedValue.query = query }
         _accountCenter = State(initialValue: AccountCenterModel(
@@ -206,8 +209,6 @@ struct SettingsCenterView: View {
                     .font(.parity(.control, weight: .semibold, scale: 1))
                 Spacer()
                 Button(L10n.string("Done")) { dismiss() }
-                    // While the search field has the keyboard and holds words, Escape clears them first.
-                    .keyboardShortcut(searchText.isEmpty || !isSearchFocused ? MacShortcut.dismiss.binding : nil)
                     .disabled(accountCenter.loginController.isRunning)
                     .help(accountCenter.loginController.isRunning ? L10n.string("Finish or cancel the sign-in first") : "")
                     .controlSize(.small)
@@ -301,12 +302,18 @@ struct SettingsCenterView: View {
         }
         .frame(width: size.width, height: size.height)
         .background(ParityTheme.canvas)
-        .task {
-            focusedSection = section
-            // As macOS System Settings, Settings opens ready to search; with no words the arrow keys still move
-            // between sections and Escape still closes it.
-            isSearchFocused = !addingAccount
-        }
+        // While the search holds words, Escape clears them first; a sign-in in progress keeps Settings open.
+        .modalKeyboardScope(isBusy: accountCenter.loginController.isRunning, back: {
+            guard !searchText.isEmpty else { return false }
+            searchText = ""
+            return true
+        }, dismiss: { dismiss() })
+        .modalShortcut(MacShortcut.conversationFind.binding) { isSearchFocused = true }
+        // As macOS System Settings, Settings opens ready to search; with no words the arrow keys still move
+        // between sections and Escape still closes it. Opened to add an account, the section list holds the
+        // keyboard instead, so the field does not take the keys the page answers.
+        .modalInitialFocus(opensAddingAccount ? $isSectionListFocused : $isSearchFocused)
+        .task { focusedSection = section }
         .task(id: visit) {
             // The row a link landed on shows a light fill for a moment, then fades.
             guard let anchor = visit?.anchor else { return }
@@ -392,7 +399,7 @@ struct SettingsCenterView: View {
                 let sections = sections
                 if sections.contains(.yardletAccount), let remote {
                     SettingsAccountSectionRow(summary: YardletAccountSettingsView.summary(remote),
-                                              isSelected: section == .yardletAccount) { section = .yardletAccount }
+                                              isSelected: section == .yardletAccount) { choose(.yardletAccount) }
                 }
                 ForEach(SettingsSection.Group.allCases, id: \.self) { group in
                     let members = sections.filter { $0.group == group }
@@ -405,7 +412,7 @@ struct SettingsCenterView: View {
                             .padding(.bottom, ParitySpace.s4)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(members) { item in
-                            SettingsSectionRow(item: item, isSelected: item == section) { section = item }
+                            SettingsSectionRow(item: item, isSelected: item == section) { choose(item) }
                         }
                     }
                 }
@@ -450,7 +457,6 @@ struct SettingsCenterView: View {
                     return .handled
                 }
                 .onMacShortcutSubmit(.chooseItem) { openResult(selectedResult ?? searchResults.first) }
-                .onMacShortcutExit { searchText = "" }
             if !searchText.isEmpty {
                 Button {
                     searchText = ""
@@ -591,6 +597,12 @@ struct SettingsCenterView: View {
             onFinish: {}
         )
         .id(section)
+    }
+
+    /// A clicked section: the list takes the keyboard, so ↑ and ↓ go on from it.
+    private func choose(_ item: SettingsSection) {
+        section = item
+        isSectionListFocused = true
     }
 
     private func moveSection(by offset: Int) {

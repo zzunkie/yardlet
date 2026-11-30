@@ -58,24 +58,6 @@ struct CodexHistorySearchHit: Equatable, Sendable, Identifiable {
 }
 
 enum CodexHistorySearchProjection {
-    /// Returns the next row of the import list for keyboard navigation, over the rows as listed
-    /// (a row a provider repeated across pages counts once). Recent and search-backed rows share
-    /// the same keyboard surface. A stale selection starts before the first row for Down and after
-    /// the last row for Up, and wraps deterministically.
-    static func targetID(
-        in listedIDs: [String],
-        selectedID: String?,
-        offset: Int
-    ) -> String? {
-        var seen = Set<String>()
-        let ids = listedIDs.filter { seen.insert($0).inserted }
-        guard !ids.isEmpty, offset != 0 else { return nil }
-        let startingIndex = selectedID.flatMap { ids.firstIndex(of: $0) }
-            ?? (offset > 0 ? -1 : ids.count)
-        let targetIndex = (startingIndex + offset).modulo(ids.count)
-        return ids[targetIndex]
-    }
-
     static func segments(_ text: String, query: String) -> [CodexHistorySearchSegment] {
         guard !text.isEmpty, !query.isEmpty else {
             return text.isEmpty ? [] : [CodexHistorySearchSegment(text: text, isMatch: false)]
@@ -263,12 +245,5 @@ enum CodexHistorySearchProjection {
         case .null:
             return ""
         }
-    }
-}
-
-private extension Int {
-    func modulo(_ divisor: Int) -> Int {
-        let remainder = self % divisor
-        return remainder >= 0 ? remainder : remainder + divisor
     }
 }

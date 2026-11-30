@@ -26,7 +26,7 @@ struct GoogleSetupPage: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.string("Agent tools")).font(.headline)
             GooglePersonalModeLink()
-            GoogleClientFields(client: $personalClient)
+            GoogleClientFields(client: $personalClient, takesInitialFocus: true)
             servicePicker(LocalConnectorService.googleDefaults, selection: $personalServices)
             Button(L10n.string("Sign in with Google")) {
                 perform {
@@ -38,6 +38,7 @@ struct GoogleSetupPage: View {
                 }
             }
             .parityProminentButton()
+            .modalConfirm()
             .disabled(!personalClient.valid || personalServices.isEmpty || saving)
             ServiceAccountList(center: center, provider: .google, newAccountServices: $personalServices)
             DisclosureGroup(isExpanded: $showShared) {
@@ -135,11 +136,13 @@ struct GoogleClientDraft {
 
 struct GoogleClientFields: View {
     @Binding var client: GoogleClientDraft
+    var takesInitialFocus = false
 
     var body: some View {
         VStack(spacing: 6) {
             ConnectorValidatedField(title: L10n.string("OAuth client ID"), text: $client.id,
-                                    validation: ConnectorSetupAssistant.validateGoogleClientID(client.id))
+                                    validation: ConnectorSetupAssistant.validateGoogleClientID(client.id),
+                                    takesInitialFocus: takesInitialFocus)
             ConnectorValidatedField(title: L10n.string("Client secret"), text: $client.secret, secure: true,
                                     validation: ConnectorSetupAssistant.validateGoogleSecret(client.secret))
         }

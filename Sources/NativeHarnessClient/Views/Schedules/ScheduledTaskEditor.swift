@@ -68,6 +68,7 @@ struct ScheduledTaskEditor: View {
                                                ? L10n.string("Named after the instructions")
                                                : SessionTitleProjection.provisionalTitle(from: draft.prompt)))
                             .textFieldStyle(.roundedBorder)
+                            .onMacShortcutSubmit(.confirmDialog, perform: save)
                     }
                     field(L10n.string("Instructions")) {
                         TextEditor(text: $draft.prompt)
@@ -91,6 +92,7 @@ struct ScheduledTaskEditor: View {
                 .padding(.vertical, 14)
         }
         .frame(width: 600, height: 680)
+        .modalKeyboardScope(dismiss: onCancel)
     }
 
     @ViewBuilder
@@ -401,14 +403,19 @@ struct ScheduledTaskEditor: View {
             }
             Spacer()
             Button(L10n.string("Cancel"), action: onCancel)
-                .keyboardShortcut(MacShortcut.dismiss.binding)
-            Button(L10n.string(existing == nil ? "Create" : "Save")) {
-                onSave(draft.schedule(projects: projects, existing: existing, now: now(), calendar: calendar,
-                                      targetHarness: draft.mode == .continueTask ? targetTask?.harness : nil))
-            }
-            .keyboardShortcut(MacShortcut.confirmDialog.binding)
-            .parityProminentButton()
-            .disabled(problem != nil || !canSave(draft))
+            // Return is a new line in the instructions; Command-Return saves.
+            Button(L10n.string(existing == nil ? "Create" : "Save"), action: save)
+                .modalConfirm(.commandReturn)
+                .parityProminentButton()
+                .disabled(!canSubmit)
         }
+    }
+
+    private var canSubmit: Bool { problem == nil && canSave(draft) }
+
+    private func save() {
+        guard canSubmit else { return }
+        onSave(draft.schedule(projects: projects, existing: existing, now: now(), calendar: calendar,
+                              targetHarness: draft.mode == .continueTask ? targetTask?.harness : nil))
     }
 }

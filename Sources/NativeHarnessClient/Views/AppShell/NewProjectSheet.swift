@@ -64,16 +64,16 @@ struct NewProjectSheet: View {
             HStack {
                 Spacer()
                 Button(L10n.string("Cancel"), role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
                 // Return in the name field reaches this button too, so the field submits nothing itself.
                 Button(L10n.string("Create"), action: create)
-                    .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                    .modalConfirm()
                     .disabled(didCreate)
             }
         }
         .padding(22)
         .frame(width: 520)
-        .onAppear { isNameFocused = true }
+        .modalInitialFocus($isNameFocused)
+        .modalKeyboardScope { dismiss() }
     }
 
     private func rootRow(_ root: URL, isPrimary: Bool, removable: Bool = false) -> some View {

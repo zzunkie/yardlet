@@ -44,6 +44,7 @@ struct VaultItemSheet: View {
     /// How many passwords the saved one replaced, and those passwords once the person confirmed.
     @State private var previousCount = 0
     @State private var previousPasswords: [VaultPreviousPassword]?
+    @FocusState private var isNameFocused: Bool
 
     /// - Parameters:
     ///   - item: the saved item to edit, or nil for a new one.
@@ -84,6 +85,7 @@ struct VaultItemSheet: View {
         .disabled(submitting)
         .frame(width: 520)
         .background(ParityTheme.canvas)
+        .modalKeyboardScope(isBusy: submitting, dismiss: onDone)
         .task {
             guard let original, secretLoad == .loading else { return }
             let loaded = await vault.secret(of: original.id)
@@ -131,6 +133,9 @@ struct VaultItemSheet: View {
             GridRow {
                 label(L10n.string("Name"))
                 TextField(L10n.string("Name"), text: $name)
+                    .focused($isNameFocused)
+                    // A saved item's fields are off until its secret is read, so the focus comes then.
+                    .modalInitialFocus(secretLoad == .ready ? $isNameFocused : nil)
             }
             GridRow {
                 label(L10n.string("Sites"))
@@ -364,9 +369,8 @@ struct VaultItemSheet: View {
             }
             Spacer(minLength: 8)
             Button(L10n.string("Cancel"), action: onDone)
-                .keyboardShortcut(MacShortcut.dismiss.binding)
             Button(L10n.string("Save"), action: { submit(save) })
-                .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                .modalConfirm()
                 .disabled(secretLoad != .ready || !canSave)
         }
         .padding(.horizontal, 20)

@@ -89,15 +89,6 @@ struct CommandPaletteView: View {
                     .font(.system(size: 15))
                     .focused($isSearchFocused)
                     .accessibilityLabel(L10n.string("Search tasks and commands"))
-                    .onMacShortcutSubmit(.paletteChoose) { runSelected() }
-                    .onMacKeyPress(.paletteNext) {
-                        moveSelection(by: 1)
-                        return .handled
-                    }
-                    .onMacKeyPress(.palettePrevious) {
-                        moveSelection(by: -1)
-                        return .handled
-                    }
                 Button(L10n.string("Cancel")) { dismiss() }
                     .keyboardShortcut(MacShortcut.paletteClose.binding)
                     .controlSize(.small)
@@ -189,10 +180,22 @@ struct CommandPaletteView: View {
         }
         .frame(width: 520, height: 420)
         .background(ParityTheme.canvas)
-        .onAppear {
-            isSearchFocused = true
-            selectedIndex = filteredItems.isEmpty ? nil : 0
+        // The palette's keys work wherever its keyboard is, after Tab as in the field.
+        .onMacKeyPress(.paletteNext) {
+            moveSelection(by: 1)
+            return .handled
         }
+        .onMacKeyPress(.palettePrevious) {
+            moveSelection(by: -1)
+            return .handled
+        }
+        .onMacKeyPress(.paletteChoose) {
+            guard !filteredItems.isEmpty else { return .ignored }
+            runSelected()
+            return .handled
+        }
+        .modalInitialFocus($isSearchFocused)
+        .onAppear { selectedIndex = filteredItems.isEmpty ? nil : 0 }
         .onChange(of: query) { _, _ in
             selectedIndex = filteredItems.isEmpty ? nil : 0
         }

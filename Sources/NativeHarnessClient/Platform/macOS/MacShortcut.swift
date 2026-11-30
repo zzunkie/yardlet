@@ -346,14 +346,35 @@ extension MacShortcut {
         return number
     }
 
+    /// An input method is composing a character in the key window's text view. Escape, Return and
+    /// the arrows then belong to the input method, not to a command.
+    @MainActor static var isComposingText: Bool { isComposingText(in: NSApplication.shared.keyWindow) }
+
+    /// The keyboard is in an editable text field or editor, which needs Space, ← and → itself.
+    @MainActor static var isEditingText: Bool { isEditingText(in: NSApplication.shared.keyWindow) }
+
+    /// The keyboard is in a multi-line editor (`TextEditor`), which needs ↑ ↓ and Return itself.
+    @MainActor static var isEditingMultilineText: Bool { isEditingMultilineText(in: NSApplication.shared.keyWindow) }
+
+    @MainActor static func isComposingText(in window: NSWindow?) -> Bool {
+        (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+
+    @MainActor static func isEditingText(in window: NSWindow?) -> Bool {
+        (window?.firstResponder as? NSTextView)?.isEditable == true
+    }
+
+    @MainActor static func isEditingMultilineText(in window: NSWindow?) -> Bool {
+        guard let view = window?.firstResponder as? NSTextView else { return false }
+        return view.isEditable && !view.isFieldEditor
+    }
+
     static let browserPageCommands: [Self] = [.browserNext, .browserPrevious] + (1...9).map(Self.browserTab) + [
         .browserNew, .browserReopen, .browserClose, .browserCopy, .browserCut, .browserPaste, .browserSelectAll,
         .browserUndo, .browserRedo, .browserZoomIn, .browserZoomOut, .browserReset, .browserFind,
         .browserAddress, .browserReload, .browserBack, .browserForward
     ]
 }
-
-
 
 extension View {
     /// For the original key keep SwiftUI's native key-filtered handler (including its repeat
@@ -365,26 +386,28 @@ extension View {
         if let value = state.overrides[command.id] {
             if !value.isEmpty {
                 onKeyPress(phases: phases) { press in
-                    guard command.matches(press), !ComposerFieldEditor.hasMarkedText else { return .ignored }
+                    guard command.matches(press), !MacShortcut.isComposingText else { return .ignored }
                     return perform(press)
                 }
             } else { self }
         } else {
-            onKeyPress(command.definition.key, phases: phases, action: perform)
+            onKeyPress(command.definition.key, phases: phases) { press in
+                MacShortcut.isComposingText ? .ignored : perform(press)
+            }
         }
     }
 
     @ViewBuilder
     func onMacKeyPress(_ command: MacShortcut, perform: @escaping () -> KeyPress.Result) -> some View {
         if command.isCustomized { onMacKeyPress(command) { _ in perform() } }
-        else { onKeyPress(command.definition.key, action: perform) }
+        else { onKeyPress(command.definition.key) { MacShortcut.isComposingText ? .ignored : perform() } }
     }
 
     /// Nil leaves the key to the views around this one, without changing this view's identity.
     @ViewBuilder
     func onMacShortcutExit(_ command: MacShortcut = .dismiss, perform: (() -> Void)?) -> some View {
         if MacShortcutPreferences.shared.snapshot.overrides[command.id] == nil {
-            onExitCommand(perform: perform)
+            onExitCommand(perform: perform.map { perform in { if !MacShortcut.isComposingText { perform() } } })
         } else {
             onMacKeyPress(command, phases: .down) { _ in
                 guard let perform else { return .ignored }
@@ -397,7 +420,7 @@ extension View {
     @ViewBuilder
     func onMacShortcutSubmit(_ command: MacShortcut, perform: @escaping () -> Void) -> some View {
         if MacShortcutPreferences.shared.snapshot.overrides[command.id] == nil {
-            onSubmit(perform)
+            onSubmit { if !MacShortcut.isComposingText { perform() } }
         } else {
             onMacKeyPress(command, phases: .down) { _ in perform(); return .handled }
         }

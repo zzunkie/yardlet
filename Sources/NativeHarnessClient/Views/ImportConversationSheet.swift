@@ -27,6 +27,7 @@ struct ImportConversationSheet: View {
     @State private var searchTerm: String
     @State private var search: String
     @State private var selectedID: String?
+    @FocusState private var isListFocused: Bool
 
     /// - Parameters:
     ///   - initialHarness: the harness the sheet opens on; Claude Code unless named.
@@ -128,11 +129,24 @@ struct ImportConversationSheet: View {
     private var searches: Bool { harness == .codex }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            content
+                // ↑ ↓ and Return work wherever the keyboard is in the sheet, the search field included
+                // once its search is sent.
+                .modalListNavigation(page.conversations.map(\.id), selection: $selectedID, proxy: proxy,
+                                     choose: chooseSelected,
+                                     returnInTextField: searchTerm.trimmingCharacters(in: .whitespacesAndNewlines) == search)
+        }
+        .modalInitialFocus($isListFocused)
+        .modalKeyboardScope(dismiss: onDismiss)
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(L10n.string("Import conversation")).font(.headline)
                 Spacer()
-                Button(L10n.string("Done"), action: onDismiss).keyboardShortcut(MacShortcut.dismiss.binding)
+                Button(L10n.string("Done"), action: onDismiss)
             }
             Text(L10n.string("Continue a conversation started in another app or CLI. Its history stays where it is."))
                 .font(.callout).foregroundStyle(.secondary)
@@ -223,16 +237,14 @@ struct ImportConversationSheet: View {
         .frame(maxHeight: .infinity)
         .background(ParityTheme.elevated.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
         .focusable()
+        .focused($isListFocused)
         .accessibilityLabel(L10n.string("Import conversation"))
         .accessibilityHint(L10n.string("Use the arrow keys to select a history result, then press Return."))
-        .onMacKeyPress(.nextItem) { moveSelection(by: 1); return .handled }
-        .onMacKeyPress(.previousItem) { moveSelection(by: -1); return .handled }
-        .onMacKeyPress(.chooseItem) {
-            guard let conversation = page.conversations.first(where: { $0.id == selectedID }), canImport(conversation)
-            else { return .ignored }
-            Task { await importConversation(conversation) }
-            return .handled
-        }
+    }
+
+    private func chooseSelected(_ id: String) {
+        guard let conversation = page.conversations.first(where: { $0.id == id }), canImport(conversation) else { return }
+        Task { await importConversation(conversation) }
     }
 
     private func row(_ conversation: ImportableConversation) -> some View {
@@ -291,11 +303,6 @@ struct ImportConversationSheet: View {
 
     private func submitSearch() {
         search = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func moveSelection(by offset: Int) {
-        selectedID = CodexHistorySearchProjection.targetID(in: page.conversations.map(\.id), selectedID: selectedID,
-                                                           offset: offset)
     }
 
     private func load() async {

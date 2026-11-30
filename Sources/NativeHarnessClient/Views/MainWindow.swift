@@ -435,6 +435,7 @@ struct MainWindow: View {
             || harnessSettingsSession != nil
             || projectToEdit != nil || newProjectRequest != nil || hasManagementAlert
             || schedulesWindow.hasModal
+            || model.pendingCodexReview != nil || accountSwitchSession != nil
     }
 
     private var hasManagementAlert: Bool {
@@ -2719,6 +2720,10 @@ struct MainWindow: View {
         // Keep ordinary shell controls monochrome. Semantic status, links, and the primary send
         // action opt into Yardlet's accent explicitly at their point of use.
         .tint(Color.primary)
+        // The model asks for a review target; the shell keeps where the keyboard was before the sheet takes it.
+        .onChange(of: model.pendingCodexReview != nil) { _, presented in
+            if presented { rememberShellFocus() }
+        }
         .sheet(item: $model.pendingCodexReview, onDismiss: finishShellModal) { request in
             CodexReviewTargetSheet(request: request, onCancel: { model.pendingCodexReview = nil }, onReview: { target in
                 model.pendingCodexReview = nil

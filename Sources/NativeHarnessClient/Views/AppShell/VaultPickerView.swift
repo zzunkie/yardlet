@@ -22,6 +22,7 @@ struct VaultPickerView: View {
     @State private var keyed: UUID?
     @State private var listHeight: CGFloat = 0
     @FocusState private var isSearchFocused: Bool
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let found = vault.pickerItems(for: origin, matching: query, kind: kind, first: first)
@@ -41,8 +42,18 @@ struct VaultPickerView: View {
         }
         .padding(10)
         .frame(width: Self.width)
-        .onAppear { isSearchFocused = true }
-        .onChange(of: query) { _, _ in selected = nil }
+        // ↑ ↓ and Return work wherever the keyboard is in the list; the first row starts chosen.
+        .modalListNavigation(rows.map(\.id), selection: Binding(get: { selected }, set: { selected = $0; keyed = $0 }),
+                             choose: { id in if let item = rows.first(where: { $0.id == id }) { onPick(item) } })
+        .modalInitialFocus($isSearchFocused)
+        .modalKeyboardScope(back: {
+            guard !query.isEmpty else { return false }
+            query = ""
+            return true
+        }, dismiss: { dismiss() })
+        .onChange(of: rows.map(\.id), initial: true) { _, ids in
+            if selected.map(ids.contains) != true { selected = ids.first }
+        }
     }
 
     private func searchField(_ rows: [VaultItem]) -> some View {
@@ -51,11 +62,6 @@ struct VaultPickerView: View {
             TextField(L10n.string("Search passwords"), text: $query)
                 .textFieldStyle(.plain)
                 .focused($isSearchFocused)
-                .onSubmit {
-                    if let item = rows.first(where: { $0.id == selected }) ?? rows.first { onPick(item) }
-                }
-                .onMacKeyPress(.nextItem) { move(by: 1, in: rows) }
-                .onMacKeyPress(.previousItem) { move(by: -1, in: rows) }
                 .accessibilityLabel(L10n.string("Search passwords"))
             if !query.isEmpty {
                 Button {
@@ -70,14 +76,6 @@ struct VaultPickerView: View {
         .padding(.horizontal, 10)
         .frame(height: 30)
         .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func move(by step: Int, in rows: [VaultItem]) -> KeyPress.Result {
-        guard !rows.isEmpty else { return .ignored }
-        let index = rows.firstIndex { $0.id == selected }.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
-        selected = rows[min(max(index, 0), rows.count - 1)].id
-        keyed = selected
-        return .handled
     }
 
     private func list(_ found: (here: [VaultItem], elsewhere: [VaultItem]), searching: Bool) -> some View {

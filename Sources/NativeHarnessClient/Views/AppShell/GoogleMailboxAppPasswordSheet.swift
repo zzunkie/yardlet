@@ -10,6 +10,7 @@ struct GoogleMailboxAppPasswordSheet: View {
     @State private var password = ""
     @State private var busy = false
     @State private var issue: String?
+    @FocusState private var isPasswordFocused: Bool
 
     static let preset = MailServerPreset.preset(id: "gmail")!
     static let appPasswordsURL = URL(string: "https://myaccount.google.com/apppasswords")!
@@ -36,7 +37,8 @@ struct GoogleMailboxAppPasswordSheet: View {
                     SecureField("", text: $password, prompt: Text(verbatim: "xxxx xxxx xxxx xxxx"))
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel(L10n.string("App password"))
-                        .onSubmit(connect)
+                        .focused($isPasswordFocused)
+                        .onMacShortcutSubmit(.confirmDialog, perform: connect)
                 }
             }
             .font(.callout)
@@ -48,16 +50,18 @@ struct GoogleMailboxAppPasswordSheet: View {
             }
             HStack {
                 Spacer()
-                Button(L10n.string("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.string("Cancel")) { dismiss() }
                 Button(action: connect) {
                     if busy { ProgressView().controlSize(.small) } else { Text(L10n.string("Connect")) }
                 }
-                .keyboardShortcut(.defaultAction)
+                .modalConfirm()
                 .disabled(normalizedPassword.isEmpty || busy)
             }
         }
         .padding(20)
         .frame(width: 440)
+        .modalInitialFocus($isPasswordFocused)
+        .modalKeyboardScope(isBusy: busy) { dismiss() }
     }
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

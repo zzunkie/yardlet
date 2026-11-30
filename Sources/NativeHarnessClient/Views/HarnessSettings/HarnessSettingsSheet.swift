@@ -24,6 +24,8 @@ struct HarnessSettingsSheet: View {
     @State private var didApplyInitialPresentation = false
     /// A choice that asks before it applies (Claude Code's Bypass permissions).
     @State private var confirming: HarnessSettingsChoice?
+    /// The section picker holds the keyboard from the start, so ← and → switch sections at once.
+    @FocusState private var isPickerFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,6 +55,7 @@ struct HarnessSettingsSheet: View {
         .frame(width: 680, height: 520)
         .background(ParityTheme.canvas)
         .onAppear(perform: applyInitialPresentationIfNeeded)
+        .modalKeyboardScope(dismiss: onDismiss)
         .alert(confirming?.confirmation?.title ?? "", isPresented: Binding(
             get: { confirming != nil },
             set: { if !$0 { confirming = nil } }
@@ -130,6 +133,8 @@ struct HarnessSettingsSheet: View {
         .padding(.horizontal, 22)
         .padding(.vertical, 14)
         .focusable()
+        .focused($isPickerFocused)
+        .modalInitialFocus($isPickerFocused)
         .accessibilityLabel(L10n.string("Harness settings sections"))
         .accessibilityValue(visibleSection.title)
         .accessibilityHint(L10n.string("Use the left and right arrow keys to switch sections."))

@@ -153,8 +153,8 @@ private struct VaultWalletSheetFrame<Fields: View>: View {
                     Text(failure).font(SettingsMetrics.detailFont).foregroundStyle(.red).lineLimit(2)
                 }
                 Spacer(minLength: 8)
-                Button(L10n.string("Cancel"), action: onCancel).keyboardShortcut(MacShortcut.dismiss.binding)
-                Button(L10n.string("Save")) { submit(onSave) }.keyboardShortcut(MacShortcut.confirmDialog.binding).disabled(!canSave)
+                Button(L10n.string("Cancel"), action: onCancel)
+                Button(L10n.string("Save")) { submit(onSave) }.modalConfirm().disabled(!canSave)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -162,6 +162,7 @@ private struct VaultWalletSheetFrame<Fields: View>: View {
         .disabled(submitting)
         .frame(width: 480)
         .background(ParityTheme.canvas)
+        .modalKeyboardScope(isBusy: submitting, dismiss: onCancel)
     }
 
     private func submit(_ operation: @escaping () async -> Void) {
@@ -185,6 +186,7 @@ struct VaultAddressSheet: View {
     private let onDone: () -> Void
     @State private var address: VaultAddress
     @State private var failure: String?
+    @FocusState private var isNameFocused: Bool
 
     init(vault: VaultCenter, address: VaultAddress?, onDone: @escaping () -> Void) {
         self.vault = vault
@@ -198,7 +200,12 @@ struct VaultAddressSheet: View {
                               canDelete: original != nil,
                               canSave: !address.street.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                               failure: failure, onDelete: delete, onCancel: onDone, onSave: save) {
-            row(L10n.string("Name"), $address.name)
+            GridRow {
+                walletLabel(L10n.string("Name"))
+                TextField(L10n.string("Name"), text: $address.name)
+                    .focused($isNameFocused)
+                    .modalInitialFocus($isNameFocused)
+            }
             row(L10n.string("Organization"), $address.organization)
             GridRow {
                 walletLabel(L10n.string("Street"))
@@ -252,6 +259,7 @@ struct VaultCardSheet: View {
     @State private var year: String
     @State private var nickname: String
     @State private var failure: String?
+    @FocusState private var isNameFocused: Bool
 
     init(vault: VaultCenter, card: VaultCard?, onDone: @escaping () -> Void) {
         self.vault = vault
@@ -280,6 +288,8 @@ struct VaultCardSheet: View {
             GridRow {
                 walletLabel(L10n.string("Name on card"))
                 TextField(L10n.string("Name on card"), text: $name)
+                    .focused($isNameFocused)
+                    .modalInitialFocus($isNameFocused)
             }
             GridRow {
                 walletLabel(L10n.string("Card number"))

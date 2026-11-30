@@ -88,6 +88,7 @@ struct ClaudeFileRewindSheet: View {
             HStack { Spacer(); Button(L10n.string("Close")) { dismiss() }.disabled(busy) }
         }
         .padding(20).frame(width: 480)
+        .modalKeyboardScope(isBusy: busy) { dismiss() }
         .confirmationDialog(L10n.string("Restore these files"), isPresented: $confirmsRestore) {
             Button(L10n.string("Restore these files"), role: .destructive) {
                 if let preview { Task { await restore(preview) } }

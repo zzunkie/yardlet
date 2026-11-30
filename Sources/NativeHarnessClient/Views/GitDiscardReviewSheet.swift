@@ -22,5 +22,7 @@ struct GitDiscardReviewSheet: View {
                 Button(L10n.string("Discard changes"), role: .destructive, action: onDiscard)
             }
         }.padding(20).frame(width: 440)
+        // Return discards nothing: the destructive button is pressed, not confirmed.
+        .modalKeyboardScope(dismiss: onCancel)
     }
 }

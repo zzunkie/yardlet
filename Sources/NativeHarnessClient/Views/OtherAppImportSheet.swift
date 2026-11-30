@@ -18,6 +18,9 @@ struct OtherAppImportSheet: View {
     @State private var selection = Set<String>()
     @State private var failures: [String: String] = [:]
     @State private var progress: (done: Int, total: Int)?
+    /// The row ↑ and ↓ moved to, whose checkbox Space turns.
+    @State private var highlighted: String?
+    @FocusState private var isListFocused: Bool
 
     init(model: AppModel, onDismiss: @escaping () -> Void) {
         self.model = model
@@ -97,7 +100,6 @@ struct OtherAppImportSheet: View {
                 Text(L10n.string("Import Conversations from Other Apps")).font(.headline)
                 Spacer()
                 Button(L10n.string("Done"), action: onDismiss)
-                    .keyboardShortcut(MacShortcut.dismiss.binding)
                     .disabled(isImporting)
             }
             Text(L10n.string("Conversations from the Claude and Codex apps, Claude Code and Codex run elsewhere, and Antigravity CLI. Their history stays where it is."))
@@ -131,11 +133,14 @@ struct OtherAppImportSheet: View {
         .padding(20)
         .frame(width: 720, height: 600)
         .interactiveDismissDisabled(isImporting)
+        .modalInitialFocus($isListFocused)
+        .modalKeyboardScope(isBusy: isImporting, dismiss: onDismiss)
         .task { await model.connections.findUnsavedAccountHomes() }
         .task(id: claudeAccountID + "|" + codexAccountID) { await load() }
     }
 
     @ViewBuilder private var list: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if isLoading && listing.all.isEmpty {
@@ -159,7 +164,20 @@ struct OtherAppImportSheet: View {
         }
         .frame(maxHeight: .infinity)
         .background(ParityTheme.elevated.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isListFocused)
         .accessibilityLabel(L10n.string("Import Conversations from Other Apps"))
+        // ↑ ↓ move between conversations and Space checks one; Return stays Import's.
+        .modalListNavigation(groups.flatMap(\.conversations).map(\.id), selection: $highlighted, proxy: proxy,
+                             toggle: toggle)
+        }
+    }
+
+    private func toggle(_ id: String) {
+        guard !isImporting, let conversation = listing.all.first(where: { $0.id == id }),
+              existingTask(for: conversation) == nil else { return }
+        if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
     }
 
     private func row(_ conversation: ImportableConversation) -> some View {
@@ -198,7 +216,9 @@ struct OtherAppImportSheet: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(highlighted == conversation.id ? ParityTheme.selectedFill : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
+        .id(conversation.id)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibleSummary(conversation, folder: folder, updated: updated, imported: existing != nil))
         .help(conversation.title)
@@ -229,7 +249,7 @@ struct OtherAppImportSheet: View {
             }
             Spacer()
             Button(L10n.string("Import")) { Task { await importSelection() } }
-                .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                .modalConfirm()
                 .disabled(selection.isEmpty || isImporting)
         }
     }

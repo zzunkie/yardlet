@@ -27,7 +27,7 @@ struct ProjectEditSheet: View {
                     .foregroundStyle(.secondary)
                 TextField(L10n.string("Project name"), text: $name)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit(commitName)
+                    .onMacShortcutSubmit(.confirmDialog, perform: done)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -60,15 +60,15 @@ struct ProjectEditSheet: View {
 
             HStack {
                 Spacer()
-                Button(L10n.string("Done")) {
-                    commitName()
-                    dismiss()
-                }
-                .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                // Return is a new line in the instructions; Command-Return closes.
+                Button(L10n.string("Done"), action: done)
+                    .modalConfirm(.commandReturn)
+                    .parityProminentButton()
             }
         }
         .padding(22)
         .frame(width: 520)
+        .modalKeyboardScope(dismiss: done)
         .task {
             guard !didLoadName, let project else { return }
             name = project.name
@@ -149,8 +149,10 @@ struct ProjectEditSheet: View {
         .accessibilityValue(isPrimary ? L10n.string("Primary folder") : "")
     }
 
-    private func commitName() {
+    /// The sheet has no Cancel: what is changed here is kept, the name included, however it closes.
+    private func done() {
         projects.rename(projectID, to: name)
+        dismiss()
     }
 
     private func addRoot() {

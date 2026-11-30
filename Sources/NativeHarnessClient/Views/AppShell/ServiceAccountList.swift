@@ -280,12 +280,13 @@ private struct GoogleAccountClientSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(account.address ?? L10n.string("Google account")).font(.headline)
             GooglePersonalModeLink()
-            GoogleClientFields(client: $client)
+            GoogleClientFields(client: $client, takesInitialFocus: true)
             if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button(L10n.string("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.string("Cancel")) { dismiss() }
                 Button(account.enabled.isEmpty ? L10n.string("Save") : L10n.string("Reconnect")) {
+                    guard client.valid, !saving else { return }
                     saving = true
                     Task {
                         defer { saving = false }
@@ -298,12 +299,13 @@ private struct GoogleAccountClientSheet: View {
                         } catch { issue = error.localizedDescription }
                     }
                 }
-                .keyboardShortcut(.defaultAction)
+                .modalConfirm()
                 .disabled(!client.valid)
             }
         }
         .disabled(saving)
         .padding(20)
         .frame(width: 440)
+        .modalKeyboardScope(isBusy: saving) { dismiss() }
     }
 }

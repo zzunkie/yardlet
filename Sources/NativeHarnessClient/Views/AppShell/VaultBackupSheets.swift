@@ -48,7 +48,7 @@ struct VaultRecoveryKeySheet: View {
                     copied = true
                 }
                 Button(L10n.string("Done"), action: onDone)
-                    .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                    .modalConfirm()
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -56,6 +56,7 @@ struct VaultRecoveryKeySheet: View {
         .frame(width: 480)
         .background(ParityTheme.canvas)
         .background(ScreenCaptureExclusion())
+        .modalKeyboardScope(dismiss: onDone)
     }
 
     private var summary: String {
@@ -78,6 +79,7 @@ struct VaultBackupKeySheet: View {
     @State private var key = ""
     @State private var importing = false
     @State private var failure: String?
+    @FocusState private var isKeyFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,7 +96,8 @@ struct VaultBackupKeySheet: View {
                 SecureField(L10n.string("Recovery key"), text: $key)
                     .font(.system(size: 15, design: .monospaced))
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit(submit)
+                    .focused($isKeyFocused)
+                    .onMacShortcutSubmit(.confirmDialog, perform: submit)
                 if let failure {
                     Text(failure)
                         .font(.caption)
@@ -106,9 +109,8 @@ struct VaultBackupKeySheet: View {
             HStack(spacing: 8) {
                 Spacer(minLength: 8)
                 Button(L10n.string("Cancel"), action: onCancel)
-                    .keyboardShortcut(MacShortcut.dismiss.binding)
                 Button(L10n.string("Import"), action: submit)
-                    .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                    .modalConfirm()
                     .disabled(VaultBackup.normalized(key) == nil)
             }
             .padding(.horizontal, 20)
@@ -118,6 +120,8 @@ struct VaultBackupKeySheet: View {
         .frame(width: 480)
         .background(ParityTheme.canvas)
         .background(ScreenCaptureExclusion())
+        .modalInitialFocus($isKeyFocused)
+        .modalKeyboardScope(isBusy: importing, dismiss: onCancel)
     }
 
     private func submit() {
