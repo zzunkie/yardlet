@@ -491,7 +491,7 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
   earlier step comes first — `BrowserVaultSignInStep`). At a password step the bar offers only the items of the
   account the step is for, compared without case: the one the page names (a username or email field holding a value,
   hidden or read-only ones too, else an account chip's `data-identifier` or `data-email`, as a step after an account
-  chooser shows it; never a password field), else the username typed or the item filled at the earlier step. One such
+  chooser shows it; never a password field), else the item filled at the earlier step, else the username typed there. One such
   item reads as one item above; when the site holds none of them, the bar offers all of the site's. The account only
   chooses among the items already offered for the page's site. Focus alone fills nothing — the person has to click Fill, so
   this matches Chrome's and Safari's at-the-field suggestion. Not Now keeps the bar off the current page until the

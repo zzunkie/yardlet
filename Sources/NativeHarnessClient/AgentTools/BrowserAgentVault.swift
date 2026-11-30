@@ -678,7 +678,7 @@ enum VaultPageScripts {
             // only uses it to choose among the items it already offers for the page's own site.
             const accountOn = field => {
               const account = v => { v = (v || '').trim(); return v.length <= 254 && !/\\s/.test(v) ? v : ''; };
-              const accountName = /^(identifier|user_?name|username|e-?mail|email_?address|login)$/i;
+              const accountName = /^(identifier|user_?name|e-?mail|email_?address|login)$/i;
               const named = f => ['text', 'email', 'tel', 'hidden', ''].includes(f.type)
                 && (f.type === 'email' || autocompleteOf(f).some(t => t === 'username' || t === 'email')
                     || accountName.test(f.getAttribute('name') || '') || accountName.test(f.id || ''));
@@ -692,7 +692,7 @@ enum VaultPageScripts {
               }
               for (const chip of document.querySelectorAll('[data-identifier], [data-email]')) {
                 if (chip instanceof HTMLInputElement) continue;
-                const value = account(chip.getAttribute('data-identifier') || chip.getAttribute('data-email'));
+                const value = account(chip.getAttribute('data-identifier')) || account(chip.getAttribute('data-email'));
                 if (value) return value;
               }
               return '';
