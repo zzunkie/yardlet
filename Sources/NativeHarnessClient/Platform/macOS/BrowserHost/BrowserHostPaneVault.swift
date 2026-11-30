@@ -103,6 +103,57 @@ struct BrowserVaultSignInOffer: Equatable {
     /// The items the bar offers, in the order the key button's list would use. The step narrows them: a password
     /// step keeps only items with a password; a username step keeps items with a username or a password.
     var items: [VaultItem]
+
+    /// The account a page or a sign-in's earlier step names, as the page sent it: trimmed, one word of at most 254
+    /// characters (an email address's limit), else nil.
+    static func account(_ raw: String?) -> String? {
+        guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), (1...254).contains(value.count),
+              !value.contains(where: \.isWhitespace) else { return nil }
+        return value
+    }
+
+    /// The items of the account a password step is for, compared without case and in their order; all of them when
+    /// the step names no account or one none of them holds. The items are the page's site's own, so the account only
+    /// chooses among them.
+    static func items(_ items: [VaultItem], of account: String?) -> [VaultItem] {
+        let same = held(by: account, in: items)
+        return same.isEmpty ? items : same
+    }
+
+    /// The items whose username is the account, compared without case.
+    static func held(by account: String?, in items: [VaultItem]) -> [VaultItem] {
+        guard let key = Self.account(account)?.lowercased() else { return [] }
+        return items.filter { $0.username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key }
+    }
+
+    /// What a password step's bar offers of `items` (the site's, in the key button's order): the items of the account
+    /// the page names, else the item filled on the earlier step, else the items of the username typed there, else all.
+    static func offered(_ items: [VaultItem], account: String?, earlierItem: UUID?, earlierUsername: String?) -> [VaultItem] {
+        let named = held(by: account, in: items)
+        if !named.isEmpty { return named }
+        if let filled = items.first(where: { $0.id == earlierItem }) { return [filled] }
+        return Self.items(items, of: earlierUsername)
+    }
+
+    /// The item the key button's list puts first on a page of `origin`, among the site's items with a password in the
+    /// list's order: the first of the account the page names, the earlier step's filled item when it is one of them;
+    /// else the item filled on the earlier step; else the first of the username typed there.
+    @MainActor
+    static func lead(on origin: String, in vault: VaultCenter, account: String?, earlierItem: UUID?,
+                     earlierUsername: String?) -> UUID? {
+        let items = vault.pickerItems(for: origin, matching: "", kind: .signIn, first: earlierItem).here.filter(\.hasPassword)
+        let named = held(by: account, in: items)
+        if let first = named.first { return named.first { $0.id == earlierItem }?.id ?? first.id }
+        return earlierItem ?? held(by: earlierUsername, in: items).first?.id
+    }
+}
+
+/// The account a password step's page names (`signInFocus`'s `username`), for the key button's list on that page.
+struct BrowserVaultPageAccount: Equatable {
+    var tab: BrowserTabID
+    /// The main frame's address the report was shown on; another address drops it.
+    var page: String
+    var username: String
 }
 
 /// A one-time code field showed on a site whose items have a two-factor code (design §14): the code bar
@@ -196,6 +247,7 @@ extension BrowserHostPaneController {
         vaultSetupOffer = nil
         vaultPasswordOffer = nil
         vaultSignInOffer = nil
+        signInPageAccount = nil
         vaultLinkOffer = nil
         isVaultPickerShown = false
         focusedPasswordPage = nil
@@ -219,6 +271,7 @@ extension BrowserHostPaneController {
         }
         if let offer = vaultPasswordOffer, offer.page != address { vaultPasswordOffer = nil }
         if let offer = vaultSignInOffer, offer.page != address { vaultSignInOffer = nil }
+        if let shown = signInPageAccount, shown.page != address { signInPageAccount = nil }
         // Moving to another address clears the sign-in dismissed list — Not Now holds only on the page it was pressed,
         // as design §8.3 states. Pages in `offeredPasswordPages` are independent.
         if !dismissedSignInPages.contains(address) { dismissedSignInPages.removeAll() }
@@ -274,7 +327,8 @@ extension BrowserHostPaneController {
         case "passwordBlur": focusedPasswordPage = nil
         case "signInFocus":
             signInFieldFocused(on: tab, page: fields["page"] ?? "",
-                               step: BrowserVaultSignInOffer.Step(rawValue: fields["step"] ?? ""))
+                               step: BrowserVaultSignInOffer.Step(rawValue: fields["step"] ?? ""),
+                               account: BrowserVaultSignInOffer.account(fields["username"]))
         case "madeCleared": madePasswordCleared(on: tab)
         case "username": usernameStepTyped(fields["username"] ?? "", on: tab)
         case "walletFocus": walletFieldFocused(on: tab, page: fields["page"] ?? "", which: fields["which"] ?? "")
@@ -367,14 +421,20 @@ extension BrowserHostPaneController {
             // An item filled on the step keeps its place while the username is its own.
             let item = self.signInStep.flatMap { $0.holds(tab.id, origin: frame.origin) && $0.username == username ? $0.item : nil }
             self.signInStep = BrowserVaultSignInStep(tab: tab.id, site: site, username: username, item: item)
+            self.signInPageAccount = nil
         }
     }
 
-    /// The item the key button's list puts first on the page: the one the person filled on the sign-in's earlier step.
+    /// The item the key button's list puts first on the page: the account the password step's page names, else the
+    /// one the person filled on the sign-in's earlier step, else the one of the username typed there. Only the page's
+    /// site's items are looked at.
     func vaultItemFromEarlierStep(on address: String?) -> UUID? {
-        guard let tab, let origin = address.flatMap(VaultSite.origin(of:)), let step = signInStep,
-              step.holds(tab.id, origin: origin) else { return nil }
-        return step.item
+        guard let tab, let address, let origin = VaultSite.origin(of: address) else { return nil }
+        let step = signInStep.flatMap { $0.holds(tab.id, origin: origin) ? $0 : nil }
+        let shown = signInPageAccount.flatMap { $0.tab == tab.id && $0.page == address ? $0.username : nil }
+        guard step != nil || shown != nil else { return nil }
+        return BrowserVaultSignInOffer.lead(on: origin, in: vault, account: shown, earlierItem: step?.item,
+                                            earlierUsername: step?.username)
     }
 
     /// The person typed a password into the page (the agent's typing is no use of the panel): the agent's tools treat
@@ -574,7 +634,9 @@ extension BrowserHostPaneController {
     /// fills, matching Chrome's and Safari's behavior. A page the person dismissed stays dismissed until the panel
     /// opens another address. Other bars take precedence: a one-time code bar at a code field, a strong-password bar
     /// at an empty new-password field, and a wallet fill bar at a card or address field.
-    private func signInFieldFocused(on tab: BrowserTab, page: String, step: BrowserVaultSignInOffer.Step?) {
+    /// A password step offers the items of the account the page names (`account`), else of the one the sign-in's earlier
+    /// step took, when the site has them; else all of the site's.
+    private func signInFieldFocused(on tab: BrowserTab, page: String, step: BrowserVaultSignInOffer.Step?, account: String?) {
         guard let step, vault.isAllowedBuild, vault.isEnabled,
               vaultCodeOffer == nil, vaultPasswordOffer == nil, walletFillOffer == nil else { return }
         Task { @MainActor [weak self] in
@@ -592,13 +654,24 @@ extension BrowserHostPaneController {
             // key button). `showing` returns the main frame's address when a frame `page` is below it, so the offer
             // keeps `page` as its own address and matches by main-frame address — a report from any subframe URL
             // raises the bar the same way it does for the one-time code and strong-password bars.
-            guard let shown = await VaultPageScripts.showing(page, tab.devTools, sites: items.map(\.sites)) else { return }
+            guard let shown = await VaultPageScripts.showing(page, tab.devTools, sites: items.map(\.sites)),
+                  self.tab === tab else { return }
+            // The key button's list on this page puts the account it names first, also once the bar is dismissed; a
+            // later step of the same page that names none (a page that changes in place) drops it.
+            if step == .password {
+                self.signInPageAccount = account.map { BrowserVaultPageAccount(tab: tab.id, page: shown, username: $0) }
+            } else if self.signInPageAccount?.page == shown {
+                self.signInPageAccount = nil
+            }
             // `dismissedSignInPages` holds the main-frame address `shown` names, so a report from a different subframe
             // of the same page stays dismissed too.
             guard !self.dismissedSignInPages.contains(shown) else { return }
             // Another bar may have taken the page after the browser answered.
             guard self.vaultCodeOffer == nil, self.vaultPasswordOffer == nil, self.walletFillOffer == nil else { return }
-            self.vaultSignInOffer = BrowserVaultSignInOffer(origin: frame.origin, page: shown, step: step, items: items)
+            let earlier = self.signInStep.flatMap { $0.holds(tab.id, origin: frame.origin) ? $0 : nil }
+            let offered = step != .password ? items : BrowserVaultSignInOffer.offered(
+                items, account: account, earlierItem: earlier?.item, earlierUsername: earlier?.username)
+            self.vaultSignInOffer = BrowserVaultSignInOffer(origin: frame.origin, page: shown, step: step, items: offered)
         }
     }
 

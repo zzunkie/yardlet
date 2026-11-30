@@ -488,7 +488,12 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
   [Not Now] [Fill]" at the password step; several items read "Sign in on github.com with a saved
   account? [Not Now] [Fill ▾]" with the accounts in the menu, in the order the key button's list uses
   (`VaultCenter.pickerItems`: last-used first, then by account name; an item the person filled at this sign-in's
-  earlier step comes first — `BrowserVaultSignInStep`). Focus alone fills nothing — the person has to click Fill, so
+  earlier step comes first — `BrowserVaultSignInStep`). At a password step the bar offers only the items of the
+  account the step is for, compared without case: the one the page names (a username or email field holding a value,
+  hidden or read-only ones too, else an account chip's `data-identifier` or `data-email`, as a step after an account
+  chooser shows it; never a password field), else the item filled at the earlier step, else the username typed there. One such
+  item reads as one item above; when the site holds none of them, the bar offers all of the site's. The account only
+  chooses among the items already offered for the page's site. Focus alone fills nothing — the person has to click Fill, so
   this matches Chrome's and Safari's at-the-field suggestion. Not Now keeps the bar off the current page until the
   panel opens another address; the key button beside the address field continues to work. The field must be in a
   document the item's sites may fill (`fillFrames`, section 6.2) — a cross-site iframe never raises the bar — and
@@ -920,7 +925,9 @@ The vault keeps such a sign-in's other masked fields as secrets beside its passw
   step can come between). A password step whose form gives no username takes it for the save bar; a field marked
   `autocomplete="username"` on the password step, also a hidden one, comes first. It stays in memory, in that tab.
 - **Filling in steps:** the item the person fills from the key button on the first step is kept the same way, and the
-  key button's list on the next step of that site in that tab lists it first, so Return fills its password. Yardlet
+  key button's list on the next step of that site in that tab lists it first, so Return fills its password. The item
+  of the account the password step's page names comes before it on that page, and the item of a username the person
+  typed on the first step comes first when nothing was filled there. Yardlet
   does not fill the next step by itself: the person's fills go through the key button (section 8.3), and Chrome also
   waits on the username page.
 - **Fields beside the username:** when a sign-in is sent, the form's other text fields that hold a value (typed by the

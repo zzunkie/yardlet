@@ -936,7 +936,10 @@ document.getElementById('form').addEventListener('submit', e => { e.preventDefau
 </script>'''
 
 # A sign-in in two steps: /vault/first asks for the email alone and goes on to /vault/second, which asks for the
-# password alone (?hidden adds a hidden field marked as the username, as some password steps carry).
+# password alone (?hidden adds a hidden field marked as the username, as some password steps carry; ?identifier adds a
+# hidden email field named `identifier` outside the form, and ?chip an account chip's `data-identifier` beside a hidden
+# password field named `email`, both naming the account with other case, as a password step after an account chooser
+# does; ?unknown names an account no item holds).
 VAULT_FIRST = '''<!doctype html><meta charset="utf-8"><title>Vault first step</title>
 <form id="form" action="/vault/second" method="get"><label>Email <input id="user" name="email" type="email"></label>
 <button id="next">Next</button></form>'''
@@ -945,6 +948,10 @@ VAULT_SECOND = '''<!doctype html><meta charset="utf-8"><title>Vault second step<
 <label>Password <input id="pass" type="password" autocomplete="current-password"></label><button id="go">Sign in</button></form>
 <script>
 if (location.search.includes('hidden')) document.getElementById('hidden').disabled = false; else document.getElementById('hidden').remove();
+const named = {identifier: 'Steps@Example.test', unknown: 'nobody@example.test'}[location.search.slice(1)];
+if (named) document.body.insertAdjacentHTML('afterbegin', `<input type="email" name="identifier" value="${named}" hidden>`);
+if (location.search === '?chip') document.body.insertAdjacentHTML('afterbegin',
+  '<input type="password" name="email" value="qa-chip-not-an-account" style="display:none"><div data-identifier="Decoy@Example.test">Decoy@Example.test</div>');
 window.qa = {submitted: null};
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = pass.value !== ''; });
 </script>'''

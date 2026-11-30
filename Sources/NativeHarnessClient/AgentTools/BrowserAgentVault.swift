@@ -252,7 +252,8 @@ enum VaultPageScripts {
     /// - `passwordFocus`, with `page`, and `isNew` set for a new-password field still empty; `passwordBlur`:
     ///   a password field took or lost the focus.
     /// - `signInFocus`, with `page` and `step` (`username` or `password`): an empty field of a sign-in form took the
-    ///   focus. The host offers to fill a saved item at the field (design §6.1); Yardlet fills nothing without the
+    ///   focus. A password step sends `username` too when the page names its account (a filled username field, hidden
+    ///   ones included, or an account chip), so the host can offer that account's item. The host offers to fill a saved item at the field (design §6.1); Yardlet fills nothing without the
     ///   person's click on the bar.
     /// - `madeCleared`: the person emptied the fields that held a password the vault made (Chrome then drops it).
     /// - `codeField`, with `page`: a one-time code field showed.
@@ -671,13 +672,40 @@ enum VaultPageScripts {
               const st = getComputedStyle(f);
               return st.visibility !== 'hidden' && st.display !== 'none' && st.opacity !== '0';
             };
+            // The account a password step is for, as the page shows it (a step after the username keeps it): a
+            // username or email field holding a value, hidden or readOnly too, in the field's form and then in the
+            // document, else an account chip's `data-identifier` or `data-email`. Never a password field. The host
+            // only uses it to choose among the items it already offers for the page's own site.
+            const accountOn = field => {
+              const account = v => { v = (v || '').trim(); return v.length <= 254 && !/\\s/.test(v) ? v : ''; };
+              const accountName = /^(identifier|user_?name|e-?mail|email_?address|login)$/i;
+              const named = f => ['text', 'email', 'tel', 'hidden', ''].includes(f.type)
+                && (f.type === 'email' || autocompleteOf(f).some(t => t === 'username' || t === 'email')
+                    || accountName.test(f.getAttribute('name') || '') || accountName.test(f.id || ''));
+              for (const scope of [field.form || field.closest('form'), document]) {
+                if (!scope) continue;
+                for (const f of scope.querySelectorAll('input')) {
+                  if (f === field || isPasswordField(f) || wasPassword().has(f) || !named(f)) continue;
+                  const value = account(f.value);
+                  if (value) return value;
+                }
+              }
+              for (const chip of document.querySelectorAll('[data-identifier], [data-email]')) {
+                if (chip instanceof HTMLInputElement) continue;
+                const value = account(chip.getAttribute('data-identifier')) || account(chip.getAttribute('data-email'));
+                if (value) return value;
+              }
+              return '';
+            };
             if (e.target instanceof HTMLInputElement && !e.target.value && strictVisible(e.target)
                 && !isCodeField(e.target) && !looksLikeCodeField(e.target)
                 && e.target.type !== 'search' && e.target.getAttribute('role') !== 'searchbox') {
               if (isPasswordField(e.target)) {
                 // A new-password field goes to the strong-password bar (`passwordFocus`, `isNew`), not the sign-in bar.
                 if (!newPasswordFields(e.target).length) {
-                  send({ kind: 'signInFocus', step: 'password', page: location.href });
+                  const username = accountOn(e.target);
+                  send(username ? { kind: 'signInFocus', step: 'password', page: location.href, username }
+                    : { kind: 'signInFocus', step: 'password', page: location.href });
                 }
               } else {
                 const ac = (e.target.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/);

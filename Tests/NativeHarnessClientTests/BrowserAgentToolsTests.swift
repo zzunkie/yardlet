@@ -2271,7 +2271,13 @@ final class BrowserAgentToolsTests: XCTestCase {
                       "!isCodeField(e.target) && !looksLikeCodeField(e.target)",
                       "e.target.type !== 'search' && e.target.getAttribute('role') !== 'searchbox'",
                       "!newPasswordFields(e.target).length",
-                      "!ac.includes('one-time-code')"] {
+                      "!ac.includes('one-time-code')",
+                      // A password step names its account from a filled username field, hidden ones too, else from an
+                      // account chip, and never from a password field.
+                      "step: 'password', page: location.href, username }",
+                      "['text', 'email', 'tel', 'hidden', ''].includes(f.type)",
+                      "isPasswordField(f) || wasPassword().has(f)",
+                      "[data-identifier], [data-email]"] {
             XCTAssertTrue(script.contains(check), "watchScript must include \(check)")
         }
         // A wallet field returns before the sign-in branch runs, so `walletFocus` cannot fall through to a stray
@@ -2283,6 +2289,59 @@ final class BrowserAgentToolsTests: XCTestCase {
         let signInIndex = walletTail.range(of: "signInFocus")!.lowerBound
         let returnInBetween = walletTail[..<signInIndex].contains("return;")
         XCTAssertTrue(returnInBetween, "the walletFocus branch must return before the signInFocus branch")
+    }
+
+    /// A password step offers the items of the account its page or earlier step names, without case, and all of the
+    /// site's items when it names none of them; the account is one word of at most 254 characters.
+    func testSignInOfferNarrowsToTheNamedAccount() {
+        let item = { (username: String) in
+            VaultItem(id: UUID(), name: username, sites: ["example.com"], username: username, hasPassword: true, policy: .always)
+        }
+        let user = item("user@example.test"), other = item("other@example.test")
+        let orgOne = item("admin"), orgTwo = item("admin")
+        let items = [other, user, orgOne, orgTwo]
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: " User@Example.TEST\n").map(\.id), [user.id])
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: "ADMIN").map(\.id), [orgOne.id, orgTwo.id])
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: "someone@else.test").map(\.id), items.map(\.id))
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: nil).map(\.id), items.map(\.id))
+        XCTAssertNil(BrowserVaultSignInOffer.account("two words"))
+        XCTAssertNil(BrowserVaultSignInOffer.account(String(repeating: "a", count: 255)))
+        XCTAssertNil(BrowserVaultSignInOffer.account("  "))
+        // With no account the page names, the item filled on the earlier step comes before the username typed there.
+        XCTAssertEqual(BrowserVaultSignInOffer.offered(items, account: "nobody@example.test", earlierItem: orgTwo.id,
+                                                       earlierUsername: "admin").map(\.id), [orgTwo.id])
+        XCTAssertEqual(BrowserVaultSignInOffer.offered(items, account: nil, earlierItem: nil, earlierUsername: "ADMIN").map(\.id),
+                       [orgOne.id, orgTwo.id])
+        XCTAssertEqual(BrowserVaultSignInOffer.offered(items, account: "Other@Example.test", earlierItem: user.id,
+                                                       earlierUsername: nil).map(\.id), [other.id])
+    }
+
+    /// The key button's list puts the named account's item first among the site's items with a password, in the list's
+    /// order: an item of the same username with only a code does not shadow it, and of two items of one username the
+    /// one filled on the earlier step, else the one used last, comes first.
+    func testKeyButtonLeadIsTheNamedAccountsPasswordItem() {
+        let codeOnly = VaultItem(id: UUID(), name: "Code", sites: ["example.com"], username: "ada@example.test",
+                                 hasPassword: false, policy: .always, lastUsedAt: Date(timeIntervalSince1970: 900))
+        let ada = VaultItem(id: UUID(), name: "Ada", sites: ["example.com"], username: "ada@example.test",
+                            hasPassword: true, policy: .always, lastUsedAt: Date(timeIntervalSince1970: 100))
+        let older = VaultItem(id: UUID(), name: "Org one", sites: ["example.com"], username: "admin",
+                              hasPassword: true, policy: .always, lastUsedAt: Date(timeIntervalSince1970: 200))
+        let recent = VaultItem(id: UUID(), name: "Org two", sites: ["example.com"], username: "admin",
+                               hasPassword: true, policy: .always, lastUsedAt: Date(timeIntervalSince1970: 300))
+        let all = [codeOnly, ada, older, recent]
+        let vault = VaultCenter(environment: VaultCenter.Environment(
+            secrets: InMemoryVaultSecretStore(Dictionary(uniqueKeysWithValues: all.map { ($0.id, VaultSecret(password: "p")) })),
+            repository: InMemoryVaultRepository(items: all), hmac: MacVault.hmac, isAllowedBuild: true, defaults: .vaultTests()))
+        let origin = "https://www.example.com"
+        let lead = { (account: String?, item: UUID?, username: String?) in
+            BrowserVaultSignInOffer.lead(on: origin, in: vault, account: account, earlierItem: item, earlierUsername: username)
+        }
+        XCTAssertEqual(lead("ADA@example.test", nil, nil), ada.id, "a code-only item of the same username does not lead")
+        XCTAssertEqual(lead(nil, nil, "Ada@Example.test"), ada.id)
+        XCTAssertEqual(lead("admin", older.id, "admin"), older.id, "the earlier step's item among the named account's")
+        XCTAssertEqual(lead("admin", nil, nil), recent.id, "else the one used last")
+        XCTAssertEqual(lead("nobody@example.test", older.id, nil), older.id, "an account no item holds keeps the earlier item")
+        XCTAssertNil(lead(nil, nil, nil))
     }
 
     /// `BrowserVaultSignInOffer.Step` raw values stay stable so the watch's payload keeps matching the host's parser.
