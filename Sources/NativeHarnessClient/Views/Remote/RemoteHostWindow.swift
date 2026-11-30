@@ -207,6 +207,8 @@ struct RemoteHostView: View {
     @State private var isPointerOverSidebarList = false
     /// ⌘K, and the command chosen in it, carried out once the palette has closed (`RemoteCommandPalette`).
     @State private var isPresentingCommandPalette = false
+    /// Where the keyboard was before Settings or the palette took it, given back when the sheet closes.
+    @State private var sheetFocusBookmark: WindowFocusBookmark?
     @State private var pendingCommand: CommandPaletteItem?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
@@ -289,7 +291,11 @@ struct RemoteHostView: View {
         .modifier(RemotePresence(model: model))
         .modifier(RemoteTaskActionAlerts(model: model))
         .modifier(RemoteScheduleSheets(model: model))
-        .sheet(isPresented: Binding(get: { model.showsSettings }, set: { if !$0 { model.closeSettings() } })) {
+        .onChange(of: model.showsSettings || isPresentingCommandPalette) { _, presented in
+            if presented, sheetFocusBookmark == nil { sheetFocusBookmark = WindowFocusBookmark(window: NSApp.keyWindow) }
+        }
+        .sheet(isPresented: Binding(get: { model.showsSettings }, set: { if !$0 { model.closeSettings() } }),
+               onDismiss: { restoreSheetFocus() }) {
             SettingsCenterView(
                 size: SettingsCenterView.fittingSize(in: windowSize),
                 initialSection: model.requestedSettingsSection,
@@ -299,7 +305,8 @@ struct RemoteHostView: View {
         .sheet(isPresented: $isPresentingCommandPalette, onDismiss: {
             let command = pendingCommand
             pendingCommand = nil
-            command?.action()
+            // The chosen command runs after the keyboard is back where it was, so a command that moves it wins.
+            restoreSheetFocus { command?.action() }
         }) {
             let palette = RemoteCommandPalette(model: model, commands: taskCommands, showsRail: shownRail)
             CommandPaletteView(items: palette.items, tasks: palette.tasks, onSelect: { pendingCommand = $0 })
@@ -316,6 +323,19 @@ struct RemoteHostView: View {
         .onAppear { drafts.restore(from: model.cacheFolder) }
         .onChange(of: model.selection) { _, _ in drafts.save() }
         .onDisappear { drafts.save() }
+    }
+
+    /// Gives the keyboard back to where it was before a sheet, once AppKit has let go of the sheet's field editor,
+    /// then does `then`.
+    private func restoreSheetFocus(then: (() -> Void)? = nil) {
+        let bookmark = sheetFocusBookmark
+        DispatchQueue.main.async {
+            if !model.showsSettings, !isPresentingCommandPalette, sheetFocusBookmark === bookmark {
+                sheetFocusBookmark = nil
+                bookmark?.restore()
+            }
+            then?()
+        }
     }
 
     /// The draft the window shows: the task's, or the new task's.

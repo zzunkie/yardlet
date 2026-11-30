@@ -23,7 +23,8 @@ struct PrivateFeedbackSheet: View {
         }
         .padding(20)
         .frame(width: Self.width)
-        .onAppear { isMessageFocused = true }
+        .modalInitialFocus($isMessageFocused)
+        .modalKeyboardScope(isBusy: form.state == .sending, dismiss: requestClose)
         .confirmationDialog(L10n.string("Discard this note?"), isPresented: $form.confirmsDiscard) {
             Button(L10n.string("Discard"), role: .destructive, action: close)
             Button(L10n.string("Keep Editing"), role: .cancel) {}
@@ -68,6 +69,7 @@ struct PrivateFeedbackSheet: View {
                     .textFieldStyle(.roundedBorder)
                     .textContentType(.emailAddress)
                     .disabled(form.state == .sending)
+                    .onMacShortcutSubmit(.confirmDialog, perform: send)
                 if !form.emailIsValid {
                     Text(L10n.string("Enter an email address, or leave it empty."))
                         .font(.caption)
@@ -124,21 +126,27 @@ struct PrivateFeedbackSheet: View {
             Spacer(minLength: 8)
             if form.state == .sent {
                 Button(L10n.string("Done"), action: close)
-                    .keyboardShortcut(.defaultAction)
+                    .modalConfirm()
             } else {
-                Button(L10n.string("Cancel")) {
-                    if form.mayClose() { close() }
-                }
-                .keyboardShortcut(.cancelAction)
-                .disabled(form.state == .sending)
-                Button(isRetry ? L10n.string("Send Again") : L10n.string("Send")) {
-                    form.startSending()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!form.canSend)
+                Button(L10n.string("Cancel"), action: requestClose)
+                    .disabled(form.state == .sending)
+                // Return is a new line in the note; Command-Return sends it.
+                Button(isRetry ? L10n.string("Send Again") : L10n.string("Send"), action: send)
+                    .modalConfirm(.commandReturn)
+                    .parityProminentButton()
+                    .disabled(!form.canSend)
             }
         }
         .parityPointer()
+    }
+
+    /// Closing with an unsent note asks first; a sent note closes.
+    private func requestClose() {
+        if form.state == .sent || form.mayClose() { close() }
+    }
+
+    private func send() {
+        if form.canSend { form.startSending() }
     }
 
     private var isRetry: Bool {

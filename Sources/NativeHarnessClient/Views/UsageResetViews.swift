@@ -154,6 +154,12 @@ struct UsageResetConfirmationContent: View {
         }
         .padding(18)
         .frame(width: 380)
+        .modalKeyboardScope(isBusy: isUsing, dismiss: close)
+    }
+
+    private var isUsing: Bool {
+        if case .using? = state { return true }
+        return false
     }
 
     @ViewBuilder private func buttons(resets: AccountUsageResets?) -> some View {
@@ -162,14 +168,14 @@ struct UsageResetConfirmationContent: View {
             ProgressView().controlSize(.small)
             Text(L10n.string("Resetting your limits…")).font(.callout).foregroundStyle(.secondary)
         case .answered?:
-            Button(L10n.string("Done"), action: close).keyboardShortcut(MacShortcut.confirmDialog.binding)
+            Button(L10n.string("Done"), action: close).modalConfirm()
         case .failed?:
-            Button(L10n.string("Cancel"), action: close).keyboardShortcut(MacShortcut.dismiss.binding)
-            Button(L10n.string("Try again"), action: use).keyboardShortcut(MacShortcut.confirmDialog.binding)
+            Button(L10n.string("Cancel"), action: close)
+            Button(L10n.string("Try again"), action: use).modalConfirm()
         case nil:
-            Button(L10n.string("Cancel"), action: close).keyboardShortcut(MacShortcut.dismiss.binding)
+            Button(L10n.string("Cancel"), action: close)
             Button(L10n.string("Use Reset"), action: use)
-                .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                .modalConfirm()
                 .disabled((resets?.availableCount ?? 0) == 0 || isChecking)
         }
     }

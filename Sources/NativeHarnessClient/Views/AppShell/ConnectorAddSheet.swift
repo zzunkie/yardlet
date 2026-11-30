@@ -210,6 +210,9 @@ struct ConnectorAddSheet: View {
     @State private var showsCustomAuth = false
     /// Narrows the directory to services whose name holds it.
     @State private var query = ""
+    /// The directory row ↑ and ↓ moved to, which Return chooses.
+    @State private var highlighted: String?
+    @FocusState private var isSearchFocused: Bool
     /// The Google OAuth app's steps start open on the Gmail page even with an app saved.
     private let showsGoogleSteps: Bool
     @AppStorage(ClaudeAIConnectorPreference.key) private var claudeAIConnectors = false
@@ -280,18 +283,94 @@ struct ConnectorAddSheet: View {
                     try? await Task.sleep(for: .milliseconds(60))
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(expanded) }
                 }
+                // ↑ ↓ and Return go through the directory from the search field; a row's open field
+                // keeps Return for itself.
+                .modalListNavigation(directoryChoices.map(\.id), selection: $highlighted, proxy: proxy,
+                                     choose: { id in directoryChoices.first { $0.id == id }?.choose() })
             }
             Divider()
             HStack {
                 Spacer()
                 Button(L10n.string("Done"), action: onClose)
-                    .keyboardShortcut(MacShortcut.dismiss.binding)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
         .frame(width: 580, height: 660)
         .background(ParityTheme.canvas)
+        .modalKeyboardScope(isBusy: busy != nil, back: goBack, dismiss: onClose)
+    }
+
+    /// Escape's step back: a page to the directory (or closed, when the sheet opened on it), an open
+    /// row's field, then the search's text.
+    private func goBack() -> Bool {
+        if program != nil {
+            if case .program = start { return false }
+            program = nil
+            return true
+        }
+        if focused != nil {
+            if case .preset = start { return false }
+            open(nil)
+            return true
+        }
+        if let expanded {
+            toggle(expanded)
+            return true
+        }
+        if !query.isEmpty {
+            query = ""
+            return true
+        }
+        return false
+    }
+
+    private struct DirectoryChoice {
+        let id: String
+        let choose: () -> Void
+    }
+
+    /// The directory's rows in the order shown, each with what pressing it does. None while a page
+    /// or a row's field is open.
+    private var directoryChoices: [DirectoryChoice] {
+        guard program == nil, focused == nil, expanded == nil else { return [] }
+        let gitHubSignIn = center.canSignInToGitHub
+        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        let microsoft = DirectoryChoice(id: "microsoft") { open(ConnectorPreset.preset(id: "outlook-mail")) }
+        // Microsoft's own row sits above the one-click tiles.
+        var choices = microsoftBuiltIn && ConnectorSetupGuide.matchesMicrosoft(query: query) ? [microsoft] : []
+        choices += ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
+            .filter { ConnectorSetupGuide.matches($0, query: query) && center.isAvailable($0) }
+            .map { preset in DirectoryChoice(id: preset.id) {
+                if !isAdded(preset), busy != preset.id { addOneClick(preset) }
+            } }
+        choices += ConnectorSetupGuide.Kind.key.presets(gitHubSignIn: gitHubSignIn)
+            .filter { ConnectorSetupGuide.matches($0, query: query) }
+            .map { preset in DirectoryChoice(id: preset.id) { press(preset) } }
+        if (!searching || ownAppMatches) && (showsOwnApps || searching) {
+            if ConnectorSetupGuide.matchesGoogle(query: query) {
+                choices.append(DirectoryChoice(id: "google") { open(ConnectorPreset.preset(id: "gmail")) })
+            }
+            if !microsoftBuiltIn { choices.append(microsoft) }
+            if let slack = ConnectorPreset.preset(id: "slack") {
+                choices.append(DirectoryChoice(id: slack.id) { press(slack) })
+            }
+            choices.append(DirectoryChoice(id: "zoom") { open(ConnectorPreset.preset(id: "zoom-meetings")) })
+        }
+        choices.append(DirectoryChoice(id: Self.customID) { toggle(Self.customID) })
+        return choices
+    }
+
+    /// What a preset row's button does.
+    private func press(_ preset: ConnectorPreset) {
+        let kind = ConnectorSetupGuide.Kind.of(preset, gitHubSignIn: center.canSignInToGitHub)
+        guard !(isAdded(preset) && kind != .ownApp), busy != preset.id else { return }
+        switch kind {
+        case .oneClick: addOneClick(preset)
+        case .key where preset.signIn == .appStoreConnectKey || preset.signIn == .mailPassword: open(preset)
+        case .key: toggle(preset.id)
+        case .ownApp: open(preset)
+        }
     }
 
     private var directory: some View {
@@ -308,6 +387,7 @@ struct ConnectorAddSheet: View {
                 TextField(L10n.string("Search services"), text: $query)
                     .textFieldStyle(.plain)
                     .accessibilityLabel(L10n.string("Search services"))
+                    .focused($isSearchFocused)
                 if searching {
                     Button {
                         query = ""
@@ -362,6 +442,8 @@ struct ConnectorAddSheet: View {
                 customRow
             }
         }
+        .modalInitialFocus($isSearchFocused)
+        .onChange(of: query) { highlighted = nil }
         .task { await center.registry.loadIfNeeded() }
         // A search asks the registries once typing pauses.
         .task(id: query) {
@@ -557,6 +639,7 @@ struct ConnectorAddSheet: View {
             }
         }
         .padding(.vertical, 8)
+        .directoryHighlight(highlighted == preset.id)
         .id(preset.id)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(preset.name)
@@ -593,6 +676,7 @@ struct ConnectorAddSheet: View {
                 .controlSize(.small)
         }
         .padding(.vertical, 8)
+        .directoryHighlight(highlighted == "google")
         .id("google")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Google · Gmail, Calendar, Drive"))
@@ -616,6 +700,7 @@ struct ConnectorAddSheet: View {
                 .controlSize(.small)
         }
         .padding(.vertical, 8)
+        .directoryHighlight(highlighted == "microsoft")
         .id("microsoft")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Microsoft 365 · Outlook, OneDrive, Teams"))
@@ -638,6 +723,7 @@ struct ConnectorAddSheet: View {
                 .controlSize(.small)
         }
         .padding(.vertical, 8)
+        .directoryHighlight(highlighted == "zoom")
         .id("zoom")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Zoom · Meetings, Team Chat, Docs"))
@@ -672,6 +758,12 @@ struct ConnectorAddSheet: View {
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .parityCard(cornerRadius: 10)
+        .overlay {
+            if highlighted == preset.id {
+                RoundedRectangle(cornerRadius: 10).strokeBorder(ParityTheme.accent, lineWidth: 2)
+            }
+        }
+        .id(preset.id)
         .overlay(alignment: .bottomLeading) {
             if let error, error.row == preset.id {
                 Text(error.message)
@@ -854,6 +946,7 @@ struct ConnectorAddSheet: View {
             }
         }
         .padding(.vertical, 8)
+        .directoryHighlight(highlighted == Self.customID)
         .id(Self.customID)
     }
 
@@ -925,6 +1018,17 @@ struct ConnectorAddSheet: View {
             } catch {
                 busy = nil
                 self.error = (row, error.localizedDescription)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// The directory row ↑ and ↓ moved to, drawn as a selected row reaching the card's edges.
+    func directoryHighlight(_ isHighlighted: Bool) -> some View {
+        background {
+            if isHighlighted {
+                RoundedRectangle(cornerRadius: 6).fill(ParityTheme.selectedFill).padding(.horizontal, -8)
             }
         }
     }

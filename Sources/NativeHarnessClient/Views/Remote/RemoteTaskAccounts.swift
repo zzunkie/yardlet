@@ -8,7 +8,14 @@ struct RemoteTaskAccounts: View {
     @State private var accounts: [RemoteAccount]?
     @State private var error: String?
     @State private var choosing = false
+    /// The row ↑ and ↓ moved to, which Return chooses.
+    @State private var highlighted: String?
+    @FocusState private var isListFocused: Bool
     @Environment(\.dismiss) private var dismiss
+
+    private var choosable: [RemoteAccount] {
+        (accounts ?? []).filter { $0.available == true && $0.state != .unavailable }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -20,13 +27,14 @@ struct RemoteTaskAccounts: View {
                 Spacer(minLength: 8)
                 Button { Task { await refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
                     .help(L10n.string("Refresh usage"))
-                Button(L10n.string("Done")) { dismiss() }.keyboardShortcut(MacShortcut.dismiss.binding)
+                Button(L10n.string("Done")) { dismiss() }
             }
             if let error { Text(error).font(.caption).foregroundStyle(.orange) }
             if let accounts, accounts.allSatisfy({ $0.current == true }) {
                 Text(AccountListProjection.noOtherAccountText(for: session.harness))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
                     if accounts == nil { ProgressView() }
@@ -34,26 +42,39 @@ struct RemoteTaskAccounts: View {
                         let choice = Self.choice(account, harness: session.harness)
                         AccountRow(choice: choice, accountLine: account.detail, selected: account.current == true,
                             canChoose: account.available == true && account.state != .unavailable,
+                            isHighlighted: highlighted == account.id,
                             freshness: account.checkedAt.map {
                                 AccountFreshness(checkedAt: Date(timeIntervalSince1970: Double($0) / 1000), status: nil, isChecking: false)
                             },
-                            usage: AccountGroupProjection.groups(from: [choice]).first, onSelect: {
-                            guard account.available == true && account.state != .unavailable else { return }
-                            Task {
-                                choosing = true
-                                defer { choosing = false }
-                                if await model.perform(.taskAction(taskID: session.id.uuidString,
-                                    action: .init(.chooseAccount, value: account.id))) { dismiss() }
-                                else { error = model.commandError }
-                            }
-                        })
+                            usage: AccountGroupProjection.groups(from: [choice]).first, onSelect: { choose(account) })
                         .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 10))
+                        .id(account.id)
                     }
                 }
             }.frame(maxHeight: 360)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isListFocused)
+            .modalListNavigation(choosable.map(\.id), selection: $highlighted, proxy: proxy) { id in
+                if let account = choosable.first(where: { $0.id == id }) { choose(account) }
+            }
+            }
         }
         .lineSpacing(3)
         .padding(20).frame(width: 660).disabled(choosing).task { await refresh() }
+        .modalInitialFocus($isListFocused)
+        .modalKeyboardScope(isBusy: choosing) { dismiss() }
+    }
+
+    private func choose(_ account: RemoteAccount) {
+        guard account.available == true && account.state != .unavailable, !choosing else { return }
+        Task {
+            choosing = true
+            defer { choosing = false }
+            if await model.perform(.taskAction(taskID: session.id.uuidString,
+                action: .init(.chooseAccount, value: account.id))) { dismiss() }
+            else { error = model.commandError }
+        }
     }
 
     static func choice(_ account: RemoteAccount, harness: HarnessKind) -> AccountChoice {

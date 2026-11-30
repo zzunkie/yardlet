@@ -61,9 +61,13 @@ extension View {
 private struct ImageViewerHost: ViewModifier {
     @State private var request: ImageViewerRequest?
     @State private var focusBookmark: WindowFocusBookmark?
+    @State private var window: ObjectIdentifier?
 
     func body(content: Content) -> some View {
         content
+            // A sheet's Escape under the viewer, in this window, gives way to the viewer's own (`ModalKeyboardScope`).
+            .environment(\.imageViewerWindow, request == nil ? nil : window)
+            .background(WindowIdentityReader { window = $0 })
             .environment(\.openImageViewer, { request in
                 let window = NSApp.keyWindow
                 focusBookmark = WindowFocusBookmark(window: window)

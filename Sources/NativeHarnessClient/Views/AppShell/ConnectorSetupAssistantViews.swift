@@ -150,6 +150,9 @@ struct ConnectorValidatedField: View {
     @Binding var text: String
     var secure = false
     let validation: ConnectorSetupAssistant.Validation
+    /// The sheet's first field, which has the keyboard when the sheet opens.
+    var takesInitialFocus = false
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -163,6 +166,8 @@ struct ConnectorValidatedField: View {
                 }
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(title)
+                .focused($isFocused)
+                .modalInitialFocus(takesInitialFocus ? $isFocused : nil)
                 Image(systemName: validation.isValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                     .foregroundStyle(validation.isValid ? Color.green : Color.red)
                     .opacity(validation == .empty ? 0 : 1)

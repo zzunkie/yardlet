@@ -37,6 +37,9 @@ struct RemoteConnectorAddSheet: View {
     @State private var clientSecret = ""
     @State private var tenant = ""
     @State private var auth = Authentication.automatic
+    /// The directory row ↑ and ↓ moved to, which Return opens.
+    @State private var highlighted: String?
+    @FocusState private var isSearchFocused: Bool
 
     enum Authentication: String, CaseIterable { case automatic, token, client }
 
@@ -78,12 +81,7 @@ struct RemoteConnectorAddSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 if selectedID != nil, reconnecting == nil {
-                    Button {
-                        selectedID = nil
-                        clearCredentials()
-                        client.reset()
-                        auth = .automatic
-                    } label: {
+                    Button(action: backToDirectory) {
                         Image(systemName: "chevron.left")
                     }
                     .buttonStyle(.borderless)
@@ -101,33 +99,32 @@ struct RemoteConnectorAddSheet: View {
             }
             .padding(20)
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if reconnecting == nil, selectedID == nil {
-                        directory
-                    } else {
-                        setup
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if reconnecting == nil, selectedID == nil {
+                            directory
+                        } else {
+                            setup
+                        }
+                        if client.isRunning || client.error != nil || isFinished {
+                            progress
+                        }
                     }
-                    if client.isRunning || client.error != nil || isFinished {
-                        progress
-                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .modalListNavigation(directoryIDs, selection: $highlighted, proxy: proxy) { selectedID = $0 }
             }
             Divider()
             HStack {
-                Button(L10n.string(client.isRunning ? "Cancel" : "Done")) {
-                    client.cancel()
-                    onClose()
-                }
-                .keyboardShortcut(MacShortcut.dismiss.binding)
+                Button(L10n.string(client.isRunning ? "Cancel" : "Done"), action: close)
                 Spacer()
                 if selectedID != nil || reconnecting != nil {
                     Button(L10n.string(reconnecting == nil ? "Connect" : "Reconnect"), action: connect)
                         .parityProminentButton()
-                        .disabled(client.isRunning || isFinished || !canConnect)
-                        .keyboardShortcut(.defaultAction)
+                        .disabled(!mayConnect)
+                        .modalConfirm()
                 }
             }
             .padding(.horizontal, 20)
@@ -135,15 +132,56 @@ struct RemoteConnectorAddSheet: View {
         }
         .frame(width: 580, height: 660)
         .background(ParityTheme.canvas)
+        .modalKeyboardScope(back: goBack, dismiss: close)
         .onDisappear { client.cancel(); clearCredentials() }
     }
+
+    private func close() {
+        client.cancel()
+        onClose()
+    }
+
+    private func backToDirectory() {
+        selectedID = nil
+        clearCredentials()
+        client.reset()
+        auth = .automatic
+    }
+
+    /// Escape's step back: a service's page to the directory, then the search's text.
+    private func goBack() -> Bool {
+        if selectedID != nil, reconnecting == nil, !client.isRunning {
+            backToDirectory()
+            return true
+        }
+        if selectedID == nil, !query.isEmpty {
+            query = ""
+            return true
+        }
+        return false
+    }
+
+    private var directoryPresets: [ConnectorPreset] {
+        ConnectorPreset.all.filter { Self.supports($0) && ConnectorSetupGuide.matches($0, query: query) }
+    }
+
+    /// The directory's rows in order, the custom connector last; none on a service's page.
+    private var directoryIDs: [String] {
+        guard reconnecting == nil, selectedID == nil else { return [] }
+        return directoryPresets.map(\.id) + ["custom"]
+    }
+
+    private var mayConnect: Bool { !client.isRunning && !isFinished && canConnect }
 
     private var directory: some View {
         VStack(alignment: .leading, spacing: 16) {
             TextField(L10n.string("Search services"), text: $query)
                 .textFieldStyle(.roundedBorder)
+                .focused($isSearchFocused)
+                .modalInitialFocus($isSearchFocused)
+                .onChange(of: query) { highlighted = nil }
             VStack(spacing: 0) {
-                ForEach(ConnectorPreset.all.filter { Self.supports($0) && ConnectorSetupGuide.matches($0, query: query) }) { preset in
+                ForEach(directoryPresets) { preset in
                     Button {
                         selectedID = preset.id
                     } label: {
@@ -160,8 +198,11 @@ struct RemoteConnectorAddSheet: View {
                         }
                         .contentShape(Rectangle())
                         .padding(.vertical, 10)
+                        .background(highlighted == preset.id ? ParityTheme.selectedFill : .clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
+                    .id(preset.id)
                     Divider().padding(.leading, 40)
                 }
                 Button {
@@ -170,8 +211,11 @@ struct RemoteConnectorAddSheet: View {
                     Label(L10n.string("Custom connector"), systemImage: "plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 12)
+                        .background(highlighted == "custom" ? ParityTheme.selectedFill : .clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
+                .id("custom")
             }
             Text(L10n.format("Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@.", hostName))
                 .font(SettingsMetrics.detailFont)
@@ -317,6 +361,7 @@ struct RemoteConnectorAddSheet: View {
     }
 
     private func connect() {
+        guard mayConnect else { return }
         func value(_ text: String) -> String? {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed

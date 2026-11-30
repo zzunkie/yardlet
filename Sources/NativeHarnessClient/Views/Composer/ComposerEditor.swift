@@ -724,9 +724,7 @@ enum ComposerFieldEditor {
     }
 
     /// An input method is composing a character in the key window's field.
-    static var hasMarkedText: Bool {
-        (NSApplication.shared.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
-    }
+    static var hasMarkedText: Bool { MacShortcut.isComposingText }
 
     /// Puts the caret at `location` (UTF-16; the end when nil) once the field has focus, while it
     /// still shows the draft's text.

@@ -7,17 +7,17 @@ final class CodexHistorySearchProjectionTests: XCTestCase {
         XCTAssertEqual(history, ["visual-codex-session", "fixture-history-2"])
         // A search page that lists the second thread first and repeats it on the next page.
         let listed = [history[1], history[0], history[1]]
-        XCTAssertEqual(CodexHistorySearchProjection.targetID(in: listed, selectedID: history[1], offset: 1), history[0])
-        XCTAssertEqual(CodexHistorySearchProjection.targetID(in: listed, selectedID: history[0], offset: 1), history[1],
+        XCTAssertEqual(ListKeyboardNavigation.target(in: listed, from: history[1], by: 1), history[0])
+        XCTAssertEqual(ListKeyboardNavigation.target(in: listed, from: history[0], by: 1), history[1],
                        "The repeated row counts once, so Down wraps to the first")
-        XCTAssertEqual(CodexHistorySearchProjection.targetID(in: listed, selectedID: nil, offset: -1), history[0])
-        XCTAssertEqual(CodexHistorySearchProjection.targetID(in: listed, selectedID: "gone", offset: 1), history[1],
+        XCTAssertEqual(ListKeyboardNavigation.target(in: listed, from: nil, by: -1), history[0])
+        XCTAssertEqual(ListKeyboardNavigation.target(in: listed, from: "gone", by: 1), history[1],
                        "A stale selection starts before the first row for Down")
     }
 
     func testImportListNavigationFailsClosedForEmptyResultsAndZeroOffset() {
-        XCTAssertNil(CodexHistorySearchProjection.targetID(in: [], selectedID: nil, offset: 1))
-        XCTAssertNil(CodexHistorySearchProjection.targetID(in: ["thread"], selectedID: nil, offset: 0))
+        XCTAssertNil(ListKeyboardNavigation.target(in: [String](), from: nil, by: 1))
+        XCTAssertNil(ListKeyboardNavigation.target(in: ["thread"], from: nil, by: 0))
     }
 
     func testSegmentsPreserveProviderTextAndMarkCaseInsensitiveMatches() {

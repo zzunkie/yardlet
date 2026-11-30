@@ -25,6 +25,7 @@ struct BrowserLoginImportSheet: View {
     @State private var failure: String?
     @State private var isImporting = false
     @State private var importsHistory = true
+    @FocusState private var isSearchFocused: Bool
 
     private var choice: BrowserLoginImport.Choice? { choices?.first { $0.id == choiceID } }
     private var profile: BrowserLoginImport.Profile? {
@@ -72,6 +73,11 @@ struct BrowserLoginImportSheet: View {
         }
         .frame(width: 520)
         .background(ParityTheme.canvas)
+        .modalKeyboardScope(isBusy: isImporting, back: {
+            guard !search.isEmpty else { return false }
+            search = ""
+            return true
+        }, dismiss: onDone)
         .task { await look() }
         .task(id: choiceID) { await loadSites() }
         // Back from System Settings, a browser the person allowed lists its profiles.
@@ -92,6 +98,8 @@ struct BrowserLoginImportSheet: View {
             .fixedSize(horizontal: false, vertical: true)
         TextField(L10n.string("Search sites"), text: $search)
             .textFieldStyle(.roundedBorder)
+            .focused($isSearchFocused)
+            .modalInitialFocus($isSearchFocused)
         siteList
         if !chosen.isEmpty, let service = profile?.browser.keychainService {
             Text(L10n.format("When you import, macOS asks whether Yardlet may use “%@” in your keychain. Allow it to import.", service))
@@ -203,9 +211,8 @@ struct BrowserLoginImportSheet: View {
             }
             Spacer(minLength: 8)
             Button(L10n.string("Cancel"), role: .cancel, action: onDone)
-                .keyboardShortcut(MacShortcut.dismiss.binding)
             Button(L10n.string("Import"), action: start)
-                .keyboardShortcut(MacShortcut.confirmDialog.binding)
+                .modalConfirm()
                 .disabled((chosen.isEmpty && !withHistory) || profile == nil || isImporting)
         }
         .padding(.horizontal, 20)

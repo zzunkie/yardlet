@@ -42,6 +42,9 @@ struct AccountList: View {
     var movesTasksToAccountWithRoom: Binding<Bool>? = nil
     @State private var search = ""
     @State private var showsAllHarnesses = false
+    /// The row ↑ and ↓ moved to, which Return chooses, where the list chooses an account.
+    @State private var highlighted: String?
+    @FocusState private var isListFocused: Bool
 
     private var choices: [AccountChoice] {
         AccountListProjection.choices(mode, store: store, manageHarnesses: manageHarnesses, search: search)
@@ -179,8 +182,16 @@ struct AccountList: View {
 
     // MARK: List
 
+    /// The rows the keyboard goes through, in the order shown: those a choosing list lets the person choose.
+    private func keyboardChoices(_ groups: [AccountGroup]) -> [AccountChoice] {
+        guard mode != .manage, canChooseAccounts else { return [] }
+        return groups.flatMap(\.choices).filter { AccountListProjection.canChoose($0, mode: mode) }
+    }
+
     @ViewBuilder private func list(choices: [AccountChoice]) -> some View {
         let groups = AccountListProjection.groups(choices)
+        let keyed = keyboardChoices(groups)
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(spacing: mode == .manage ? SettingsMetrics.groupSpacing : 8) {
                 if case let .newTask(harness) = mode, let onChooseAutomatic,
@@ -212,11 +223,20 @@ struct AccountList: View {
             .padding(.bottom, mode == .manage ? 16 : 0)
         }
         .frame(maxHeight: maxListHeight)
+        // A list that chooses an account takes the keyboard as it opens: ↑ ↓ move between accounts, Return chooses.
+        .focusable(!keyed.isEmpty)
+        .focusEffectDisabled()
+        .focused($isListFocused)
+        .modalInitialFocus(keyed.isEmpty ? nil : $isListFocused)
+        .modalListNavigation(keyed.map(\.id), selection: $highlighted, proxy: proxy,
+                             choose: { id in if let choice = keyed.first(where: { $0.id == id }) { onChoose(choice) } })
+        }
     }
 
     private func section(_ group: AccountGroup) -> some View {
         AccountListSection(group: group, mode: mode, store: store,
-            showsHarness: mode == .manage, canChooseAccounts: canChooseAccounts, onChoose: onChoose,
+            showsHarness: mode == .manage, canChooseAccounts: canChooseAccounts, highlightedID: highlighted,
+            onChoose: onChoose,
             onConnect: onConnect, onShare: onShare, onRemove: onRemove, onSignOut: onSignOut)
     }
 
@@ -311,6 +331,8 @@ struct AccountListSection: View {
     let store: ProviderConnectionStore
     var showsHarness = false
     var canChooseAccounts = true
+    /// The row the keyboard is on.
+    var highlightedID: String? = nil
     let onChoose: (AccountChoice) -> Void
     var onConnect: ((AccountChoice) -> Void)? = nil
     var onShare: ((ProviderConnection) -> Void)? = nil
@@ -347,6 +369,7 @@ struct AccountListSection: View {
         return AccountRow(choice: choice, style: style, memberTitle: group.memberTitle(choice),
             selected: AccountListProjection.isSelected(choice, mode: mode, store: store),
             canChoose: canChoose,
+            isHighlighted: highlightedID == choice.id,
             isManaged: mode == .manage,
             selectedValue: mode.session == nil ? L10n.string("Selected for new tasks") : L10n.string("Current account"),
             showsHarness: showsHarness,
@@ -362,6 +385,7 @@ struct AccountListSection: View {
             onShare: sharing(choice),
             onRemove: removals(choice),
             onSignOut: signOuts(choice))
+            .id(choice.id)
     }
 
     /// The default login's sign-out, alone or to sign in with another account, where the harness
@@ -404,6 +428,8 @@ struct AccountRow: View {
     var accountLine: String? = nil
     let selected: Bool
     var canChoose = true
+    /// The row the keyboard is on, outlined as a focused row is.
+    var isHighlighted = false
     /// Settings puts this row in a bordered group and summarizes limits on one line.
     var isManaged = false
     /// What the selected mark means to VoiceOver.
@@ -447,6 +473,9 @@ struct AccountRow: View {
         .padding(.horizontal, isManaged ? 0 : 12).padding(.vertical, isManaged ? 8 : 12)
         .frame(minHeight: isManaged ? 54 : 68)
         .background(selected && !isManaged ? ParityTheme.selectedFill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            if isHighlighted { RoundedRectangle(cornerRadius: 10).strokeBorder(ParityTheme.accent, lineWidth: 2) }
+        }
         .contextMenu { menuItems }
     }
 
