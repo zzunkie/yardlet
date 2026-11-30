@@ -435,6 +435,28 @@ final class VaultTests: XCTestCase {
         XCTAssertNil(two?.code)
         center.noteUsed(second.id)
         XCTAssertEqual(center.pickerItems(for: page, matching: "", kind: .code).here.map(\.id), [second.id, northwindCode.id])
+        // A passkey the person picks signs in only where its relying party allows, and only after Touch ID: another
+        // site's page is refused before anything is asked.
+        let passkey = VaultItem(name: "Northwind passkey", sites: ["northwind.test"], username: "ada@example.test")
+        try await center.save(passkey, secret: VaultSecret(passkey: VaultPasskey(
+            credentialID: "Y3JlZA==", relyingPartyID: "northwind.test", userHandle: "dXNlcg==", privateKey: "a2V5",
+            signCount: 3)))
+        let asked = reasons.count
+        guard case .otherSite = await center.passkeyForPerson(passkey, origin: "https://northwind-login.test") else {
+            return XCTFail("a passkey went to another site")
+        }
+        XCTAssertEqual(reasons.count, asked, "another site's page asked for Touch ID")
+        answer = false
+        guard case .unavailable = await center.passkeyForPerson(passkey, origin: page) else {
+            return XCTFail("a passkey went in without Touch ID")
+        }
+        XCTAssertEqual(reasons.count, asked + 1)
+        answer = true
+        guard case .passkey(let found) = await center.passkeyForPerson(passkey, origin: page) else {
+            return XCTFail("the confirmed passkey did not sign in")
+        }
+        XCTAssertEqual(found.relyingPartyID, "northwind.test")
+
         center.isEnabled = false
         let off = await center.valuesForPerson(northwind, origin: page)
         XCTAssertNil(off)

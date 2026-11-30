@@ -146,7 +146,7 @@ final class BrowserHostLoginImportQA {
 
         // The page's menu has the item (read, not opened: QA never opens a real menu), which opens the sheet with the
         // page's site chosen.
-        let menu = controller.view?.extraContextMenuItems?().map(\.title) ?? []
+        let menu = controller.pageMenuItemsForQA.map(\.title)
         check("the page's menu offers the import", menu.contains(L10n.string("Import from Another Browser…")), "\(menu)")
         controller.startLoginImport()
         let shown = await waitUntil(.seconds(10)) { controller.view?.window?.attachedSheet != nil }

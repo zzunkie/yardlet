@@ -40,8 +40,9 @@ typedef enum {
     YardletCEFEventLoadError = 8,
     /// text: message, detail: source, number: line (level in the high 16 bits).
     YardletCEFEventConsole = 9,
-    /// A new-window request the host made no browser for (no user gesture, or no browser slot free).
-    /// text: its URL, number: 1 background, 2 user gesture.
+    /// A new-window request the host made no browser for (no user gesture, or no browser slot free), or a link the
+    /// person opened in a new tab (a Command-click, a middle click, a Shift-click), which Chromium hands the browser
+    /// as a navigation rather than a new window. text: its URL, number: 1 background, 2 user gesture.
     YardletCEFEventPopupBlocked = 10,
     /// number: 1 shown, 0 hidden.
     YardletCEFEventPopupShow = 11,
@@ -103,7 +104,12 @@ typedef enum {
     /// or `inputmode`. Sent when that changes, and when focus moves into a text field (detail "1"), so focus
     /// that goes from one text field to another is told too. YardletCEFEventPasswordField still says a
     /// password field on its own.
-    YardletCEFEventEditableField = 33
+    YardletCEFEventEditableField = 33,
+    /// The page's status text changed: the address of the link under the pointer, or NULL when there is none.
+    YardletCEFEventStatusMessage = 34,
+    /// The tab's page zoom changed (a zoom command, or a page of another site with its own zoom). number: the zoom
+    /// as a percentage, 100 at the default.
+    YardletCEFEventZoom = 35
 } YardletCEFEvent;
 
 /// What a frame's renderer says of its page (YardletCEFHelper's PageState.c names the same flags).
@@ -139,12 +145,27 @@ typedef struct {
 
 typedef struct {
     int commandID;
-    /// 0 command, 1 separator, 2 check, 3 radio, 4 submenu (not expanded).
+    /// 0 command, 1 separator, 2 check, 3 radio, 4 submenu: its items follow it, one level deeper.
     int kind;
     int isEnabled;
     int isChecked;
     const char *title;
+    /// 0 for the menu's own items, 1 for a submenu's, and so on.
+    int level;
 } YardletCEFMenuItem;
+
+/// What the context menu was opened on.
+typedef struct {
+    /// cef_context_menu_type_flags_t.
+    int typeFlags;
+    /// cef_context_menu_media_type_t.
+    int mediaType;
+    int isEditable;
+    /// The link's address, the image's (or other media's) address and the selected text; empty when none.
+    const char *linkURL;
+    const char *sourceURL;
+    const char *selectionText;
+} YardletCEFMenuContext;
 
 typedef struct {
     int x, y, width, height;
@@ -159,7 +180,8 @@ typedef struct {
     /// GPU paint: an IOSurfaceRef valid only during the call. format is cef_color_type_t.
     void (*acceleratedPaint)(int tab, int layer, void *ioSurface, int format);
     void (*popupRect)(int tab, YardletCEFRect rect);
-    void (*contextMenu)(int tab, int menuID, int x, int y, const YardletCEFMenuItem *items, int count);
+    void (*contextMenu)(int tab, int menuID, int x, int y, const YardletCEFMenuItem *items, int count,
+                        const YardletCEFMenuContext *context);
     void (*compositionBounds)(int tab, const YardletCEFRect *rects, int count);
     /// kind: 0 alert, 1 confirm, 2 prompt, 3 beforeunload. Answer with yardlet_cef_jsdialog_result.
     void (*javaScriptDialog)(int tab, int dialogID, int kind, const char *message,
@@ -188,6 +210,9 @@ typedef struct {
     void (*permissionPrompt)(int tab, uint64_t promptID, const char *origin, uint32_t permissions);
     /// The prompt went away: after Yardlet's answer, or without one (the page moved on, the tab closed).
     void (*permissionPromptDismissed)(int tab, uint64_t promptID);
+    /// An image yardlet_cef_copy_image downloaded through the tab's profile: PNG bytes valid only during the call,
+    /// or none (length 0) when it did not load.
+    void (*imageCopied)(int tab, const void *png, size_t length);
 } YardletCEFCallbacks;
 
 typedef struct {
@@ -291,8 +316,16 @@ int yardlet_cef_import_cookies(int request, const char *toPath, const char *cons
                                const YardletCEFCookie *cookies, int count);
 
 void yardlet_cef_load_url(int tab, const char *url);
-/// 0 back, 1 forward, 2 reload, 3 stop.
+/// 0 back, 1 forward, 2 reload, 3 stop, 4 reload bypassing the cache.
 void yardlet_cef_navigation(int tab, int action);
+/// Opens the system's print dialog for the tab's page, as `window.print()` does.
+void yardlet_cef_print(int tab);
+/// Downloads the image at `url` through the tab's profile (its cookies go with the request) and hands it to the
+/// imageCopied callback.
+void yardlet_cef_copy_image(int tab, const char *url);
+/// Downloads `url` through the tab's profile as "Save As…" does: the download asks where to save it with the file
+/// dialog (the fileDialog callback) instead of going straight to its path.
+void yardlet_cef_save_url(int tab, const char *url);
 /// 0 undo, 1 redo, 2 cut, 3 copy, 4 paste, 5 delete, 6 select all (on the focused frame).
 void yardlet_cef_edit(int tab, int action);
 void yardlet_cef_set_focus(int tab, int focused);

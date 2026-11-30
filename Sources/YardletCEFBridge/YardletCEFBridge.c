@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <math.h>
 #include <string.h>
 #include <strings.h>
 #include <time.h>
@@ -193,6 +194,11 @@ typedef struct {
     /// carries one. malloc'd, or NULL.
     char *filledValues;
     size_t filledValuesLength;
+    /// The address the person chose to save with "Save Image As…" (yardlet_cef_save_url): its download asks where
+    /// to save it. malloc'd, or NULL.
+    char *saveAsURL;
+    /// The page zoom last told to Yardlet as a percentage (YardletCEFEventZoom), 0 before (taken as 100).
+    int zoomPercent;
 } BrowserSlot;
 
 static BrowserSlot g_browsers[kMaximumBrowsers];
@@ -881,9 +887,14 @@ static char *menu_title(cef_menu_model_t *model, size_t index) {
     cef_string_userfree_t label = model->get_label_at(model, index);
     char *title = label ? copy_string(label) : strdup("");
     if (label) p_cef_string_userfree_utf16_free(label);
-    // Drop Windows-style mnemonics ("&Copy" → "Copy", "&&" → "&").
+    // Drop Windows-style mnemonics ("&Copy" → "Copy", "&&" → "&"), and the ones a translation puts after its title
+    // in parentheses ("복사(&C)" → "복사"), as Chrome's menus on the Mac show none.
     char *read = title, *write = title;
     while (*read) {
+        if (read[0] == '(' && read[1] == '&' && read[2] && read[2] != '&' && read[3] == ')') {
+            read += 4;
+            continue;
+        }
         if (*read == '&') {
             read++;
             if (*read == '\0') break;
@@ -892,6 +903,41 @@ static char *menu_title(cef_menu_model_t *model, size_t index) {
     }
     *write = '\0';
     return title;
+}
+
+enum { kMaximumMenuItems = 256, kMaximumMenuLevels = 4 };
+
+/// Writes the model's items into `items` from `count` on, each submenu's items right after it one level deeper, and
+/// returns the new count.
+static int menu_items(cef_menu_model_t *model, int level, YardletCEFMenuItem *items, int count) {
+    size_t total = model->get_count(model);
+    for (size_t index = 0; index < total && count < kMaximumMenuItems; index++) {
+        cef_menu_item_type_t type = model->get_type_at(model, index);
+        YardletCEFMenuItem *item = &items[count++];
+        item->commandID = model->get_command_id_at(model, index);
+        item->kind = type == MENUITEMTYPE_SEPARATOR ? 1
+                   : type == MENUITEMTYPE_CHECK ? 2
+                   : type == MENUITEMTYPE_RADIO ? 3
+                   : type == MENUITEMTYPE_SUBMENU ? 4 : 0;
+        item->isEnabled = model->is_enabled_at(model, index);
+        item->isChecked = model->is_checked_at(model, index);
+        item->title = type == MENUITEMTYPE_SEPARATOR ? strdup("") : menu_title(model, index);
+        item->level = level;
+        if (type == MENUITEMTYPE_SUBMENU && level + 1 < kMaximumMenuLevels) {
+            cef_menu_model_t *submenu = model->get_sub_menu_at(model, index);
+            if (submenu) {
+                count = menu_items(submenu, level + 1, items, count);
+                YARDLET_RELEASE(submenu);
+            }
+        }
+    }
+    return count;
+}
+
+static char *menu_param(cef_string_userfree_t value) {
+    char *text = value ? copy_string(value) : strdup("");
+    if (value) p_cef_string_userfree_utf16_free(value);
+    return text;
 }
 
 static int CEF_CALLBACK menu_run_context_menu(cef_context_menu_handler_t *self,
@@ -908,27 +954,28 @@ static int CEF_CALLBACK menu_run_context_menu(cef_context_menu_handler_t *self,
     for (int index = 0; index < kMaximumMenus; index++) {
         if (g_menus[index].callback == NULL) { pending = &g_menus[index]; break; }
     }
-    if (pending == NULL || g_callbacks.contextMenu == NULL || count == 0) {
+    // A menu with no items of the page's own still opens: Yardlet adds the link's, the image's and its own.
+    if (pending == NULL || g_callbacks.contextMenu == NULL || params == NULL) {
         callback->cancel(callback);
         YARDLET_RELEASE(callback);
     } else {
         pending->id = g_next_menu_id++;
         pending->callback = callback;  // Keeps the reference CEF passed in until answered.
-        YardletCEFMenuItem *items = calloc(count, sizeof(YardletCEFMenuItem));
-        for (size_t index = 0; index < count; index++) {
-            cef_menu_item_type_t type = model->get_type_at(model, index);
-            items[index].commandID = model->get_command_id_at(model, index);
-            items[index].kind = type == MENUITEMTYPE_SEPARATOR ? 1
-                              : type == MENUITEMTYPE_CHECK ? 2
-                              : type == MENUITEMTYPE_RADIO ? 3
-                              : type == MENUITEMTYPE_SUBMENU ? 4 : 0;
-            items[index].isEnabled = model->is_enabled_at(model, index);
-            items[index].isChecked = model->is_checked_at(model, index);
-            items[index].title = type == MENUITEMTYPE_SEPARATOR ? strdup("") : menu_title(model, index);
-        }
-        g_callbacks.contextMenu(tab, pending->id, x, y, items, (int)count);
-        for (size_t index = 0; index < count; index++) free((void *)items[index].title);
+        YardletCEFMenuItem *items = calloc(kMaximumMenuItems, sizeof(YardletCEFMenuItem));
+        int written = items && count > 0 ? menu_items(model, 0, items, 0) : 0;
+        YardletCEFMenuContext context = {0};
+        context.typeFlags = (int)params->get_type_flags(params);
+        context.mediaType = (int)params->get_media_type(params);
+        context.isEditable = params->is_editable(params);
+        context.linkURL = menu_param(params->get_link_url(params));
+        context.sourceURL = menu_param(params->get_source_url(params));
+        context.selectionText = menu_param(params->get_selection_text(params));
+        g_callbacks.contextMenu(tab, pending->id, x, y, items, written, &context);
+        for (int index = 0; index < written; index++) free((void *)items[index].title);
         free(items);
+        free((void *)context.linkURL);
+        free((void *)context.sourceURL);
+        free((void *)context.selectionText);
     }
     YARDLET_RELEASE(model);
     YARDLET_RELEASE(params);
@@ -1288,6 +1335,7 @@ static void CEF_CALLBACK life_span_on_before_close(cef_life_span_handler_t *self
         YARDLET_RELEASE(slot->unresponsive);
         YARDLET_RELEASE(slot->browser);
         free(slot->fieldFrame);
+        free(slot->saveAsURL);
         clear_filled_values(slot);
         memset(slot, 0, sizeof(*slot));
         release_context(context);
@@ -1327,6 +1375,8 @@ typedef struct {
     cef_download_image_callback_t callback;
     int tab;
     int references;
+    /// The person's "Copy Image" (yardlet_cef_copy_image) rather than a page icon.
+    int copy;
 } FaviconDownload;
 
 static void CEF_CALLBACK favicon_add_ref(cef_base_ref_counted_t *self) {
@@ -1352,7 +1402,19 @@ static void CEF_CALLBACK favicon_downloaded(cef_download_image_callback_t *self,
                                             int http_status_code, cef_image_t *image) {
     (void)http_status_code;
     FaviconDownload *download = (FaviconDownload *)self;
-    if (g_callbacks.favicon != NULL) {
+    if (download->copy && g_callbacks.imageCopied != NULL) {
+        cef_binary_value_t *png = NULL;
+        if (image && !image->is_empty(image)) {
+            int width = 0, height = 0;
+            png = image->get_as_png(image, 1.0f, 1, &width, &height);
+        }
+        size_t size = png ? png->get_size(png) : 0;
+        void *bytes = size > 0 ? malloc(size) : NULL;
+        if (bytes) size = png->get_data(png, bytes, size, 0);
+        g_callbacks.imageCopied(download->tab, bytes, bytes ? size : 0);
+        free(bytes);
+        YARDLET_RELEASE(png);
+    } else if (!download->copy && g_callbacks.favicon != NULL) {
         char *url = copy_string(image_url);
         cef_binary_value_t *png = NULL;
         if (image && !image->is_empty(image)) {
@@ -1370,6 +1432,38 @@ static void CEF_CALLBACK favicon_downloaded(cef_download_image_callback_t *self,
     YARDLET_RELEASE(image);
 }
 
+static FaviconDownload *new_image_download(int tab, int copy) {
+    FaviconDownload *download = calloc(1, sizeof(*download));
+    if (download == NULL) return NULL;
+    download->tab = tab;
+    download->copy = copy;
+    download->references = 1;
+    cef_base_ref_counted_t *base = &download->callback.base;
+    base->size = sizeof(download->callback);
+    base->add_ref = favicon_add_ref;
+    base->release = favicon_release;
+    base->has_one_ref = favicon_has_one_ref;
+    base->has_at_least_one_ref = favicon_has_at_least_one_ref;
+    download->callback.on_download_image_finished = favicon_downloaded;
+    return download;
+}
+
+void yardlet_cef_copy_image(int tab, const char *url) {
+    cef_browser_host_t *host = host_for_tab(tab);
+    FaviconDownload *download = host && url && *url ? new_image_download(tab, 1) : NULL;
+    if (download) {
+        cef_string_t value = {0};
+        set_string(&value, url);
+        // Not as a favicon: the page's cookies go with it, as Chrome's "Copy Image" reads the image the page shows. Full
+        // size (0), from the cache where the page has it. CEF's last release frees the download (see below).
+        host->download_image(host, &value, 0, 0, 0, &download->callback);
+        p_cef_string_utf16_clear(&value);
+    } else if (g_callbacks.imageCopied) {
+        g_callbacks.imageCopied(tab, NULL, 0);
+    }
+    YARDLET_RELEASE(host);
+}
+
 static void CEF_CALLBACK display_on_favicon_urlchange(cef_display_handler_t *self, cef_browser_t *browser,
                                                       cef_string_list_t icon_urls) {
     (void)self;
@@ -1378,17 +1472,8 @@ static void CEF_CALLBACK display_on_favicon_urlchange(cef_display_handler_t *sel
     cef_string_t url = {0};
     if (tab >= 0 && host && icon_urls && p_cef_string_list_size(icon_urls) > 0
         && p_cef_string_list_value(icon_urls, 0, &url) && url.length > 0) {
-        FaviconDownload *download = calloc(1, sizeof(*download));
+        FaviconDownload *download = new_image_download(tab, 0);
         if (download) {
-            download->tab = tab;
-            download->references = 1;
-            cef_base_ref_counted_t *base = &download->callback.base;
-            base->size = sizeof(download->callback);
-            base->add_ref = favicon_add_ref;
-            base->release = favicon_release;
-            base->has_one_ref = favicon_has_one_ref;
-            base->has_at_least_one_ref = favicon_has_at_least_one_ref;
-            download->callback.on_download_image_finished = favicon_downloaded;
             // 16 points, as the tab shows it; the 2x version comes along where the site has one. A
             // structure passed to CEF hands it a reference (CEF's CToCpp wrapper releases the one the
             // caller added), so the download's one reference goes with it and CEF's last release frees it.
@@ -1437,6 +1522,14 @@ static void CEF_CALLBACK display_on_media_access_change(cef_display_handler_t *s
     YARDLET_RELEASE(browser);
 }
 
+// Chromium's status bubble: the address of the link under the pointer, shown at the panel's lower left.
+static void CEF_CALLBACK display_on_status_message(cef_display_handler_t *self, cef_browser_t *browser,
+                                                   const cef_string_t *value) {
+    (void)self;
+    emit(tab_of(browser), YardletCEFEventStatusMessage, value && value->length > 0 ? value : NULL, NULL, 0);
+    YARDLET_RELEASE(browser);
+}
+
 static cef_display_handler_t g_display_handler;
 
 // MARK: - Request handler: URL policy, same-tab links, crashed renderers
@@ -1473,8 +1566,26 @@ static int CEF_CALLBACK request_on_open_urlfrom_tab(cef_request_handler_t *self,
                                                    const cef_string_t *target_url,
                                                    cef_window_open_disposition_t disposition,
                                                    int user_gesture) {
-    (void)self; (void)disposition; (void)user_gesture;
-    if (target_url && string_is_allowed(target_url)) {
+    (void)self;
+    // A link the person opens in a new tab (a Command-click or a middle click: a background tab; Shift-Command: one in
+    // front; Shift: a new window, which Yardlet opens as a tab in front) comes here, not as a new window. It opens as
+    // a new window the host made no browser for does: Yardlet opens it as another tab of the task, within the task's
+    // tabs and the tab's profile, and the new tab's own navigation meets the URL policy.
+    int newTab = disposition == CEF_WOD_NEW_FOREGROUND_TAB || disposition == CEF_WOD_NEW_BACKGROUND_TAB
+              || disposition == CEF_WOD_NEW_WINDOW || disposition == CEF_WOD_NEW_POPUP;
+    BrowserSlot *slot = newTab ? slot_for_browser(browser) : NULL;
+    if (slot && target_url) {
+        int tab = slot->tab;
+        if (url_carries_filled_value(slot, target_url)) {
+            emit(tab, YardletCEFEventFilledValueBlocked, NULL, NULL, 0);
+        } else if (!string_is_allowed(target_url)) {
+            if (is_external_scheme(target_url)) emit_external_protocol(tab, frame, target_url, user_gesture);
+            else emit(tab, YardletCEFEventNavigationBlocked, target_url, NULL, 0);
+        } else {
+            emit(tab, YardletCEFEventPopupBlocked, target_url, NULL,
+                 (disposition == CEF_WOD_NEW_BACKGROUND_TAB ? 1 : 0) | (user_gesture ? 2 : 0));
+        }
+    } else if (target_url && string_is_allowed(target_url)) {
         cef_frame_t *main_frame = browser->get_main_frame(browser);
         if (main_frame) {
             main_frame->load_url(main_frame, target_url);
@@ -1796,9 +1907,20 @@ static int CEF_CALLBACK download_on_before_download(cef_download_handler_t *self
         char *path = g_callbacks.downloadPath(tab_of(browser), (int)item->get_id(item), name);
         free(name);
         if (path) {
+            // The person's "Save Image As…" asks where to save, starting at the path Yardlet chose.
+            BrowserSlot *slot = slot_for_browser(browser);
+            int ask = 0;
+            if (slot && slot->saveAsURL) {
+                cef_string_userfree_t original = item->get_original_url(item);
+                char *address = original ? copy_string(original) : NULL;
+                if (original) p_cef_string_userfree_utf16_free(original);
+                ask = address && !strcmp(address, slot->saveAsURL);
+                free(address);
+                if (ask) { free(slot->saveAsURL); slot->saveAsURL = NULL; }
+            }
             cef_string_t value = {0};
             set_string(&value, path);
-            callback->cont(callback, &value, 0);
+            callback->cont(callback, &value, ask);
             p_cef_string_utf16_clear(&value);
             free(path);
             handled = 1;
@@ -2114,12 +2236,27 @@ static cef_find_handler_t g_find_handler;
 
 // MARK: - Load handler
 
+/// Tells Yardlet the tab's page zoom when it differs from the one told last. Chromium keeps a zoom for each site, so a
+/// page of another site may come with its own.
+static void report_zoom(BrowserSlot *slot, cef_browser_host_t *host) {
+    if (slot == NULL || host == NULL) return;
+    // Chromium's zoom level is a power of 1.2: level 0 is 100%, its presets 110%, 125% … round to whole percents.
+    int percent = (int)lround(pow(1.2, host->get_zoom_level(host)) * 100.0);
+    if (percent == (slot->zoomPercent ? slot->zoomPercent : 100)) return;
+    slot->zoomPercent = percent;
+    emit(slot->tab, YardletCEFEventZoom, NULL, NULL, percent);
+}
+
 static void CEF_CALLBACK load_on_loading_state_change(cef_load_handler_t *self,
                                                       cef_browser_t *browser, int is_loading,
                                                       int can_go_back, int can_go_forward) {
     (void)self;
     emit(tab_of(browser), YardletCEFEventLoadingState, NULL, NULL,
          (is_loading ? 1 : 0) | (can_go_back ? 2 : 0) | (can_go_forward ? 4 : 0));
+    BrowserSlot *slot = slot_for_browser(browser);
+    cef_browser_host_t *host = slot ? browser->get_host(browser) : NULL;
+    report_zoom(slot, host);
+    YARDLET_RELEASE(host);
     YARDLET_RELEASE(browser);
 }
 
@@ -2525,6 +2662,7 @@ static void prepare_handlers(void) {
     g_display_handler.on_console_message = display_on_console_message;
     g_display_handler.on_cursor_change = display_on_cursor_change;
     g_display_handler.on_tooltip = display_on_tooltip;
+    g_display_handler.on_status_message = display_on_status_message;
     g_display_handler.on_media_access_change = display_on_media_access_change;
 
     memset(&g_load_handler, 0, sizeof(g_load_handler));
@@ -3303,8 +3441,32 @@ void yardlet_cef_navigation(int tab, int action) {
     case 1: browser->go_forward(browser); break;
     case 2: browser->reload(browser); break;
     case 3: browser->stop_load(browser); break;
+    case 4: browser->reload_ignore_cache(browser); break;
     default: break;
     }
+}
+
+void yardlet_cef_print(int tab) {
+    cef_browser_host_t *host = host_for_tab(tab);
+    if (host == NULL) return;
+    host->print(host);
+    YARDLET_RELEASE(host);
+}
+
+void yardlet_cef_save_url(int tab, const char *url) {
+    BrowserSlot *slot = slot_for_tab(tab);
+    cef_browser_host_t *host = host_for_tab(tab);
+    if (slot == NULL || host == NULL || url == NULL || *url == '\0') {
+        YARDLET_RELEASE(host);
+        return;
+    }
+    free(slot->saveAsURL);
+    slot->saveAsURL = strdup(url);
+    cef_string_t value = {0};
+    set_string(&value, url);
+    host->start_download(host, &value);
+    p_cef_string_utf16_clear(&value);
+    YARDLET_RELEASE(host);
 }
 
 void yardlet_cef_edit(int tab, int action) {
@@ -3500,6 +3662,7 @@ void yardlet_cef_zoom(int tab, int action) {
     cef_zoom_command_t command = action == 0 ? CEF_ZOOM_COMMAND_IN
                                : action == 1 ? CEF_ZOOM_COMMAND_OUT : CEF_ZOOM_COMMAND_RESET;
     host->zoom(host, command);
+    report_zoom(slot_for_tab(tab), host);
     YARDLET_RELEASE(host);
 }
 

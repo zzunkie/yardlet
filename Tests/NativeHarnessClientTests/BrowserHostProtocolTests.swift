@@ -18,6 +18,13 @@ final class BrowserHostProtocolTests: XCTestCase {
         XCTAssertEqual(try json(BrowserHostCommand.close(tab: 1)), #"{"close":{"tab":1}}"#)
         XCTAssertEqual(try json(BrowserHostCommand.contextMenuResult(tab: 1, menu: 4, commandID: nil)),
                        #"{"contextMenuResult":{"menu":4,"tab":1}}"#)
+        XCTAssertEqual(try json(BrowserHostCommand.navigation(tab: 1, action: .reloadIgnoringCache)),
+                       #"{"navigation":{"action":"reloadIgnoringCache","tab":1}}"#)
+        XCTAssertEqual(try json(BrowserHostCommand.print(tab: 1)), #"{"print":{"tab":1}}"#)
+        XCTAssertEqual(try json(BrowserHostCommand.copyImage(tab: 1, url: "https://a.test/i.png")),
+                       #"{"copyImage":{"tab":1,"url":"https://a.test/i.png"}}"#)
+        XCTAssertEqual(try json(BrowserHostCommand.saveURL(tab: 1, url: "https://a.test/i.png")),
+                       #"{"saveURL":{"tab":1,"url":"https://a.test/i.png"}}"#)
         XCTAssertEqual(try json(BrowserHostCommand.composition(tab: 2, composition: .set(
             text: "한글", underlines: [BrowserCompositionUnderline(range: BrowserTextRange(location: 0, length: 2), isThick: false)],
             selection: BrowserTextRange(location: 2, length: 0), replacement: nil
@@ -111,6 +118,17 @@ final class BrowserHostProtocolTests: XCTestCase {
             BrowserContextMenuItem(commandID: nil, title: "", isEnabled: true, isChecked: false)
         ])))
         XCTAssertEqual(menu.tab, 1)
+        // A submenu carries its items, and the menu what it was opened on.
+        XCTAssertEqual(try decode(#"{"contextMenu":{"tab":1,"menu":{"id":2,"x":3,"y":4,"linkURL":"https://a.test/","isImage":false,"isEditable":false,"items":[{"commandID":300,"title":"Spelling","isEnabled":true,"isChecked":false,"children":[{"commandID":301,"title":"Check","isEnabled":true,"isChecked":true}]}]}}}"#),
+                       .contextMenu(tab: 1, menu: BrowserContextMenu(id: 2, x: 3, y: 4, items: [
+                           BrowserContextMenuItem(commandID: 300, title: "Spelling", isEnabled: true, isChecked: false, children: [
+                               BrowserContextMenuItem(commandID: 301, title: "Check", isEnabled: true, isChecked: true)
+                           ])
+                       ], linkURL: "https://a.test/", isImage: false, isEditable: false)))
+        XCTAssertEqual(try decode(#"{"statusText":{"tab":1,"text":"https://a.test/next"}}"#),
+                       .statusText(tab: 1, text: "https://a.test/next"))
+        XCTAssertEqual(try decode(#"{"statusText":{"tab":1}}"#), .statusText(tab: 1, text: nil))
+        XCTAssertEqual(try decode(#"{"zoomLevel":{"tab":1,"percent":110}}"#), .zoomLevel(tab: 1, percent: 110))
         XCTAssertNil(try decode(#"{"terminated":{"reason":"signal 9"}}"#).tab)
         XCTAssertEqual(try decode(#"{"newWindow":{"tab":3,"url":"https://a.test/","background":true,"userGesture":true}}"#),
                        .newWindow(tab: 3, url: "https://a.test/", background: true, userGesture: true))
@@ -452,5 +470,43 @@ final class BrowserHostClientTests: XCTestCase {
         }
         XCTAssertEqual(devTools.lastEvictedMainNavigation?.loaderID, "doc-no-id")
         XCTAssertEqual(devTools.lastEvictedMainNavigation?.url, "https://app.test/landed")
+    }
+
+    /// The panel's context menu is Chrome's for what it is on: a link's and an image's items first, a search for the
+    /// selection after the page's own, the page's Back, Forward, Reload and Print only on the page itself, and never
+    /// CEF's View Source, whose `view-source:` page the browser refuses.
+    @MainActor
+    func testTheContextMenuOffersChromesItemsForWhatItIsOn() {
+        let page = [
+            BrowserContextMenuItem(commandID: 100, title: "Back", isEnabled: true, isChecked: false),
+            BrowserContextMenuItem(commandID: 101, title: "Forward", isEnabled: false, isChecked: false),
+            BrowserContextMenuItem(commandID: nil, title: "", isEnabled: true, isChecked: false),
+            BrowserContextMenuItem(commandID: 131, title: "Print…", isEnabled: true, isChecked: false),
+            BrowserContextMenuItem(commandID: 132, title: "View Source", isEnabled: true, isChecked: false)
+        ]
+        let onPage = BrowserContextMenu(id: 1, x: 0, y: 0, items: page)
+        XCTAssertEqual(BrowserContextMenuEntry.entries(for: onPage),
+                       [.page(page[0]), .page(page[1]), .reload, .separator, .page(page[3])])
+        XCTAssertEqual(BrowserPageMenuAction.actions(for: onPage), [])
+
+        let onLinkedImage = BrowserContextMenu(id: 1, x: 0, y: 0, items: page, linkURL: "https://a.test/next",
+                                               sourceURL: "https://a.test/i.png", isImage: true)
+        XCTAssertEqual(BrowserContextMenuEntry.entries(for: onLinkedImage), [], "no page navigation on a link or an image")
+        XCTAssertEqual(BrowserPageMenuAction.actions(for: onLinkedImage), [
+            .openLinkInNewTab("https://a.test/next"), .copyLinkAddress("https://a.test/next"),
+            .openImageInNewTab("https://a.test/i.png"), .saveImage("https://a.test/i.png"), .copyImage("https://a.test/i.png")
+        ])
+        // A video's address is no image's.
+        XCTAssertEqual(BrowserPageMenuAction.actions(for: BrowserContextMenu(id: 1, x: 0, y: 0, items: [],
+                                                                           sourceURL: "https://a.test/v.mp4", isImage: false)), [])
+
+        let copy = BrowserContextMenuItem(commandID: 113, title: "Copy", isEnabled: true, isChecked: false)
+        let selected = BrowserContextMenu(id: 1, x: 0, y: 0, items: [copy],
+                                          selectionText: "  a long selection\nthat goes on past what the menu names  ")
+        XCTAssertEqual(BrowserContextMenuEntry.entries(for: selected), [.page(copy)])
+        let search = BrowserPageMenuAction.actions(for: selected)
+        XCTAssertEqual(search, [.searchWeb("a long selection\nthat goes on past what the menu names")])
+        XCTAssertEqual(BrowserPageMenuAction.shortened("a long selection\nthat goes on past what the menu names"),
+                       "a long selection that goes on pa…", "on one line, cut as Chrome names it")
     }
 }

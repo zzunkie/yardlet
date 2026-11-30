@@ -134,6 +134,8 @@ final class BrowserHostPaneController {
     @ObservationIgnored var vaultFillObserver: (any NSObjectProtocol)?
     @ObservationIgnored var vaultIndicatorTask: Task<Void, Never>?
     @ObservationIgnored var passkeyTask: Task<Void, Never>?
+    /// The person's sign-in with a passkey from the vault, while its authenticator waits for the page's request.
+    @ObservationIgnored var passkeySignInTask: Task<Void, Never>?
     /// The panel picks an element of the page for the task's next message (`BrowserElementPicker`):
     /// the toolbar's button turns it on and off, Escape and a pick end it.
     private(set) var isPickingElement = false
@@ -142,7 +144,15 @@ final class BrowserHostPaneController {
     @ObservationIgnored var onPickElement: ((BrowserComment) -> Void)?
     var isFindVisible = false
     var findText = ""
+    /// The address field or the find bar has the keyboard (the panel's SwiftUI focus), for `BrowserHostView`'s keys.
+    @ObservationIgnored var isPanelControlFocused = false
+    /// The find bar's "Match Case", off by default as in Chrome and Safari.
+    var findMatchesCase = false
     private(set) var findResult: BrowserFindResult?
+    /// The address of the link under the pointer (Chromium's status text), shown at the page's lower left.
+    private(set) var statusText: String?
+    /// The shown tab's page zoom as a percentage (`BrowserTab.zoomPercent`); the address field shows it when it is not 100.
+    private(set) var zoomPercent = 100
     private(set) var downloads: [BrowserDownload] = []
     /// The host's tab for `key`, once it is open.
     @ObservationIgnored private(set) var tab: BrowserTab?
@@ -215,6 +225,7 @@ final class BrowserHostPaneController {
         view.frameDisplay.setObserver(frameObserver)
         view.onOcclusionChange = { [weak self] occluded in self?.panelOcclusionChanged(occluded) }
         view.onShortcut = { [weak self] shortcut in self?.perform(shortcut) }
+        view.panelControlHasKeyboard = { [weak self] in self?.isPanelControlFocused == true }
         view.onEscape = { [weak self] in
             guard let self, self.isPickingElement else { return false }
             self.stopPickingElement()
@@ -412,6 +423,8 @@ final class BrowserHostPaneController {
         isLoading = tab.isLoading
         canGoBack = tab.canGoBack
         canGoForward = tab.canGoForward
+        zoomPercent = tab.zoomPercent
+        statusText = nil
         permissionPrompt = tab.permissionPrompt
         externalAppQuestion = tab.externalAppQuestion
         blockedPopupRequests = tab.blockedPopupRequests
@@ -799,15 +812,64 @@ final class BrowserHostPaneController {
 
     func navigate(_ action: BrowserNavigationAction) {
         guard let tab else { return }
-        if action == .reload, tab.openFailure != nil { return retry() }
+        let reloads = action == .reload || action == .reloadIgnoringCache
+        if reloads, tab.openFailure != nil { return retry() }
         tab.notePersonInput()
-        if action == .reload { errorMessage = nil }
+        if reloads { errorMessage = nil }
         tab.send(.navigation(tab: tab.id, action: action))
+    }
+
+    /// The system's print dialog for the page (⌘P), as Chrome's File > Print.
+    func printPage() {
+        guard let tab else { return }
+        tab.notePersonInput()
+        tab.send(.print(tab: tab.id))
+    }
+
+    /// The address field's zoom button: the page goes back to 100%.
+    func resetZoom() {
+        guard let tab else { return }
+        tab.send(.zoom(tab: tab.id, action: .reset))
     }
 
     func openExternally() {
         guard let url = BrowserTabMenuActions.externalURL(tab?.currentURL ?? workspace.browserTabs.tab(key)?.address) else { return }
         OutsideBrowser.open(url)
+    }
+
+    // MARK: The page's context menu
+
+    /// Chrome's items for what the menu is on (`BrowserHostView.contextMenuItems`): a link's and an image's before the
+    /// page's own items, and a search for the selected text after them.
+    func pageMenuItems(for menu: BrowserContextMenu) -> BrowserPanelMenuItems {
+        var items = BrowserPanelMenuItems()
+        for action in BrowserPageMenuAction.actions(for: menu) {
+            let item = BrowserPanelMenuItem(action.title) { [weak self] in self?.perform(action) }
+            if case .searchWeb = action { items.following.append(item) } else { items.leading.append(item) }
+        }
+        return items
+    }
+
+    private func perform(_ action: BrowserPageMenuAction) {
+        guard let tab else { return }
+        tab.notePersonInput()
+        switch action {
+        case .openLinkInNewTab(let url), .openImageInNewTab(let url):
+            // Behind, as Chrome opens a link from its menu.
+            client.openFromPage(url, in: tab, background: true)
+        case .copyLinkAddress(let url):
+            NSPasteboard.general.declareTypes([.string, .URL], owner: nil)
+            NSPasteboard.general.setString(url, forType: .string)
+            NSPasteboard.general.setString(url, forType: .URL)
+        case .copyImage(let url):
+            tab.send(.copyImage(tab: tab.id, url: url))
+        case .saveImage(let url):
+            tab.send(.saveURL(tab: tab.id, url: url))
+        case .searchWeb(let text):
+            // In front, as Chrome opens its "Search Google for …".
+            guard let url = try? BrowserURLPolicy.search(text) else { return }
+            client.openFromPage(url, in: tab, background: false)
+        }
     }
 
     private func perform(_ shortcut: BrowserPanelShortcut) {
@@ -817,6 +879,10 @@ final class BrowserHostPaneController {
         }
         switch shortcut {
         case .find: isFindVisible = true
+        case .findNext: findAgain(backward: false)
+        case .findPrevious: findAgain(backward: true)
+        case .reloadIgnoringCache: navigate(.reloadIgnoringCache)
+        case .print: printPage()
         case .focusAddress: isEditingAddress = true
         case .reload: navigate(.reload)
         case .back: navigate(.back)
@@ -897,7 +963,19 @@ final class BrowserHostPaneController {
 
     func find(backward: Bool = false) {
         guard let tab, !findText.isEmpty else { return }
-        tab.send(.find(tab: tab.id, text: findText, forward: !backward, matchCase: false, findNext: findResult != nil))
+        tab.send(.find(tab: tab.id, text: findText, forward: !backward, matchCase: findMatchesCase, findNext: findResult != nil))
+    }
+
+    /// ⌘G and ⇧⌘G, as in Chrome and Safari: the next or previous match of the find bar's text, opening the bar again
+    /// (or for the first search) where it is closed.
+    func findAgain(backward: Bool) {
+        isFindVisible = true
+        find(backward: backward)
+    }
+
+    func toggleFindMatchesCase() {
+        findMatchesCase.toggle()
+        findTextChanged()
     }
 
     func closeFind() {
@@ -913,7 +991,7 @@ final class BrowserHostPaneController {
         if findText.isEmpty {
             tab.send(.stopFinding(tab: tab.id, clearSelection: true))
         } else {
-            tab.send(.find(tab: tab.id, text: findText, forward: true, matchCase: false, findNext: false))
+            tab.send(.find(tab: tab.id, text: findText, forward: true, matchCase: findMatchesCase, findNext: false))
         }
     }
 
@@ -943,6 +1021,10 @@ final class BrowserHostPaneController {
             view?.setCursor(cursor)
         case .tooltip(_, let text):
             view?.setTooltip(text)
+        case .statusText(_, let text):
+            statusText = text
+        case .zoomLevel(_, let percent):
+            zoomPercent = percent
         case .contextMenu(_, let menu):
             view?.showContextMenu(menu)
         case .compositionBounds(_, let rects):
@@ -1422,6 +1504,9 @@ struct BrowserHostPane: View {
                             .id(dialog.id)
                     }
                 }
+                .overlay(alignment: .bottomLeading) {
+                    if let status = controller.statusText, !controller.showsStartPage { BrowserStatusBubble(text: status) }
+                }
                 .background(Color(nsColor: .textBackgroundColor))
             }
             if !controller.downloads.isEmpty { downloadList }
@@ -1430,7 +1515,11 @@ struct BrowserHostPane: View {
         .onChange(of: controller.isEditingAddress) { _, editing in
             if editing { isAddressFocused = true }
         }
-        .onChange(of: isAddressFocused) { _, focused in controller.addressFocusChanged(focused) }
+        .onChange(of: isAddressFocused) { _, focused in
+            controller.addressFocusChanged(focused)
+            controller.isPanelControlFocused = focused || isFindFocused
+        }
+        .onChange(of: isFindFocused) { _, focused in controller.isPanelControlFocused = focused || isAddressFocused }
         .overlayPreferenceValue(BrowserAddressFieldBounds.self) { field in
             // Chrome's dropdown, under the address field and over the page, from the field's start to the panel's
             // edge so that a narrow panel still shows titles and addresses.
@@ -1614,9 +1703,18 @@ struct BrowserHostPane: View {
                     (MacShortcutPreferences.shared.snapshot.overrides[MacShortcut.addressRemove.id] != nil || press.modifiers.contains(.shift)) && controller.removeSuggestion() ? .handled : .ignored
                 }
                 .onMacShortcutExit { controller.escapeAddress() }
-                .padding(.horizontal, 10)
+                .padding(.leading, 10)
+                .padding(.trailing, controller.zoomPercent == 100 ? 10 : 56)
                 .frame(height: 30)
                 .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(alignment: .trailing) {
+                    // Safari's zoom in the address field, as Chrome's magnifier there: the page is not at 100%, and a
+                    // click puts it back.
+                    if controller.zoomPercent != 100 {
+                        BrowserZoomButton(percent: controller.zoomPercent) { controller.resetZoom() }
+                            .padding(.trailing, 4)
+                    }
+                }
                 .overlay { RoundedRectangle(cornerRadius: 7).stroke(ParityTheme.separator) }
                 .anchorPreference(key: BrowserAddressFieldBounds.self, value: .bounds) { $0 }
             if !controller.blockedPopups.isEmpty || controller.popupsAllowed { blockedPopupsMenu }
@@ -1887,13 +1985,23 @@ struct BrowserHostPane: View {
             TextField(L10n.string("Find in page"), text: $controller.findText)
                 .focused($isFindFocused)
                 .textFieldStyle(.plain)
-                .onSubmit { controller.find() }
+                .onSubmit {
+                    // Shift-Return reaches here too if the key press handler below did not see it.
+                    controller.find(backward: !MacShortcut.previousFindMatch.isCustomized
+                        && NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
+                }
+                .onMacKeyPress(.previousFindMatch, phases: .down) { press in
+                    guard MacShortcut.previousFindMatch.isCustomized || press.modifiers.contains(.shift) else { return .ignored }
+                    controller.find(backward: true)
+                    return .handled
+                }
                 .onChange(of: controller.findText) { _, _ in controller.findTextChanged() }
                 .onMacShortcutExit { controller.closeFind() }
             if let result = controller.findResult {
                 Text(verbatim: result.matches == 0 ? L10n.string("No results") : "\(result.activeMatch)/\(result.matches)")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
+            BrowserMatchCaseToggle(isOn: controller.findMatchesCase) { controller.toggleFindMatchesCase() }
             ParityIconButton(systemName: "chevron.up", help: L10n.string("Previous")) { controller.find(backward: true) }
             ParityIconButton(systemName: "chevron.down", help: L10n.string("Next")) { controller.find() }
             ParityIconButton(systemName: "xmark", help: L10n.string("Close")) { controller.closeFind() }
@@ -2248,5 +2356,72 @@ struct BrowserPopupMenuContent: View {
                ? "Stop allowing pop-ups from this site" : "Always allow pop-ups from this site")) {
             controller.setPopupsAllowed(!controller.popupsAllowed)
         }
+    }
+}
+
+/// Chrome's status bubble: the address of the link under the pointer, at the page's lower left, until the pointer leaves
+/// the link. It takes no clicks, so the page under it stays the person's.
+struct BrowserStatusBubble: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(ParityTheme.canvas, in: UnevenRoundedRectangle(topTrailingRadius: 5))
+            .overlay {
+                UnevenRoundedRectangle(topTrailingRadius: 5).stroke(ParityTheme.separator)
+            }
+            .frame(maxWidth: 480, alignment: .leading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The find bar's Match Case, as Safari's: lit while the search tells upper from lower case.
+struct BrowserMatchCaseToggle: View {
+    let isOn: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Text(verbatim: "Aa")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 22)
+                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .background(isOn ? ParityTheme.selectedFill : .clear, in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .parityPointer()
+        .help(L10n.string("Match Case"))
+        .accessibilityLabel(L10n.string("Match Case"))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// The page's zoom in the address field while it is not 100%; a click resets it, as Safari's does.
+struct BrowserZoomButton: View {
+    let percent: Int
+    let reset: () -> Void
+
+    var body: some View {
+        Button(action: reset) {
+            Text(verbatim: "\(percent)%")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .frame(height: 22)
+                .background(ParityTheme.canvas, in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .parityPointer()
+        .help(L10n.string("Reset zoom to 100%"))
+        .accessibilityLabel(L10n.format("Zoom %@", "\(percent)%"))
     }
 }

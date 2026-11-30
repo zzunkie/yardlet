@@ -74,22 +74,45 @@ var callbacks = YardletCEFCallbacks(
     popupRect: { tab, rect in
         MainActor.assumeIsolated { BrowserHost.shared.popupRect(tab: Int(tab), rect: rect) }
     },
-    contextMenu: { tab, menuID, x, y, items, count in
-        var values: [[String: Any]] = []
+    contextMenu: { tab, menuID, x, y, items, count, context in
+        // The flat list comes in order, each submenu's items right after it one level deeper (`level`).
+        var flat: [(level: Int, value: [String: Any])] = []
         for index in 0..<Int(count) {
             guard let item = items?[index] else { continue }
-            let isSeparator = item.kind == 1
             var value: [String: Any] = [
                 "title": item.title.map { String(cString: $0) } ?? "",
-                "isEnabled": item.isEnabled != 0 && item.kind != 4,
+                "isEnabled": item.isEnabled != 0,
                 "isChecked": item.isChecked != 0
             ]
-            if !isSeparator { value["commandID"] = Int(item.commandID) }
-            values.append(value)
+            if item.kind != 1 { value["commandID"] = Int(item.commandID) }
+            if item.kind == 4 { value["children"] = [[String: Any]]() }
+            flat.append((Int(item.level), value))
         }
-        nonisolated(unsafe) let items = values
+        var position = 0
+        func level(_ depth: Int) -> [[String: Any]] {
+            var values: [[String: Any]] = []
+            while position < flat.count, flat[position].level >= depth {
+                guard flat[position].level == depth else { position += 1; continue }
+                var value = flat[position].value
+                position += 1
+                if value["children"] != nil { value["children"] = level(depth + 1) }
+                values.append(value)
+            }
+            return values
+        }
+        var menu: [String: Any] = ["id": Int(menuID), "x": Int(x), "y": Int(y), "items": level(0)]
+        if let context = context?.pointee {
+            for (key, text) in [("linkURL", context.linkURL), ("sourceURL", context.sourceURL),
+                                ("selectionText", context.selectionText)] {
+                if let text, text.pointee != 0 { menu[key] = String(cString: text) }
+            }
+            // cef_context_menu_media_type_t: CM_MEDIATYPE_IMAGE is 1.
+            menu["isImage"] = context.mediaType == 1
+            menu["isEditable"] = context.isEditable != 0
+        }
+        nonisolated(unsafe) let sent = menu
         MainActor.assumeIsolated {
-            BrowserHost.shared.contextMenu(tab: Int(tab), menuID: menuID, x: x, y: y, items: items)
+            BrowserHost.shared.contextMenu(tab: Int(tab), menu: sent)
         }
     },
     compositionBounds: { tab, rects, count in
@@ -149,6 +172,10 @@ var callbacks = YardletCEFCallbacks(
     },
     permissionPromptDismissed: { tab, id in
         MainActor.assumeIsolated { BrowserHost.shared.permissionPromptDismissed(tab: Int(tab), id: id) }
+    },
+    imageCopied: { tab, png, length in
+        let data = png.map { Data(bytes: $0, count: length) } ?? Data()
+        MainActor.assumeIsolated { BrowserHost.shared.imageCopied(tab: Int(tab), png: data) }
     }
 )
 

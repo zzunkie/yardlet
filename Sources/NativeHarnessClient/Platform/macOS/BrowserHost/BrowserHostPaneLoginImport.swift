@@ -13,8 +13,8 @@ struct BrowserLoginImportRequest: Identifiable {
 /// Another browser's sign-ins in the browser panel: the menu items, and the import into the default profile, which
 /// tasks share, and into this task's profile of its own if it has one (docs/BROWSER_SESSION_ISOLATION.md 10).
 extension BrowserHostPaneController {
-    func loginImportMenuItems() -> [(title: String, action: () -> Void)] {
-        [(L10n.string("Import from Another Browser…"), { [weak self] in self?.startLoginImport() })]
+    func loginImportMenuItems() -> [BrowserPanelMenuItem] {
+        [BrowserPanelMenuItem(L10n.string("Import from Another Browser…")) { [weak self] in self?.startLoginImport() }]
     }
 
     func startLoginImport() {

@@ -1052,6 +1052,12 @@ final class BrowserHostClient {
         opener.receive(.openedTab(tab: opener.id, newTab: nil, url: url))
     }
 
+    /// The person opened `url` from the page's menu in another tab ("Open Link in New Tab", a search for the selected
+    /// text), as a Command-click on a link opens one: behind, or in front.
+    func openFromPage(_ url: String, in opener: BrowserTab, background: Bool) {
+        openWindow(url, from: opener, background: background, userGesture: true)
+    }
+
     /// Adopts an engine-created window into its originating task. Ordinary page popups keep their opener;
     /// URLs selected from the blocked menu have an independent browsing context.
     /// placed as `openWindow` places one. A tab outside a task, or a task with no room for another tab,
@@ -1500,6 +1506,8 @@ final class BrowserTab {
     private(set) var isLoading = false
     private(set) var canGoBack = false
     private(set) var canGoForward = false
+    /// The page's zoom as a percentage (`zoomLevel`), for the address field's zoom button.
+    private(set) var zoomPercent = 100
     /// The tab's page does not respond: Chromium says its renderer has not handled input for 15
     /// seconds, or it has answered neither a DevTools call its renderer answers nor the check after it
     /// (`devToolsTimedOut`). Nil once it answers, its renderer ended, or within 15 seconds of Wait.
@@ -2521,6 +2529,8 @@ final class BrowserTab {
                 favicon = nil
                 faviconHost = nil
             }
+        case .zoomLevel(_, let percent):
+            zoomPercent = percent
         case .title(_, let title):
             let title = client?.carriesFilledValue(title) == true ? "" : title
             if title != self.title { noteChangeWhileHidden() }

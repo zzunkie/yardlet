@@ -78,6 +78,11 @@ enum BrowserHostQAFixture {
             Task { @MainActor in await BrowserHostMemorySaverQA(output: output, base: base).run() }
             return
         }
+        // `--ui-fixture-browser-check-only=everyday` runs the panel's everyday browsing alone (BrowserHostEverydayQA).
+        if argument("ui-fixture-browser-check-only") == "everyday" {
+            Task { @MainActor in await BrowserHostEverydayQA(output: output, base: base, panelSession: session).run() }
+            return
+        }
         // `--ui-fixture-browser-check-only=idle-return` runs a tab shown again after it was hidden alone
         // (BrowserHostIdleReturnQA).
         if argument("ui-fixture-browser-check-only") == "idle-return" {
