@@ -1315,6 +1315,14 @@ that does not know them ignores them.
   from a device without its Terminal permission; §15.28), `account` (§15.33),
   `worktree` (asked for outside a Git repository), `attachments` (the harness takes no images or no such files), or
   `signIn` (the harness's login on the Mac needs signing in first).
+- **Phones:** a phone app asks `newTaskOptions` with `composer` when the Mac announces `composerExtensions` (§15.33),
+  and shows the settings with choices whose role is `mode`, `permission`, `model` or `effort` (all of them from a Mac
+  that sends no roles). Picking a choice with `confirm` shows its title, message and button with Cancel first; a value
+  with `confirm` the answer already holds (the Mac's own new-task choice) is asked about at Start. It sends
+  `confirmed: true` only when every shown value with `confirm` was accepted on the phone with that value, and drops an
+  acceptance when the harness, the project or that setting's value changes
+  (`mobile-contract/fixtures/projection/setting-confirmation.json`). A device without its Terminal permission is
+  refused with reason `terminal`, worded as the permission to allow in Settings › Remote › Paired devices.
 
 ### 15.17 Plan limits
 

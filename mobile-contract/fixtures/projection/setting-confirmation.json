@@ -1,0 +1,499 @@
+{
+  "description": "What a phone asks before it sends a setting the Mac's menu asks to confirm (docs/REMOTE_PROTOCOL.md §15.16, §15.23): Bypass permissions, Full access. newTaskSettings: the settings of newTaskOptions the new-task form shows, those with choices whose role is mode, permission, model or effort, or that have no role (a Mac without the composer catalog). asked: picking a value whose choice has confirm asks, in the Mac's words, unless the setting already has that value. pending: the first shown setting whose value (the pick, else the setting's own) asks and was not confirmed on the phone with that value; Start asks about it before it sends. isConfirmed: createTask's confirmed is true only when some value asks and every value that asks was confirmed with that value. A confirmation is dropped when the harness, the project or that setting's value changes.",
+  "newTaskSettings": [
+    {
+      "name": "The composer catalog: the speed, the context limit, the Plan indicator and an empty menu stay off the form",
+      "settings": [
+        {
+          "id": "permissionMode",
+          "name": "Permission mode",
+          "value": "default",
+          "role": "permission",
+          "choices": [
+            {
+              "value": "default",
+              "name": "Default"
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "value": "bypass",
+              "name": "Bypass permissions",
+              "confirm": {
+                "title": "Bypass permission checks?",
+                "message": "Antigravity will change files and run commands without asking.",
+                "button": "Use bypass permissions"
+              }
+            }
+          ]
+        },
+        {
+          "id": "model",
+          "name": "Model",
+          "value": "gemini-3.8-flash",
+          "role": "model",
+          "choices": [
+            {
+              "value": "gemini-3.8-flash",
+              "name": "Gemini 3.8 Flash"
+            },
+            {
+              "value": "claude-opus-4-6-thinking",
+              "name": "Claude Opus 4.6 (Thinking)"
+            }
+          ]
+        },
+        {
+          "id": "reasoningEffort",
+          "name": "Effort",
+          "value": "default",
+          "role": "effort",
+          "choices": []
+        },
+        {
+          "id": "contextLimit",
+          "name": "Context",
+          "value": "200000",
+          "role": "contextLimit",
+          "choices": [
+            {
+              "value": "200000",
+              "name": "200K"
+            },
+            {
+              "value": "1000000",
+              "name": "1M"
+            }
+          ]
+        },
+        {
+          "id": "plan",
+          "name": "Plan",
+          "value": "on",
+          "role": "plan",
+          "choices": [
+            {
+              "value": "on",
+              "name": "Plan"
+            }
+          ]
+        },
+        {
+          "id": "serviceTier",
+          "name": "Speed",
+          "value": "standard",
+          "role": "speed",
+          "choices": [
+            {
+              "value": "standard",
+              "name": "Standard"
+            },
+            {
+              "value": "priority",
+              "name": "Fast"
+            }
+          ]
+        }
+      ],
+      "expect": [
+        "permissionMode",
+        "model"
+      ]
+    },
+    {
+      "name": "A Mac without the composer catalog sends no roles",
+      "settings": [
+        {
+          "id": "model",
+          "name": "Model",
+          "value": "gpt-6",
+          "choices": [
+            {
+              "value": "gpt-6",
+              "name": "GPT-6"
+            }
+          ]
+        },
+        {
+          "id": "runLocation",
+          "name": "Permissions",
+          "value": "askForApproval",
+          "choices": [
+            {
+              "value": "askForApproval",
+              "name": "Ask for approval"
+            }
+          ]
+        }
+      ],
+      "expect": [
+        "model",
+        "runLocation"
+      ]
+    }
+  ],
+  "asked": [
+    {
+      "name": "Bypass permissions asks",
+      "setting": {
+        "id": "permissionMode",
+        "name": "Permission mode",
+        "value": "default",
+        "role": "permission",
+        "choices": [
+          {
+            "value": "default",
+            "name": "Default"
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits"
+          },
+          {
+            "value": "bypass",
+            "name": "Bypass permissions",
+            "confirm": {
+              "title": "Bypass permission checks?",
+              "message": "Antigravity will change files and run commands without asking.",
+              "button": "Use bypass permissions"
+            }
+          }
+        ]
+      },
+      "value": "bypass",
+      "expect": {
+        "title": "Bypass permission checks?",
+        "message": "Antigravity will change files and run commands without asking.",
+        "button": "Use bypass permissions"
+      }
+    },
+    {
+      "name": "A choice without confirm does not ask",
+      "setting": {
+        "id": "permissionMode",
+        "name": "Permission mode",
+        "value": "bypass",
+        "role": "permission",
+        "choices": [
+          {
+            "value": "default",
+            "name": "Default"
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits"
+          },
+          {
+            "value": "bypass",
+            "name": "Bypass permissions",
+            "confirm": {
+              "title": "Bypass permission checks?",
+              "message": "Antigravity will change files and run commands without asking.",
+              "button": "Use bypass permissions"
+            }
+          }
+        ]
+      },
+      "value": "accept-edits",
+      "expect": null
+    },
+    {
+      "name": "The value the setting already has does not ask again",
+      "setting": {
+        "id": "permissionMode",
+        "name": "Permission mode",
+        "value": "bypass",
+        "role": "permission",
+        "choices": [
+          {
+            "value": "default",
+            "name": "Default"
+          },
+          {
+            "value": "accept-edits",
+            "name": "Accept edits"
+          },
+          {
+            "value": "bypass",
+            "name": "Bypass permissions",
+            "confirm": {
+              "title": "Bypass permission checks?",
+              "message": "Antigravity will change files and run commands without asking.",
+              "button": "Use bypass permissions"
+            }
+          }
+        ]
+      },
+      "value": "bypass",
+      "expect": null
+    }
+  ],
+  "pending": [
+    {
+      "name": "The Mac's own Bypass permissions, not yet confirmed on the phone",
+      "settings": [
+        {
+          "id": "model",
+          "name": "Model",
+          "value": "gemini-3.8-flash",
+          "role": "model",
+          "choices": [
+            {
+              "value": "gemini-3.8-flash",
+              "name": "Gemini 3.8 Flash"
+            },
+            {
+              "value": "claude-opus-4-6-thinking",
+              "name": "Claude Opus 4.6 (Thinking)"
+            }
+          ]
+        },
+        {
+          "id": "permissionMode",
+          "name": "Permission mode",
+          "value": "bypass",
+          "role": "permission",
+          "choices": [
+            {
+              "value": "default",
+              "name": "Default"
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "value": "bypass",
+              "name": "Bypass permissions",
+              "confirm": {
+                "title": "Bypass permission checks?",
+                "message": "Antigravity will change files and run commands without asking.",
+                "button": "Use bypass permissions"
+              }
+            }
+          ]
+        }
+      ],
+      "values": {},
+      "confirmed": {},
+      "expect": {
+        "setting": "permissionMode",
+        "value": "bypass"
+      },
+      "isConfirmed": false
+    },
+    {
+      "name": "Confirmed on the phone with that value",
+      "settings": [
+        {
+          "id": "model",
+          "name": "Model",
+          "value": "gemini-3.8-flash",
+          "role": "model",
+          "choices": [
+            {
+              "value": "gemini-3.8-flash",
+              "name": "Gemini 3.8 Flash"
+            },
+            {
+              "value": "claude-opus-4-6-thinking",
+              "name": "Claude Opus 4.6 (Thinking)"
+            }
+          ]
+        },
+        {
+          "id": "permissionMode",
+          "name": "Permission mode",
+          "value": "bypass",
+          "role": "permission",
+          "choices": [
+            {
+              "value": "default",
+              "name": "Default"
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "value": "bypass",
+              "name": "Bypass permissions",
+              "confirm": {
+                "title": "Bypass permission checks?",
+                "message": "Antigravity will change files and run commands without asking.",
+                "button": "Use bypass permissions"
+              }
+            }
+          ]
+        }
+      ],
+      "values": {
+        "permissionMode": "bypass"
+      },
+      "confirmed": {
+        "permissionMode": "bypass"
+      },
+      "expect": null,
+      "isConfirmed": true
+    },
+    {
+      "name": "Confirmed with another value counts as not confirmed",
+      "settings": [
+        {
+          "id": "permissionMode",
+          "name": "Permission mode",
+          "value": "default",
+          "role": "permission",
+          "choices": [
+            {
+              "value": "default",
+              "name": "Default"
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "value": "bypass",
+              "name": "Bypass permissions",
+              "confirm": {
+                "title": "Bypass permission checks?",
+                "message": "Antigravity will change files and run commands without asking.",
+                "button": "Use bypass permissions"
+              }
+            }
+          ]
+        }
+      ],
+      "values": {
+        "permissionMode": "bypass"
+      },
+      "confirmed": {
+        "permissionMode": "default"
+      },
+      "expect": {
+        "setting": "permissionMode",
+        "value": "bypass"
+      },
+      "isConfirmed": false
+    },
+    {
+      "name": "Nothing asks: nothing to confirm and confirmed stays false",
+      "settings": [
+        {
+          "id": "model",
+          "name": "Model",
+          "value": "gemini-3.8-flash",
+          "role": "model",
+          "choices": [
+            {
+              "value": "gemini-3.8-flash",
+              "name": "Gemini 3.8 Flash"
+            },
+            {
+              "value": "claude-opus-4-6-thinking",
+              "name": "Claude Opus 4.6 (Thinking)"
+            }
+          ]
+        },
+        {
+          "id": "permissionMode",
+          "name": "Permission mode",
+          "value": "default",
+          "role": "permission",
+          "choices": [
+            {
+              "value": "default",
+              "name": "Default"
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "value": "bypass",
+              "name": "Bypass permissions",
+              "confirm": {
+                "title": "Bypass permission checks?",
+                "message": "Antigravity will change files and run commands without asking.",
+                "button": "Use bypass permissions"
+              }
+            }
+          ]
+        }
+      ],
+      "values": {
+        "permissionMode": "accept-edits"
+      },
+      "confirmed": {
+        "permissionMode": "bypass"
+      },
+      "expect": null,
+      "isConfirmed": false
+    },
+    {
+      "name": "Two that ask: each must be confirmed",
+      "settings": [
+        {
+          "id": "permissionMode",
+          "name": "Permission mode",
+          "value": "bypass",
+          "role": "permission",
+          "choices": [
+            {
+              "value": "default",
+              "name": "Default"
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "value": "bypass",
+              "name": "Bypass permissions",
+              "confirm": {
+                "title": "Bypass permission checks?",
+                "message": "Antigravity will change files and run commands without asking.",
+                "button": "Use bypass permissions"
+              }
+            }
+          ]
+        },
+        {
+          "id": "runLocation",
+          "name": "Permissions",
+          "value": "askForApproval",
+          "role": "permission",
+          "choices": [
+            {
+              "value": "askForApproval",
+              "name": "Ask for approval"
+            },
+            {
+              "value": "dangerFullAccess",
+              "name": "Full access",
+              "confirm": {
+                "title": "Give Codex full access?",
+                "message": "Codex will run commands and change files without asking.",
+                "button": "Use Full Access"
+              }
+            }
+          ]
+        }
+      ],
+      "values": {
+        "runLocation": "dangerFullAccess"
+      },
+      "confirmed": {
+        "permissionMode": "bypass"
+      },
+      "expect": {
+        "setting": "runLocation",
+        "value": "dangerFullAccess"
+      },
+      "isConfirmed": false
+    }
+  ]
+}

@@ -90,4 +90,30 @@ final class MobileContractProjectionTests: XCTestCase {
             XCTAssertEqual(availability.rawValue, entry["expect"] as? String, entry["name"] as? String ?? "?")
         }
     }
+
+    func testSettingConfirmation() throws {
+        for entry in try cases("setting-confirmation.json", "newTaskSettings") {
+            let settings = try MobileContract.decode([RemoteSetting].self, entry["settings"])
+            XCTAssertEqual(MobileSettingConfirmation.newTaskSettings(settings).map(\.id), entry["expect"] as? [String],
+                           entry["name"] as? String ?? "?")
+        }
+        for entry in try cases("setting-confirmation.json", "asked") {
+            let setting = try MobileContract.decode(RemoteSetting.self, entry["setting"])
+            let expected = entry["expect"] is NSNull ? nil : try MobileContract.decode(RemoteSetting.Confirmation.self, entry["expect"])
+            XCTAssertEqual(MobileSettingConfirmation.asked(picking: try XCTUnwrap(entry["value"] as? String), in: setting),
+                           expected, entry["name"] as? String ?? "?")
+        }
+        for entry in try cases("setting-confirmation.json", "pending") {
+            let name = entry["name"] as? String ?? "?"
+            let settings = try MobileContract.decode([RemoteSetting].self, entry["settings"])
+            let values = try XCTUnwrap(entry["values"] as? [String: String])
+            let confirmed = try XCTUnwrap(entry["confirmed"] as? [String: String])
+            let pending = MobileSettingConfirmation.pending(settings, values: values, confirmed: confirmed)
+            let expect = entry["expect"] as? [String: String]
+            XCTAssertEqual(pending?.setting.id, expect?["setting"], name)
+            XCTAssertEqual(pending?.value, expect?["value"], name)
+            XCTAssertEqual(MobileSettingConfirmation.isConfirmed(settings, values: values, confirmed: confirmed),
+                           try XCTUnwrap(entry["isConfirmed"] as? Bool), name)
+        }
+    }
 }

@@ -14,15 +14,16 @@ Codex turn ended on or implements its plan, and pins or archives tasks. It shows
 task's composer (the task's notices, a paused queue), offers a turn's next steps (Try Again, Resume after a limit) and
 a queued message's actions, words the Mac's refusals by their reason, and answers another device's connection
 request. Choices the Mac asks to confirm before an agent may act without asking (Bypass permissions, Full access) are
-made on the Mac. It opens what a task made and the files and tasks an answer links, with QuickLook and the share
+asked about in the Mac's words before they are sent, and the Mac takes them only from a phone with its Terminal
+permission. It opens what a task made and the files and tasks an answer links, with QuickLook and the share
 sheet, and lists the Mac's scheduled tasks to run, pause or resume them. It notifies you while it is closed.
 
 It is a SwiftUI app for iOS 17 and later. It builds `YardletRemote`, the package target the Mac's own remote is
 built from, so the protocol's types, the Noise channel, pairing links, the race between the same network, Tailscale
 and the relay, and the store of a conversation's items are the Mac's code, not a second copy. What its screens make of
-them (the task list's sections, an approval's answers, what the Mail and Calendar tabs say before they can show
-anything) is in `YardletMobileCore`, which comes with the same package product and which `swift test` checks on a
-Mac against the phone apps' contract (`mobile-contract/README.md`).
+them (the task list's sections, an approval's answers, the choices it asks to confirm, what the Mail and Calendar tabs
+say before they can show anything) is in `YardletMobileCore`, which comes with the same package product and which
+`swift test` checks on a Mac against the phone apps' contract (`mobile-contract/README.md`).
 
 ## Build and run
 

@@ -40,6 +40,8 @@
       "note": "Waiting for You, Pinned, Recent and Projects (fixtures/projection/task-list.json) and the Tasks tab's mark (fixtures/projection/tasks-badge.json)." },
     { "id": "tasks.pin_archive", "area": "tasks", "requests": ["setPinned", "archiveTask"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "tasks.new_task", "area": "tasks", "requests": ["newTaskOptions", "createTask"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
+    { "id": "tasks.elevated_permissions", "area": "tasks", "requests": [], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
+      "note": "The choices the Mac asks to confirm (Bypass permissions, Full access) in New Task and a task's settings, asked about in the Mac's words before confirmed is sent (fixtures/projection/setting-confirmation.json)." },
     { "id": "tasks.scheduled", "area": "tasks", "requests": ["scheduledTasks", "runScheduledTask", "setScheduledTaskEnabled"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "tasks.offline_cache", "area": "tasks", "requests": [], "ios": "missing", "android": "shipped", "parity_required": true,
       "tracking": "Android shows the last snapshot and conversations from its local cache (data/LocalCache.kt) before the Mac answers; the iPhone app keeps them in memory only." },
