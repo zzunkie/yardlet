@@ -131,7 +131,9 @@ enum BrowserComposition: Codable, Equatable, Sendable {
 }
 
 enum BrowserNavigationAction: String, Codable, Equatable, Sendable {
-    case back, forward, reload, stop
+    /// `reloadIgnoringCache` is Chrome's hard reload (Shift-Command-R): the page and what it loads come again from
+    /// the network.
+    case back, forward, reload, stop, reloadIgnoringCache
 }
 
 /// Editing commands the platform's Edit menu and shortcuts send to the focused page.
@@ -272,6 +274,8 @@ struct BrowserContextMenuItem: Codable, Equatable, Sendable {
     var title: String
     var isEnabled: Bool
     var isChecked: Bool
+    /// A submenu's items; nil for an item that is no submenu.
+    var children: [BrowserContextMenuItem]? = nil
 }
 
 struct BrowserContextMenu: Codable, Equatable, Sendable {
@@ -279,6 +283,13 @@ struct BrowserContextMenu: Codable, Equatable, Sendable {
     var x: Double
     var y: Double
     var items: [BrowserContextMenuItem]
+    /// What the menu was opened on: a link's address, an image's (`isImage`) or other media's address, the selected
+    /// text, and whether it is an editable field. Nil where there is none, and from a host before 2026-11-30.
+    var linkURL: String? = nil
+    var sourceURL: String? = nil
+    var selectionText: String? = nil
+    var isImage: Bool? = nil
+    var isEditable: Bool? = nil
 }
 
 // MARK: Accessibility (windowless engines report the page's tree; see BrowserAccessibilityTree)
@@ -431,6 +442,14 @@ enum BrowserHostCommand: Codable, Equatable, Sendable {
     case visibility(tab: BrowserTabID, isHidden: Bool)
     /// Answers a `contextMenu` event; nil command dismisses the menu.
     case contextMenuResult(tab: BrowserTabID, menu: Int, commandID: Int?)
+    /// Opens the system's print dialog for the page, as `window.print()` does.
+    case print(tab: BrowserTabID)
+    /// The person's "Copy Image": the host downloads the image through the tab's profile and puts it on the
+    /// pasteboard.
+    case copyImage(tab: BrowserTabID, url: String)
+    /// The person's "Save Image As…": the host downloads `url` through the tab's profile, and the download asks where
+    /// to save it (a `fileDialog` in save mode) before it goes on as any download does.
+    case saveURL(tab: BrowserTabID, url: String)
     /// Answers a `javaScriptDialog` event. `text` is the prompt's input.
     case javaScriptDialogResult(tab: BrowserTabID, dialog: Int, accepted: Bool, text: String?)
     /// Answers a `fileDialog` event; nil paths cancel it.
@@ -550,6 +569,10 @@ enum BrowserHostEvent: Codable, Equatable, Sendable {
     /// the host refused before it was sent. The address is not given: it holds the password.
     case filledValueBlocked(tab: BrowserTabID)
     case tooltip(tab: BrowserTabID, text: String?)
+    /// Chromium's status text: the address of the link under the pointer, nil when the pointer left it.
+    case statusText(tab: BrowserTabID, text: String?)
+    /// The page's zoom as a percentage, 100 at the default (a zoom command, or a site with a zoom of its own).
+    case zoomLevel(tab: BrowserTabID, percent: Int)
     case javaScriptDialog(tab: BrowserTabID, dialog: BrowserJavaScriptDialog)
     /// The page went away while a dialog was open; any sheet for it should close.
     case javaScriptDialogReset(tab: BrowserTabID)
@@ -621,7 +644,7 @@ enum BrowserHostEvent: Codable, Equatable, Sendable {
              .blockedPopup(let tab, _, _), .blockedPopupRemoved(let tab, _), .blockedPopupRetry(let tab, _), .popupPermission(let tab, _),
              .openedTab(let tab, _, _), .externalApp(let tab, _), .externalAppHandled(let tab, _, _, _), .newDocument(let tab, _),
              .remoteDownloadStopped(let tab, _),
-             .navigationBlocked(let tab, _), .navigationRequest(let tab), .filledValueBlocked(let tab), .tooltip(let tab, _), .javaScriptDialog(let tab, _),
+             .navigationBlocked(let tab, _), .navigationRequest(let tab), .filledValueBlocked(let tab), .tooltip(let tab, _), .statusText(let tab, _), .zoomLevel(let tab, _), .javaScriptDialog(let tab, _),
              .javaScriptDialogReset(let tab), .fileDialog(let tab, _), .dialogClosed(let tab, _), .permissionPrompt(let tab, _),
              .permissionPromptDismissed(let tab, _), .download(let tab, _),
              .findResult(let tab, _), .dragOperation(let tab, _), .passwordField(let tab, _), .editableField(let tab, _, _), .pageCrashed(let tab, _, _, _), .responsiveness(let tab, _),

@@ -54,9 +54,21 @@ final class MacShortcutTests: XCTestCase {
         ]
         for (key, command) in commands {
             XCTAssertEqual(match(key, .command), command)
-            XCTAssertEqual(match(key, [.command, .option]), command)
+            // Close Tab and the address field take ⌘ alone: ⌥⌘W, ⌃⌘W and ⇧⌘L stay the window's.
+            XCTAssertEqual(match(key, [.command, .option]), ["w", "l"].contains(key) ? nil : command)
             XCTAssertNil(match(key, []))
         }
+        XCTAssertNil(match("w", [.command, .control]))
+        XCTAssertNil(match("l", [.command, .shift]))
+        XCTAssertEqual(match("g", .command), .browserFindNext)
+        XCTAssertEqual(match("g", [.command, .shift]), .browserFindPrevious)
+        XCTAssertEqual(match("r", [.command, .shift]), .browserHardReload, "Shift-Command-R reloads ignoring the cache")
+        XCTAssertEqual(match("p", .command), .browserPrint)
+        // In the address field or the find bar the panel's commands still act; the field keeps its editing keys.
+        XCTAssertEqual(MacShortcut.browserPanelCommands.first { $0.matches(.init(flags: .command, keyCode: 0, character: "w",
+                                                                                     unmodified: "w")) }, .browserClose)
+        XCTAssertNil(MacShortcut.browserPanelCommands.first { $0.matches(.init(flags: .command, keyCode: 0, character: "c",
+                                                                               unmodified: "c")) })
         XCTAssertEqual(match("t", [.command, .shift]), .browserReopen)
         XCTAssertEqual(match("z", [.command, .shift]), .browserRedo)
         XCTAssertNil(match("w", [.command, .shift]))

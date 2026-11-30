@@ -181,10 +181,10 @@ final class BrowserHost {
             if Self.isAllowed(url) { yardlet_cef_load_url(Int32(tab), url) }
             else { send(["navigationBlocked": ["tab": tab, "url": url]]) }
         case "navigation":
-            let actions = ["back": 0, "forward": 1, "reload": 2, "stop": 3]
+            let actions = ["back": 0, "forward": 1, "reload": 2, "stop": 3, "reloadIgnoringCache": 4]
             if let action = (fields["action"] as? String).flatMap({ actions[$0] }) {
                 // One line per reload (the person's, or the memory saver loading a discarded page), read with `noteIfNoFrame`'s.
-                if action == 2 { HostLog.write("reload tab=\(tab)") }
+                if action == 2 || action == 4 { HostLog.write("reload tab=\(tab)\(action == 4 ? " ignoring cache" : "")") }
                 yardlet_cef_navigation(Int32(tab), Int32(action))
             }
         case "mouse":
@@ -300,6 +300,14 @@ final class BrowserHost {
                 surfaces?.forget(key: "\(tab).popup")
                 send(["hidden": ["tab": tab]])
             }
+        case "print":
+            yardlet_cef_print(Int32(tab))
+        case "copyImage":
+            guard let url = fields["url"] as? String else { return }
+            yardlet_cef_copy_image(Int32(tab), url)
+        case "saveURL":
+            guard let url = fields["url"] as? String else { return }
+            yardlet_cef_save_url(Int32(tab), url)
         case "contextMenuResult":
             yardlet_cef_context_menu_result(Int32(fields["menu"] as? Int ?? -1), Int32(fields["commandID"] as? Int ?? -1))
         case "devTools":
@@ -663,6 +671,12 @@ final class BrowserHost {
                 surfaces?.forget(key: "\(tab).popup")
                 send(["popup": ["tab": tab]])
             }
+        case YardletCEFEventStatusMessage.rawValue:
+            var fields: [String: Any] = ["tab": tab]
+            if let text, !text.isEmpty { fields["text"] = text }
+            send(["statusText": fields])
+        case YardletCEFEventZoom.rawValue:
+            send(["zoomLevel": ["tab": tab, "percent": Int(value)]])
         case YardletCEFEventTooltip.rawValue:
             var fields: [String: Any] = ["tab": tab]
             if let text, !text.isEmpty { fields["text"] = text }
@@ -756,8 +770,19 @@ final class BrowserHost {
         sendFrame(tab: tab, layer: layerName, surface: surface, paintedAt: paintedAt, source: "accelerated")
     }
 
-    func contextMenu(tab: Int, menuID: Int32, x: Int32, y: Int32, items: [[String: Any]]) {
-        send(["contextMenu": ["tab": tab, "menu": ["id": Int(menuID), "x": Int(x), "y": Int(y), "items": items]]])
+    func contextMenu(tab: Int, menu: [String: Any]) {
+        send(["contextMenu": ["tab": tab, "menu": menu]])
+    }
+
+    /// The person's "Copy Image": the image goes on the pasteboard as Chrome puts it there (PNG, and TIFF through
+    /// `NSImage` for apps that read only that). An image that did not load leaves the pasteboard as it was.
+    func imageCopied(tab: Int, png: Data) {
+        HostLog.write("image copied tab=\(tab) bytes=\(png.count)")
+        guard !png.isEmpty, let image = NSImage(data: png) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([image])
+        pasteboard.setData(png, forType: .png)
     }
 
     func javaScriptDialog(tab: Int, id: Int32, kind: Int32, message: String, defaultPrompt: String,

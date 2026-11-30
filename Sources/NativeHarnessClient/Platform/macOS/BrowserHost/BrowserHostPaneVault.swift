@@ -209,7 +209,7 @@ extension BrowserHostPaneController {
     static let neverSaveKey = "Yardlet.vault.neverSave"
 
     func adoptVault(_ tab: BrowserTab, in view: BrowserHostView) {
-        view.extraContextMenuItems = { [weak self] in (self?.vaultMenuItems() ?? []) + (self?.loginImportMenuItems() ?? []) }
+        view.contextMenuItems = { [weak self] menu in self?.contextMenuItems(for: menu) ?? BrowserPanelMenuItems() }
         if vaultFillObserver == nil {
             vaultFillObserver = NotificationCenter.default.addObserver(forName: .vaultFilled, object: nil, queue: .main) { [weak self] note in
                 let filledTab = note.userInfo?[VaultFillNotice.tabKey] as? BrowserTabID
@@ -259,11 +259,15 @@ extension BrowserHostPaneController {
         dismissedWalletPages = []
         dismissedSetups = []
         passkeyTask?.cancel()
-        view?.extraContextMenuItems = nil
+        passkeySignInTask?.cancel()
+        passkeySignIn.disarm()
+        view?.contextMenuItems = nil
     }
 
     /// The page moved to another address: the code and setup bars were for the document left.
     func vaultPageMoved(to address: String) {
+        // A passkey armed for the person comes off once the page leaves its origin.
+        passkeySignIn.pageMoved(to: address)
         if let offer = vaultCodeOffer, offer.page != address { vaultCodeOffer = nil }
         if let offer = vaultSetupOffer, offer.page != address {
             vaultSetupOffer = nil
@@ -839,7 +843,51 @@ extension BrowserHostPaneController {
         isVaultPickerShown = false
         vaultPickerQuery = ""
         if codes { vaultCodeOffer = nil }
+        // An item with a passkey and no password signs in with the passkey, which the list's row says it fills.
+        if !codes, !item.hasPassword, item.hasPasskey { return signInWithPasskey(item) }
         fill(item, codeOnly: codes || !item.hasPassword && item.hasOneTimeCode)
+    }
+
+    /// For a minute the tab's next passkey request is answered with the item's passkey, without a dialog, through the
+    /// same virtual authenticator the agent's passkey fill uses (`VaultPasskeyAuthenticator`): the person then starts
+    /// the page's passkey sign-in. Only on a page of the passkey's relying party, after Touch ID (`passkeyForPerson`).
+    private func signInWithPasskey(_ item: VaultItem) {
+        guard let tab else { return }
+        // A new choice replaces the sign-in waiting before it, also while its Touch ID is asked.
+        passkeySignIn.disarm()
+        passkeySignInTask?.cancel()
+        passkeySignInTask = Task { @MainActor [weak self] in
+            guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)) else { return }
+            let passkey: VaultPasskey
+            switch await self.vault.passkeyForPerson(item, origin: frame.origin) {
+            case .passkey(let found): passkey = found
+            case .otherSite:
+                return self.showVaultNotice(L10n.format("The passkey in “%@” is not for %@.", item.name, VaultSite.host(of: frame.origin)))
+            case .unavailable: return
+            }
+            guard !Task.isCancelled, self.tab === tab else { return }
+            self.passkeySignIn.arm(passkey, origin: frame.origin, on: tab.devTools, window: BrowserAgentTools.passkeyWindow,
+                                   // The page may have moved while Touch ID was asked: read again before the key goes in.
+                                   currentOrigin: { (try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)))?.origin },
+                                   isLive: { [weak self] in self?.tab === tab && !tab.isClosed && self?.vault.isEnabled == true },
+                                   onArmed: { [weak self] in
+                                       self?.vault.noteUsed(item.id)
+                                       self?.showVaultNotice(L10n.format(
+                                           "Start this page's passkey sign-in: “%@” answers it for the next minute.", item.name),
+                                           for: .seconds(60))
+                                   },
+                                   done: { [weak self] outcome in
+                                       switch outcome {
+                                       case .used(let count):
+                                           if let count { await self?.vault.updatePasskeyCount(of: item.id, to: count) }
+                                           if self?.tab === tab { self?.closeNotice() }
+                                       case .failed(let message):
+                                           if self?.tab === tab { self?.showVaultNotice(message) }
+                                       case .stopped, .unused:
+                                           break
+                                       }
+                                   })
+        }
     }
 
     func copyPasswordForPerson(_ item: VaultItem) {
@@ -1069,23 +1117,46 @@ extension BrowserHostPaneController {
 
     // MARK: The page's context menu
 
-    private func vaultMenuItems() -> [(title: String, action: () -> Void)] {
+    /// Yardlet's items for the page's menu (`BrowserHostView.contextMenuItems`): the link's, the image's and the
+    /// selection's as Chrome offers them, then the vault's and importing.
+    func contextMenuItems(for menu: BrowserContextMenu) -> BrowserPanelMenuItems {
+        var items = pageMenuItems(for: menu)
+        items.trailing = vaultMenuItems(on: menu) + loginImportMenuItems()
+        return items
+    }
+
+    private func vaultMenuItems(on menu: BrowserContextMenu?) -> [BrowserPanelMenuItem] {
         guard vault.isAllowedBuild, vault.isEnabled, let address = tab?.currentURL else { return [] }
-        var items: [(title: String, action: () -> Void)] = []
+        var items: [BrowserPanelMenuItem] = []
         if VaultSite.suggestion(for: address, suffixes: vault.suffixes) != nil {
-            // Chrome's "Generate password" on a password field.
-            if focusedPasswordPage != nil {
-                items.append((L10n.string("Use Strong Password"), { [weak self] in self?.useStrongPassword() }))
+            // Chrome's "Generate password" on a password field: the one the menu is on (the right click focused it), or
+            // the one the vault's watch saw take the focus.
+            if focusedPasswordPage != nil || (menu?.isEditable == true && view?.isPasswordFieldFocused == true) {
+                items.append(BrowserPanelMenuItem(L10n.string("Use Strong Password")) { [weak self] in self?.useStrongPassword() })
             }
-            items.append((L10n.string("Add to Password Manager…"), { [weak self] in self?.startVaultDraft() }))
+            // Chrome's and Safari's saved sign-ins for the site, filled for the person as the key button's list fills them.
+            let saved = vault.pickerItems(for: VaultSite.origin(of: address), matching: "", kind: .signIn).here
+            if !saved.isEmpty {
+                items.append(BrowserPanelMenuItem(L10n.string("Fill Saved Sign-In"), children: saved.prefix(10).map { item in
+                    BrowserPanelMenuItem(item.accountTitle) { [weak self] in self?.fillForPerson(item) }
+                }))
+            }
+            items.append(BrowserPanelMenuItem(L10n.string("Add to Password Manager…")) { [weak self] in self?.startVaultDraft() })
             if !isMakingPasskey {
-                items.append((L10n.string("Make a Yardlet Passkey"), { [weak self] in self?.makeVaultPasskey() }))
+                items.append(BrowserPanelMenuItem(L10n.string("Make a Yardlet Passkey")) { [weak self] in self?.makeVaultPasskey() })
             }
         }
         // Also on a page that is no site: a picture of an authenticator app's export.
-        items.append((L10n.string("Add Two-Factor Code from QR Code"), { [weak self] in self?.scanForCodes(asked: true) }))
+        items.append(BrowserPanelMenuItem(L10n.string("Add Two-Factor Code from QR Code")) { [weak self] in
+            self?.scanForCodes(asked: true)
+        })
         return items
     }
+
+#if DEBUG
+    /// Yardlet's own items last in a menu on the page itself, for QA, which never opens a real menu.
+    var pageMenuItemsForQA: [BrowserPanelMenuItem] { vaultMenuItems(on: nil) + loginImportMenuItems() }
+#endif
 
     private func startVaultDraft() {
         guard let tab, let address = tab.currentURL, let site = VaultSite.suggestion(for: address, suffixes: vault.suffixes) else { return }

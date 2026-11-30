@@ -435,6 +435,39 @@ final class VaultTests: XCTestCase {
         XCTAssertNil(two?.code)
         center.noteUsed(second.id)
         XCTAssertEqual(center.pickerItems(for: page, matching: "", kind: .code).here.map(\.id), [second.id, northwindCode.id])
+        // A passkey the person picks signs in only where its relying party allows, and only after Touch ID: another
+        // site's page is refused before anything is asked.
+        let passkey = VaultItem(name: "Northwind passkey", sites: ["northwind.test"], username: "ada@example.test")
+        try await center.save(passkey, secret: VaultSecret(passkey: VaultPasskey(
+            credentialID: "Y3JlZA==", relyingPartyID: "northwind.test", userHandle: "dXNlcg==", privateKey: "a2V5",
+            signCount: 3)))
+        let asked = reasons.count
+        guard case .otherSite = await center.passkeyForPerson(passkey, origin: "https://northwind-login.test") else {
+            return XCTFail("a passkey went to another site")
+        }
+        XCTAssertEqual(reasons.count, asked, "another site's page asked for Touch ID")
+        // Nor on a page that is no secure context, nor for a passkey that names no relying party.
+        guard case .otherSite = await center.passkeyForPerson(passkey, origin: "http://app.northwind.test") else {
+            return XCTFail("a passkey went to a plain-http page")
+        }
+        let nameless = VaultItem(name: "Nameless passkey", sites: ["northwind.test"], username: "grace@example.test")
+        try await center.save(nameless, secret: VaultSecret(passkey: VaultPasskey(
+            credentialID: "Y3JlZA==", relyingPartyID: "", userHandle: "dXNlcg==", privateKey: "a2V5", signCount: 0)))
+        guard case .otherSite = await center.passkeyForPerson(nameless, origin: page) else {
+            return XCTFail("a passkey with no relying party went in")
+        }
+        XCTAssertEqual(reasons.count, asked, "an insecure page or a nameless passkey asked for Touch ID")
+        answer = false
+        guard case .unavailable = await center.passkeyForPerson(passkey, origin: page) else {
+            return XCTFail("a passkey went in without Touch ID")
+        }
+        XCTAssertEqual(reasons.count, asked + 1)
+        answer = true
+        guard case .passkey(let found) = await center.passkeyForPerson(passkey, origin: page) else {
+            return XCTFail("the confirmed passkey did not sign in")
+        }
+        XCTAssertEqual(found.relyingPartyID, "northwind.test")
+
         center.isEnabled = false
         let off = await center.valuesForPerson(northwind, origin: page)
         XCTAssertNil(off)
@@ -843,6 +876,61 @@ final class VaultTests: XCTestCase {
         blocked.saveItems([saved])
         try await waitUntil { !failures.unsaved.contains(blockedFile) }
         XCTAssertEqual(blocked.loadItems(), [saved])
+    }
+
+    /// The person's passkey goes into the tab only while the page is still where Touch ID confirmed it, comes out when
+    /// the page leaves that origin, and a new sign-in attaches only after the one before it came off.
+    @MainActor
+    func testThePersonsPasskeyIsArmedOnlyForTheConfirmedPageAndOneAtATime() async {
+        let passkey = VaultPasskey(credentialID: "Y3JlZA==", relyingPartyID: "northwind.test", userHandle: "dXNlcg==",
+                                   privateKey: "a2V5", signCount: 3)
+        let cdp = ScriptedCDP()
+        var made = 0
+        cdp.responders["WebAuthn.addVirtualAuthenticator"] = { _ in
+            made += 1
+            return .object(["authenticatorId": .string("auth-\(made)")])
+        }
+        let signIn = VaultPersonPasskeySignIn()
+        var outcomes: [VaultPersonPasskeySignIn.Outcome] = []
+        var armed = 0
+        func arm(currentOrigin: String) {
+            signIn.arm(passkey, origin: "https://app.northwind.test", on: cdp, window: .seconds(30), timeout: .seconds(1),
+                       currentOrigin: { currentOrigin }, isLive: { true }, onArmed: { armed += 1 },
+                       done: { outcomes.append($0) })
+        }
+
+        // The page moved during Touch ID: nothing goes in.
+        arm(currentOrigin: "https://evil.test")
+        await signIn.settled()
+        XCTAssertEqual(outcomes, [.stopped])
+        XCTAssertFalse(cdp.methods.contains("WebAuthn.addVirtualAuthenticator"))
+
+        // Armed, then the page goes to another origin: it comes off. A move within the origin keeps it.
+        arm(currentOrigin: "https://app.northwind.test/sign-in")
+        while armed < 1 { await Task.yield() }
+        signIn.pageMoved(to: "https://app.northwind.test/next")
+        XCTAssertNotNil(signIn.origin)
+        signIn.pageMoved(to: "https://elsewhere.test/")
+        await signIn.settled()
+        XCTAssertNil(signIn.origin)
+        XCTAssertEqual(outcomes.last, .stopped)
+        XCTAssertEqual(cdp.params(of: "WebAuthn.removeVirtualAuthenticator").last?["authenticatorId"], .string("auth-1"))
+
+        // A second sign-in while the first waits: the first's authenticator is gone before the second's is made.
+        cdp.sent = []
+        arm(currentOrigin: "https://app.northwind.test")
+        while armed < 2 { await Task.yield() }
+        arm(currentOrigin: "https://app.northwind.test")
+        while armed < 3 { await Task.yield() }
+        let methods = cdp.methods
+        let removed = methods.firstIndex(of: "WebAuthn.removeVirtualAuthenticator") ?? .max
+        let disabled = methods.firstIndex(of: "WebAuthn.disable") ?? .max
+        let secondMade = methods.lastIndex(of: "WebAuthn.addVirtualAuthenticator") ?? -1
+        XCTAssertLessThan(removed, secondMade, "\(methods)")
+        XCTAssertLessThan(disabled, secondMade, "\(methods)")
+        signIn.disarm()
+        await signIn.settled()
+        XCTAssertEqual(cdp.params(of: "WebAuthn.removeVirtualAuthenticator").last?["authenticatorId"], .string("auth-3"))
     }
 }
 

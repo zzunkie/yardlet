@@ -25,10 +25,159 @@ extension BrowserAccessibilitySource {
 /// buttons, which go back and forward in the page's history as the Codex app's browser page sends
 /// them (`browser-sidebar-runtime-mouse-navigation`).
 enum BrowserPanelShortcut: Equatable {
-    case find, focusAddress, reload, back, forward
+    case find, findNext, findPrevious, focusAddress, reload, reloadIgnoringCache, print, back, forward
     /// The task's tabs, as the Claude app's Browser pane: ⌘T, ⌘W, ⌘⇧T, ⌃Tab, ⌃⇧Tab, ⌘1…⌘9.
     case newTab, closeTab, reopenClosedTab, nextTab, previousTab
     case selectTab(Int)
+}
+
+/// An item Yardlet puts in a page's context menu beside the page's own: a command, or a submenu of them.
+struct BrowserPanelMenuItem {
+    var title: String
+    var children: [BrowserPanelMenuItem]?
+    var action: (() -> Void)?
+
+    init(_ title: String, children: [BrowserPanelMenuItem]? = nil, action: (() -> Void)? = nil) {
+        self.title = title
+        self.children = children
+        self.action = action
+    }
+}
+
+/// Yardlet's items for one context menu, in Chrome's places: the link's and the image's before the page's own items,
+/// a search for the selected text after them, and Yardlet's own (the vault's, importing) last.
+struct BrowserPanelMenuItems {
+    var leading: [BrowserPanelMenuItem] = []
+    var following: [BrowserPanelMenuItem] = []
+    var trailing: [BrowserPanelMenuItem] = []
+}
+
+/// What Yardlet adds to a page's context menu for what it is on, as Chrome offers it: a link's "Open Link in New Tab" and
+/// "Copy Link Address", an image's "Open Image in New Tab", "Save Image As…" and "Copy Image", and a search for the
+/// selected text.
+enum BrowserPageMenuAction: Equatable {
+    case openLinkInNewTab(String)
+    case copyLinkAddress(String)
+    case openImageInNewTab(String)
+    case saveImage(String)
+    case copyImage(String)
+    case searchWeb(String)
+
+    /// Chrome shortens the selection it names to about this many characters.
+    static let searchTitleLength = 32
+
+    /// What the menu offers on a page at `pageURL`. A link opens only at `http` and `https` addresses, an image also at a
+    /// `data:` one, and either at a `file:` address only from a `file:` page, as Chromium keeps web pages from local
+    /// files; never another scheme (`javascript:`, `chrome:`, another app's).
+    static func actions(for menu: BrowserContextMenu, pageURL: String?) -> [BrowserPageMenuAction] {
+        var actions: [BrowserPageMenuAction] = []
+        if let link = menu.linkURL, mayOpen(link, image: false, from: pageURL) {
+            actions += [.openLinkInNewTab(link), .copyLinkAddress(link)]
+        }
+        if menu.isImage == true, let image = menu.sourceURL, mayOpen(image, image: true, from: pageURL) {
+            actions += [.openImageInNewTab(image), .saveImage(image), .copyImage(image)]
+        }
+        let selection = (menu.selectionText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !selection.isEmpty {
+            actions.append(.searchWeb(selection))
+        }
+        return actions
+    }
+
+    static func mayOpen(_ url: String, image: Bool, from pageURL: String?) -> Bool {
+        switch scheme(of: url) {
+        case "http", "https": true
+        case "data": image
+        case "file": scheme(of: pageURL ?? "") == "file"
+        default: false
+        }
+    }
+
+    private static func scheme(of url: String) -> String? {
+        guard let colon = url.firstIndex(of: ":") else { return nil }
+        let scheme = url[..<colon]
+        guard let first = scheme.first, first.isASCII, first.isLetter,
+              scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }) else { return nil }
+        return scheme.lowercased()
+    }
+
+    /// The address or text the action sends out of the page.
+    var value: String {
+        switch self {
+        case .openLinkInNewTab(let value), .copyLinkAddress(let value), .openImageInNewTab(let value), .saveImage(let value),
+             .copyImage(let value), .searchWeb(let value):
+            value
+        }
+    }
+
+    /// Whether the action may still run on the page at `pageURL`: its address is one `actions` offers there.
+    func mayRun(from pageURL: String?) -> Bool {
+        switch self {
+        case .openLinkInNewTab(let url), .copyLinkAddress(let url): Self.mayOpen(url, image: false, from: pageURL)
+        case .openImageInNewTab(let url), .saveImage(let url), .copyImage(let url): Self.mayOpen(url, image: true, from: pageURL)
+        case .searchWeb: true
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .openLinkInNewTab: L10n.string("Open Link in New Tab")
+        case .copyLinkAddress: L10n.string("Copy Link Address")
+        case .openImageInNewTab: L10n.string("Open Image in New Tab")
+        case .saveImage: L10n.string("Save Image As…")
+        case .copyImage: L10n.string("Copy Image")
+        case .searchWeb(let text):
+            L10n.format("Search Google for “%@”", Self.shortened(text))
+        }
+    }
+
+    /// The selection as the menu names it: on one line, and cut with an ellipsis past `searchTitleLength` characters.
+    static func shortened(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.count > searchTitleLength ? String(line.prefix(searchTitleLength)) + "…" : line
+    }
+}
+
+/// A Yardlet menu item's action, carried by its `NSMenuItem`.
+private final class BrowserPanelMenuAction {
+    let perform: () -> Void
+    init(_ perform: @escaping () -> Void) { self.perform = perform }
+}
+
+/// The page's own context-menu items as the panel shows them, as Chrome shows its menu: the page's Back, Forward and
+/// Print only where the menu is for the page itself (not a link, an image or selected text), with Chrome's Reload
+/// after Forward, which CEF's menu leaves out; never CEF's "View Source", whose `view-source:` page the browser does
+/// not open (`BrowserURLPolicy`).
+enum BrowserContextMenuEntry: Equatable {
+    case page(BrowserContextMenuItem)
+    case reload
+    case separator
+
+    /// CEF's command IDs (cef_menu_id_t).
+    enum Command {
+        static let back = 100, forward = 101, reload = 102, print = 131, viewSource = 132
+    }
+
+    static func entries(for menu: BrowserContextMenu) -> [BrowserContextMenuEntry] {
+        let onPage = menu.linkURL == nil && menu.isImage != true && menu.selectionText == nil
+        let pageOnly: Set<Int> = [Command.back, Command.forward, Command.reload, Command.print]
+        let hasReload = menu.items.contains { $0.commandID == Command.reload }
+        var entries: [BrowserContextMenuEntry] = []
+        for item in menu.items {
+            guard let id = item.commandID else {
+                if let last = entries.last, last != .separator { entries.append(.separator) }
+                continue
+            }
+            if id == Command.viewSource || (!onPage && pageOnly.contains(id)) { continue }
+            var shown = item
+            shown.children = item.children.map { children in children.filter { $0.commandID != Command.viewSource } }
+            entries.append(.page(shown))
+            if id == Command.forward && !hasReload { entries.append(.reload) }
+        }
+        while entries.last == .separator { entries.removeLast() }
+        while entries.first == .separator { entries.removeFirst() }
+        return entries
+    }
 }
 
 /// Shows a browser host tab's frames and forwards input to it. The page is drawn by the host into
@@ -53,6 +202,9 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     /// The view joined or left a window.
     var onWindowChange: (() -> Void)?
     var onShortcut: ((BrowserPanelShortcut) -> Void)?
+    /// A control of this view's panel (its address field, its find bar) has the keyboard: the panel's commands
+    /// (`MacShortcut.browserPanelCommands`) act on the panel then too, rather than going on to the window's menu.
+    var panelControlHasKeyboard: (() -> Bool)?
     var shortcutPreferences = MacShortcutPreferences.shared
     /// Escape while the panel picks an element ends picking instead of reaching the page; true when it did.
     var onEscape: (() -> Bool)?
@@ -735,7 +887,13 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.firstResponder === self, event.type == .keyDown else {
+        guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+        if window?.firstResponder !== self {
+            // The panel's address field or find bar: its field editor has the keyboard, and no input method composes there.
+            if panelControlHasKeyboard?() == true, let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor,
+               !editor.hasMarkedText(), performPageShortcut(event, customizedOnly: false, among: MacShortcut.browserPanelCommands) {
+                return true
+            }
             return super.performKeyEquivalent(with: event)
         }
         if shortcutPreferences.snapshot.overrides[MacShortcut.browserEscape.id] != nil, !hasMarkedText(), MacShortcut.browserEscape.matches(MacShortcutEvent(event), in: shortcutPreferences),
@@ -743,10 +901,11 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         return performPageShortcut(event, customizedOnly: false) || super.performKeyEquivalent(with: event)
     }
 
-    private func performPageShortcut(_ event: NSEvent, customizedOnly: Bool) -> Bool {
+    private func performPageShortcut(_ event: NSEvent, customizedOnly: Bool,
+                                     among commands: [MacShortcut] = MacShortcut.browserPageCommands) -> Bool {
         let key = MacShortcutEvent(event)
         let overrides = shortcutPreferences.snapshot.overrides
-        switch MacShortcut.browserPageCommands.first(where: {
+        switch commands.first(where: {
             (!customizedOnly || overrides[$0.id] != nil) && $0.matches(key, in: shortcutPreferences)
         }) {
         case .browserNext: onShortcut?(.nextTab)
@@ -765,8 +924,12 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         case .browserZoomOut: zoom(.zoomOut)
         case .browserReset: zoom(.reset)
         case .browserFind: onShortcut?(.find)
+        case .browserFindNext: onShortcut?(.findNext)
+        case .browserFindPrevious: onShortcut?(.findPrevious)
         case .browserAddress: onShortcut?(.focusAddress)
         case .browserReload: onShortcut?(.reload)
+        case .browserHardReload: onShortcut?(.reloadIgnoringCache)
+        case .browserPrint: onShortcut?(.print)
         case .browserBack: onShortcut?(.back)
         case .browserForward: onShortcut?(.forward)
         default: return false
@@ -884,9 +1047,9 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
 
     // MARK: Context menu
 
-    /// Yardlet's own items after the page's (the vault's "Add to Password Manager…" and "Make a Yardlet Passkey", and
-    /// "Import from Another Browser…").
-    var extraContextMenuItems: (() -> [(title: String, action: () -> Void)])?
+    /// Yardlet's items for the menu a page asked for (`BrowserPanelMenuItems`): the link's and the image's before the
+    /// page's own items, a search for the selection after them, and the vault's and "Import from Another Browser…" last.
+    var contextMenuItems: ((BrowserContextMenu) -> BrowserPanelMenuItems)?
     private var extraMenuAction: (() -> Void)?
 
     func showContextMenu(_ contextMenu: BrowserContextMenu) {
@@ -894,27 +1057,23 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         let menu = NSMenu()
         menu.autoenablesItems = false
         extraMenuAction = nil
-        let extras = extraContextMenuItems?() ?? []
-        for item in contextMenu.items {
-            guard let commandID = item.commandID else {
-                menu.addItem(.separator())
-                continue
+        let extras = contextMenuItems?(contextMenu) ?? BrowserPanelMenuItems()
+        add(extras.leading, to: menu)
+        separate(menu)
+        for entry in BrowserContextMenuEntry.entries(for: contextMenu) {
+            switch entry {
+            case .separator: separate(menu)
+            case .reload: add([BrowserPanelMenuItem(L10n.string("Reload")) { [weak self] in self?.onShortcut?(.reload) }], to: menu)
+            case .page(let item): menu.addItem(pageMenuItem(item))
             }
-            let menuItem = NSMenuItem(title: item.title, action: #selector(contextMenuItemChosen(_:)), keyEquivalent: "")
-            menuItem.target = self
-            menuItem.tag = commandID
-            menuItem.isEnabled = item.isEnabled
-            menuItem.state = item.isChecked ? .on : .off
-            menu.addItem(menuItem)
         }
-        if !extras.isEmpty {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
-            for (index, extra) in extras.enumerated() {
-                let item = NSMenuItem(title: extra.title, action: #selector(extraMenuItemChosen(_:)), keyEquivalent: "")
-                item.target = self
-                item.tag = index
-                menu.addItem(item)
-            }
+        add(extras.following, to: menu)
+        separate(menu)
+        add(extras.trailing, to: menu)
+        if menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.items.count - 1) }
+        guard !menu.items.isEmpty else {
+            sendCommand?(.contextMenuResult(tab: tabID, menu: contextMenu.id, commandID: nil))
+            return
         }
         menuCommand = nil
         // Show after the current event finishes; popUp runs its own tracking loop.
@@ -929,10 +1088,48 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
             self.extraMenuAction = nil
             extra?()
         }
-        extrasForMenu = extras
     }
 
-    private var extrasForMenu: [(title: String, action: () -> Void)] = []
+    /// A separator between groups: none first, and never two together.
+    private func separate(_ menu: NSMenu) {
+        guard let last = menu.items.last, !last.isSeparatorItem else { return }
+        menu.addItem(.separator())
+    }
+
+    private func pageMenuItem(_ item: BrowserContextMenuItem) -> NSMenuItem {
+        let menuItem = NSMenuItem(title: item.title, action: #selector(contextMenuItemChosen(_:)), keyEquivalent: "")
+        menuItem.target = self
+        menuItem.tag = item.commandID ?? -1
+        menuItem.isEnabled = item.isEnabled
+        menuItem.state = item.isChecked ? .on : .off
+        if let children = item.children {
+            // A submenu of the page's (spelling, writing direction): its items answer the page's menu as the others do.
+            let submenu = NSMenu(title: item.title)
+            submenu.autoenablesItems = false
+            for child in children {
+                if child.commandID == nil { separate(submenu) } else { submenu.addItem(pageMenuItem(child)) }
+            }
+            menuItem.action = nil
+            menuItem.submenu = submenu
+        }
+        return menuItem
+    }
+
+    private func add(_ items: [BrowserPanelMenuItem], to menu: NSMenu) {
+        for item in items {
+            let menuItem = NSMenuItem(title: item.title, action: #selector(extraMenuItemChosen(_:)), keyEquivalent: "")
+            menuItem.target = self
+            menuItem.representedObject = item.action.map(BrowserPanelMenuAction.init)
+            if let children = item.children {
+                let submenu = NSMenu(title: item.title)
+                submenu.autoenablesItems = false
+                add(children, to: submenu)
+                menuItem.action = nil
+                menuItem.submenu = submenu
+            }
+            menu.addItem(menuItem)
+        }
+    }
 
     @objc private func contextMenuItemChosen(_ sender: NSMenuItem) {
         menuCommand = sender.tag
@@ -940,8 +1137,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
 
     @objc private func extraMenuItemChosen(_ sender: NSMenuItem) {
         menuCommand = nil
-        guard extrasForMenu.indices.contains(sender.tag) else { return }
-        extraMenuAction = extrasForMenu[sender.tag].action
+        extraMenuAction = (sender.representedObject as? BrowserPanelMenuAction)?.perform
     }
 
     // MARK: Conversions

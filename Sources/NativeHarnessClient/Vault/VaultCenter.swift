@@ -1064,6 +1064,30 @@ final class VaultCenter: ObservableObject {
         return grant
     }
 
+    /// The item's passkey for the person's own sign-in on the page in front of them, chosen from the key button's list
+    /// or the page's menu: only for a secure page the passkey's relying party allows (WebAuthn's RP ID check), and after the
+    /// person confirms with Touch ID, as Safari and Chrome verify the person before a passkey signs in (Yardlet's
+    /// authenticator tells the site the user was verified, `VaultPasskeyAuthenticator.options`). Nil when it may not.
+    func passkeyForPerson(_ item: VaultItem, origin: String) async -> PersonPasskey {
+        guard environment.isAllowedBuild, isEnabled, let item = items.first(where: { $0.id == item.id }), item.hasPasskey,
+              let passkey = try? await checkedSecret(of: item)?.passkey else { return .unavailable }
+        let host = VaultSite.host(of: origin)
+        // WebAuthn runs only in a secure context, and only for the relying party's own hosts: neither is asked about.
+        guard VaultPasskeyAuthenticator.isSecure(origin), VaultPasskeyAuthenticator.host(host, mayUse: passkey.relyingPartyID)
+        else { return .otherSite }
+        guard await environment.confirm(L10n.format("sign in to %@ with the passkey in “%@”", host, item.name)),
+              isEnabled, stillMatches(item) else { return .unavailable }
+        return .passkey(passkey)
+    }
+
+    /// What `passkeyForPerson` gives: the passkey, or none because it is another site's, or none for another reason
+    /// (the person did not confirm, the vault is off, the item changed).
+    enum PersonPasskey {
+        case passkey(VaultPasskey)
+        case otherSite
+        case unavailable
+    }
+
     /// A copy can be pasted anywhere, so it requires the same confirmation as revealing a password in Settings.
     func passwordForCopy(of itemID: UUID) async -> String? {
         guard isAllowedBuild, isEnabled,

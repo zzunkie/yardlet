@@ -731,13 +731,13 @@ final class BrowserHostVaultQA {
         }
 
         // The strong password item shows only while a password field has the focus.
-        let menuItems = (controller.view?.extraContextMenuItems?() ?? []).filter { $0.title != L10n.string("Use Strong Password") }
+        let menuItems = controller.pageMenuItemsForQA.filter { $0.title != L10n.string("Use Strong Password") && $0.title != L10n.string("Fill Saved Sign-In") }
         // The vault's three, then the browser's own import of another browser's sign-ins.
         check("panel: the page's menu has the vault's three items", menuItems.count == 4
                 && menuItems[2].title == L10n.string("Add Two-Factor Code from QR Code")
                 && menuItems[3].title == L10n.string("Import from Another Browser…"),
               menuItems.map(\.title).joined(separator: ", "))
-        menuItems.first?.action()
+        menuItems.first?.action?()
         let drafted = await waitUntilAsync(.seconds(5)) { controller.vaultDraft != nil }
         try? await Task.sleep(for: .seconds(1))
         if let sheet = controller.view?.window?.attachedSheet, let content = sheet.contentView,
@@ -902,8 +902,8 @@ final class BrowserHostVaultQA {
                 && exportOffer?.unsupported == 1,
               exportOffer.map { "\($0.setups.map(\.itemName)), \($0.unsupported) left out" } ?? "no offer")
         controller.dismissSetupOffer()
-        let menu = controller.view?.extraContextMenuItems?() ?? []
-        menu.first { $0.title == L10n.string("Add Two-Factor Code from QR Code") }?.action()
+        let menu = controller.pageMenuItemsForQA
+        menu.first { $0.title == L10n.string("Add Two-Factor Code from QR Code") }?.action?()
         let again = await waitUntilAsync(.seconds(8)) { controller.vaultSetupOffer != nil }
         await controller.acceptSetupOffer()
         let imported = vault.items.filter { $0.sites.isEmpty && $0.hasOneTimeCode }
@@ -1183,7 +1183,7 @@ final class BrowserHostVaultQA {
 
         _ = await page(change, "document.getElementById('current').focus()")
         let focused = await waitUntilAsync(.seconds(3)) { controller.focusedPasswordPage != nil }
-        let menu = controller.view?.extraContextMenuItems?() ?? []
+        let menu = controller.pageMenuItemsForQA
         check("panel: the page's menu offers a strong password while a password field has the focus",
               focused && menu.first?.title == L10n.string("Use Strong Password"), menu.map(\.title).joined(separator: ", "))
     }

@@ -16,6 +16,7 @@ enum MacShortcut: Hashable, Identifiable {
     case browserNew, browserClose, browserReopen, browserNext, browserPrevious, browserCopy, browserCut
     case browserPaste, browserSelectAll, browserUndo, browserRedo, browserZoomIn, browserZoomOut
     case browserReset, browserFind, browserAddress, browserReload, browserBack, browserForward
+    case browserFindNext, browserFindPrevious, browserHardReload, browserPrint
     case browserEscape
     case simulatorHome, simulatorLock, simulatorClose
     case imageCopy, imagePrevious, imageNext, imageClose, imageZoomIn, imageZoomOut, imageFit, markupUndo
@@ -63,7 +64,8 @@ enum MacShortcut: Hashable, Identifiable {
         .browserNew, .browserClose, .browserReopen, .browserNext, .browserPrevious, .browserCopy,
         .browserCut, .browserPaste, .browserSelectAll, .browserUndo, .browserRedo, .browserZoomIn,
         .browserZoomOut, .browserReset, .browserFind, .browserAddress, .browserReload, .browserBack,
-        .browserForward, .browserEscape, .simulatorHome, .simulatorLock, .simulatorClose, .imageCopy,
+        .browserForward, .browserFindNext, .browserFindPrevious, .browserHardReload, .browserPrint, .browserEscape,
+        .simulatorHome, .simulatorLock, .simulatorClose, .imageCopy,
         .imagePrevious, .imageNext, .imageClose, .imageZoomIn, .imageZoomOut, .imageFit, .markupUndo,
         .sendMail, .palettePrevious, .paletteNext, .paletteChoose, .paletteClose,
         .previousItem, .nextItem, .chooseItem, .chooseItemSpace, .leftItem, .rightItem, .nextGroup, .previousGroup,
@@ -147,6 +149,10 @@ enum MacShortcut: Hashable, Identifiable {
         case .browserReload: .init("Browser", "Reload", "r", .command)
         case .browserBack: .init("Browser", "Back", "[", .command)
         case .browserForward: .init("Browser", "Forward", "]", .command)
+        case .browserFindNext: .init("Browser", "Find next", "g", .command)
+        case .browserFindPrevious: .init("Browser", "Find previous", "g", [.command, .shift])
+        case .browserHardReload: .init("Browser", "Reload ignoring cache", "r", [.command, .shift])
+        case .browserPrint: .init("Browser", "Print", "p", .command)
         case .browserEscape: .init("Browser", "Dismiss browser overlay", .escape, [])
         case .simulatorHome: .init("Simulator", "Home", "h", [.command, .shift])
         case .simulatorLock: .init("Simulator", "Lock", "l", .command)
@@ -308,10 +314,16 @@ extension MacShortcut {
         switch self {
         case .browserNext, .browserPrevious:
             return event.keyCode == 48 && flags == required
-        case .browserNew, .browserReopen, .browserClose, .browserUndo, .browserRedo:
+        case .browserClose, .browserAddress:
+            // ⌘W and ⌘L alone: ⇧⌘W, ⌃⌘W, ⌥⌘W, ⇧⌘L, ⌃⌘L and ⌥⌘L stay the window's and the field's (these two act from
+            // the address field too).
+            let extra: NSEvent.ModifierFlags = [.shift, .control, .option]
+            return flags.contains(.command) && flags.isDisjoint(with: extra) && event.character == key
+        case .browserNew, .browserReopen, .browserUndo, .browserRedo, .browserFindNext,
+             .browserFindPrevious, .browserHardReload, .browserPrint:
             return flags.contains(.command) && flags.contains(.shift) == required.contains(.shift) && event.character == key
         case .browserZoomIn, .browserZoomOut, .browserReset, .browserBack, .browserForward,
-             .browserReload, .browserFind, .browserAddress, .browserCopy, .browserCut, .browserPaste, .browserSelectAll:
+             .browserReload, .browserFind, .browserCopy, .browserCut, .browserPaste, .browserSelectAll:
             return flags.contains(.command) && (event.character == key || (self == .browserZoomIn && event.character == "+"))
         case .terminalAlternate:
             return flags.subtracting([.function, .numericPad, .capsLock]) == required &&
@@ -373,8 +385,18 @@ extension MacShortcut {
     static let browserPageCommands: [Self] = [.browserNext, .browserPrevious] + (1...9).map(Self.browserTab) + [
         .browserNew, .browserReopen, .browserClose, .browserCopy, .browserCut, .browserPaste, .browserSelectAll,
         .browserUndo, .browserRedo, .browserZoomIn, .browserZoomOut, .browserReset, .browserFind,
-        .browserAddress, .browserReload, .browserBack, .browserForward
+        .browserFindNext, .browserFindPrevious, .browserAddress, .browserHardReload, .browserReload, .browserPrint,
+        .browserBack, .browserForward
     ]
+
+    /// The page's commands that also work while a control of the browser panel (its address field, its find bar) has
+    /// the keyboard, as Chrome's do from its toolbar: a new, closed or reopened tab, finding, the address field,
+    /// reloading and printing. The editing keys stay the field's, and the keys that show another tab and zoom stay the
+    /// window's, as outside the page.
+    static let browserPanelCommands: [Self] = browserPageCommands.filter {
+        [.browserNew, .browserReopen, .browserClose, .browserFind, .browserFindNext, .browserFindPrevious, .browserAddress,
+         .browserHardReload, .browserReload, .browserPrint].contains($0)
+    }
 }
 
 extension View {
