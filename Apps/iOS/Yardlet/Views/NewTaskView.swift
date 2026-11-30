@@ -26,7 +26,8 @@ struct NewTaskView: View {
     @State private var worktree: Bool?
     @State private var images: [PickedImage] = []
     @State private var pickerItems: [PhotosPickerItem] = []
-    @State private var isLoading = false
+    /// The options read in flight; an answer to an older one is let go, and Start waits for it.
+    @State private var readID: UUID?
     @State private var isStarting = false
     @State private var error: String?
     @FocusState private var isWriting: Bool
@@ -84,7 +85,7 @@ struct NewTaskView: View {
                         Toggle("New Worktree", isOn: Binding(get: { worktree }, set: { self.worktree = $0 }))
                     }
                 } footer: {
-                    if isLoading { Text("Reading what \(session.name) offers…") }
+                    if readID != nil { Text("Reading what \(session.name) offers…") }
                 }
                 .listRowBackground(YardletPalette.surfaceContainerLow)
             }
@@ -99,7 +100,7 @@ struct NewTaskView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") { start() }
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || projectID.isEmpty
-                                  || isStarting || !session.isConnected)
+                                  || isStarting || readID != nil || !session.isConnected)
                 }
             }
             .disabled(isStarting)
@@ -121,12 +122,16 @@ struct NewTaskView: View {
                 }
                 isWriting = true
             }
-            .task(id: projectID) { await readOptions() }
-            .onChange(of: text) { error = nil }
-            .onChange(of: projectID) {
-                error = nil
+            .task(id: projectID) {
+                // Another project's choices go with it, so Start never sends them here.
+                picks = [:]
+                settings = []
+                worktree = nil
                 confirmed = [:]
+                await readOptions()
             }
+            .onChange(of: text) { error = nil }
+            .onChange(of: projectID) { error = nil }
             .onChange(of: pickerItems) { _, items in
                 guard !items.isEmpty else { return }
                 pickerItems = []
@@ -163,8 +168,10 @@ struct NewTaskView: View {
 
     private func accept(_ asking: Asking) {
         confirmed[asking.setting] = asking.value
+        self.asking = nil
         if asking.starts {
-            start()
+            // After this alert has gone, so the next one that asks can show.
+            Task { @MainActor in start() }
         } else {
             choose(asking.setting, asking.value)
         }
@@ -179,11 +186,13 @@ struct NewTaskView: View {
 
     private func readOptions() async {
         guard !projectID.isEmpty else { return }
-        isLoading = true
-        defer { isLoading = false }
+        let id = UUID()
+        readID = id
+        defer { if readID == id { readID = nil } }
         // The composer catalog holds the choices the Mac asks to confirm; a Mac without it leaves them out.
         let response = await session.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
                                                                   composer: session.composerExtensions))
+        guard readID == id else { return }
         guard response.ok else {
             if response.error?.code == .notAllowed { picks = [:] }
             return

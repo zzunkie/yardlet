@@ -50,7 +50,9 @@ struct SuggestionOptionsView: View {
                         ForEach(settings.filter { !$0.choices.isEmpty }, id: \.id) { setting in
                             Picker(setting.name, selection: Binding(get: { picks[setting.id] ?? setting.value },
                                                                     set: { pick(setting.id, $0) })) {
-                                ForEach(setting.choices, id: \.value) { Text($0.name).tag($0.value) }
+                                // The chip's Start never sends `confirmed`, so a choice the Mac asks to confirm is not offered here.
+                                ForEach(setting.choices.filter { $0.confirm == nil || $0.value == setting.value },
+                                        id: \.value) { Text($0.name).tag($0.value) }
                             }
                         }
                         if let offered = answer.worktree {

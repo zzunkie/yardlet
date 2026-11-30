@@ -1,8 +1,8 @@
 {
-  "description": "What a phone asks before it sends a setting the Mac's menu asks to confirm (docs/REMOTE_PROTOCOL.md §15.16, §15.23): Bypass permissions, Full access. newTaskSettings: the settings of newTaskOptions the new-task form shows, those with choices whose role is mode, permission, model, effort or speed, or that have no role (a Mac without the composer catalog). asked: picking a value whose choice has confirm asks, in the Mac's words, unless the setting already has that value. pending: the first shown setting whose value (the pick, else the setting's own) asks and was not confirmed on the phone with that value; Start asks about it before it sends. isConfirmed: createTask's confirmed is true only when some value asks and every value that asks was confirmed with that value. A confirmation is dropped when the harness, the project or that setting's value changes.",
+  "description": "What a phone asks before it sends a setting the Mac's menu asks to confirm (docs/REMOTE_PROTOCOL.md §15.16, §15.23): Bypass permissions, Full access. newTaskSettings: the settings of newTaskOptions the new-task form shows, those with choices whose role is mode, permission, model or effort, or that have no role (a Mac without the composer catalog). asked: picking a value whose choice has confirm asks, in the Mac's words, unless the setting already has that value. pending: the first shown setting whose value (the pick, else the setting's own) asks and was not confirmed on the phone with that value; Start asks about it before it sends. isConfirmed: createTask's confirmed is true only when some value asks and every value that asks was confirmed with that value. A confirmation is dropped when the harness, the project or that setting's value changes.",
   "newTaskSettings": [
     {
-      "name": "The composer catalog: the context limit, the Plan indicator and an empty menu stay off the form",
+      "name": "The composer catalog: the speed, the context limit, the Plan indicator and an empty menu stay off the form",
       "settings": [
         {
           "id": "permissionMode",
@@ -99,8 +99,7 @@
       ],
       "expect": [
         "permissionMode",
-        "model",
-        "serviceTier"
+        "model"
       ]
     },
     {

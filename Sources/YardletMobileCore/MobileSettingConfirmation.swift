@@ -6,9 +6,10 @@ import YardletRemote
 /// `confirmed: true` only for what the person accepted on it; the Mac checks again, and refuses one from a device without
 /// its Terminal permission (§15.28).
 public enum MobileSettingConfirmation {
-    /// The roles a phone's new-task form shows: the model menu (`model`, `effort`, `speed`) and the mode or permission. A
-    /// Mac without the composer catalog sends no roles, and its few settings all show.
-    public static let newTaskRoles: Set<String> = ["mode", "permission", "model", "effort", "speed"]
+    /// The roles a phone's new-task form shows: the mode or permission, the model and its effort. The speed (Codex's Fast
+    /// mode, which would read only On or Off), the context limit and Plan's indicator stay on the Mac. A Mac without the
+    /// composer catalog sends no roles, and its few settings all show.
+    public static let newTaskRoles: Set<String> = ["mode", "permission", "model", "effort"]
 
     /// The settings of `newTaskOptions` a phone's new-task form shows: those with choices, in the roles above.
     public static func newTaskSettings(_ settings: [RemoteSetting]) -> [RemoteSetting] {
