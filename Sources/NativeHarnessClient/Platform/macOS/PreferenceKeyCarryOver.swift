@@ -44,8 +44,9 @@ enum PreferenceKeyCarryOver {
         "Yardlet.connectorSetup.opened": ConnectorSetupProgress.key,
     ]
 
-    /// The development switch that showed the home's desk before it became the home's first view.
-    static let retiredKeys = ["YardletDeskPreview"]
+    /// The development switch that showed the home's desk before it became the home's first view, and the simulator
+    /// approvals once kept for every task (`SimulatorApprovals`).
+    static let retiredKeys = ["YardletDeskPreview", SimulatorApprovals.retiredKey]
 
     static func run(in defaults: UserDefaults = .yardlet) {
         for (earlier, key) in earlierKeys where defaults.object(forKey: key) == nil {

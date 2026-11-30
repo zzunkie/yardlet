@@ -242,7 +242,7 @@ final class SimulatorCenterTests: XCTestCase {
         let center = SimulatorCenter(backends: [backend], attachments: TaskWorkspaceSimulatorAttachments(
             workspaces: workspaces, taskIDs: { [task] }))
         await center.setEnabled(true)
-        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(defaults: .vaultTests()))
+        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals())
         workspaces.onSimulatorTabsClose = { task, tabs in tabs.forEach { tools.tabClosed($0, of: task) } }
         let (a, b) = (SimulatorDeviceIdentity.iOSSimulator(udid: phoneA), SimulatorDeviceIdentity.iOSSimulator(udid: phoneB))
         let (phoneTab, otherTab, sameTab) = (UUID(), UUID(), UUID())
@@ -470,12 +470,8 @@ final class SimulatorCenterTests: XCTestCase {
         let backend = FakeSimulatorBackend([(phoneA, .on), (phoneB, .off)])
         let center = SimulatorCenter(backends: [backend])
         await center.setEnabled(true)
-        let suite = "SimulatorToolTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
         let driver = RecordingSimulatorDriver(screen: SimulatorToolScreen(width: 402, height: 874))
-        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(defaults: defaults),
-                                        drivers: [.iOS: driver])
+        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(), drivers: [.iOS: driver])
         tools.sleep = { _ in }
         // Each task's one Simulator tab, which an attach takes while it is empty.
         tools.panelTabs = { _ in [SimulatorCenter.testTab] }
@@ -495,25 +491,25 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(unattached.failure?.kind, .notFound)
         XCTAssertTrue(unattached.text.contains("simulator_attach") && unattached.text.contains(phoneA), unattached.text)
 
-        // The person is asked once for a simulator, and the approval holds for every task.
+        // The person is asked once in each task for a simulator: the approval holds for its task only.
         let attached = await run(SimulatorToolCatalog.attach, ["device": .string("Phone A")])
         XCTAssertFalse(attached.isError, attached.text)
         XCTAssertTrue(attached.text.contains("Its id is \(phoneA)") && attached.text.contains("402×874 points"),
                       attached.text)
         XCTAssertTrue(attached.text.contains("started outside Yardlet"), attached.text)
         XCTAssertEqual(asked, ["Phone A"])
-        // Another task's agent gets a copy of its own, asked about as the original the person allowed.
+        // Another task's agent gets a copy of its own, asked about again as the original.
         let copied = await run(SimulatorToolCatalog.attach, ["device": .string(phoneA)], in: second)
         XCTAssertFalse(copied.isError, copied.text)
         XCTAssertTrue(copied.text.contains("separate copy of it") && !copied.text.contains("Its id is \(phoneA)"),
                       copied.text)
-        XCTAssertEqual(asked, ["Phone A"])
+        XCTAssertEqual(asked, ["Phone A", "Phone A"], "A simulator's approval holds in its own task only")
         let listed = await run(SimulatorToolCatalog.list, in: second)
         XCTAssertTrue(listed.text.contains(#""copyOf":"Phone A""#), listed.text)
         _ = await run(SimulatorToolCatalog.detach)
         let reused = await run(SimulatorToolCatalog.attach, ["device": .string(phoneA)], in: second)
         XCTAssertFalse(reused.isError, reused.text)
-        XCTAssertEqual(asked, ["Phone A"], "A simulator's approval holds for every task")
+        XCTAssertEqual(asked, ["Phone A", "Phone A"], "Asked once in each task")
 
         // Positions are points of the screenshot, sent as fractions of the screen; off the screen is refused.
         let shot = await run(SimulatorToolCatalog.screenshot, in: second)
@@ -639,7 +635,7 @@ final class SimulatorCenterTests: XCTestCase {
     func testTheToolsActOnTheDeviceTheCallNamesAmongTheTasksDevices() async throws {
         let center = SimulatorCenter(backends: [FakeSimulatorBackend([(phoneA, .on), (phoneB, .on), (phoneC, .on)])])
         await center.setEnabled(true)
-        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(defaults: .vaultTests()),
+        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(),
                                         drivers: [.iOS: RecordingSimulatorDriver(screen: SimulatorToolScreen(width: 402,
                                                                                                              height: 874))])
         tools.sleep = { _ in }
@@ -711,7 +707,7 @@ final class SimulatorCenterTests: XCTestCase {
         backend.names = [phoneA: "iPhone 17", phoneB: "iPhone 17"]
         let center = SimulatorCenter(backends: [backend])
         await center.setEnabled(true)
-        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(defaults: .vaultTests()),
+        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(),
                                         drivers: [.iOS: RecordingSimulatorDriver(screen: SimulatorToolScreen(width: 402,
                                                                                                              height: 874))])
         tools.sleep = { _ in }
@@ -736,16 +732,16 @@ final class SimulatorCenterTests: XCTestCase {
     }
 
     /// The tools drive a real Android device as they do an emulator, once the person allowed it in the task asking:
-    /// another task asks again, and a declined card leaves the device untouched.
+    /// another task asks again, a task that runs without asking asks too, and a declined card leaves the device
+    /// untouched. Such a task uses a simulator without a card.
     func testTheToolsAskForARealDeviceInEachTask() async throws {
-        let center = SimulatorCenter(backends: [ConnectedPhoneBackend()])
+        let center = SimulatorCenter(backends: [ConnectedPhoneBackend(), FakeSimulatorBackend([(phoneA, .on)])])
         await center.setEnabled(true)
-        let suite = "SimulatorToolTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
         let driver = RecordingSimulatorDriver(screen: SimulatorToolScreen(width: 411, height: 914))
-        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(defaults: defaults),
-                                        drivers: [.android: driver])
+        let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(),
+                                        drivers: [.android: driver,
+                                                  .iOS: RecordingSimulatorDriver(screen: SimulatorToolScreen(width: 402,
+                                                                                                             height: 874))])
         tools.sleep = { _ in }
         var asked = 0
         var allows = true
@@ -770,30 +766,41 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(declined.failure?.kind, .refused, declined.text)
         XCTAssertEqual(asked, 2, "A real device's approval holds in its own task only")
         XCTAssertEqual(driver.events.count, 2)
+
+        let elevated = UUID()
+        tools.taskAsksPerson = { $0 != elevated }
+        let unasked = await run(SimulatorToolCatalog.attach, ["device": .string(phoneA)], in: elevated)
+        XCTAssertFalse(unasked.isError, unasked.text)
+        XCTAssertEqual(asked, 2, "A task that runs without asking uses a simulator without a card")
+        XCTAssertFalse(tools.approvals.isApprovedAnywhere(.iOSSimulator(udid: phoneA)), "Nothing for the menu to revoke")
+        let phone = await run(SimulatorToolCatalog.attach, ["device": .string("R3CT00TEST")], in: elevated)
+        XCTAssertEqual(phone.failure?.kind, .refused, phone.text)
+        XCTAssertEqual(asked, 3, "A real device is asked about whatever the task's permission mode")
+        XCTAssertEqual(driver.events.count, 2)
     }
 
-    /// A simulator's or an emulator's approval holds for every task and is kept in the preferences the Simulator switch
-    /// clears; a real device's holds for its task only and is never written down.
-    func testARealDevicesApprovalHoldsForItsTaskOnly() throws {
-        let suite = "SimulatorApprovalTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let approvals = SimulatorApprovals(defaults: defaults)
+    /// Every approval holds for its task only and is never written down: removing the task, or turning the Simulator
+    /// switch off, takes it, and a launch removes the approvals earlier builds kept for every task.
+    func testAnApprovalHoldsForItsTaskOnly() throws {
+        let approvals = SimulatorApprovals()
         let (first, second) = (UUID(), UUID())
         let phone = SimulatorDeviceIdentity.androidDevice(serialNumber: "0A1B2C3D4E5F")
         let emulator = SimulatorDeviceIdentity.androidEmulator(avd: "Pixel:9")
         approvals.approve(phone, for: first)
         approvals.approve(emulator, for: first)
+        approvals.approve(emulator, for: second)
         XCTAssertTrue(approvals.isApproved(phone, for: first))
         XCTAssertFalse(approvals.isApproved(phone, for: second))
-        XCTAssertTrue(approvals.isApproved(emulator, for: second))
-        let restarted = SimulatorApprovals(defaults: defaults)
-        XCTAssertTrue(restarted.isApproved(emulator, for: second), "An AVD name with a colon reads back")
-        XCTAssertFalse(restarted.isApproved(phone, for: first), "A real device's approval is not kept")
-        XCTAssertEqual(defaults.stringArray(forKey: SimulatorApprovals.key), ["androidEmulator:Pixel:9"])
+        approvals.taskRemoved(second)
+        XCTAssertFalse(approvals.isApproved(emulator, for: second))
+        XCTAssertTrue(approvals.isApproved(emulator, for: first))
         approvals.removeAll()
-        XCTAssertFalse(approvals.isApproved(phone, for: first))
-        XCTAssertNil(defaults.object(forKey: SimulatorApprovals.key), "Turned off, nothing is left behind")
+        XCTAssertFalse(approvals.isApprovedAnywhere(phone) || approvals.isApprovedAnywhere(emulator))
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("SimulatorApprovals")))
+        defaults.set(["androidEmulator:Pixel:9"], forKey: SimulatorApprovals.retiredKey)
+        PreferenceKeyCarryOver.run(in: defaults)
+        XCTAssertNil(defaults.object(forKey: SimulatorApprovals.retiredKey))
     }
 
     /// A task lists the simulator tools when the Simulator switch was on as it started and a platform's devices can be

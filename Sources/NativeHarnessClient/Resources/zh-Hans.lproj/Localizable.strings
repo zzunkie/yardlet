@@ -3999,7 +3999,6 @@
 "If real accounts are signed in on it, the agent can send messages or make payments." = "如果设备上登录了真实账号，代理可能会发送消息或进行付款。";
 "Pictures and text from its screen are sent to the model's provider." = "屏幕上的图像和文本会发送给模型提供商。";
 "Allowed for this task only." = "仅允许此任务使用。";
-"Once allowed, any task's agent can use it until you take that back in the Simulator tab." = "一旦允许，任何任务的代理都可以使用该设备，直到你在“模拟器”标签页中撤销权限。";
 "Revoke Agent Access" = "撤销代理访问权限";
 "Yardlet's simulator helper is missing. Reinstall Yardlet to use simulators." = "缺少 Yardlet 的模拟器辅助工具。请重新安装 Yardlet 以使用模拟器。";
 "Yardlet's simulator helper couldn't start." = "Yardlet 的模拟器辅助工具无法启动。";
