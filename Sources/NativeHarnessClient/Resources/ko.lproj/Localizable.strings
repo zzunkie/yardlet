@@ -4331,6 +4331,7 @@
 "Account menu, %@" = "계정 메뉴, %@";
 "Send Feedback…" = "의견 보내기…";
 "Allow %@ in this task" = "이 작업에서 %@ 허용";
+"Allow for this task" = "이 작업에서 허용";
 "Not allowed in this task yet: %@" = "이 작업에서 아직 허용하지 않은 곳: %@";
 "Allow this task to open %@?" = "이 작업이 %@을(를) 열도록 허용할까요?";
 "The page went on to %@. Allow this task to open it?" = "페이지가 %@(으)로 이동했습니다. 이 작업이 열도록 허용할까요?";

@@ -90,23 +90,30 @@ enum BrowserNavigationPass {
     @TaskLocal static var allowed: Set<String> = []
 }
 
-/// The answers a navigation's card offers: Deny, Allow once, and for a web site, Allow it in this task.
+/// The answers a navigation's card offers: Deny, Allow once, and for a web site, Allow it in this task. A batch's or
+/// a script's card that acts in a page offers Allow for this task instead, which lets the task's later browser actions
+/// go unasked as well as the sites on that card (`AgentToolBroker.allowedBrowserActions`).
 enum BrowserNavigationAnswer: Equatable, Sendable {
     case denied
     case once
     case site
+    case task
 
     static let denyID = "deny"
     static let onceID = "allow-once"
     static let siteID = "allow-site-in-task"
+    static let taskID = "allow-in-task"
 
     /// The card's answers. The site's answer names it; the narrowest allow is the card's main one.
-    static func actions(site: String?) -> [PermissionRequestAction] {
+    static func actions(site: String?, acts: Bool = false) -> [PermissionRequestAction] {
         var actions = [
             PermissionRequestAction(id: denyID, text: LocalizedText("Deny"), decision: .deny, kind: "reject_once"),
             PermissionRequestAction(id: onceID, text: LocalizedText("Allow once"), decision: .allow, kind: "allow_once")
         ]
-        if let site {
+        if acts {
+            actions.append(PermissionRequestAction(id: taskID, text: LocalizedText("Allow for this task"),
+                                                   decision: .allow, kind: "allow_session"))
+        } else if let site {
             actions.append(PermissionRequestAction(id: siteID, text: LocalizedText("Allow %@ in this task", .verbatim(site)),
                                                    decision: .allow, kind: "allow_session"))
         }
@@ -115,6 +122,7 @@ enum BrowserNavigationAnswer: Equatable, Sendable {
 
     init(actionID: String?) {
         switch actionID {
+        case Self.taskID?: self = .task
         case Self.siteID?: self = .site
         case Self.onceID?: self = .once
         default: self = .denied

@@ -21,6 +21,8 @@ protocol ConnectorToolProviding: AnyObject {
     /// Runs a connector's tool; nil when no connector has a tool of this name.
     func callConnectorTool(named name: String, arguments: ToolJSON, for context: ConnectorToolContext) async -> AgentToolResult?
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String]
+    /// The task's connector tools marked read-only (`readOnlyHint` true), other than Google's, under Yardlet's names.
+    func readOnlyToolNames(for context: ConnectorToolContext) -> [String]
     /// The kinds of services whose tools the task's list holds ("Gmail", "Linear"), each once and
     /// without accounts, for the server's instructions.
     func serviceNames(for context: ConnectorToolContext) -> [String]
@@ -45,6 +47,7 @@ struct ConnectorToolFacts: Equatable, Sendable {
 
 extension ConnectorToolProviding {
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String] { [] }
+    func readOnlyToolNames(for context: ConnectorToolContext) -> [String] { [] }
     func serviceNames(for context: ConnectorToolContext) -> [String] { [] }
     func connectorToolFacts(named name: String, for context: ConnectorToolContext) -> ConnectorToolFacts? { nil }
 }
@@ -168,7 +171,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     private var browserToolsByTask: [UUID: Bool] = [:]
     /// Whether the Simulator switch was on when each task was injected.
     private var simulatorToolsByTask: [UUID: Bool] = [:]
-    /// The connector names delegated by the Claude CLI at session launch.
+    /// The connector tools Claude Code's CLI was told at launch to run without its card (`agentToolServer`), which
+    /// Yardlet weighs itself.
     var claudeAllowedConnectorTools: [UUID: Set<String>] = [:]
     /// What each task's harness was found to load itself when the task was injected.
     private var connectorScopes: [UUID: ConnectorTaskScope] = [:]
@@ -199,6 +203,10 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     /// the task on Yardlet's card; by the task whose cards they were (`AgentToolCallerPolicy.hostTaskID`).
     var allowedSites: [UUID: Set<BrowserSite>] = [:]
     var allowedDownloadSites: [UUID: Set<BrowserSite>] = [:]
+    /// The tasks whose person allowed their browser actions for the task on a batch's or a script's card
+    /// (`BrowserNavigationAnswer.task`): those tasks' later batches and scripts act in a page without asking, and still
+    /// ask before going to a site not allowed yet.
+    var allowedBrowserActions: Set<UUID> = []
     /// A first download's question that downloads from the same task and site wait on together.
     var pendingDownloadApprovals: [String: PendingReadApproval] = [:]
     /// The app, which answers the simulator tools. Nil, as in tests and on other platforms, offers none.
@@ -296,8 +304,17 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             let services = connectors?.serviceNames(for: connectorContext(localSessionID)) ?? []
             if !services.isEmpty { launchEnvironment[AgentToolEnvironment.services] = services.joined(separator: "\n") }
         }
-        let allowed = connectorScope?.harness == .claudeCode
-            ? connectors?.googleWorkspaceToolNames(for: connectorContext(localSessionID)) ?? [] : []
+        // Claude Code's CLI lets these through without its own card, one card per tool name, so Yardlet weighs them:
+        // Google's tools, whose writes Google's server asks about, and every connector's reads, asked about once per
+        // service for the task (`connectorApprovalRefusal`). Other writes keep the CLI's card, each time.
+        var allowed: [String] = []
+        if connectorScope?.harness == .claudeCode, let connectors {
+            let context = connectorContext(localSessionID)
+            for name in connectors.googleWorkspaceToolNames(for: context) + connectors.readOnlyToolNames(for: context)
+            where !allowed.contains(name) {
+                allowed.append(name)
+            }
+        }
         claudeAllowedConnectorTools[localSessionID] = allowed.isEmpty ? nil : Set(allowed)
         return AgentToolServerLaunch(
             command: executable.path(percentEncoded: false),
@@ -353,6 +370,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         }
         allowedSites.removeValue(forKey: localSessionID)
         allowedDownloadSites.removeValue(forKey: localSessionID)
+        allowedBrowserActions.remove(localSessionID)
         tools.closeTab(for: localSessionID)
     }
 

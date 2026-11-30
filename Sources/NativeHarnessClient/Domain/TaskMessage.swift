@@ -342,7 +342,9 @@ enum TaskPermissionLevel: Int, Comparable, Sendable {
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
     /// A task's level from its saved options, which follow the composer's choice (for Codex its
-    /// saved run location unless one is given).
+    /// saved run location unless one is given). Yardlet starts Claude Code and Codex in the saved mode
+    /// (`--permission-mode`, the thread's permission profile), so a settings file's default never sets
+    /// it, and a mode Claude Code's CLI announces is saved as it comes (`keepAnnouncedPermissionMode`).
     static func level(of session: SessionRecord, codexRunLocation: CodexRunLocation? = nil) -> Self {
         var options = session.providerOptions
         if let codexRunLocation { options[CodexRunLocation.storageKey] = codexRunLocation.rawValue }
@@ -358,7 +360,7 @@ enum TaskPermissionLevel: Int, Comparable, Sendable {
             if ClaudePermissionMode.isElevated(mode) { return .elevated }
             return mode == ClaudePermissionMode.plan ? .readOnly : .standard
         case .antigravityCLI:
-            let mode = options[AntigravityPermissionMode.optionID]
+            let mode = AntigravityPermissionMode.saved(in: options)
             if AntigravityPermissionMode.isElevated(mode) { return .elevated }
             return mode == AntigravityPermissionMode.plan ? .readOnly : .standard
         case .codex:

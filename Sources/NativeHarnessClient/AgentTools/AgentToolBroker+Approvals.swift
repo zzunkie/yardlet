@@ -14,7 +14,8 @@ import YardletAgentTools
 //   write, scheduled-task change and saved sign-in fill asks each time, unless Claude Code's CLI just asked on
 //   its own card for that direct call. A browser batch that clicks, types, runs script or goes to a site not
 //   allowed yet asks once, on one card listing those actions, and a script's browser action asks as the harness
-//   would for a direct one.
+//   would for a direct one. Either card can allow the task's browser actions for the task: its later batches and
+//   scripts then act in a page unasked, and still ask before a site not allowed yet.
 // - Reading the task's own tabs, scrolling, resizing and opening a blank tab ask nothing (`AgentToolCatalog
 //   .unaskedTools`). Where a tab goes is weighed by its site, wherever the call came from (`allowsNavigation`): a
 //   blank page, a file in the task's folders and a server the task itself listens on go freely, and any other site
@@ -78,8 +79,15 @@ extension AgentToolBroker {
             return await batchRefusal(actions, sessionID: sessionID, approvals: approvals, policy: policy,
                                       navigationPass: &navigationPass)
         } else if origin == .wrapped, Self.changingBrowserTools.contains(tool) {
-            request = (L10n.string("Allow this task to run this browser action?"),
-                       Self.browserActionLine(tool, arguments))
+            // The harness never saw this call: Yardlet's card stands in for the one a direct call would get.
+            if allowedBrowserActions.contains(policy.hostTaskID) { return nil }
+            let answer = await approvals.askPerson(
+                title: L10n.string("Allow this task to run this browser action?"),
+                detail: Self.browserActionLine(tool, arguments),
+                actions: BrowserNavigationAnswer.actions(site: nil, acts: true), callerID: sessionID)
+            guard answer != nil, !Task.isCancelled else { return Self.declined(tool) }
+            if BrowserNavigationAnswer(actionID: answer) == .task { allowedBrowserActions.insert(policy.hostTaskID) }
+            return nil
         } else if Self.personalAgentTools.contains(tool) {
             // Claude Code's CLI never asks about these (`claudeAllowedTools`), so Yardlet's card is the only one.
             let title = SessionToolCatalog.definition(named: tool)?.title ?? tool
@@ -97,13 +105,16 @@ extension AgentToolBroker {
         return allowed && !Task.isCancelled ? nil : Self.declined(tool)
     }
 
-    /// Whether a browser batch may run, having asked the person on one card about its acting steps and the places it
-    /// goes that are not allowed yet; the places that card let through go in `navigationPass`.
+    /// Whether a browser batch may run, having asked the person on one card about its acting steps, unless they allowed
+    /// the task's browser actions already, and the places it goes that are not allowed yet; the places that card let
+    /// through go in `navigationPass`.
     private func batchRefusal(_ actions: [(name: String, input: ToolJSON)], sessionID: UUID,
                               approvals: any AgentToolApprovalHandling, policy: AgentToolCallerPolicy,
                               navigationPass: inout Set<String>) async -> AgentToolResult? {
         var lines: [String] = []
         var asked: [BrowserNavigationTarget] = []
+        var acts = false
+        let actionsAllowed = allowedBrowserActions.contains(policy.hostTaskID)
         for action in actions {
             if action.name == AgentToolCatalog.navigate {
                 guard let address = action.input["url"]?.stringValue,
@@ -112,7 +123,8 @@ extension AgentToolBroker {
                 guard await !navigationGoesUnasked(target, sessionID: sessionID, policy: policy) else { continue }
                 if !asked.contains(target) { asked.append(target) }
                 lines.append(Self.browserActionLine(action.name, action.input))
-            } else if Self.changingBrowserTools.contains(action.name) {
+            } else if Self.changingBrowserTools.contains(action.name), !actionsAllowed {
+                acts = true
                 lines.append(Self.browserActionLine(action.name, action.input))
             }
         }
@@ -126,11 +138,18 @@ extension AgentToolBroker {
         let offersSites = !sites.isEmpty && sites.count == asked.count
         let answer = await approvals.askPerson(
             title: L10n.string("Allow this task to run these browser actions?"), detail: detail,
-            actions: BrowserNavigationAnswer.actions(site: offersSites ? sites.map(\.text).joined(separator: ", ") : nil),
+            actions: BrowserNavigationAnswer.actions(site: offersSites ? sites.map(\.text).joined(separator: ", ") : nil,
+                                                     acts: acts),
             callerID: sessionID)
         guard answer != nil, !Task.isCancelled else { return Self.declined(AgentToolCatalog.batch) }
-        if BrowserNavigationAnswer(actionID: answer) == .site {
+        switch BrowserNavigationAnswer(actionID: answer) {
+        case .site:
             allowedSites[policy.hostTaskID, default: []].formUnion(sites)
+        case .task:
+            allowedBrowserActions.insert(policy.hostTaskID)
+            if offersSites { allowedSites[policy.hostTaskID, default: []].formUnion(sites) }
+        case .once, .denied:
+            break
         }
         navigationPass = Set(asked.map(\.passKey))
         return nil

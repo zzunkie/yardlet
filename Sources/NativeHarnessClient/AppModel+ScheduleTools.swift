@@ -789,7 +789,7 @@ extension AppModel {
             return max(ceiling, location.freedom)
         }
         if caller.harness == .antigravityCLI, caller.permission != .readOnly, let own {
-            return max(ceiling, AntigravityPermissionMode.freedom(own[AntigravityPermissionMode.optionID]))
+            return max(ceiling, AntigravityPermissionMode.freedom(AntigravityPermissionMode.saved(in: own)))
         }
         return ceiling
     }

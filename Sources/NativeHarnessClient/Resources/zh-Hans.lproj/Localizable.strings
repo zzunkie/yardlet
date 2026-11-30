@@ -4331,6 +4331,7 @@
 "Account menu, %@" = "账户菜单，%@";
 "Send Feedback…" = "发送反馈…";
 "Allow %@ in this task" = "在此任务中允许 %@";
+"Allow for this task" = "在此任务中允许";
 "Not allowed in this task yet: %@" = "此任务中尚未允许：%@";
 "Allow this task to open %@?" = "允许此任务打开 %@ 吗？";
 "The page went on to %@. Allow this task to open it?" = "页面已跳转到 %@。允许此任务打开它吗？";

@@ -1620,6 +1620,15 @@ final class SessionToolTests: XCTestCase {
                 XCTAssertEqual(TaskPermissionLevel.level(of: session), level, "\(harness) \(level)")
             }
         }
+        // An Antigravity task saved before the current key keeps its mode under `executionMode`; the current key wins.
+        for (options, level) in [
+            ([StructuredHeadlessOptionID.executionMode: AntigravityPermissionMode.bypass], TaskPermissionLevel.elevated),
+            ([StructuredHeadlessOptionID.executionMode: AntigravityPermissionMode.plan], .readOnly),
+            ([StructuredHeadlessOptionID.executionMode: AntigravityPermissionMode.bypass,
+              AntigravityPermissionMode.optionID: AntigravityPermissionMode.standard], .standard)
+        ] {
+            XCTAssertEqual(TaskPermissionLevel.level(harness: .antigravityCLI, options: options), level, "\(options)")
+        }
 
         let fixture = try Fixture(callerOptions: [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.bypassPermissions],
                                   codexOptions: [CodexRunLocation.storageKey: CodexRunLocation.dangerFullAccess.rawValue],

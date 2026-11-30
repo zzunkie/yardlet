@@ -311,6 +311,10 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(tools.first?["title"], .string("Example: list_issues"), "No title: the tool's name")
         XCTAssertEqual(tools[1]["title"], .string("Example: Create issue"))
         XCTAssertEqual(tools.first?["annotations"]?["readOnlyHint"], .bool(true))
+        // Claude Code runs the reads, under the names the list gives them, without its CLI's card (Yardlet asks once).
+        let reads = center.readOnlyToolNames(for: ConnectorToolContext())
+        XCTAssertTrue(reads.contains("example_list_issues"), "\(reads)")
+        XCTAssertFalse(reads.contains("example_create_issue"))
         XCTAssertEqual(tools.last?["inputSchema"], .object(["type": .string("object")]), "A tool with no schema gets an empty object one")
 
         // A call goes out under the server's own name and its result comes back as sent.

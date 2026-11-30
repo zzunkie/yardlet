@@ -4331,6 +4331,7 @@
 "Account menu, %@" = "アカウントメニュー、%@";
 "Send Feedback…" = "フィードバックを送信…";
 "Allow %@ in this task" = "このタスクで %@ を許可";
+"Allow for this task" = "このタスクで許可";
 "Not allowed in this task yet: %@" = "このタスクでまだ許可されていません: %@";
 "Allow this task to open %@?" = "このタスクに %@ を開くことを許可しますか？";
 "The page went on to %@. Allow this task to open it?" = "ページが %@ に移動しました。このタスクに開くことを許可しますか？";
