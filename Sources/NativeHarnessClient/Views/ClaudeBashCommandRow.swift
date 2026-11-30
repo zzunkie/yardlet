@@ -82,7 +82,10 @@ struct ClaudeBashCommandRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             Button(L10n.string("Copy command")) { TranscriptClipboard.copy(command) }
-            Button(L10n.string("Copy output")) { TranscriptClipboard.copy(run?.output ?? message.output) }
+            let output = run?.output ?? message.output
+            if !output.isEmpty {
+                Button(L10n.string("Copy output")) { TranscriptClipboard.copy(output) }
+            }
         }
         .accessibilityElement(children: .contain)
     }

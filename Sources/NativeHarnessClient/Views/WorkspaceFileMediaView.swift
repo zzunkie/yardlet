@@ -163,8 +163,7 @@ private struct ShownWindowReader: NSViewRepresentable {
         /// A window still to be shown, as one restored at launch, is told again once it shows.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
+            stopObserving()
             guard let window else { return }
             let isShown = window.isVisible
             DispatchQueue.main.async { [weak self] in self?.report?(isShown) }
@@ -173,11 +172,15 @@ private struct ShownWindowReader: NSViewRepresentable {
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, let window = self.window, window.isVisible else { return }
-                    if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
-                    self.observer = nil
+                    self.stopObserving()
                     self.report?(true)
                 }
             }
+        }
+
+        func stopObserving() {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
         }
     }
 
@@ -188,6 +191,11 @@ private struct ShownWindowReader: NSViewRepresentable {
     }
 
     func updateNSView(_ probe: Probe, context: Context) { probe.report = report }
+
+    static func dismantleNSView(_ probe: Probe, coordinator: ()) {
+        probe.stopObserving()
+        probe.report = nil
+    }
 }
 
 /// PDFKit's view of the file, read off the main thread.
@@ -201,7 +209,6 @@ private struct FilePDFKitView: NSViewRepresentable {
         view.displayMode = .singlePageContinuous
         view.displaysPageBreaks = true
         view.backgroundColor = .clear
-        view.setAccessibilityLabel(url.lastPathComponent)
         load(into: view)
         return view
     }
@@ -212,6 +219,7 @@ private struct FilePDFKitView: NSViewRepresentable {
 
     private func load(into view: FilePDFKitPDFView) {
         view.fileURL = url
+        view.setAccessibilityLabel(url.lastPathComponent)
         view.document = nil
         let url = url, onUnavailable = onUnavailable
         Task { [weak view] in

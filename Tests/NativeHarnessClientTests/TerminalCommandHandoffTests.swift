@@ -403,11 +403,11 @@ final class TerminalCommandHandoffTests: XCTestCase {
             XCTAssertFalse(terminal.performKeyEquivalent(with: key))
             XCTAssertEqual(draft.text, attached, "and the key attaches nothing")
 
-            // ⌘K clears the screen and scrollback and keeps the line the cursor is on.
+            // ⌘K, Caps Lock on, clears the screen and scrollback and keeps the line the cursor is on.
             let clear = try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
-                windowNumber: host.window.windowNumber, context: nil, characters: "k",
-                charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+                with: .keyDown, location: .zero, modifierFlags: [.command, .capsLock], timestamp: 0,
+                windowNumber: host.window.windowNumber, context: nil, characters: "K",
+                charactersIgnoringModifiers: "K", isARepeat: false, keyCode: 40))
             XCTAssertTrue(host.window.makeFirstResponder(terminal))
             XCTAssertTrue(terminal.performKeyEquivalent(with: clear))
             let buffer = terminal.getTerminal()

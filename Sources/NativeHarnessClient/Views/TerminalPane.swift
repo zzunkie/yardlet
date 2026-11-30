@@ -1281,15 +1281,16 @@ final class NativeTerminalView: TerminalView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if window?.firstResponder === self,
-           event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
-           event.charactersIgnoringModifiers == "k" {
-            clearTerminal(nil)
-            return true
-        }
         if attachSelection != nil, window?.firstResponder === self,
            MacShortcut.attachSelection.matches(MacShortcutEvent(event)) {
             attachSelectionToMessage(nil)
+            return true
+        }
+        // ⌘K under any input source (`commandShortcutKey`), Caps Lock on or not.
+        if window?.firstResponder === self,
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+           event.commandShortcutKey == "k" {
+            clearTerminal(nil)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -1298,7 +1299,7 @@ final class NativeTerminalView: TerminalView {
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(attachSelectionToMessage(_:)) { return selectionActive }
         if item.action == #selector(copy(_:)) { return selectionActive }
-        if item.action == #selector(paste(_:)) { return NSPasteboard.general.string(forType: .string) != nil }
+        if item.action == #selector(paste(_:)) { return NSPasteboard.general.availableType(from: [.string]) != nil }
         if item.action == #selector(selectAll(_:)) || item.action == #selector(clearTerminal(_:)) { return true }
         return super.validateUserInterfaceItem(item)
     }

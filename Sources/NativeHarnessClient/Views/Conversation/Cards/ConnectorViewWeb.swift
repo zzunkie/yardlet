@@ -78,9 +78,10 @@ final class MCPAppViewController: NSObject {
     private var restart: (@MainActor () -> Void)?
     /// The HTML the page was made from, for the right-click menu's Copy HTML.
     private var sourceHTML: String?
-    /// The row's own actions, for the page's right-click menu: expanding it, and the file it was read from.
+    /// The row's own actions, for the page's right-click menu: expanding it, and opening the file it was read from
+    /// in the Files panel, as its card's Open file does.
     var expand: (@MainActor () -> Void)?
-    var file: URL?
+    var openFile: (@MainActor () -> Void)?
 
     /// Reads the view and draws it; does nothing while it is loading or live.
     func start(_ view: ConversationConnectorView, host: ConnectorViewHost, isDark: Bool,
@@ -275,7 +276,7 @@ final class MCPAppViewController: NSObject {
             bridge.post = { [weak self] text in self?.postToVisualization(text) }
             bridge.copy = { [weak self] text in
                 // Only right after the person pressed or typed in the page, as a browser asks of the page's copy.
-                guard let webView = self?.webView, webView.isInteracting else { return }
+                guard let webView = self?.webView, webView.consumeInteraction() else { return }
                 TranscriptClipboard.copy(text)
             }
             self.visualization = bridge
@@ -343,8 +344,8 @@ final class MCPAppViewController: NSObject {
         if let sourceHTML {
             menu.addItem(ActionMenuItem(L10n.string("Copy HTML")) { TranscriptClipboard.copy(sourceHTML) })
         }
-        if let file {
-            menu.addItem(ActionMenuItem(L10n.string("Open file")) { NSWorkspace.shared.open(file) })
+        if let openFile {
+            menu.addItem(ActionMenuItem(L10n.string("Open file"), action: openFile))
         }
         menu.addItem(ActionMenuItem(L10n.string("Reload")) { [weak self] in self?.reload() })
     }
@@ -497,20 +498,22 @@ final class MCPAppWebView: WKWebView {
     var allowedHosts: Set<String> = []
     /// Its controller, which makes its right-click menu.
     weak var controller: MCPAppViewController?
-    /// When the person last pressed or typed in the page.
-    private var lastInteraction = Date.distantPast
+    /// The person's presses and keys in the page, which a copy from the page needs.
+    private var interaction = PageInteractionGate()
 
-    /// Whether the person pressed or typed in the page in the last few seconds, as a browser lets a page copy only
-    /// then.
-    var isInteracting: Bool { Date().timeIntervalSince(lastInteraction) < 5 }
+    /// Whether the page may copy now: the person pressed or typed in it in the last few seconds, and its window is
+    /// the one in use. Each press or key allows one copy.
+    func consumeInteraction() -> Bool {
+        interaction.consume(isFrontmost: window?.isKeyWindow == true && NSApp.isActive)
+    }
 
     override func mouseDown(with event: NSEvent) {
-        lastInteraction = Date()
+        interaction.record()
         super.mouseDown(with: event)
     }
 
     override func keyDown(with event: NSEvent) {
-        lastInteraction = Date()
+        interaction.record()
         super.keyDown(with: event)
     }
 
@@ -521,6 +524,20 @@ final class MCPAppWebView: WKWebView {
 
     override func scrollWheel(with event: NSEvent) {
         if passesScrollToConversation { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+    }
+}
+
+/// One press or key in a page allows one thing that needs the person, such as a copy, within `window`, while the
+/// page's window is the one in use.
+struct PageInteractionGate {
+    static let window: TimeInterval = 5
+    private var last = Date.distantPast
+
+    mutating func record(at date: Date = Date()) { last = date }
+
+    mutating func consume(isFrontmost: Bool, at date: Date = Date()) -> Bool {
+        defer { last = .distantPast }
+        return isFrontmost && date.timeIntervalSince(last) < Self.window
     }
 }
 

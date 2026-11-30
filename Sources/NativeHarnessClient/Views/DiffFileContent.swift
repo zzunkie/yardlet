@@ -156,7 +156,7 @@ struct DiffFileContent: View {
         .focusEffectDisabled()
         .focused($linesFocused)
         .onCopyCommand {
-            guard let selection else { return [] }
+            guard linesFocused, let selection else { return [] }
             return [NSItemProvider(object: file.code(from: selection.anchor, to: selection.extent) as NSString)]
         }
     }

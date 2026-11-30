@@ -393,7 +393,7 @@ struct CodexVisualizationView: View {
             // The page's right-click menu offers the row's own Expand and the file it was read from.
             .onAppear {
                 controller.expand = expand
-                controller.file = widget == nil ? fileURL : nil
+                controller.openFile = widget == nil ? fileURL.map { url in { openURL(url) } } : nil
             }
             // Also as the card appears: a row drawn again finds its pooled page still live, in the appearance it
             // started with.
@@ -422,7 +422,8 @@ struct CodexVisualizationView: View {
 
     /// The visualization's file, for "Open file" on its card.
     private var fileURL: URL? {
-        let file = visualization.file
+        let file = visualization.file.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !file.isEmpty else { return nil }
         if file.hasPrefix("/") { return URL(filePath: file) }
         if file.hasPrefix("~/") { return FileManager.default.homeDirectoryForCurrentUser.appending(path: String(file.dropFirst(2))) }
         return workspaceURL?.appending(path: file)

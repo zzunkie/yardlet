@@ -413,6 +413,28 @@ final class CodexVisualizationRenderingTests: XCTestCase {
     /// A `show_widget` fragment gets Yardlet's theme in place of the kit: the `--y-*` variables for both appearances,
     /// defaults that any rule of the widget's own overrides, and nothing loaded from outside. A Codex visualization
     /// keeps the plain fallback, a whole document its own styles, and the policy stays the one every view has.
+    /// A page's copy reaches the clipboard only after a press or key in it, once for each, within a few seconds and
+    /// while its window is in use; the page's own word that the person is clicking is not enough.
+    func testAPageCopiesOnlyOnceForEachPressInIt() {
+        var copied: [String] = []
+        let bridge = CodexVisualizationBridge(openLink: { _ in }, followUp: nil, saveState: { _ in })
+        let webView = MCPAppWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        bridge.copy = { text in if webView.consumeInteraction() { copied.append(text) } }
+        bridge.receive(#"{"type":"clipboard-write","text":"unasked"}"#)
+        XCTAssertEqual(copied, [], "No press in the page")
+
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var gate = PageInteractionGate()
+        XCTAssertFalse(gate.consume(isFrontmost: true, at: start))
+        gate.record(at: start)
+        XCTAssertFalse(gate.consume(isFrontmost: false, at: start.addingTimeInterval(1)), "Another app in use")
+        gate.record(at: start)
+        XCTAssertTrue(gate.consume(isFrontmost: true, at: start.addingTimeInterval(1)))
+        XCTAssertFalse(gate.consume(isFrontmost: true, at: start.addingTimeInterval(1.5)), "One copy for each press")
+        gate.record(at: start)
+        XCTAssertFalse(gate.consume(isFrontmost: true, at: start.addingTimeInterval(PageInteractionGate.window)))
+    }
+
     func testAWidgetFragmentGetsYardletsThemeUnderItsOwnStyles() {
         let page = CodexVisualizationPage.page("<p>chart</p>", kit: nil, state: nil, stylesheet: YardletWidgetTheme.stylesheet)
         for variable in ["--y-bg", "--y-surface", "--y-surface-elevated", "--y-text", "--y-text-secondary", "--y-border",

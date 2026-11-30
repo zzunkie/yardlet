@@ -166,9 +166,10 @@ search, so it adds little to a turn's prompt.
   visualization keeps the skill's kit, or the plain fallback without one.
 - **Menu and clipboard.** The page's right-click menu replaces WebKit's (whose Back, Forward, Reload and downloads have
   nothing to do in the sandbox) with Copy, Paste and Select All, the row's Expand visualization, Copy HTML (the
-  widget's code), Open file (a Codex visualization's file) and a Reload that draws the page again. The page gets
-  `navigator.clipboard.writeText` (`CodexVisualizationPage.clipboardBridge`): the text goes to Yardlet on the page's
-  port only while the person is clicking, and Yardlet copies it only if the person pressed or typed in the page in the
-  last five seconds (`MCPAppWebView.isInteracting`).
+  widget's code), Open file (a Codex visualization's file, in the Files panel as its card opens it) and a Reload that
+  draws the page again. The page gets `navigator.clipboard.writeText` (`CodexVisualizationPage.clipboardBridge`): the
+  text goes to Yardlet on the page's port only while the person is clicking, and Yardlet copies it only if the person
+  pressed or typed in the page in the last five seconds while its window is in use; each press or key allows one copy
+  (`PageInteractionGate`).
 - **Leaving nothing behind.** There is no setting. Yardlet keeps no view; a harness's history keeps only the call.
 
