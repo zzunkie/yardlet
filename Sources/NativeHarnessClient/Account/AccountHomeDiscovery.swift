@@ -36,7 +36,7 @@ struct DiscoveredAccountHome: Identifiable, Equatable, Sendable {
     /// The account the folder holds, as account rows name one, else the folder.
     var title: String {
         guard let email else { return ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: path)) }
-        return AccountIdentityProjection.organizationTitle(organization, of: email).map { "\(email) · \($0)" } ?? email
+        return AccountIdentityProjection.organizationTitle(organization, of: email).map { "\(email) (\($0))" } ?? email
     }
 
     /// Where the folder was found, then the folder unless the title already names it.

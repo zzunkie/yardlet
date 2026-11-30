@@ -432,10 +432,8 @@ struct ConnectionCenterContent: View {
             pendingRemoval = (connection, kind)
             return
         }
-        let choices = connections.choices(for: [connection.harness], includingMoving: true)
         movingRemoval = AccountRemovalSheet.Request(connection: connection, targets: targets.map { target in
-            AccountRemovalSheet.Target(connection: target, title: choices.first { $0.connection?.id == target.id }
-                .map { AccountGroupProjection.memberTitle($0, among: choices) } ?? target.name)
+            AccountRemovalSheet.Target(connection: target, title: connections.displayName(of: target))
         }, tasks: tasks, title: connections.displayName(of: connection))
     }
 
@@ -503,7 +501,11 @@ struct ConnectionCenterContent: View {
             accountFilter = choice.harness
             connectChoice = choice
             addingAccount = true
-        } else { startAccountLogin(choice.harness, choice.connection) }
+        } else {
+            // A saved account's folder signs in to the account it last reported, filled in where the sign-in takes one.
+            startAccountLogin(choice.harness, choice.connection,
+                              email: choice.connection == nil ? nil : choice.snapshot?.accountLabel ?? choice.knownLabel)
+        }
     }
 
     /// Signs a signed-in account in again in its own folder, with the address it reported filled

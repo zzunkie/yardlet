@@ -165,6 +165,11 @@ enum AccountListProjection {
     /// names, the plan, and an unknown account said as such.
     static func accountLine(_ choice: AccountChoice) -> String {
         var parts = [choice.connectionTitle]
+        // An account Yardlet named that has not yet said which account it is reads apart by its folder.
+        if choice.connection?.hasAutomaticName == true, choice.title == choice.harness.displayName,
+           let folder = choice.folderName {
+            parts.append(L10n.format("Folder %@", folder))
+        }
         if let provider = choice.connection?.providerID ?? choice.snapshot?.providerID {
             parts.append(ProviderConnection.providerDisplayName(provider))
         }

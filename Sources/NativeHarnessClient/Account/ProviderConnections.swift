@@ -57,25 +57,23 @@ struct ProviderConnection: Identifiable, Codable, Hashable, Sendable {
 
     var providerDisplayName: String { Self.providerDisplayName(providerID) }
 
-    /// The name a new account gets when the person gives none, in each language the app has, so a
-    /// name given in one language is still known after the app changes to another.
-    private static let automaticNameFormats = L10n.translations(of: "%@ account %lld")
+    /// The numbered name earlier versions gave an account added without one ("Claude Code account 6"),
+    /// in each language the app has, so it is known whatever language the app shows now.
+    private static let numberedNameFormats = L10n.translations(of: "%@ account %lld")
 
-    /// The number in an automatic name of `harness`'s account ("Claude Code account 5") in any of the
-    /// app's languages; nil for a name the person chose.
-    static func automaticNameNumber(_ name: String, harness: HarnessKind) -> Int? {
-        for format in automaticNameFormats {
+    /// Whether the account keeps a name Yardlet gave it rather than one the person chose: none, the
+    /// harness's name, or an earlier version's numbered name. Rows name such an account by the address
+    /// it signs in to (`AccountChoice.title`), and by its harness until that is known.
+    var hasAutomaticName: Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != harness.displayName else { return true }
+        return Self.numberedNameFormats.contains { format in
             let parts = format.replacingOccurrences(of: "%@", with: harness.displayName).components(separatedBy: "%lld")
             guard parts.count == 2, name.count > parts[0].count + parts[1].count,
-                  name.hasPrefix(parts[0]), name.hasSuffix(parts[1]) else { continue }
-            let digits = name.dropFirst(parts[0].count).dropLast(parts[1].count)
-            if digits.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(digits), number > 0 { return number }
+                  name.hasPrefix(parts[0]), name.hasSuffix(parts[1]) else { return false }
+            return name.dropFirst(parts[0].count).dropLast(parts[1].count).allSatisfy { $0.isASCII && $0.isNumber }
         }
-        return nil
     }
-
-    /// Whether the account keeps the name Yardlet gave it, not one the person chose.
-    var hasAutomaticName: Bool { Self.automaticNameNumber(name, harness: harness) != nil }
 
     static func providerDisplayName(_ providerID: String?) -> String {
         switch providerID {
@@ -294,15 +292,17 @@ final class ProviderConnectionStore {
     private(set) var checkingKeys: Set<String> = []
     private var remoteKnownLabels: [String: String] = [:]
     /// The account each choice last reported signed in, from the remembered readings, so a choice
-    /// names its account while it is being checked again. Display only: it binds nothing.
+    /// names its account while it is being checked again, and a saved account after it signed out.
+    /// Display only: it binds nothing.
     var knownAccountLabels: [String: String] {
         if isRemoteStore { return remoteKnownLabels }
-        return cache.entries.compactMapValues { entry in
-            guard entry.state == .signedIn,
-                  let label = entry.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty
-            else { return nil }
-            return label
-        }
+        return cache.entries.compactMap { key, entry -> (String, String)? in
+            // A saved account's folder keeps its account through a sign-out; a default login may sign in to any.
+            let reported = entry.state == .signedIn ? entry.accountLabel
+                : key.hasPrefix("native:") ? nil : entry.lastAccountLabel
+            guard let label = reported?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+            return (key, label)
+        }.reduce(into: [:]) { $0[$1.0] = $1.1 }
     }
     /// The person's own answers to which accounts automatic assignment may use,
     /// by `AccountChoice.id`. An account without one follows `isInAutomaticAssignmentByDefault`.
@@ -521,26 +521,19 @@ final class ProviderConnectionStore {
         connections.filter { $0.harness == harness }
     }
 
-    /// The name a new account of `harness` gets when the person gives none: "<Harness> account N"
-    /// with the smallest N no saved account of the harness uses, in any language, so removing an
-    /// account never leads to two accounts with one name.
-    func automaticName(for harness: HarnessKind) -> String {
-        let taken = Set(connections(for: harness).compactMap {
-            ProviderConnection.automaticNameNumber($0.name, harness: harness)
-        })
-        var number = 1
-        while taken.contains(number) { number += 1 }
-        return L10n.format("%@ account %lld", harness.displayName, Int64(number))
-    }
-
-    /// How a message names a saved account: the name the person gave it, or for one Yardlet named,
-    /// the account it is signed in to once that is known.
+    /// How a message names a saved account: the name the person gave it, or its address and organization
+    /// as its row shows them, with its folder when another saved account of the harness would read the same.
     func displayName(of connection: ProviderConnection) -> String {
-        guard connection.hasAutomaticName,
-              let choice = choices(for: [connection.harness], includingMoving: true)
-                .first(where: { $0.connection?.id == connection.id }),
-              choice.identity.isIdentified else { return connection.name }
-        return choice.title
+        func name(_ choice: AccountChoice) -> String {
+            guard let connection = choice.connection, connection.hasAutomaticName else { return choice.connection?.name ?? choice.title }
+            return choice.fullTitle
+        }
+        let choices = choices(for: [connection.harness], includingMoving: true).filter { $0.connection != nil }
+        guard let choice = choices.first(where: { $0.connection?.id == connection.id }) else { return connection.name }
+        let shown = name(choice)
+        guard choices.contains(where: { $0.id != choice.id && name($0) == shown }), let folder = choice.folderName
+        else { return shown }
+        return shown + " · " + L10n.format("Folder %@", folder)
     }
 
     func selected(for harness: HarnessKind) -> ProviderConnection? {
@@ -1307,7 +1300,8 @@ final class ProviderConnectionStore {
     func choice(for harness: HarnessKind, connection: ProviderConnection?) -> AccountChoice {
         let saved = connection.map { connection in connections.first { $0.id == connection.id } ?? connection }
         return AccountChoice(harness: harness, connection: saved,
-            snapshot: saved.map { snapshots[$0.id] } ?? defaultSnapshots[harness])
+            snapshot: saved.map { snapshots[$0.id] } ?? defaultSnapshots[harness],
+            knownLabel: knownAccountLabels[saved?.id ?? AccountChoice.nativeID(for: harness)])
     }
 
     /// Checks the one account `choice` names.

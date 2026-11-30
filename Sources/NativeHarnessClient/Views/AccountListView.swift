@@ -383,10 +383,7 @@ struct AccountListSection: View {
             usage: style == .account ? group : nil,
             automaticAssignment: managesAssignment ? store.isInAutomaticAssignment(choice) : nil,
             taskMove: taskMove,
-            taskMoveTargetTitle: taskMove.map { move in
-                group.choices.first { $0.connection?.id == move.target.id }.map(group.memberTitle)
-                    ?? store.displayName(of: move.target)
-            },
+            taskMoveTargetTitle: taskMove.map { store.displayName(of: $0.target) },
             onSelect: { if canChoose { onChoose(choice) } },
             onConnect: onConnect.flatMap { connect in
                 AccountListProjection.offersConnect(choice, mode: mode) ? { connect(choice) } : nil
@@ -479,9 +476,6 @@ struct AccountRow: View {
                 Button(L10n.string(choice.needsProvider ? "Choose provider"
                     : AccountConnectionPresentation.usesProviderLanguage(choice.harness) ? "Connect" : "Sign in"), action: onConnect)
                     .controlSize(.small)
-            }
-            if showsRenewal, let onRenew {
-                Button(L10n.string("Renew sign-in"), action: onRenew).controlSize(.small)
             }
             if hasMenu {
                 Menu { menuItems } label: {
@@ -589,7 +583,19 @@ struct AccountRow: View {
         .help(choice.snapshot?.detail ?? choice.status)
     }
 
-    @ViewBuilder private var trailing: some View {
+    /// The limits or status, with the sign-in again under them while the login expires, so the button
+    /// takes no width from the account's address.
+    private var trailing: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            trailingStatus
+            if showsRenewal, let onRenew {
+                Button(L10n.string("Renew sign-in"), action: onRenew).controlSize(.small).fixedSize()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder private var trailingStatus: some View {
         if let usage, !usage.usageBlocks.isEmpty {
             VStack(alignment: .trailing, spacing: 8) {
                 ForEach(usage.usageBlocks) { block in
@@ -710,9 +716,9 @@ enum AccountRemoval: Hashable {
     case signOutAndDelete
 }
 
-/// An account's address with its organization after it ("· Personal", "· Example Team"), so one
+/// An account's address with its organization after it ("(Personal)", "(Example Team)"), so one
 /// address's two accounts read apart. In a narrow row the address shortens in the middle first,
-/// because the organization is what tells the two apart.
+/// because the organization is what tells the two apart; the line never wraps.
 struct AccountTitleLine: View {
     let title: String
     let organization: String?
@@ -721,8 +727,10 @@ struct AccountTitleLine: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(title).lineLimit(1).truncationMode(organization == nil ? .tail : .middle)
+                .frame(minWidth: organization == nil ? 0 : 72, alignment: .leading)
             if let organization {
-                Text("· " + organization).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                // Whole beside the address ("(Personal)"); only a team name longer than the row allows shortens.
+                Text("(\(organization))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail).layoutPriority(1)
             }
         }
         .font(.system(size: 13, weight: weight))

@@ -40,14 +40,18 @@ share an email or a provider.
   connection and additional accounts together, and **Add another account** and **Manage accounts** open directly for
   that harness.
 - Adding an account keeps the harness context and leads into sign-in. The account name and folder choice are advanced
-  settings. An account added without a name is called "<Harness> account N" with the smallest N no saved account of that
-  harness has, so removing accounts never leaves two with one name. Once such an account reports which account it is,
-  its rows name it by that account and the harness, not by the number; a name the person gave stays, and two folders
-  of one account that would read the same add their folder.
+  settings. An account added without a name is saved under its harness's name and never shows a number. Rows name an
+  account by the address it signed in to, with its organization after it ("jordan@example.com (Example Team)", or
+  "(Personal)" for the address's own), and its harness and plan on the line under it; a saved account's folder keeps
+  that address after a sign-out. Until an account says which account it is, it reads as its harness and its folder.
+  A name the person gave stays, and earlier versions' numbered names ("Claude Code account 6") read as the address.
+  Messages that name a saved account (removing it, moving its tasks, a task's menu) use the same words, with the
+  folder when two folders of one account would read the same. Pi picks the provider first. Sign-in for each provider
+  and API-key entry belong to the CLI.
 - In Settings › Harness Accounts, a signed-in account's menu has **Sign In Again…**, which opens the harness's sign-in
   for the same folder, so the account keeps its conversations; Claude Code's sign-in page gets the account's address
   (`claude auth login --email`). While a Claude Code sign-in expires within ten days or has expired, the row also shows
-  **Renew sign-in**. **Sign In With Another Account…** on a default login still signs out first. Pi picks the provider first. Sign-in for each provider and API-key entry belong to the CLI.
+  **Renew sign-in** under its limits. **Sign In With Another Account…** on a default login still signs out first.
 - Cancelling a new sign-in flow does not change the existing default account. The new task's choice changes when **Use
   this account** is clicked after a successful sign-in, or when a sign-in opened from a task's account controls finishes
   and the sheet closes with **Done**. Files the CLI created while trying to sign in are not deleted on Yardlet's own

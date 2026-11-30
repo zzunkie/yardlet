@@ -144,9 +144,9 @@ import XCTest
             "A commented line, an unexpandable value, saved folders, folders without a login found by place alone, and the defaults are left out")
         XCTAssertEqual(found.map(\.source), [.shellFile("~/.zshrc"), .shellFile("~/.config/fish/config.fish"), .homeFolder,
                                             .sessionSwitch, .besideSavedAccount])
-        XCTAssertEqual(found[3].title, "owner@example.test · Example Team")
+        XCTAssertEqual(found[3].title, "owner@example.test (Example Team)")
         XCTAssertTrue(found[3].sharesConversations)
-        XCTAssertEqual(found[0].title, "work@example.test · " + L10n.string("Personal"))
+        XCTAssertEqual(found[0].title, "work@example.test (" + L10n.string("Personal") + ")")
         XCTAssertFalse(found[0].sharesConversations)
         XCTAssertNil(found[1].email, "A Codex folder is named by its path until its own CLI reads it")
     }

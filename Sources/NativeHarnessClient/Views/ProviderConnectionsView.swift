@@ -171,7 +171,7 @@ struct AddProviderConnectionView: View {
             let isNew = home == nil
             let root = try home ?? store.makeAccountHome(for: harness)
             let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let connection = try store.add(name: label.isEmpty ? store.automaticName(for: harness) : label,
+            let connection = try store.add(name: label.isEmpty ? harness.displayName : label,
                 harness: harness, home: root, providerID: harness == .pi && !provider.isEmpty ? provider : nil)
             if isNew { onLogin(harness, connection) } else {
                 store.selection[harness] = connection.id
