@@ -91,7 +91,7 @@ final class AgentToolApprovalTests: XCTestCase {
         connectors.facts["gmail_search"]?.usesGoogleWorkspaceMCP = true
         let launch = try XCTUnwrap(broker.agentToolServer(for: session, workspaceRoots: [],
                                                            connectorScope: .init(harness: .claudeCode)))
-        XCTAssertEqual(Set(launch.additionalClaudeAllowedToolNames), ["gmail_send", "gmail_search"])
+        XCTAssertEqual(Set(launch.additionalClaudeAllowedToolNames), ["gmail_send", "gmail_search", "slack_read"])
         _ = await direct("gmail_search", broker, session, token)
         _ = await direct("gmail_search", broker, session, token)
         _ = await direct("gmail_send", broker, session, token)
@@ -202,6 +202,103 @@ final class AgentToolApprovalTests: XCTestCase {
         _ = await broker.approvalRefusal(tool: AgentToolCatalog.click, arguments: .object([:]), sessionID: session,
                                          origin: .direct)
         XCTAssertEqual(approvals.titles.count, 2)
+    }
+
+    func testAllowingBrowserActionsForTheTaskKeepsAskingAboutNewSites() async throws {
+        let (broker, session, _, _, approvals) = try makeBroker(policy: policy(claudeCLIAsks: true))
+        func batch(_ names: [String], to url: String? = nil) async -> AgentToolResult? {
+            let actions = url.map { Self.prependingNavigation($0, to: Self.batch(names)) } ?? Self.batch(names)
+            return await broker.approvalRefusal(tool: AgentToolCatalog.batch, arguments: actions, sessionID: session,
+                                                origin: .direct)
+        }
+        // Allow once keeps nothing.
+        approvals.chosen = BrowserNavigationAnswer.onceID
+        _ = await batch([AgentToolCatalog.click])
+        _ = await batch([AgentToolCatalog.click])
+        XCTAssertEqual(approvals.titles.count, 2)
+        XCTAssertEqual(approvals.offered.last, [BrowserNavigationAnswer.denyID, BrowserNavigationAnswer.onceID,
+                                                BrowserNavigationAnswer.taskID])
+
+        // Allowed for the task, with the site the card named: later actions there, in a batch or a script, ask nothing.
+        approvals.chosen = BrowserNavigationAnswer.taskID
+        _ = await batch([AgentToolCatalog.click, AgentToolCatalog.type], to: "https://docs.example.test/a")
+        XCTAssertEqual(approvals.titles.count, 3)
+        let again = await batch([AgentToolCatalog.click, AgentToolCatalog.evaluate], to: "https://docs.example.test/b")
+        XCTAssertNil(again)
+        _ = await broker.approvalRefusal(tool: AgentToolCatalog.type, arguments: .object([:]), sessionID: session,
+                                         origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 3)
+
+        // A card mixing a site with a data: address allows the actions for the task, and no site.
+        broker.allowedBrowserActions.removeAll()
+        approvals.chosen = BrowserNavigationAnswer.taskID
+        let mixed = Self.prependingNavigation("data:text/html,hi", to: Self.prependingNavigation(
+            "https://mixed.example.test/", to: Self.batch([AgentToolCatalog.click])))
+        _ = await broker.approvalRefusal(tool: AgentToolCatalog.batch, arguments: mixed, sessionID: session, origin: .direct)
+        XCTAssertTrue(broker.allowedBrowserActions.contains(session))
+        XCTAssertEqual(broker.allowedSites[session], [BrowserSite("https://docs.example.test")!])
+        approvals.titles.removeLast()
+        approvals.details.removeLast()
+        approvals.offered.removeLast()
+
+        // A site not allowed yet still asks, about the site alone; a saved sign-in fill still asks each time.
+        approvals.chosen = BrowserNavigationAnswer.onceID
+        _ = await batch([AgentToolCatalog.click], to: "https://other.example.test/")
+        XCTAssertEqual(approvals.titles.count, 4)
+        XCTAssertEqual(approvals.details.last?.split(separator: "\n").first.map(String.init),
+                       AgentToolBroker.browserActionLine(AgentToolCatalog.navigate,
+                                                         .object(["url": .string("https://other.example.test/")])))
+        XCTAssertEqual(approvals.offered.last?.last, BrowserNavigationAnswer.siteID)
+        _ = await broker.approvalRefusal(tool: VaultToolCatalog.fillCredential, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.last, L10n.string("Allow this task to fill a saved sign-in?"))
+
+        // A script's card allows for the task too, and a released task asks again.
+        broker.releaseAgentTools(for: session)
+        XCTAssertFalse(broker.allowedBrowserActions.contains(session))
+        approvals.chosen = BrowserNavigationAnswer.taskID
+        let count = approvals.titles.count
+        _ = await broker.approvalRefusal(tool: AgentToolCatalog.click, arguments: .object([:]), sessionID: session,
+                                         origin: .wrapped)
+        _ = await batch([AgentToolCatalog.click])
+        XCTAssertEqual(approvals.titles, Array(approvals.titles.prefix(count))
+            + [L10n.string("Allow this task to run this browser action?")])
+
+        // A read-only task is still refused.
+        approvals.policy = policy(readOnly: true)
+        let refused = await batch([AgentToolCatalog.click])
+        XCTAssertTrue(refused.map(text)?.contains("read-only") == true)
+    }
+
+    func testClaudeCodeRunsConnectorReadsUnderYardletsOneCardPerService() async throws {
+        let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy(claudeCLIAsks: true))
+        connectors.facts["mail_search"] = .init(service: "Mail", title: "Search", readOnly: true)
+        connectors.facts["mail_read"] = .init(service: "Mail", title: "Read", readOnly: true)
+        connectors.facts["mail_send"] = .init(service: "Mail", title: "Send", readOnly: false)
+        let launch = try XCTUnwrap(broker.agentToolServer(for: session, workspaceRoots: [],
+                                                           connectorScope: .init(harness: .claudeCode)))
+        XCTAssertEqual(Set(launch.additionalClaudeAllowedToolNames), ["gmail_search", "slack_read", "mail_search", "mail_read"])
+        // A connector's read named like one of Yardlet's own tools never goes past the CLI's card.
+        for own in [ScheduleToolCatalog.create, SimulatorToolCatalog.tap, VaultToolCatalog.fillCredential] {
+            connectors.facts[own] = .init(service: "Clash", title: own, readOnly: true)
+        }
+        let clashing = try XCTUnwrap(broker.agentToolServer(for: session, workspaceRoots: [],
+                                                             connectorScope: .init(harness: .claudeCode)))
+        XCTAssertEqual(Set(clashing.additionalClaudeAllowedToolNames), ["gmail_search", "slack_read", "mail_search", "mail_read"])
+        XCTAssertEqual(broker.claudeAllowedConnectorTools[session], ["gmail_search", "slack_read", "mail_search", "mail_read"])
+        for own in [ScheduleToolCatalog.create, SimulatorToolCatalog.tap, VaultToolCatalog.fillCredential] {
+            connectors.facts[own] = nil
+        }
+        // The reads the CLI let through ask once per service; a write keeps the CLI's card alone, each time.
+        for tool in ["mail_search", "mail_read", "mail_search", "mail_send", "mail_send"] {
+            _ = await direct(tool, broker, session, token)
+        }
+        XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to read from %@?", "Mail")])
+        // A tool marked read-only at launch that is a write now is weighed as a write, by Yardlet.
+        connectors.facts["mail_read"]?.readOnly = false
+        _ = await direct("mail_read", broker, session, token)
+        XCTAssertEqual(approvals.titles.last, L10n.format("Allow this task to use %@ in %@?", "Read", "Mail"))
+        XCTAssertEqual(connectors.calls.count, 6)
     }
 
     func testScheduleChangesAndSignInFillsAskEachTimeTheHarnessDidNot() async throws {
@@ -860,6 +957,10 @@ private final class ApprovalConnectors: ConnectorToolProviding {
 
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String] {
         facts.filter { $0.value.usesGoogleWorkspaceMCP }.keys.sorted()
+    }
+
+    func readOnlyToolNames(for context: ConnectorToolContext) -> [String] {
+        facts.filter { $0.value.readOnly && !$0.value.usesGoogleWorkspaceMCP }.keys.sorted()
     }
 
     func connectorToolFacts(named name: String, for context: ConnectorToolContext) -> ConnectorToolFacts? {

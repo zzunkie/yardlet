@@ -789,7 +789,7 @@ extension AppModel {
             return max(ceiling, location.freedom)
         }
         if caller.harness == .antigravityCLI, caller.permission != .readOnly, let own {
-            return max(ceiling, AntigravityPermissionMode.freedom(own[AntigravityPermissionMode.optionID]))
+            return max(ceiling, AntigravityPermissionMode.freedom(AntigravityPermissionMode.saved(in: own)))
         }
         return ceiling
     }
@@ -797,7 +797,8 @@ extension AppModel {
     /// A task as a schedule's card names it, the task its runs continue: its title and the mode its turns run in.
     func scheduleCardTask(_ id: UUID) -> ScheduleToolApproval.ContinuedTask? {
         guard let session = store.sessions.first(where: { $0.id == id }) else { return nil }
-        let mode = Self.permissionKey(for: session.harness).flatMap { session.providerOptions[$0] }
+        let mode = session.harness == .antigravityCLI ? AntigravityPermissionMode.saved(in: session.providerOptions)
+            : Self.permissionKey(for: session.harness).flatMap { session.providerOptions[$0] }
         return ScheduleToolApproval.ContinuedTask(
             title: session.title,
             mode: ScheduleNameDirectory.modeName(NewTaskModelChoice(model: nil, permissionMode: mode), harness: session.harness))

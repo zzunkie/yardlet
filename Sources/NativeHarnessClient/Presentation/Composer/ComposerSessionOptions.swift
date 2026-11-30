@@ -564,8 +564,7 @@ enum ComposerSessionOptionsProjection {
 
     /// The mode an Antigravity task saved, under its current key or the earlier `executionMode`.
     static func antigravitySavedPermissionMode(_ session: SessionRecord) -> String? {
-        session.providerOptions[AntigravityPermissionMode.optionID]
-            ?? session.providerOptions[StructuredHeadlessOptionID.executionMode]
+        AntigravityPermissionMode.saved(in: session.providerOptions)
     }
 
     /// Claude Code's permission modes, as its selector offers them, with `current` chosen (Manual

@@ -353,6 +353,7 @@ final class GmailConnectorTests: XCTestCase {
         let task = UUID()
         let context = ConnectorToolContext(taskID: task)
         XCTAssertEqual(center.googleWorkspaceToolNames(for: context), ["gmail_list_labels"])
+        XCTAssertEqual(center.readOnlyToolNames(for: context), [], "Google's tools are allowed as a whole")
         XCTAssertEqual(center.connectorToolFacts(named: "gmail_list_labels", for: context)?.usesGoogleWorkspaceMCP, true)
         XCTAssertEqual(center.connectorToolFacts(named: "gmail_send_message", for: context)?.usesGoogleWorkspaceMCP, nil)
         center.googleWorkspaceResponder = { id in
@@ -382,6 +383,11 @@ final class GmailConnectorTests: XCTestCase {
 
         let tools = await center.connectorTools(for: ConnectorToolContext())
         XCTAssertEqual(tools.count, 3, "One set for both accounts")
+        // Every read the list holds is one Claude Code runs without its CLI's card, under the list's name.
+        let context = ConnectorToolContext()
+        let weighed = Set(center.readOnlyToolNames(for: context) + center.googleWorkspaceToolNames(for: context))
+        XCTAssertTrue(Set(tools.filter { $0["annotations"]?["readOnlyHint"] == .bool(true) }
+            .compactMap { $0["name"]?.stringValue }).isSubset(of: weighed))
         XCTAssertTrue(tools.allSatisfy {
             $0["inputSchema"]?["properties"]?["account"]?["enum"]
                 == .array([.string("person@example.test"), .string("developer@company.test")])

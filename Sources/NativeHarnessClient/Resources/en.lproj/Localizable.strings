@@ -4535,6 +4535,7 @@
 "Account menu, %@" = "Account menu, %@";
 "Send Feedback…" = "Send Feedback…";
 "Allow %@ in this task" = "Allow %@ in this task";
+"Allow for this task" = "Allow for this task";
 "Not allowed in this task yet: %@" = "Not allowed in this task yet: %@";
 "Allow this task to open %@?" = "Allow this task to open %@?";
 "The page went on to %@. Allow this task to open it?" = "The page went on to %@. Allow this task to open it?";

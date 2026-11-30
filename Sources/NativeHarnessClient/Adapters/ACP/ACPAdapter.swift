@@ -145,8 +145,7 @@ actor ACPAdapter:
     /// permissions starts on the process that approves for itself (`ACPProcessLane`).
     func setLaunchOptions(_ options: [String: String], for localSessionID: UUID) {
         guard kind == .antigravityCLI else { return }
-        let saved = options[AntigravityPermissionMode.optionID] ?? options[StructuredHeadlessOptionID.executionMode]
-        antigravityPermissionModeByLocalSessionID[localSessionID] = saved
+        antigravityPermissionModeByLocalSessionID[localSessionID] = AntigravityPermissionMode.saved(in: options)
     }
 
     /// The project's other roots, held for the launch this session triggers. ACP `session/new`

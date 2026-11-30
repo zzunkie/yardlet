@@ -157,6 +157,11 @@ enum AntigravityPermissionMode {
     static let auto = "auto"
     static let bypass = "bypass"
 
+    /// The mode a task saved, under this key or the earlier `executionMode`, which older tasks still hold.
+    static func saved(in options: [String: String]) -> String? {
+        options[optionID] ?? options[StructuredHeadlessOptionID.executionMode]
+    }
+
     static func displayName(_ value: String) -> String? {
         switch value {
         case standard: L10n.string("Default")

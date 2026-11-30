@@ -2264,6 +2264,28 @@ final class ConnectorCenter: ConnectorToolProviding {
         return names
     }
 
+    func readOnlyToolNames(for context: ConnectorToolContext) -> [String] {
+        func readOnly(_ tool: ToolJSON) -> String? {
+            guard tool["annotations"]?["readOnlyHint"] == .bool(true) else { return nil }
+            return tool["name"]?.stringValue
+        }
+        var names: [String] = []
+        for owner in toolOwners(listedIn: context) {
+            switch owner {
+            case .connector(let record):
+                names += record.offeredTools.filter { MCPAppTool.isForModel($0) }.compactMap(readOnly)
+                    .map { ConnectorToolNaming.name(slug: record.slug, tool: $0) }
+            case .accounts(let service, let records):
+                // Google's tools are allowed as a whole (`googleWorkspaceToolNames`).
+                guard !service.usesWorkspaceMCP else { continue }
+                let prefix = ConnectorToolNaming.accountToolPrefix(for: service, among: connectors)
+                names += sharedTools(service, records: records).compactMap(readOnly)
+                    .map { ConnectorToolNaming.name(slug: prefix, tool: $0) }
+            }
+        }
+        return names
+    }
+
     private func sharedTools(_ service: LocalConnectorService, records: [ConnectorRecord]) -> [ToolJSON] {
         if let tools = service.tools { return tools }
         var seen: Set<String> = []
