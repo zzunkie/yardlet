@@ -47,24 +47,73 @@ enum ModalEscapeStep: Equatable {
 
 /// A sheet's or popover's Escape. The key is a key equivalent of the sheet's window, so it works
 /// wherever the focus is (or with none), as a Cancel button's does; a sheet with this scope gives
-/// its Cancel button no Escape of its own.
+/// its Cancel button no Escape of its own. While an image viewer is open over the sheet, its Escape
+/// closes the image instead. While an input method composes in the sheet, its keys go to the input
+/// method before any key equivalent (`ModalComposition`), so Escape, Return and Command-Return
+/// neither close nor confirm the sheet then.
 struct ModalKeyboardScope: ViewModifier {
+    var command: MacShortcut = .dismiss
     var isBusy = false
     /// One step back before closing; true when it went back.
     var back: (() -> Bool)? = nil
     let dismiss: () -> Void
+    @Environment(\.isShowingImageViewer) private var isShowingImageViewer
 
     func body(content: Content) -> some View {
-        content.modalShortcut(MacShortcut.dismiss.binding) {
-            _ = ModalEscapeStep.run(isBusy: isBusy, back: back, dismiss: dismiss)
-        }
+        content
+            .modalShortcut(isShowingImageViewer ? nil : command.binding) {
+                _ = ModalEscapeStep.run(isBusy: isBusy, back: back, dismiss: dismiss)
+            }
+            .background(ModalComposition())
     }
+}
+
+/// Gives an input method the keys of its composition first. AppKit offers a key to the window's key
+/// equivalents (a sheet's Escape and confirm buttons) before the text view's input method; while
+/// the text view has marked text, the window's keys go straight to the text view instead, which
+/// hands them to its input method to commit or cancel the composition.
+struct ModalComposition: NSViewRepresentable {
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ nsView: MonitorView, context: Context) {}
+
+    /// The text view a key goes to before the window's key equivalents, or nil to dispatch it as usual.
+    @MainActor static func composingView(for event: NSEvent, in window: NSWindow?) -> NSView? {
+        guard event.type == .keyDown, let window, event.window === window, MacShortcut.isComposingText(in: window),
+              let view = window.firstResponder as? NSView else { return nil }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // A command key other than Return (⌘C, ⌘V) stays with the menus.
+        guard !flags.contains(.command) || [36, 76].contains(event.keyCode) else { return nil }
+        return view
+    }
+
+    final class MonitorView: NSView {
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let view = ModalComposition.composingView(for: event, in: self?.window) else { return event }
+                view.keyDown(with: event)
+                return nil
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+extension EnvironmentValues {
+    /// An image viewer is open over this view's window (`imageViewerHost()`), and Escape is its.
+    @Entry var isShowingImageViewer = false
 }
 
 /// Puts the focus in a sheet's first field once the sheet's window takes the keyboard. A focus set
 /// in `onAppear` is dropped while a sheet or popover is still animating in, so it is set again
-/// shortly after unless something else has taken it. A focus not wanted yet (a field still
-/// disabled) is set once it is.
+/// shortly after, until it holds once, and never after the person has put the keyboard in another
+/// field or control. A focus not wanted yet (a field still disabled) is set once it is.
 private struct ModalInitialFocus: ViewModifier {
     var isEnabled = true
     let isUnfocused: () -> Bool
@@ -76,10 +125,20 @@ private struct ModalInitialFocus: ViewModifier {
             focus()
             for delay in [60, 250] {
                 try? await Task.sleep(for: .milliseconds(delay))
-                guard !Task.isCancelled else { return }
-                if isUnfocused() { focus() }
+                guard !Task.isCancelled, isUnfocused(),
+                      !ModalInitialFocusProbe.keyboardIsElsewhere(in: NSApp.keyWindow) else { return }
+                focus()
             }
         }
+    }
+}
+
+enum ModalInitialFocusProbe {
+    /// A text field or AppKit control of the window has the keyboard: the person (or the window)
+    /// put it there. The window itself or SwiftUI's hosting view holding it is no one's choice.
+    @MainActor static func keyboardIsElsewhere(in window: NSWindow?) -> Bool {
+        guard let window, let responder = window.firstResponder, responder !== window else { return false }
+        return responder is NSTextView || responder is NSControl
     }
 }
 
@@ -140,10 +199,11 @@ extension View {
         }
     }
 
-    /// Escape goes back with `back` (true when it did), then closes with `dismiss` unless busy.
-    func modalKeyboardScope(isBusy: Bool = false, back: (() -> Bool)? = nil,
+    /// Escape (or `command`) goes back with `back` (true when it did), then closes with `dismiss`
+    /// unless busy.
+    func modalKeyboardScope(_ command: MacShortcut = .dismiss, isBusy: Bool = false, back: (() -> Bool)? = nil,
                             dismiss: @escaping () -> Void) -> some View {
-        modifier(ModalKeyboardScope(isBusy: isBusy, back: back, dismiss: dismiss))
+        modifier(ModalKeyboardScope(command: command, isBusy: isBusy, back: back, dismiss: dismiss))
     }
 
     /// The confirm key of a sheet's primary button.
@@ -155,10 +215,6 @@ extension View {
     func modalInitialFocus(_ focus: FocusState<Bool>.Binding?) -> some View {
         modifier(ModalInitialFocus(isEnabled: focus != nil, isUnfocused: { focus.map { !$0.wrappedValue } ?? false },
                                    focus: { focus?.wrappedValue = true }))
-    }
-
-    func modalInitialFocus<Value: Hashable>(_ focus: FocusState<Value?>.Binding, _ value: Value) -> some View {
-        modifier(ModalInitialFocus(isUnfocused: { focus.wrappedValue == nil }, focus: { focus.wrappedValue = value }))
     }
 
     func modalListNavigation<ID: Hashable>(_ ids: [ID], selection: Binding<ID?>, proxy: ScrollViewProxy? = nil,

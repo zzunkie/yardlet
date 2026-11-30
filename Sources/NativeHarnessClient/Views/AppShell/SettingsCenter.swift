@@ -302,10 +302,16 @@ struct SettingsCenterView: View {
         }
         .frame(width: size.width, height: size.height)
         .background(ParityTheme.canvas)
-        // While the search holds words, Escape clears them first; a sign-in in progress keeps Settings open.
+        // Escape clears the search's words first, then leaves adding an account for the account list; a
+        // sign-in in progress keeps Settings open.
         .modalKeyboardScope(isBusy: accountCenter.loginController.isRunning, back: {
-            guard !searchText.isEmpty else { return false }
-            searchText = ""
+            if !searchText.isEmpty {
+                searchText = ""
+                return true
+            }
+            guard addingAccount, !accountCenter.loginController.isRunning else { return false }
+            addingAccount = false
+            setupExpanded = false
             return true
         }, dismiss: { dismiss() })
         .modalShortcut(MacShortcut.conversationFind.binding) { isSearchFocused = true }

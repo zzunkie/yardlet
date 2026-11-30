@@ -67,6 +67,28 @@ final class ModalKeyboardRenderingTests: XCTestCase {
         XCTAssertEqual(log.events.count, 2, "Return does not send")
         try press("\r", keyCode: 36, modifiers: .command, in: host)
         XCTAssertEqual(log.events.last, "send:h\ni")
+
+        // While an input method composes, Return and Command-Return are its own.
+        let sent = log.events.count
+        editor.setMarkedText("ㅎ", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        try press("\r", keyCode: 36, modifiers: .command, in: host)
+        try press("\r", keyCode: 36, in: host)
+        XCTAssertEqual(log.events.count, sent, "Nothing is sent or closed mid-composition")
+    }
+
+    func testAnImageViewerOverTheSheetKeepsItsEscape() throws {
+        let log = Log()
+        let host = WindowlessRender.Host(Form(log: log).environment(\.isShowingImageViewer, true),
+                                         size: NSSize(width: 360, height: 220))
+        defer { host.close() }
+        host.settle()
+        let escape = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: host.window.windowNumber, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        XCTAssertFalse(host.window.performKeyEquivalent(with: escape), "The viewer's Escape is not taken")
+        XCTAssertEqual(log.events, [])
     }
 
     func testAListMovesAndChoosesFromTheSheetsTextField() throws {
@@ -92,14 +114,19 @@ final class ModalKeyboardRenderingTests: XCTestCase {
 
     // MARK: - Support
 
-    /// As `NSApplication.sendEvent` does: the window's key equivalents first, then its first responder.
+    /// As the app dispatches a key: a composing input method's first (the scope's monitor,
+    /// `ModalComposition`), then the window's key equivalents, then its first responder.
     private func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [],
                        in host: WindowlessRender.Host<some View>) throws {
         let event = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: host.window.windowNumber, context: nil, characters: characters,
             charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
-        if !host.window.performKeyEquivalent(with: event) { host.window.sendEvent(event) }
+        if let view = ModalComposition.composingView(for: event, in: host.window) {
+            view.keyDown(with: event)
+        } else if !host.window.performKeyEquivalent(with: event) {
+            host.window.sendEvent(event)
+        }
         host.settle(passes: 3)
     }
 

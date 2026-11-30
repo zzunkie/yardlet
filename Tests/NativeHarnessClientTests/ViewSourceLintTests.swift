@@ -18,9 +18,10 @@ final class ViewSourceLintTests: XCTestCase {
         }
     }
 
-    /// Escape and Return in a sheet go through `MacShortcut` (`.dismiss`, `.confirmDialog`) or the shared modal
-    /// keys (`modalKeyboardScope`, `modalConfirm`), which follow a recorded shortcut and leave an input method's
-    /// composition alone. SwiftUI's own cancel and default actions do neither.
+    /// Escape and Return in a sheet go through `MacShortcut`'s commands (`.dismiss`, `.confirmDialog`), which
+    /// follow a recorded shortcut, best through the shared modal keys (`modalKeyboardScope`, `modalConfirm`),
+    /// whose scope also gives an input method's composition its keys first. SwiftUI's own cancel and default
+    /// actions follow no recorded shortcut.
     func testSheetsTakeEscapeAndReturnFromTheSharedShortcuts() throws {
         let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))

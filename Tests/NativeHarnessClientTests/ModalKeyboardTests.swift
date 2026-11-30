@@ -61,4 +61,44 @@ final class ModalKeyboardTests: XCTestCase {
         XCTAssertTrue(MacShortcut.isEditingText(in: window))
         XCTAssertFalse(MacShortcut.isEditingMultilineText(in: window), "A single-line field lets the list have ↑ ↓")
     }
+
+    func testAComposingInputMethodGetsEscapeAndReturnBeforeTheSheet() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        defer { window.close() }
+        window.isReleasedWhenClosed = false
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        window.contentView = editor
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil, characters: characters,
+                                           charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        }
+        let escape = try key("\u{1b}", 53), enter = try key("\r", 36)
+        let commandReturn = try key("\r", 36, .command), copy = try key("c", 8, .command)
+        XCTAssertNil(ModalComposition.composingView(for: escape, in: window), "Nothing composing: the sheet's keys")
+
+        editor.setMarkedText("ㅎ", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        for event in [escape, enter, commandReturn] {
+            XCTAssertTrue(ModalComposition.composingView(for: event, in: window) === editor,
+                          "\(event.keyCode) goes to the input method first")
+        }
+        XCTAssertNil(ModalComposition.composingView(for: copy, in: window), "⌘C stays with the menus")
+    }
+
+    func testTheFirstFocusGivesWayToAFieldThePersonChose() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        defer { window.close() }
+        window.isReleasedWhenClosed = false
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        window.contentView = NSView(frame: window.contentLayoutRect)
+        window.contentView?.addSubview(field)
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertFalse(ModalInitialFocusProbe.keyboardIsElsewhere(in: window))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertTrue(ModalInitialFocusProbe.keyboardIsElsewhere(in: window))
+    }
 }

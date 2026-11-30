@@ -356,8 +356,9 @@ extension MacShortcut {
     /// The keyboard is in a multi-line editor (`TextEditor`), which needs ↑ ↓ and Return itself.
     @MainActor static var isEditingMultilineText: Bool { isEditingMultilineText(in: NSApplication.shared.keyWindow) }
 
+    /// Any text input client counts (a text view, a terminal, a web view), not only `NSTextView`.
     @MainActor static func isComposingText(in window: NSWindow?) -> Bool {
-        (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+        (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
     }
 
     @MainActor static func isEditingText(in window: NSWindow?) -> Bool {

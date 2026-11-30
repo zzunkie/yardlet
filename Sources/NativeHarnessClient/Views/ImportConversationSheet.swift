@@ -138,7 +138,12 @@ struct ImportConversationSheet: View {
                                      returnInTextField: searchTerm.trimmingCharacters(in: .whitespacesAndNewlines) == search)
         }
         .modalInitialFocus($isListFocused)
-        .modalKeyboardScope(dismiss: onDismiss)
+        .modalKeyboardScope(isBusy: importingID != nil, back: {
+            guard !searchTerm.isEmpty || !search.isEmpty else { return false }
+            searchTerm = ""
+            search = ""
+            return true
+        }, dismiss: onDismiss)
     }
 
     private var content: some View {

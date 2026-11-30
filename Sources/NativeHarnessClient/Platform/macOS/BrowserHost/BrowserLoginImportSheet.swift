@@ -73,7 +73,7 @@ struct BrowserLoginImportSheet: View {
         }
         .frame(width: 520)
         .background(ParityTheme.canvas)
-        .modalKeyboardScope(back: {
+        .modalKeyboardScope(isBusy: isImporting, back: {
             guard !search.isEmpty else { return false }
             search = ""
             return true

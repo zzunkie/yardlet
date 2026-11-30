@@ -298,7 +298,7 @@ struct ConnectorAddSheet: View {
         }
         .frame(width: 580, height: 660)
         .background(ParityTheme.canvas)
-        .modalKeyboardScope(back: goBack, dismiss: onClose)
+        .modalKeyboardScope(isBusy: busy != nil, back: goBack, dismiss: onClose)
     }
 
     /// Escape's step back: a page to the directory (or closed, when the sheet opened on it), an open
@@ -336,13 +336,14 @@ struct ConnectorAddSheet: View {
         guard program == nil, focused == nil, expanded == nil else { return [] }
         let gitHubSignIn = center.canSignInToGitHub
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-        var choices = ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
+        let microsoft = DirectoryChoice(id: "microsoft") { open(ConnectorPreset.preset(id: "outlook-mail")) }
+        // Microsoft's own row sits above the one-click tiles.
+        var choices = microsoftBuiltIn && ConnectorSetupGuide.matchesMicrosoft(query: query) ? [microsoft] : []
+        choices += ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
             .filter { ConnectorSetupGuide.matches($0, query: query) && center.isAvailable($0) }
             .map { preset in DirectoryChoice(id: preset.id) {
                 if !isAdded(preset), busy != preset.id { addOneClick(preset) }
             } }
-        let microsoft = DirectoryChoice(id: "microsoft") { open(ConnectorPreset.preset(id: "outlook-mail")) }
-        if microsoftBuiltIn && ConnectorSetupGuide.matchesMicrosoft(query: query) { choices.append(microsoft) }
         choices += ConnectorSetupGuide.Kind.key.presets(gitHubSignIn: gitHubSignIn)
             .filter { ConnectorSetupGuide.matches($0, query: query) }
             .map { preset in DirectoryChoice(id: preset.id) { press(preset) } }

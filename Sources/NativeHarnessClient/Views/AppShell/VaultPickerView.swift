@@ -51,6 +51,8 @@ struct VaultPickerView: View {
             query = ""
             return true
         }, dismiss: { dismiss() })
+        // A new search starts on its best match, not on a row the pointer rested on before.
+        .onChange(of: query) { selected = rows.first?.id }
         .onChange(of: rows.map(\.id), initial: true) { _, ids in
             if selected.map(ids.contains) != true { selected = ids.first }
         }

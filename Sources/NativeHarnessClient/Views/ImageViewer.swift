@@ -64,6 +64,8 @@ private struct ImageViewerHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // A sheet's Escape under the viewer gives way to the viewer's own (`ModalKeyboardScope`).
+            .environment(\.isShowingImageViewer, request != nil)
             .environment(\.openImageViewer, { request in
                 let window = NSApp.keyWindow
                 focusBookmark = WindowFocusBookmark(window: window)

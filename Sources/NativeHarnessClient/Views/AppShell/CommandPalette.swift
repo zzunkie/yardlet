@@ -90,7 +90,6 @@ struct CommandPaletteView: View {
                     .focused($isSearchFocused)
                     .accessibilityLabel(L10n.string("Search tasks and commands"))
                 Button(L10n.string("Cancel")) { dismiss() }
-                    .keyboardShortcut(MacShortcut.paletteClose.binding)
                     .controlSize(.small)
             }
             .padding(14)
@@ -195,6 +194,7 @@ struct CommandPaletteView: View {
             return .handled
         }
         .modalInitialFocus($isSearchFocused)
+        .modalKeyboardScope(.paletteClose) { dismiss() }
         .onAppear { selectedIndex = filteredItems.isEmpty ? nil : 0 }
         .onChange(of: query) { _, _ in
             selectedIndex = filteredItems.isEmpty ? nil : 0

@@ -68,7 +68,8 @@ struct ProjectEditSheet: View {
         }
         .padding(22)
         .frame(width: 520)
-        .modalKeyboardScope(dismiss: done)
+        // Escape leaves the name as saved; the folders and instructions are kept as they change.
+        .modalKeyboardScope { dismiss() }
         .task {
             guard !didLoadName, let project else { return }
             name = project.name
@@ -149,7 +150,7 @@ struct ProjectEditSheet: View {
         .accessibilityValue(isPrimary ? L10n.string("Primary folder") : "")
     }
 
-    /// The sheet has no Cancel: what is changed here is kept, the name included, however it closes.
+    /// Done, Command-Return and Return in the name field keep the name typed.
     private func done() {
         projects.rename(projectID, to: name)
         dismiss()
