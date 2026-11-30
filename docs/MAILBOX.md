@@ -19,7 +19,11 @@ service: the mailbox reads it when it is shown and keeps it in memory only.
 
 - For Gmail, choose Settings › Connectors › Add connector › **Mail (IMAP)** and enter a Google App Password.
   An account with an existing custom, non-agentic Google OAuth grant for the mailbox can also use the Gmail API.
-  Signing in for agent tools alone does not connect the native mailbox.
+  Signing in for agent tools alone does not connect the native mailbox. A Google account whose Gmail agent tools
+  are connected but which the mailbox does not list shows **Show in Mail** on its row in Settings › Connectors ›
+  Google: it asks only for the app password and connects over Gmail's servers whatever the address's domain, so a
+  Workspace address works too. While such an account exists, the mail list's foot names it with **Add to Mail…**,
+  which opens that page; a remote host's window does not show it.
 - Outlook Mail uses Microsoft Graph. Mail (IMAP) accounts use IMAP for reading and SMTP for sending.
   When an account leaves the mailbox, Yardlet clears its cached mail and sync cursor.
 

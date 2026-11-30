@@ -4361,7 +4361,16 @@
 "An app password connects Mailbox and basic mail_* tools without Google Cloud setup. For full Gmail tools, use the Google connector. Some Workspace organizations disable app passwords." = "アプリ パスワードを使うと、Google Cloud の設定なしでメールボックスと基本の mail_* ツールに接続できます。Gmail の全ツールには Google コネクタを使います。Workspace の組織によってはアプリ パスワードを利用できません。";
 "Agent tools" = "エージェントツール";
 "Change OAuth client for this account…" = "このアカウントの OAuth クライアントを変更…";
-"Connect Gmail with an app password in Mail (IMAP)" = "メール（IMAP）でアプリ パスワードを使って Gmail に接続";
+"Add a mail account with an app password (IMAP)" = "アプリ パスワードでメール アカウントを追加（IMAP）";
+"Show in Mail" = "メールに表示";
+"Show in Mail with an app password…" = "アプリ パスワードでメールに表示…";
+"Shown in Mail" = "メールに表示中";
+"Gmail's agent tools are connected, but Mail signs in separately." = "Gmail のエージェントツールは接続済みですが、メールには別にサインインが必要です。";
+"Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords." = "Google ではエージェントツールとメールのサインインが別々です。Google のアプリ パスワードを使うと、Google Cloud の設定なしでこのアカウントをメールに追加できます。Workspace アカウントでは、管理者が 2 段階認証プロセスとアプリ パスワードを許可している必要があります。";
+"Open Google App Passwords" = "Google アプリ パスワードを開く";
+"%@ is connected for agent tools, not Mail." = "%@ はエージェントツールにのみ接続されていて、メールにはありません。";
+"%lld Google accounts are connected for agent tools, not Mail." = "%lld 件の Google アカウントがエージェントツールにのみ接続されていて、メールにはありません。";
+"Add to Mail…" = "メールに追加…";
 "Create a Personal Mode client" = "Personal Mode クライアントを作成";
 "Create a Personal Mode client for each Google account you use with agent tools." = "エージェントツールで使う Google アカウントごとに Personal Mode クライアントを作成してください。";
 "Enter the client ID and secret" = "クライアント ID とシークレットを入力";

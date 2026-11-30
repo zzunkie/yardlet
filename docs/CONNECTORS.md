@@ -1155,7 +1155,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorSettingsView.swift` | Settings → Connectors, the one-word state (`ConnectorSettingsState`), the "Set up in one go" cards | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorAddSheet.swift` | The "Add connector" sheet, steps and links per service (`ConnectorSetupGuide`) | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorRegistryViews.swift` | "From MCP registries" (`ConnectorRegistrySection`) and a program's page (`ConnectorProgramPage`) | views |
-| `Sources/NativeHarnessClient/Views/AppShell/GoogleSetupPage.swift`, `MicrosoftSetupPage.swift`, `SlackSetupPage.swift`, `ZoomSetupPage.swift`, `ServiceAccountList.swift`, `ConnectorSetupAssistantViews.swift` | Google agent client setup and separate Calendar sign-in, Microsoft 365 and Zoom setup, the Slack setup steps, and the shared Google and Microsoft account list | views |
+| `Sources/NativeHarnessClient/Views/AppShell/GoogleSetupPage.swift`, `MicrosoftSetupPage.swift`, `SlackSetupPage.swift`, `ZoomSetupPage.swift`, `ServiceAccountList.swift`, `GoogleMailboxAppPasswordSheet.swift`, `ConnectorSetupAssistantViews.swift` | Google agent client setup and separate Calendar sign-in, a Google account's app password for Mail, Microsoft 365 and Zoom setup, the Slack setup steps, and the shared Google and Microsoft account list | views |
 | `Sources/NativeHarnessClient/Views/AppShell/AppStoreConnectSetupPage.swift` | The App Store Connect page (steps, key type, choosing the `.p8`, ID fields, key list, the Trash question) | views |
 | `Sources/NativeHarnessClient/Views/AppShell/MailAccountSetupPage.swift` | The Mail (IMAP) page (the service from the address, its steps, the app password, other servers, the account list) | views |
 | `Sources/NativeHarnessClient/Views/Composer/ComposerPlusMenu.swift` | Rows and keys of the composer "+" menu (`ComposerMenuList`), the "+" order (`ComposerPlusMenu`), the connector list (`ComposerConnectorsMenu`) | views |
@@ -1388,7 +1388,9 @@ Microsoft Entra. The Microsoft page opens the steps in order (`ConnectorSetupAss
 ## 18. Mail over IMAP
 
 Gmail addresses at `gmail.com` and `googlemail.com` can connect directly with a Google App Password through
-`imap.gmail.com` and `smtp.gmail.com` for the Mailbox and the basic `mail_*` tools. Outlook.com, Hotmail,
+`imap.gmail.com` and `smtp.gmail.com` for the Mailbox and the basic `mail_*` tools. A Google account already
+signed in for Gmail's agent tools, at any domain, connects the same way from its row's **Show in Mail**
+(`GoogleMailboxAppPasswordSheet`), which takes Gmail's servers without matching the domain. Outlook.com, Hotmail,
 Live and MSN addresses use the Microsoft 365 connector. Each Mail (IMAP) connector serves one address. How it is added,
 read and sent, and its servers per service, are in docs/MAILBOX.md ("Mail accounts over IMAP"); this section covers
 what belongs to connectors.

@@ -4361,7 +4361,16 @@
 "An app password connects Mailbox and basic mail_* tools without Google Cloud setup. For full Gmail tools, use the Google connector. Some Workspace organizations disable app passwords." = "앱 비밀번호를 사용하면 Google Cloud 설정 없이 메일함과 기본 mail_* 도구를 연결할 수 있습니다. Gmail 도구 전체를 쓰려면 Google 커넥터를 연결하세요. 일부 Workspace 조직에서는 앱 비밀번호를 허용하지 않습니다.";
 "Agent tools" = "에이전트 도구";
 "Change OAuth client for this account…" = "이 계정의 OAuth 클라이언트 변경…";
-"Connect Gmail with an app password in Mail (IMAP)" = "메일(IMAP)에서 앱 비밀번호로 Gmail 연결";
+"Add a mail account with an app password (IMAP)" = "앱 비밀번호로 메일 계정 추가 (IMAP)";
+"Show in Mail" = "메일에 표시";
+"Show in Mail with an app password…" = "앱 비밀번호로 메일에 표시…";
+"Shown in Mail" = "메일에 표시됨";
+"Gmail's agent tools are connected, but Mail signs in separately." = "Gmail 에이전트 도구는 연결되어 있지만, 메일은 따로 로그인해야 합니다.";
+"Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords." = "Google은 에이전트 도구와 메일 로그인을 따로 받습니다. Google 앱 비밀번호를 넣으면 Google Cloud 설정 없이 이 계정을 메일에 추가할 수 있습니다. Workspace 계정은 관리자가 2단계 인증과 앱 비밀번호를 허용해야 합니다.";
+"Open Google App Passwords" = "Google 앱 비밀번호 열기";
+"%@ is connected for agent tools, not Mail." = "%@ 계정은 에이전트 도구에만 연결되어 있고 메일에는 없습니다.";
+"%lld Google accounts are connected for agent tools, not Mail." = "Google 계정 %lld개가 에이전트 도구에만 연결되어 있고 메일에는 없습니다.";
+"Add to Mail…" = "메일에 추가…";
 "Create a Personal Mode client" = "Personal Mode 클라이언트 만들기";
 "Create a Personal Mode client for each Google account you use with agent tools." = "에이전트 도구에 사용할 Google 계정마다 Personal Mode 클라이언트를 만드세요.";
 "Enter the client ID and secret" = "클라이언트 ID와 보안 비밀번호 입력";

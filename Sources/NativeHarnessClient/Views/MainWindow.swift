@@ -373,6 +373,13 @@ struct MainWindow: View {
         isPresentingSettings = true
     }
 
+    /// Settings › Connectors › Google, where an account's Gmail is added to Mail.
+    private func presentGoogleConnector() {
+        guard let gmail = ConnectorPreset.preset(id: "gmail") else { return }
+        rememberShellFocus()
+        connectorAddStart = .preset(gmail)
+    }
+
     private func presentConnectorDirectory() {
         rememberShellFocus()
         connectorAddStart = .directory
@@ -2252,7 +2259,10 @@ struct MainWindow: View {
                                               ?? mailbox.accounts.first else { return }
                                           mailWindow.write(.new, account: account)
                                       },
-                                      onRefresh: { Task { await model.mailbox.refresh() } })
+                                      onRefresh: { Task { await model.mailbox.refresh() } },
+                                      googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
+                                          .compactMap(\.address) ?? [],
+                                      onAddGoogleAccountsToMail: presentGoogleConnector)
                             .environment(\.taskAreaHeader, TaskAreaHeader(height: ParityTheme.titleBarHeight, isTitleBar: true,
                                                                           content: AnyView(titleBar(for: nil, title: L10n.string("Mail")))))
                     } else if sidebarSection == .calendar {

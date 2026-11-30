@@ -11,6 +11,8 @@ struct ServiceAccountList: View {
     /// The account whose removal waits for the person's answer.
     @State private var removingAccount: UUID?
     @State private var editingGoogleAccount: ConnectorCenter.ServiceAccount?
+    /// The Google account being added to Mail with an app password.
+    @State private var addingToMail: ConnectorCenter.ServiceAccount?
     @State private var calendarIssue: String?
     @State private var calendarSigningIn = false
 
@@ -45,6 +47,9 @@ struct ServiceAccountList: View {
         .padding(.top, 2)
         .sheet(item: $editingGoogleAccount) { account in
             GoogleAccountClientSheet(center: center, account: account)
+        }
+        .sheet(item: $addingToMail) { account in
+            if let address = account.address { GoogleMailboxAppPasswordSheet(center: center, address: address) }
         }
         // Removing signs the account out of every service, so it asks first, naming the account.
         .confirmationDialog(removalTitle, isPresented: Binding(get: { removingAccount != nil },
@@ -103,6 +108,8 @@ struct ServiceAccountList: View {
             return nil
         })).sorted()
         let notes = Array(Set(account.services.compactMap { ConnectorSettingsState.note($0, in: center) })).sorted()
+        let inMail = provider == .google && center.isShownInMailbox(account)
+        let missingFromMail = provider == .google && center.googleAccountsMissingFromMailbox.contains { $0.id == account.id }
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 Text(account.address ?? L10n.string("Not signed in yet"))
@@ -129,12 +136,19 @@ struct ServiceAccountList: View {
                     }
                     .controlSize(.small)
                     .disabled(provider == .microsoft && !canSignIn)
+                } else if missingFromMail {
+                    Button(L10n.string("Show in Mail")) { addingToMail = account }
+                        .controlSize(.small)
+                        .help(L10n.string("Gmail's agent tools are connected, but Mail signs in separately."))
                 }
                 Menu {
                     if let first = enabled.first, provider != .google || hasClient(account) {
                         Button(L10n.string("Reconnect")) { center.reconnect(first.id) }
                     }
                     if provider == .google {
+                        if missingFromMail {
+                            Button(L10n.string("Show in Mail with an app password…")) { addingToMail = account }
+                        }
                         Button(L10n.string("Change OAuth client for this account…")) { editingGoogleAccount = account }
                         if center.googleBuiltInApp != nil {
                             Button(L10n.string("Sign in to Google for Yardlet Calendar")) {
@@ -165,6 +179,10 @@ struct ServiceAccountList: View {
             }
             if account.services.contains(where: { $0.hasGoogleUISignIn }) {
                 Label(L10n.string("Yardlet Calendar connected"), systemImage: "calendar")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if inMail {
+                Label(L10n.string("Shown in Mail"), systemImage: "envelope")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if provider == .google {
