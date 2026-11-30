@@ -50,7 +50,7 @@ struct SuggestionOptionsView: View {
                         ForEach(settings.filter { !$0.choices.isEmpty }, id: \.id) { setting in
                             Picker(setting.name, selection: Binding(get: { picks[setting.id] ?? setting.value },
                                                                     set: { pick(setting.id, $0) })) {
-                                ForEach(TaskSettingsView.offered(setting), id: \.value) { Text($0.name).tag($0.value) }
+                                ForEach(setting.choices, id: \.value) { Text($0.name).tag($0.value) }
                             }
                         }
                         if let offered = answer.worktree {

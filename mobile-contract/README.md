@@ -11,7 +11,7 @@ carries; this folder pins what the phone apps make of it.
 | `tokens.json` | The phone palette, status colors, metrics and Korean line breaks (docs/DESIGN_SYSTEM.md, "Mobile") |
 | `widget-policy.json` | What a `show_widget` view may load and keep: its Content Security Policy, hosts, headers and storage (docs/CONVERSATION_MEDIA.md) |
 | `fixtures/wire/` | Messages as the Mac writes them: a snapshot with its capabilities, a conversation in full detail, one of each request, Mail and Calendar v2, the host's Settings with its connectors and a browser tab's keyboard |
-| `fixtures/projection/` | Inputs and the answers both apps must give: the task list's sections, the Tasks tab's mark, an approval's answers, and what the Mail or Calendar tab says before it can show anything |
+| `fixtures/projection/` | Inputs and the answers both apps must give: the task list's sections, the Tasks tab's mark, an approval's answers, the setting choices a phone asks to confirm, and what the Mail or Calendar tab says before it can show anything |
 
 ## Checks
 

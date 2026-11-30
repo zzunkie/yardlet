@@ -259,6 +259,81 @@ final class RemoteTaskControlsTests: XCTestCase {
         await host.shutdown()
     }
 
+    /// Antigravity's Bypass permissions from another device, on a new task and an existing one (§15.16, §15.23, §15.28): the
+    /// composer's new-task options offer it with the Mac's confirmation, and neither a start nor a switch takes it until the
+    /// device has its Terminal permission and confirms it. With both, the task starts in it and the task switches to it.
+    func testAntigravityBypassPermissionsTakesTheConfirmationAndTheDevicesTerminalPermission() async throws {
+        let adapter = FakeHarnessAdapter(kind: .antigravityCLI)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteTaskControlsTests.antigravity")))
+        let session = SessionRecord(harness: .antigravityCLI, workspaceURL: URL(filePath: "/tmp/remote-task-controls"),
+                                    runtimeExecutableURL: URL(filePath: "/tmp/agy"), title: "Tidy the docs",
+                                    providerSessionID: "antigravity-session")
+        let catalogs = HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
+            claudeConfigDirectory: URL(filePath: "/tmp/remote-task-controls-none/claude"),
+            codexHome: URL(filePath: "/tmp/remote-task-controls-none/codex"),
+            codexYardletHome: URL(filePath: "/tmp/remote-task-controls-none/y")), environment: [:])
+        let host = AppModel(store: SessionStore(sessions: [session], repository: InMemorySessionRepository()),
+                            runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+                            registry: HarnessRegistry { _, _ in adapter }, modelCatalogs: catalogs,
+                            transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+                            sessionTitleResolver: { _ in nil }, restoresIndexOnLaunch: false)
+        host.connections.usesFixtureSnapshots = true
+        host.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .antigravityCLI)
+        let (client, server, close) = try await Self.connect(to: host)
+        defer { close() }
+        let taskID = session.id.uuidString
+        try await waitUntil { client.task(taskID) != nil && client.taskControls }
+        let bypass = [AntigravityPermissionMode.optionID: AntigravityPermissionMode.bypass]
+
+        // The new-task composer's options offer Bypass permissions with the words the Mac's menu asks in.
+        let options = await client.response(to: .newTaskOptions(projectID: RemoteTaskProjection.chatsProjectID,
+            harness: HarnessKind.antigravityCLI.rawValue, composer: true))
+        let offered = try XCTUnwrap(options.settings?.first { $0.id == AntigravityPermissionMode.optionID })
+        XCTAssertEqual(offered.choices.first { $0.value == AntigravityPermissionMode.bypass }?.confirm?.button,
+                       L10n.string("Use bypass permissions"))
+        func start(confirmed: Bool) async -> RemoteResponse {
+            await client.response(to: .createTask(RemoteTaskStart(projectID: RemoteTaskProjection.chatsProjectID,
+                text: "Tidy the docs", harness: HarnessKind.antigravityCLI.rawValue, settings: bypass, confirmed: confirmed)))
+        }
+        // Without the Terminal permission the refusal names that permission, confirmed or not.
+        let unconfirmedStart = await start(confirmed: false)
+        XCTAssertEqual(unconfirmedStart.error?.reason, .terminal)
+        let startWithoutTerminal = await start(confirmed: true)
+        XCTAssertEqual(startWithoutTerminal.error?.reason, .terminal)
+        XCTAssertEqual(startWithoutTerminal.error?.setting, AntigravityPermissionMode.optionID)
+
+        // The task's own menu: read first while it is not connected, then the same two checks.
+        client.select(.task(taskID))
+        try await waitUntil { client.taskSettings[taskID]?.contains { $0.role == "permission" } == true }
+        await client.readTaskSettings(taskID, prepare: true)
+        let permission = try XCTUnwrap(client.taskSettings[taskID]?.first { $0.role == "permission" })
+        XCTAssertNotNil(permission.choices.first { $0.value == AntigravityPermissionMode.bypass }?.confirm)
+        let unconfirmedSwitch = await client.response(to: .setTaskSetting(taskID: taskID, setting: permission.id,
+                                                                          value: AntigravityPermissionMode.bypass))
+        XCTAssertEqual(unconfirmedSwitch.error?.reason, .terminal)
+        let switchWithoutTerminal = await client.response(to: .setTaskSetting(taskID: taskID, setting: permission.id,
+            value: AntigravityPermissionMode.bypass, confirmed: true))
+        XCTAssertEqual(switchWithoutTerminal.error?.reason, .terminal)
+        XCTAssertTrue(host.store.sessions.count == 1, "No task started without the device's Terminal permission")
+
+        // With it, the device's confirmation is what is left to ask.
+        try await server.setPermission(.terminal, allowed: true, for: try XCTUnwrap(client.host.deviceID))
+        let unconfirmedWithTerminal = await start(confirmed: false)
+        XCTAssertEqual(unconfirmedWithTerminal.error?.reason, .confirmation)
+        let switchUnconfirmed = await client.response(to: .setTaskSetting(taskID: taskID, setting: permission.id,
+                                                                          value: AntigravityPermissionMode.bypass))
+        XCTAssertEqual(switchUnconfirmed.error?.reason, .confirmation)
+        let started = await start(confirmed: true)
+        let startedID = try XCTUnwrap(started.taskId, "\(String(describing: started.error))")
+        let created = try XCTUnwrap(host.store.sessions.first { $0.id.uuidString == startedID })
+        XCTAssertEqual(created.providerOptions[AntigravityPermissionMode.optionID], AntigravityPermissionMode.bypass)
+        client.setTaskSetting(taskID, id: permission.id, value: AntigravityPermissionMode.bypass, confirmed: true)
+        try await waitUntil { client.taskSettings[taskID]?.first { $0.role == "permission" }?.elevated == true }
+        let selections = await adapter.providerOptionSelections
+        XCTAssertEqual(selections[permission.id], AntigravityPermissionMode.bypass)
+        await host.shutdown()
+    }
+
     /// The fixture host acts the controls out for phones (§9, §17): a task's settings change and Bypass permissions waits
     /// for its confirmation, a task not connected reads them first, Plan mode comes and goes with its command, and an idle
     /// task's latest message is edited and forked.

@@ -900,10 +900,11 @@ final class HostSession: Identifiable {
         if response.ok, let settings = response.settings { taskSettings[taskID] = settings }
     }
 
-    /// Changes a setting through the Mac's control; why the Mac refused it, for the sheet that asked, or nil.
-    func setTaskSetting(_ taskID: String, setting: String, value: String) async -> String? {
+    /// Changes a setting through the Mac's control; why the Mac refused it, for the sheet that asked, or nil. `confirmed`
+    /// once the person accepted the Mac's confirmation for the choice on the phone.
+    func setTaskSetting(_ taskID: String, setting: String, value: String, confirmed: Bool = false) async -> String? {
         let response = await response(to: .setTaskSetting(taskID: taskID, setting: setting, value: value,
-                                                           confirmed: false))
+                                                           confirmed: confirmed))
         guard response.ok else { return Self.message(for: response.error, host: name) }
         if let settings = response.settings { taskSettings[taskID] = settings }
         return nil
