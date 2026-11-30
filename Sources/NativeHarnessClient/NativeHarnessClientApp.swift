@@ -698,9 +698,9 @@ struct NativeHarnessClientApp: App {
                     // What follows reads the restored tasks against what is kept beside them, so none of it
                     // runs on a list that failed to load: it would take every saved task for gone.
                     if !model.usesVisualFixture, model.hasRestoredIndex {
-                        // Archived and deleted tasks' browser profiles go before the host opens any, and what the
-                        // last quit cut short of deleting them.
-                        MacBrowserHost.shared.removeUnusedProfiles()
+                        // Archived and deleted tasks' browser profiles go before the host opens any, with what the
+                        // last quit cut short of deleting them, and idle profiles' caches; again every few hours.
+                        MacBrowserHost.shared.startProfileMaintenance()
                         // What the last quit cut off continues alongside the rest of the launch.
                         Task {
                             await newestRuntimes.value

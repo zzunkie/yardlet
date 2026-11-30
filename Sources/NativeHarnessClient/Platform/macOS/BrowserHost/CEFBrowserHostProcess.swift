@@ -315,7 +315,10 @@ final class MacBrowserHost: NativeSurfaceResource {
         client.onTabClosed = { tab in BrowserAgentUse.shared.tabClosed(tab) }
         client.profileForSession = { [unowned self] in self.profiles.profile(for: $0) }
         client.openingProfileForSession = { [unowned self] in self.profiles.opening(for: $0) }
-        client.onHostEnded = { [unowned self] in self.removeUnusedProfiles() }
+        client.onHostEnded = { [unowned self] in
+            self.removeUnusedProfiles()
+            self.pruneIdleCaches()
+        }
         client.onSessionClosed = { [unowned self] in self.removeProfileOnceLetGo(of: $0) }
         client.externalApps = LaunchServicesApps()
         client.addressHistory = addressHistory
@@ -424,6 +427,52 @@ final class MacBrowserHost: NativeSurfaceResource {
                   let kept = self.keptTasks?() else { return }
             let still = Set(self.profiles.unusedFolders(keeping: kept))
             self.profiles.removeFolders(unused.filter { still.contains($0) && !open.contains($0) })
+        }
+    }
+
+    /// Deletes the rebuildable caches of idle profiles (docs/BROWSER_SESSION_ISOLATION.md, "Costs and limits"). While
+    /// the host runs, the default profile, every profile a tab is open in or starts from, and any whose folder one of
+    /// the host's processes has a file open in (`BrowserProfileFolderUse`) keep theirs.
+    private(set) lazy var cachePruner = BrowserIdleCachePruner(
+        profiles: profiles,
+        hostState: { [unowned self] in
+            .init(running: client.isHostRunning, process: process?.processIdentifier, openings: client.profileOpenings)
+        },
+        openFolders: { [unowned self] in
+            var open: Set<String> = [BrowserTaskProfiles.defaultFolderName]
+            for session in client.sessionsWithTabs {
+                let profile = profiles.profile(for: session)
+                open.insert(profile.map { BrowserTaskProfiles.folderPrefix + $0.key } ?? BrowserTaskProfiles.defaultFolderName)
+                if let seed = profile?.seedFrom { open.insert(BrowserTaskProfiles.folderPrefix + seed) }
+            }
+            return open
+        },
+        foldersInUse: { folders, host in
+            await Task.detached(priority: .utility) { BrowserProfileFolderUse.keys(of: folders, openInTreeOf: host) }.value
+        }
+    )
+
+    @discardableResult
+    func pruneIdleCaches() -> Task<Void, Never>? { cachePruner.prune() }
+
+    /// Every 6 hours while the app runs: the host can run for days while tabs stay open, and archived tasks' profiles
+    /// and idle profiles' caches would otherwise wait for its end or the next launch.
+    private var maintenance: Task<Void, Never>?
+    private static let maintenanceInterval: Duration = .seconds(6 * 3600)
+
+    /// At launch, once the saved tasks are read: removes archived tasks' profiles, before the host opens any, and idle
+    /// profiles' caches, then again every `maintenanceInterval`.
+    func startProfileMaintenance() {
+        removeUnusedProfiles()
+        pruneIdleCaches()
+        guard maintenance == nil else { return }
+        maintenance = Task { [weak self] in
+            while true {
+                do { try await Task.sleep(for: Self.maintenanceInterval) } catch { return }
+                guard let self else { return }
+                await self.removeUnusedProfiles()?.value
+                await self.pruneIdleCaches()?.value
+            }
         }
     }
 

@@ -131,6 +131,10 @@ final class BrowserHostClient {
     /// request context goes once the host has closed them.
     var onSessionClosed: (@MainActor (UUID) -> Void)?
 
+    /// How many commands that open a profile in the host were sent: a tab's opening and a cookie import. A look at
+    /// the profiles' folders that this changed during is out of date (`BrowserIdleCachePruner`).
+    private(set) var profileOpenings = 0
+
     /// The sessions with tabs in the host, whose profiles are open there.
     var sessionsWithTabs: [UUID] {
         sessionOrder.filter { !$0.value.isEmpty }.map(\.key)
@@ -149,6 +153,7 @@ final class BrowserHostClient {
             nextCookieImport += 1
             let count = await withCheckedContinuation { continuation in
                 cookieImports[request] = continuation
+                profileOpenings += 1
                 connection.send(.importCookies(request: request, to: profile, sites: sites, cookies: cookies))
                 Task { [weak self] in
                     try? await Task.sleep(for: timeout)
@@ -943,6 +948,7 @@ final class BrowserHostClient {
             tab.releaseAfterScheduledRun = false
             // A restored tab loads its page for the first time: the host opens it now, hidden if it is.
             let profile = tab.session.flatMap { (openingProfileForSession ?? profileForSession)?($0) }
+            profileOpenings += 1
             connection.send(.open(tab: tab.id, url: address, viewport: tab.viewport ?? .offscreenDefault, profile: profile))
             tab.restoreBrowserSettings()
             if !tab.isShown { connection.send(.visibility(tab: tab.id, isHidden: true)) }
@@ -982,6 +988,7 @@ final class BrowserHostClient {
         }
         guard loads else { return tab }
         let profile = session.flatMap { (openingProfileForSession ?? profileForSession)?($0) }
+        profileOpenings += 1
         connection.send(.open(tab: tab.id, url: url, viewport: viewport, profile: profile))
         return tab
     }

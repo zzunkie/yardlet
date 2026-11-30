@@ -260,6 +260,122 @@ final class BrowserTaskProfiles {
         }
     }
 
+    // MARK: Idle profiles' caches
+
+    /// The folders in a profile that Chromium rebuilds as sites are visited again (docs/BROWSER_SESSION_ISOLATION.md,
+    /// "Costs and limits"): its HTTP, code, GPU shader and compression dictionary caches, and its service workers with
+    /// their scripts and Cache Storage, which go together so no registration is left without its script. Cookies,
+    /// history, localStorage, IndexedDB, session storage, saved passwords and preferences are none of them.
+    nonisolated static let rebuildableCaches = [
+        "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnWebGPUCache", "DawnGraphiteCache",
+        "Shared Dictionary", "Service Worker"
+    ]
+    /// The default profile's folder name in the root cache.
+    nonisolated static let defaultFolderName = "Default"
+
+    /// A profile's rebuildable caches: its folder's name in the root cache, when it was last used (the newest change of
+    /// what its folder holds), and the bytes its caches take on disk.
+    struct CacheUse: Equatable, Sendable {
+        var folder: String
+        var lastUsed: Date
+        var bytes: Int64
+    }
+
+    /// The names of the default profile's and the task profiles' folders.
+    func profileFolderNames() -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? []
+        return names.filter {
+            $0 == Self.defaultFolderName
+                || ($0.hasPrefix(Self.folderPrefix) && UUID(uuidString: String($0.dropFirst(Self.folderPrefix.count))) != nil)
+        }.sorted()
+    }
+
+    /// Folders in a profile whose files Chromium changes as its pages run, without changing what is directly in the
+    /// profile's folder: the cookies, and localStorage and session storage's logs.
+    nonisolated static let activityFolders = ["Network", "Local Storage/leveldb", "Session Storage"]
+
+    /// What each of these profile folders' caches take, read from the disk: off the main thread, since a cache holds
+    /// thousands of files.
+    nonisolated static func cacheUse(in root: URL, folders: [String]) -> [CacheUse] {
+        folders.compactMap { name in
+            let folder = root.appending(path: name, directoryHint: .isDirectory)
+            guard var lastUsed = newestChange(in: folder) else { return nil }
+            for activity in activityFolders {
+                if let changed = newestChange(in: folder.appending(path: activity)) { lastUsed = max(lastUsed, changed) }
+            }
+            var bytes: Int64 = 0
+            for cache in rebuildableCaches {
+                let (size, changed) = walk(folder.appending(path: cache))
+                bytes += size
+                if let changed { lastUsed = max(lastUsed, changed) }
+            }
+            return CacheUse(folder: name, lastUsed: lastUsed, bytes: bytes)
+        }
+    }
+
+    /// The newest change of a folder or of what is directly in it: Chromium writes a profile's preferences, network
+    /// state and logs directly in its folder whenever the profile is open.
+    private nonisolated static func newestChange(in folder: URL) -> Date? {
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        guard let own = try? folder.resourceValues(forKeys: Set(keys)).contentModificationDate else { return nil }
+        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
+        return items.compactMap { try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate }.reduce(own, max)
+    }
+
+    /// The bytes the files under `url` take on disk, and the newest change among them.
+    private nonisolated static func walk(_ url: URL) -> (bytes: Int64, newest: Date?) {
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey, .contentModificationDateKey]
+        guard let items = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) else { return (0, nil) }
+        var total: Int64 = 0
+        var newest: Date?
+        for case let item as URL in items {
+            guard let values = try? item.resourceValues(forKeys: Set(keys)) else { continue }
+            if let changed = values.contentModificationDate { newest = max(newest ?? changed, changed) }
+            if values.isRegularFile == true { total += Int64(values.totalFileAllocatedSize ?? 0) }
+        }
+        return (total, newest)
+    }
+
+    /// Which profiles' caches go: every one unused for `idleAfter`, and then, while all caches together take more than
+    /// `budget`, the least recently used of those unused for `budgetIdleAfter`. A profile used more recently keeps its
+    /// caches whatever they take.
+    nonisolated static func cachesToPrune(_ uses: [CacheUse], now: Date, idleAfter: TimeInterval = 7 * 86_400,
+                                          budget: Int64 = 2 << 30, budgetIdleAfter: TimeInterval = 86_400) -> [String] {
+        let holding = uses.filter { $0.bytes > 0 }
+        var chosen = holding.filter { now.timeIntervalSince($0.lastUsed) >= idleAfter }
+        var left = holding.reduce(Int64(0)) { $0 + $1.bytes } - chosen.reduce(Int64(0)) { $0 + $1.bytes }
+        let names = Set(chosen.map(\.folder))
+        let older = holding.filter { !names.contains($0.folder) && now.timeIntervalSince($0.lastUsed) >= budgetIdleAfter }
+            .sorted { $0.lastUsed < $1.lastUsed }
+        for use in older where left > budget {
+            chosen.append(use)
+            left -= use.bytes
+        }
+        return chosen.map(\.folder).sorted()
+    }
+
+    /// Moves these profile folders' rebuildable caches out at once and deletes them off the main thread, as removed
+    /// profiles are (`removeFolders`); only for profiles the host does not have open. Returns how many cache folders
+    /// went.
+    @discardableResult
+    func pruneCaches(of folders: [String]) -> Int {
+        let removing = root.appending(path: Self.removingFolderName, directoryHint: .isDirectory)
+        var moved = 0
+        for name in folders {
+            let profile = root.appending(path: name, directoryHint: .isDirectory)
+            for cache in Self.rebuildableCaches {
+                let folder = profile.appending(path: cache)
+                guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { continue }
+                try? FileManager.default.createDirectory(at: removing, withIntermediateDirectories: true)
+                if (try? FileManager.default.moveItem(at: folder, to: removing.appending(path: UUID().uuidString))) != nil {
+                    moved += 1
+                }
+            }
+        }
+        if moved > 0 { deleteRemovedFolders() }
+        return moved
+    }
+
     /// Chromium lists every profile it opened in the root cache's `Local State` (`profile.info_cache`,
     /// `profile.profiles_order`, `variations_google_groups`) and keeps a profile there after its folder is
     /// gone; task profiles without a folder leave it too, so removed tasks leave nothing behind.

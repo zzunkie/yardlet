@@ -184,6 +184,144 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertEqual(BrowserProfileFolderUse.keys(of: folders, openInTreeOf: getpid()), [])
     }
 
+    /// An idle profile loses only what Chromium rebuilds: a cookie, a saved history or a site's own storage removed
+    /// with its cache signs the person out or loses their work. A profile used within the day keeps its caches, and
+    /// the budget takes the least recently used first.
+    func testIdleProfilesLoseOnlyTheirRebuildableCachesLeastRecentlyUsedFirst() async throws {
+        let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
+        let idle = BrowserTaskProfiles.folderPrefix + UUID().uuidString
+        let kept = ["Cookies", "History", "Preferences", "Web Data", "Login Data", "Network/Cookies",
+                    "Local Storage/leveldb/000003.log", "IndexedDB/https_example.com_0.indexeddb.leveldb/LOG",
+                    "Session Storage/LOG", "WebStorage/QuotaManager", "File System/000/p/00/00000000"]
+        let caches = ["Cache/Cache_Data/data_0", "Code Cache/js/index", "GPUCache/data_0", "DawnWebGPUCache/data_0",
+                      "DawnGraphiteCache/data_0", "Shared Dictionary/db", "Service Worker/Database/CURRENT",
+                      "Service Worker/ScriptCache/index", "Service Worker/CacheStorage/abc/index.txt"]
+        for name in [idle, "Default", "Removed task profiles", "Logs"] { try makeFolder(folder.appending(path: name)) }
+        for path in kept + caches {
+            let file = folder.appending(path: idle).appending(path: path)
+            try makeFolder(file.deletingLastPathComponent())
+            try Data(repeating: 1, count: 4096).write(to: file)
+        }
+        XCTAssertEqual(profiles.profileFolderNames(), ["Default", idle], "only profiles, never Chromium's or the app's own folders")
+
+        let uses = BrowserTaskProfiles.cacheUse(in: folder, folders: [idle])
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(uses.first).bytes, Int64(caches.count * 4096), "only the caches count")
+        XCTAssertLessThan(try XCTUnwrap(uses.first).bytes, Int64((caches.count + kept.count) * 4096))
+
+        let day: TimeInterval = 86_400, mib: Int64 = 1 << 20
+        func use(_ name: String, daysAgo: Double, mib count: Int64) -> BrowserTaskProfiles.CacheUse {
+            .init(folder: name, lastUsed: now.addingTimeInterval(-daysAgo * day), bytes: count * mib)
+        }
+        let chosen = BrowserTaskProfiles.cachesToPrune([
+            use("week", daysAgo: 8, mib: 10), use("oldest", daysAgo: 5, mib: 600), use("older", daysAgo: 3, mib: 600),
+            use("old", daysAgo: 2, mib: 600), use("today", daysAgo: 0.5, mib: 1000), use("empty", daysAgo: 30, mib: 0)
+        ], now: now, budget: 2048 * mib)
+        XCTAssertEqual(chosen, ["older", "oldest", "week"],
+                       "a week unused goes, then the least recently used until under the budget; today's stays")
+
+        XCTAssertEqual(profiles.pruneCaches(of: [idle]), BrowserTaskProfiles.rebuildableCaches.count - 2,
+                       "no GrShaderCache or ShaderCache here")
+        let profile = folder.appending(path: idle)
+        for path in kept {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: profile.appending(path: path).path(percentEncoded: false)), path)
+        }
+        for cache in BrowserTaskProfiles.rebuildableCaches {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: profile.appending(path: cache).path(percentEncoded: false)), cache)
+        }
+        let removing = folder.appending(path: BrowserTaskProfiles.removingFolderName)
+        try await waitUntil { !FileManager.default.fileExists(atPath: removing.path(percentEncoded: false)) }
+    }
+
+    /// A profile whose files were all last changed `daysAgo`, with a cache.
+    private func makeProfile(_ name: String, daysAgo: Double, files: [String] = ["Preferences", "Network/Cookies",
+                                                                                "Cache/Cache_Data/data_0"]) throws -> URL {
+        let profile = folder.appending(path: name)
+        for path in files {
+            let file = profile.appending(path: path)
+            try makeFolder(file.deletingLastPathComponent())
+            try Data(repeating: 1, count: 4096).write(to: file)
+        }
+        let date = now.addingTimeInterval(-daysAgo * 86_400)
+        let items = (FileManager.default.enumerator(at: profile, includingPropertiesForKeys: nil)?.allObjects as? [URL]) ?? []
+        for item in items + [profile] {
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: item.path(percentEncoded: false))
+        }
+        return profile
+    }
+
+    private func hasCache(_ profile: URL) -> Bool {
+        FileManager.default.fileExists(atPath: profile.appending(path: "Cache").path(percentEncoded: false))
+    }
+
+    /// A profile is in use while its pages change its cookies, storage or cache, though nothing directly in its folder
+    /// changes: such a profile is no idle one.
+    func testAProfilesLastUseIncludesChangesInsideItsFolders() throws {
+        let name = BrowserTaskProfiles.folderPrefix + UUID().uuidString
+        let profile = try makeProfile(name, daysAgo: 10)
+        func lastUsed() throws -> Date { try XCTUnwrap(BrowserTaskProfiles.cacheUse(in: folder, folders: [name]).first).lastUsed }
+        XCTAssertEqual(try lastUsed(), now.addingTimeInterval(-10 * 86_400))
+        for (path, hoursAgo) in [("Network/Cookies", 5.0), ("Cache/Cache_Data/data_0", 2.0)] {
+            let changed = now.addingTimeInterval(-hoursAgo * 3600)
+            try FileManager.default.setAttributes([.modificationDate: changed],
+                                                  ofItemAtPath: profile.appending(path: path).path(percentEncoded: false))
+            XCTAssertEqual(try lastUsed(), changed, path)
+        }
+    }
+
+    /// The look at idle profiles' caches against the host: a host that ends lets them go once it has, a profile the
+    /// host opens during the look keeps its caches, and an open profile neither loses its caches nor counts toward
+    /// the budget. Overlapping looks are one.
+    func testIdleCachesGoOnlyFromProfilesTheHostHasNotOpenedDuringTheLook() async throws {
+        let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
+        let idle = try makeProfile(BrowserTaskProfiles.folderPrefix + UUID().uuidString, daysAgo: 10)
+        let tabbed = try makeProfile(BrowserTaskProfiles.folderPrefix + UUID().uuidString, daysAgo: 10)
+        let defaultProfile = try makeProfile(BrowserTaskProfiles.defaultFolderName, daysAgo: 10)
+        var state = BrowserIdleCachePruner.HostState(running: false, process: 42, openings: 0)
+        var looks = 0
+        let pruner = BrowserIdleCachePruner(
+            profiles: profiles, hostState: {
+                looks += 1
+                return state
+            },
+            openFolders: { [BrowserTaskProfiles.defaultFolderName, tabbed.lastPathComponent] },
+            foldersInUse: { folders, _ in
+                XCTAssertEqual(Set(folders.keys), [idle.lastPathComponent],
+                               "open profiles are neither measured nor counted toward the budget")
+                return []
+            })
+        let fixed = now
+        pruner.now = { fixed }
+
+        // The host ended: the app hears of it while the ended host's process object is still there.
+        let ending = try XCTUnwrap(pruner.prune())
+        state.process = nil
+        await ending.value
+        XCTAssertFalse(hasCache(idle) || hasCache(tabbed) || hasCache(defaultProfile), "nothing is open once the host ended")
+
+        for profile in [idle, tabbed, defaultProfile] {
+            try FileManager.default.removeItem(at: profile)
+            _ = try makeProfile(profile.lastPathComponent, daysAgo: 10)
+        }
+        state = .init(running: true, process: 42, openings: 1)
+        let opened = try XCTUnwrap(pruner.prune())
+        state.openings += 1
+        await opened.value
+        XCTAssertTrue(hasCache(idle), "a profile the host opened during the look keeps its caches")
+
+        looks = 0
+        let first = try XCTUnwrap(pruner.prune())
+        let second = try XCTUnwrap(pruner.prune())
+        await first.value
+        await second.value
+        XCTAssertEqual(looks, 2, "one look: the host's state at its start and its end")
+        XCTAssertFalse(hasCache(idle))
+        XCTAssertTrue(hasCache(tabbed) && hasCache(defaultProfile), "the default profile and a tab's stay while the host runs")
+
+        try await waitUntil {
+            !FileManager.default.fileExists(atPath: self.folder.appending(path: BrowserTaskProfiles.removingFolderName).path(percentEncoded: false))
+        }
+    }
+
     /// The task profiles from before tasks shared the default profile, sorted once: one that had signed in to a site
     /// itself stays; one of copies moves its task to the default profile, which first takes the sites it holds and the
     /// default profile has no cookie of, never over the default profile's own, and its folder goes to the Trash, where the
