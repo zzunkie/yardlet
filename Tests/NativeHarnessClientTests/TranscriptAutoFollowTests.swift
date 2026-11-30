@@ -325,6 +325,54 @@ final class TranscriptAutoFollowTests: XCTestCase {
 extension TranscriptAutoFollowTests {
     // MARK: - State
 
+    func testTranscriptScrollFollowingDefersThePinAndDropsItWhenReadingChanges() async throws {
+        let scroll = TranscriptScrollBookkeeping()
+        let tracker = TranscriptReadingTracker()
+        var follow = TranscriptScrollFollowState()
+        let state = Binding(get: { follow }, set: { follow = $0 })
+        var pins = 0
+        func phase(_ old: ScrollPhase, _ new: ScrollPhase, distance: CGFloat = 0) {
+            scroll.phaseChanged(from: old, to: new, distance: distance, state: state,
+                                pinsGrowthToBottom: true, readingTracker: tracker) { pins += 1 }
+        }
+        func finishGestureWithNewContent() {
+            phase(.idle, .interacting)
+            scroll.arrivedUnderGesture = 100
+            phase(.interacting, .idle, distance: 100)
+        }
+        func passQueuedPins() async {
+            await withCheckedContinuation { done in
+                DispatchQueue.main.async { done.resume() }
+            }
+        }
+
+        finishGestureWithNewContent()
+        XCTAssertEqual(pins, 0)
+        try await waitUntil { pins == 1 }
+
+        finishGestureWithNewContent()
+        phase(.idle, .tracking)
+        phase(.tracking, .idle)
+        await passQueuedPins()
+        XCTAssertEqual(pins, 1, "even a short second gesture invalidates the first pin")
+
+        finishGestureWithNewContent()
+        follow.isFollowing = false
+        await passQueuedPins()
+        XCTAssertEqual(pins, 1)
+
+        finishGestureWithNewContent()
+        scroll.disappear()
+        await passQueuedPins()
+        XCTAssertEqual(pins, 1)
+
+        finishGestureWithNewContent()
+        tracker.start(record: nil, itemIDs: ["earlier"], startingAt: .init(anchorID: "earlier", followsLatest: false))
+        XCTAssertTrue(tracker.isRestoring)
+        await passQueuedPins()
+        XCTAssertEqual(pins, 1)
+    }
+
     func testOnlyANewPendingRequestResumesFollowing() {
         var state = TranscriptScrollFollowState()
         state.observe(distance: 600, userDriven: true)

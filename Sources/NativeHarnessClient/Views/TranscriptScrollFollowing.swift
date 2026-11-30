@@ -133,6 +133,68 @@ struct TranscriptContinuedScroll: Equatable {
     }
 }
 
+/// What the scroll callbacks keep from one frame to the next. Nothing drawn reads it, so it is a
+/// class the view does not observe: the reader's scroll changes it on every frame, and as state
+/// each change evaluated the conversation's views again, whose layout reported the scroll once
+/// more in the same frame.
+@MainActor
+final class TranscriptScrollBookkeeping {
+    private(set) var isUserScrolling = false
+    /// What arrived below the end of a followed conversation while the reader scrolled it. The
+    /// size-change anchor does not keep the end under the reader's gesture, and following does
+    /// not move the view under it, so the end moves away by this much without the reader moving:
+    /// it is not their distance from the end, and it comes into view when their gesture ends.
+    var arrivedUnderGesture: CGFloat = 0
+    var continuedScroll = TranscriptContinuedScroll()
+    var topLoading = TranscriptTopLoading()
+
+    private var pendingPin: DispatchWorkItem?
+
+    func phaseChanged(from old: ScrollPhase, to new: ScrollPhase, distance: CGFloat,
+                      state: Binding<TranscriptScrollFollowState>, pinsGrowthToBottom: Bool,
+                      readingTracker: TranscriptReadingTracker?, pinToBottom: @escaping () -> Void) {
+        let wasUserScrolling = isUserScrolling
+        isUserScrolling = new == .tracking || new == .interacting || new == .decelerating
+        if (new == .tracking && old != .tracking) || (isUserScrolling && !wasUserScrolling) {
+            topLoading.readerBeganScrolling()
+        }
+        // The idle caused by keeping a reading place does not end the reader's continued scroll.
+        if isUserScrolling { continuedScroll.end() }
+        if new != .idle { cancelPin() }
+        if isUserScrolling || (new == .idle && wasUserScrolling) {
+            var observed = state.wrappedValue
+            observed.observe(distance: distance - arrivedUnderGesture, userDriven: true)
+            if state.wrappedValue != observed { state.wrappedValue = observed }
+        }
+        guard new == .idle, wasUserScrolling else { return }
+        defer { arrivedUnderGesture = 0 }
+        guard pinsGrowthToBottom, arrivedUnderGesture > 0, state.wrappedValue.isFollowing,
+              readingTracker?.isRestoring != true else { return }
+
+        // Bringing in content that arrived under the gesture can itself change the scroll phase.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            pendingPin = nil
+            guard !isUserScrolling, state.wrappedValue.isFollowing, readingTracker?.isRestoring != true else { return }
+            pinToBottom()
+        }
+        pendingPin = work
+        DispatchQueue.main.async(execute: work)
+    }
+
+    private func cancelPin() {
+        pendingPin?.cancel()
+        pendingPin = nil
+    }
+
+    func disappear() {
+        cancelPin()
+        isUserScrolling = false
+        arrivedUnderGesture = 0
+        continuedScroll.end()
+    }
+}
+
 /// `NHC_SCROLL_TRACE` prints the scroll's geometry and visibility changes. Read once: the checks run at
 /// every frame of a scroll, and each read of the environment copies all of it into a dictionary.
 private let tracesScroll = ProcessInfo.processInfo.environment["NHC_SCROLL_TRACE"] != nil
@@ -169,23 +231,8 @@ struct TranscriptScrollFollowing<RequestID: Hashable>: ViewModifier {
     /// Only while the blank-viewport log is on.
     @State private var blankMonitor: ConversationBlankViewportMonitor? =
         ConversationBlankViewportLog.isEnabled ? ConversationBlankViewportMonitor() : nil
-    @State private var scroll = ScrollBookkeeping()
+    @State private var scroll = TranscriptScrollBookkeeping()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// What the scroll callbacks keep from one frame to the next. Nothing drawn reads it, so it is a
-    /// class the view does not observe: the reader's scroll changes it on every frame, and as state
-    /// each change evaluated the conversation's views again, whose layout reported the scroll once
-    /// more in the same frame.
-    private final class ScrollBookkeeping {
-        var isUserScrolling = false
-        /// What arrived below the end of a followed conversation while the reader scrolled it. The
-        /// size-change anchor does not keep the end under the reader's gesture, and following does
-        /// not move the view under it, so the end moves away by this much without the reader moving:
-        /// it is not their distance from the end, and it comes into view when their gesture ends.
-        var arrivedUnderGesture: CGFloat = 0
-        var continuedScroll = TranscriptContinuedScroll()
-        var topLoading = TranscriptTopLoading()
-    }
 
     func body(content: Content) -> some View {
         content
@@ -223,7 +270,10 @@ struct TranscriptScrollFollowing<RequestID: Hashable>: ViewModifier {
                                       startingAt: readingAnchors?.start(), resolve: readingAnchors?.resolve)
                 applyRestoration(readingTracker?.request)
             }
-            .onDisappear { readingTracker?.hide() }
+            .onDisappear {
+                scroll.disappear()
+                readingTracker?.hide()
+            }
             .onChange(of: readingItemIDs) { old, ids in
                 // Read from the layout before the change, which the items now in view still have.
                 let arrived = keepsPlaceAsEarlierItemsArrive && !state.isFollowing
@@ -304,28 +354,10 @@ struct TranscriptScrollFollowing<RequestID: Hashable>: ViewModifier {
                 }
             }
             .onScrollPhaseChange { old, new, context in
-                let wasUserScrolling = scroll.isUserScrolling
-                scroll.isUserScrolling = new == .tracking || new == .interacting || new == .decelerating
-                if (new == .tracking && old != .tracking) || (scroll.isUserScrolling && !wasUserScrolling) {
-                    scroll.topLoading.readerBeganScrolling()
-                }
-                // SwiftUI tracks the reader's scrolling again. (The idle a kept place brings is not
-                // the end of the reader's scroll.)
-                if scroll.isUserScrolling { scroll.continuedScroll.end() }
-                if scroll.isUserScrolling || (new == .idle && wasUserScrolling) {
-                    state.observe(
-                        distance: context.geometry.contentSize.height - context.geometry.visibleRect.maxY
-                            - scroll.arrivedUnderGesture,
-                        userDriven: true
-                    )
-                }
-                // The reader's gesture over a followed conversation ended: what arrived under it comes
-                // into view, as following would have brought it.
-                if new == .idle, wasUserScrolling {
-                    if pinsGrowthToBottom, state.isFollowing, scroll.arrivedUnderGesture > 0, readingTracker?.isRestoring != true {
-                        position.scrollTo(edge: .bottom)
-                    }
-                    scroll.arrivedUnderGesture = 0
+                scroll.phaseChanged(from: old, to: new,
+                                    distance: context.geometry.contentSize.height - context.geometry.visibleRect.maxY,
+                                    state: $state, pinsGrowthToBottom: pinsGrowthToBottom, readingTracker: readingTracker) {
+                    [position = $position] in position.wrappedValue.scrollTo(edge: .bottom)
                 }
             }
             .overlay(alignment: .bottomTrailing) {

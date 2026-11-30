@@ -16,24 +16,42 @@ final class ScrollHoverRest {
     /// What takes the pointer when the scroll rests, by the row that waits.
     private var waiting: [ObjectIdentifier: (Bool) -> Void] = [:]
 
+    private var delivery: DispatchWorkItem?
+
     /// The scroll view started or stopped scrolling.
     func scrolls(_ isScrolling: Bool) {
         guard isScrolling != self.isScrolling else { return }
         self.isScrolling = isScrolling
+        delivery?.cancel()
+        delivery = nil
         guard !isScrolling, !waiting.isEmpty else { return }
-        let resting = waiting.values
-        waiting = [:]
-        for hover in resting { hover(true) }
+        // Hover draws the row. Let the scroll phase update finish before delivering it.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            delivery = nil
+            let resting = waiting.values
+            waiting = [:]
+            for hover in resting { hover(true) }
+        }
+        delivery = work
+        DispatchQueue.main.async(execute: work)
     }
 
     /// The pointer came onto `row` or left it; `hover` draws that.
     func pointer(isOver: Bool, _ row: AnyObject, hover: @escaping (Bool) -> Void) {
-        if isOver, isScrolling {
+        if isOver, isScrolling || delivery != nil {
             waiting[ObjectIdentifier(row)] = hover
         } else {
             waiting[ObjectIdentifier(row)] = nil
             hover(isOver)
         }
+    }
+
+    func disappear() {
+        delivery?.cancel()
+        delivery = nil
+        waiting.removeAll()
+        isScrolling = false
     }
 
     /// `row` is gone.
@@ -60,7 +78,7 @@ private struct RestsHoverWhileScrolling: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollPhaseChange { _, phase in rest.scrolls(phase != .idle) }
-            .onDisappear { rest.scrolls(false) }
+            .onDisappear { rest.disappear() }
             .environment(\.scrollHoverRest, rest)
     }
 }
