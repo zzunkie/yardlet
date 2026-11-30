@@ -35,6 +35,20 @@ struct WorkspaceFileReader: NSViewRepresentable {
         text.textContainer?.widthTracksTextView = false
         text.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.textContainerInset = NSSize(width: 10, height: 12)
+        // Code, not prose: ⌘Z and ⇧⌘Z undo and redo typing, and nothing typed is changed into curly quotes,
+        // dashes, replacements or corrections. ⌘F finds in the file with the text's own find bar
+        // (`TextFinderRouting`).
+        text.allowsUndo = true
+        text.isAutomaticQuoteSubstitutionEnabled = false
+        text.isAutomaticDashSubstitutionEnabled = false
+        text.isAutomaticTextReplacementEnabled = false
+        text.isAutomaticSpellingCorrectionEnabled = false
+        text.isContinuousSpellCheckingEnabled = false
+        text.isAutomaticLinkDetectionEnabled = false
+        text.isAutomaticDataDetectionEnabled = false
+        text.smartInsertDeleteEnabled = false
+        text.usesFindBar = true
+        text.isIncrementalSearchingEnabled = true
         scroll.documentView = text
         let view = WorkspaceFileContainer(scroll: scroll)
         context.coordinator.gutter = view.gutter
@@ -72,6 +86,8 @@ struct WorkspaceFileReader: NSViewRepresentable {
             coordinator.font = font
             coordinator.highlightID = document.highlightID
             text.show(document, font: font)
+            // Undo stays within the file shown: another file, or the same one read again, starts afresh.
+            coordinator.undo.removeAllActions()
             text.setAccessibilityLabel(document.path)
             view.gutter.document = document
             view.gutter.fontSize = font.pointSize
@@ -122,6 +138,10 @@ struct WorkspaceFileReader: NSViewRepresentable {
         var isApplying = false
         var onBookmark: ((FileReadingBookmark) -> Void)?
         var onEdit: ((String) -> Void)?
+        /// The reader's own undo, apart from the window's, so ⌘Z here never undoes typing elsewhere.
+        let undo = UndoManager()
+
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
         func textDidChange(_ notification: Notification) {
             guard !isApplying, let text = notification.object as? WorkspaceFileTextView else { return }

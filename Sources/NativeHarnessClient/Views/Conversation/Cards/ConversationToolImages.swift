@@ -211,6 +211,11 @@ struct ConversationToolImageTile: View {
 
     var body: some View {
         content
+            .contextMenu {
+                if let source = image.source, image.canPreview {
+                    ImageContextMenu(ImageViewerItem(name: image.name, source: source), view: open)
+                }
+            }
             .task(id: image.key) {
                 guard preview == nil else { return }
                 let preview = await image.preview(size: .detail)

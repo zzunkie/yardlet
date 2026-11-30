@@ -781,6 +781,13 @@ final class TranscriptProseTextView: NSTextView {
         TranscriptClipboard.copy(ConversationSelection.text)
     }
 
+    /// Select All selects this text alone, and a selection across the conversation it held gives way,
+    /// so the Copy that follows copies what Select All selected.
+    override func selectAll(_ sender: Any?) {
+        if !ConversationSelection.parts.isEmpty { ConversationSelection.clear() }
+        super.selectAll(sender)
+    }
+
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(copy(_:)), ConversationSelection.spans(self) { return true }
         return super.validateUserInterfaceItem(item)

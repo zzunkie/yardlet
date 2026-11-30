@@ -49,8 +49,12 @@ struct DiffFileContent: View {
     let markdownPreview: DiffMarkdownPreview?
     /// The tasks that edited or read the file, under its name in the header.
     let fileTasks: FileTasks
+    /// The file on this Mac, for its lines' Open in Files and Show in Finder; nil for a deleted or remote file.
+    let fileURL: URL?
 
     @State private var newComment: DiffLineSelection?
+    @FocusState private var linesFocused: Bool
+    @Environment(\.openURL) private var openURL
     @State private var selection: DiffLineSelection?
     @State private var hoveredLineID: Int?
     @State private var markdownOutcome: MarkdownReviewDiff.Outcome?
@@ -59,8 +63,9 @@ struct DiffFileContent: View {
 
     init(file: DiffFile, width: CGFloat, showsHeader: Bool, commentRoot: String?,
          comments: Binding<[DiffComment]>, newComment: DiffLineSelection? = nil,
-         markdownPreview: DiffMarkdownPreview? = nil, fileTasks: FileTasks = FileTasks()) {
+         markdownPreview: DiffMarkdownPreview? = nil, fileTasks: FileTasks = FileTasks(), fileURL: URL? = nil) {
         self.file = file
+        self.fileURL = fileURL
         self.width = width
         self.showsHeader = showsHeader
         self.commentRoot = commentRoot
@@ -146,6 +151,14 @@ struct DiffFileContent: View {
                 .defaultScrollAnchor(.topLeading, for: .alignment)
             }
         }
+        // ⌘C copies the chosen lines' code, once a click on their numbers chose them.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($linesFocused)
+        .onCopyCommand {
+            guard linesFocused, let selection else { return [] }
+            return [NSItemProvider(object: file.code(from: selection.anchor, to: selection.extent) as NSString)]
+        }
     }
 
     // MARK: - Lines
@@ -176,8 +189,9 @@ struct DiffFileContent: View {
             }
             .contentShape(Rectangle())
             .onTapGesture {
-                guard commentable else { return }
+                guard line.commentAnchor != nil else { return }
                 choose(line, extending: NSEvent.modifierFlags.contains(.shift))
+                linesFocused = true
             }
             Text(line.text.isEmpty ? " " : line.text)
                 .font(codeFont.font(ofSize: codeFont.size(12, scale: interfaceScale), weight: Self.weight(for: line.kind))).fontDesign(nil)
@@ -191,11 +205,45 @@ struct DiffFileContent: View {
         .onHover { hovering in
             if hovering { hoveredLineID = line.id } else if hoveredLineID == line.id { hoveredLineID = nil }
         }
-        .contextMenu {
-            if commentable {
-                Button(L10n.string("Request changes")) { startComment(at: line) }
+        .contextMenu { lineMenu(line, commentable: commentable) }
+    }
+
+    /// A line's right-click menu: its code, or the chosen lines' when it is among them, its hunk and its place,
+    /// the file in the Files panel and in Finder, and a comment on it.
+    @ViewBuilder
+    private func lineMenu(_ line: DiffLine, commentable: Bool) -> some View {
+        let chosen = selection.flatMap { isInSelection(line) && $0.anchor != $0.extent ? $0 : nil }
+        if let chosen {
+            Button(L10n.string("Copy selected lines")) {
+                TranscriptClipboard.copy(file.code(from: chosen.anchor, to: chosen.extent))
             }
+        } else if line.commentAnchor != nil {
+            Button(L10n.string("Copy line")) { TranscriptClipboard.copy(file.code(from: line.id, to: line.id)) }
         }
+        if let hunk = file.hunk(containing: line.id) {
+            Button(L10n.string("Copy hunk")) { TranscriptClipboard.copy(hunk) }
+        }
+        Divider()
+        Button(L10n.string("Copy path")) { TranscriptClipboard.copy(file.path) }
+        if let number = line.newLine ?? line.oldLine {
+            Button(L10n.string("Copy path and line")) { TranscriptClipboard.copy("\(file.path):\(number)") }
+        }
+        if let fileURL {
+            Divider()
+            Button(L10n.string("Open in Files")) { openURL(Self.url(fileURL, line: line.newLine)) }
+            Button(L10n.string("Show in Finder")) { FileMenuActions.reveal(fileURL) }
+        }
+        if commentable {
+            Divider()
+            Button(L10n.string("Request changes")) { startComment(at: line) }
+        }
+    }
+
+    /// The file's link at `line`, which the Files panel opens on that line.
+    static func url(_ file: URL, line: Int?) -> URL {
+        guard let line, var components = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return file }
+        components.fragment = "L\(line)"
+        return components.url ?? file
     }
 
     private func lineNumber(_ number: Int?, width: CGFloat) -> some View {
@@ -322,4 +370,26 @@ struct DiffFileContent: View {
         default: .clear
         }
     }
+}
+
+extension DiffFile {
+    /// The code of the lines from line ID `first` to `last` (either order), without their diff markers; lines that
+    /// are not code (a hunk's header) are left out.
+    func code(from first: Int, to last: Int) -> String {
+        let range = min(first, last)...max(first, last)
+        return lines.filter { range.contains($0.id) && $0.commentAnchor != nil }
+            .map { String($0.text.dropFirst()) }
+            .joined(separator: "\n")
+    }
+
+    /// The hunk that holds line ID `lineID`, as diff: its `@@` header and its lines with their markers.
+    func hunk(containing lineID: Int) -> String? {
+        guard let index = lines.firstIndex(where: { $0.id == lineID }),
+              let start = lines[...index].lastIndex(where: { $0.kind == .hunkHeader }) else { return nil }
+        let end = lines[(start + 1)...].firstIndex { $0.kind == .hunkHeader || $0.kind == .fileHeader } ?? lines.endIndex
+        return lines[start..<end].map(\.text).joined(separator: "\n") + "\n"
+    }
+
+    /// The file's whole diff, as git prints it.
+    var diffText: String { lines.map(\.text).joined(separator: "\n") + "\n" }
 }

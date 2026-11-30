@@ -17,10 +17,15 @@ struct WorkspaceFileMediaView: View {
     }
 }
 
+/// An image file, fitted to the panel. A click opens it over the window, ⌘C copies it, and its right-click menu is
+/// every image's (`ImageContextMenu`).
 private struct FileImageView: View {
     let url: URL
     @State private var image: DecodedImage?
     @State private var isUnavailable = false
+    @Environment(\.openImageViewer) private var openImageViewer
+
+    private var item: ImageViewerItem { ImageViewerItem(name: url.lastPathComponent, source: .url(url)) }
 
     var body: some View {
         Group {
@@ -30,11 +35,20 @@ private struct FileImageView: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: image.size.width, maxHeight: image.size.height)
+                    .contentShape(Rectangle())
+                    .onTapGesture { openImageViewer(ImageViewerRequest(items: [item], index: 0)) }
+                    .contextMenu {
+                        ImageContextMenu(item) { openImageViewer(ImageViewerRequest(items: [item], index: 0)) }
+                    }
+                    .parityPointer()
                     .padding(16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .focusable()
+                    .focusEffectDisabled()
+                    .onCopyCommand { [NSItemProvider(contentsOf: url)].compactMap { $0 } }
                     .accessibilityElement()
                     .accessibilityLabel(url.lastPathComponent)
-                    .accessibilityAddTraits(.isImage)
+                    .accessibilityAddTraits([.isImage, .isButton])
             } else if isUnavailable {
                 WorkSurfaceEmptyState(title: L10n.string("Preview unavailable for this file"), systemName: "photo")
             } else {
@@ -101,11 +115,145 @@ struct DecodedImage: @unchecked Sendable {
     }
 }
 
-/// A PDF's pages one under another at the panel's width, each drawn by PDFKit as it scrolls into view.
-/// PDFKit's own `PDFView` draws only in a window on screen, so the panel could not be checked unshown.
-/// The document lives on `PDFPageRenderer`, off the main thread: a long PDF takes a while to read,
-/// each page to draw, and its objects a large part of a second to free.
+/// A PDF in the panel. In a window on screen it is PDFKit's own `PDFView`, where text selects and copies, links
+/// open and the pages zoom, as in Preview; in a window never shown, where `PDFView` draws nothing, its pages are
+/// drawn as pictures (`FilePDFPages`), so the panel can still be checked unshown.
 private struct FilePDFView: View {
+    let url: URL
+    @State private var isInShownWindow: Bool?
+    @State private var isUnavailable = false
+
+    var body: some View {
+        Group {
+            if isUnavailable {
+                WorkSurfaceEmptyState(title: L10n.string("Preview unavailable for this file"), systemName: "doc.richtext")
+            } else {
+                switch isInShownWindow {
+                case true?: FilePDFKitView(url: url, onUnavailable: { isUnavailable = true })
+                case false?: FilePDFPages(url: url)
+                        .contextMenu { FilePDFMenu(url: url) }
+                case nil: Color.clear
+                }
+            }
+        }
+        .background(ShownWindowReader { isInShownWindow = $0 })
+        .onChange(of: url) { isUnavailable = false }
+    }
+}
+
+/// The PDF's own items in its right-click menu.
+private struct FilePDFMenu: View {
+    let url: URL
+
+    var body: some View {
+        Button(L10n.string("Open in Preview")) { FileMenuActions.openInPreview(url) }
+        Button(L10n.string("Show in Finder")) { FileMenuActions.reveal(url) }
+        Button(L10n.string("Copy path")) { FileMenuActions.copyPath(url) }
+    }
+}
+
+/// Tells whether the view is in a window that is shown, once it is in one.
+private struct ShownWindowReader: NSViewRepresentable {
+    let report: @MainActor (Bool) -> Void
+
+    final class Probe: NSView {
+        var report: (@MainActor (Bool) -> Void)?
+        private var observer: NSObjectProtocol?
+
+        /// A window still to be shown, as one restored at launch, is told again once it shows.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopObserving()
+            guard let window else { return }
+            let isShown = window.isVisible
+            DispatchQueue.main.async { [weak self] in self?.report?(isShown) }
+            guard !isShown else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, window.isVisible else { return }
+                    self.stopObserving()
+                    self.report?(true)
+                }
+            }
+        }
+
+        func stopObserving() {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.report = report
+        return probe
+    }
+
+    func updateNSView(_ probe: Probe, context: Context) { probe.report = report }
+
+    static func dismantleNSView(_ probe: Probe, coordinator: ()) {
+        probe.stopObserving()
+        probe.report = nil
+    }
+}
+
+/// PDFKit's view of the file, read off the main thread.
+private struct FilePDFKitView: NSViewRepresentable {
+    let url: URL
+    let onUnavailable: @MainActor () -> Void
+
+    func makeNSView(context: Context) -> FilePDFKitPDFView {
+        let view = FilePDFKitPDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displaysPageBreaks = true
+        view.backgroundColor = .clear
+        load(into: view)
+        return view
+    }
+
+    func updateNSView(_ view: FilePDFKitPDFView, context: Context) {
+        if view.fileURL != url { load(into: view) }
+    }
+
+    private func load(into view: FilePDFKitPDFView) {
+        view.fileURL = url
+        view.setAccessibilityLabel(url.lastPathComponent)
+        view.document = nil
+        let url = url, onUnavailable = onUnavailable
+        Task { [weak view] in
+            let read = await Task.detached(priority: .userInitiated) { ReadPDF(document: PDFDocument(url: url)) }.value
+            guard let view, view.fileURL == url else { return }
+            if let document = read.document, document.pageCount > 0 { view.document = document } else { onUnavailable() }
+        }
+    }
+}
+
+/// A document read off the main thread, handed to the view that shows it.
+private struct ReadPDF: @unchecked Sendable {
+    let document: PDFDocument?
+}
+
+/// PDFKit's view, its right-click menu ending with the file's own items.
+final class FilePDFKitPDFView: PDFView {
+    var fileURL: URL?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        guard let fileURL else { return menu }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(ActionMenuItem(L10n.string("Open in Preview")) { FileMenuActions.openInPreview(fileURL) })
+        menu.addItem(ActionMenuItem(L10n.string("Show in Finder")) { FileMenuActions.reveal(fileURL) })
+        menu.addItem(ActionMenuItem(L10n.string("Copy path")) { FileMenuActions.copyPath(fileURL) })
+        return menu
+    }
+}
+
+/// A PDF's pages one under another at the panel's width, each drawn by PDFKit as it scrolls into view, for a
+/// window never shown. The document lives on `PDFPageRenderer`, off the main thread: a long PDF takes a while to
+/// read, each page to draw, and its objects a large part of a second to free.
+private struct FilePDFPages: View {
     let url: URL
     @State private var pages: PDFPages?
     @State private var isUnavailable = false

@@ -4381,3 +4381,12 @@
 "Yardlet Calendar and Mailbox" = "Yardlet のカレンダーとメールボックス";
 "Yardlet Calendar connected" = "Yardlet カレンダーに接続済み";
 "For Workspace agent tools, select AI-powered agent when creating the desktop client. Use an Internal app for accounts in your organization." = "Workspace のエージェントツールを使うには、デスクトップ クライアントの作成時に「AI-powered agent」を選択してください。組織のアカウントには内部（Internal）アプリを使用してください。";
+"Copy HTML" = "HTML をコピー";
+"Open in Preview" = "プレビューで開く";
+"Copy relative path" = "相対パスをコピー";
+"Copy selected lines" = "選択した行をコピー";
+"Copy line" = "行をコピー";
+"Copy hunk" = "ハンクをコピー";
+"Copy path and line" = "パスと行番号をコピー";
+"Open in Files" = "ファイルパネルで開く";
+"Copy diff" = "差分をコピー";

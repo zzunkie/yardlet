@@ -153,6 +153,11 @@ private struct SentImageThumbnail: View {
             }
             .buttonStyle(.plain)
             .parityPointer()
+            .contextMenu {
+                if let url = attachment.url {
+                    ImageContextMenu(ImageViewerItem(name: name, source: .url(url)), view: open)
+                }
+            }
             .accessibilityLabel(name)
             .help(L10n.string("View the image"))
         case .unavailable:

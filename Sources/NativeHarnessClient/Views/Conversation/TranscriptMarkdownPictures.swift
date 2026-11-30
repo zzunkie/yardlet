@@ -328,19 +328,11 @@ private struct TranscriptPictureImage: View {
 
     @ViewBuilder
     private var menu: some View {
-        Button(L10n.string("View the image"), action: open)
         if let link {
             Button(L10n.string("Open Link")) { openURL(link) }
+            Divider()
         }
-        Button(L10n.string("Copy Image")) {
-            Task {
-                guard let data = await TranscriptImageThumbnails.shared.originalData(for: url) else { return }
-                ImageViewerModel.copy(data)
-            }
-        }
-        if url.isFileURL {
-            Button(L10n.string("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-        }
+        ImageContextMenu(ImageViewerItem(name: name, source: .url(url)), view: open)
     }
 }
 

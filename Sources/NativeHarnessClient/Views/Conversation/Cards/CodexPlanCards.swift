@@ -43,6 +43,7 @@ struct CodexPlanCard: View {
                     Text(step.text)
                         .font(.system(size: 12 * interfaceScale))
                         .foregroundStyle(.primary)
+                        .textSelection(.enabled)
                 }
             }
         }

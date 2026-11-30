@@ -83,6 +83,7 @@ struct SessionRailOutputsCard: View {
             .contextMenu {
                 Button(L10n.string("Open in its app")) { actions.openURL(output.url) }
                 Button(L10n.string("Show in Finder")) { actions.revealInFinder(output.url) }
+                Button(L10n.string("Copy path")) { FileMenuActions.copyPath(output.url) }
             }
         }
     }
@@ -429,6 +430,7 @@ struct SessionRailProgressCard: View {
                                     : step.status == .completed ? L10n.string("Completed") : L10n.string("Pending"))
             }
         }
+        .textSelection(.enabled)
     }
 
     static func symbol(_ status: ConversationPlan.StepStatus) -> String {
@@ -758,6 +760,10 @@ struct SessionRailPreviewCard: View {
                 .buttonStyle(.plain)
                 .parityPointer()
                 .help(L10n.string("View the image"))
+                .contextMenu {
+                    let item = ImageViewerItem(name: preview.title, source: .data(frame.data))
+                    ImageContextMenu(item) { openImageViewer(ImageViewerRequest(items: [item], index: 0)) }
+                }
             } else {
                 Color.clear
             }

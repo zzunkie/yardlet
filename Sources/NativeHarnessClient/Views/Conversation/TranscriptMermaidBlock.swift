@@ -112,6 +112,12 @@ struct TranscriptMermaidBlock: View {
                     ImageViewerModel.copy(png)
                 }
             }
+            Button(L10n.string("Save Image…")) {
+                Task {
+                    guard let png = await diagram.opaquePNG(isDark: isDark) else { return }
+                    ImageViewerModel.save(png, name: L10n.string("Diagram"), over: NSApp.keyWindow)
+                }
+            }
         }
     }
 

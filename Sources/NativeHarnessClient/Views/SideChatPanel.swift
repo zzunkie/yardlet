@@ -33,7 +33,7 @@ struct SideChatPanel: View {
                 VStack(spacing: 12) {
                     if isLoading { ProgressView().controlSize(.small) }
                     else {
-                        if let errorMessage { Text(errorMessage).font(.callout).foregroundStyle(.secondary) }
+                        if let errorMessage { Text(errorMessage).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
                         Button(L10n.string(errorMessage == nil ? "Side chat" : "Retry"), action: onCreate)
                             .focused($isCreateFocused)
                     }

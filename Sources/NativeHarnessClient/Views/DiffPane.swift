@@ -13,6 +13,7 @@ struct DiffPane: View {
     @State private var providerLastTurn: ReviewLastTurn?
     private var effectiveLastTurn: ReviewLastTurn { providerLastTurn ?? lastTurn }
     let onClose: () -> Void
+    @Environment(\.openURL) private var openURL
 
     /// Same bound as the git scopes' output.
     nonisolated static let lastTurnByteLimit = 2 * 1024 * 1024
@@ -249,7 +250,8 @@ struct DiffPane: View {
                             commentRoot: comments == nil ? nil : commentRoot,
                             comments: comments ?? .constant([]),
                             markdownPreview: markdownPreview(for: file),
-                            fileTasks: fileTasks
+                            fileTasks: fileTasks,
+                            fileURL: localURL(of: file)
                         )
                         .id(file.path)
                     }
@@ -272,6 +274,25 @@ struct DiffPane: View {
         guard let file = selectedFile else { return nil }
         if file.path.hasPrefix("/") { return URL(filePath: file.path) }
         return (review.scope == .lastTurn ? workspaceURL : loadedRoot ?? workspaceURL).appending(path: file.path)
+    }
+
+    /// A changed file on this Mac, for Open in Files and Show in Finder; nil when it was deleted or is remote.
+    private func localURL(of file: DiffFile) -> URL? {
+        guard !reading.isRemote, file.newPath != nil else { return nil }
+        if file.path.hasPrefix("/") { return URL(filePath: file.path) }
+        return (review.scope == .lastTurn ? workspaceURL : loadedRoot ?? workspaceURL).appending(path: file.path)
+    }
+
+    /// A changed file's right-click menu in the list.
+    @ViewBuilder
+    private func fileMenu(_ file: DiffFile) -> some View {
+        Button(L10n.string("Copy path")) { TranscriptClipboard.copy(file.path) }
+        Button(L10n.string("Copy diff")) { TranscriptClipboard.copy(file.diffText) }
+        if let url = localURL(of: file) {
+            Divider()
+            Button(L10n.string("Open in Files")) { openURL(url) }
+            Button(L10n.string("Show in Finder")) { FileMenuActions.reveal(url) }
+        }
     }
 
     private var fileList: some View {
@@ -297,6 +318,7 @@ struct DiffPane: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless).parityPointer()
+                    .contextMenu { fileMenu(file) }
                     .accessibilityLabel(file.path)
                     .accessibilityValue("\(file.status), +\(file.additionCount), −\(file.deletionCount)")
                     .accessibilityAddTraits(selectedFile?.id == file.id ? .isSelected : [])
