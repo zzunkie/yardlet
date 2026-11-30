@@ -3099,13 +3099,6 @@ private final class BrowserHostQARunner {
         return (steps, failures)
     }
 
-    /// Chromium's windows belong to their tab (BROWSER_HOST section 3, "Chromium's windows and tabs"), shown with HTTP
-    /// authentication's sign-in window, a web-modal dialog of its tab as the passkey dialog is: another task's window is
-    /// not in this task's results and this task's agent cannot close it; this task's tabs and the person's panel take
-    /// clicks, typing and moves meanwhile, the tab under the window takes none; a window over a tab no panel shows waits
-    /// past the screens and its task's panel is set to show the tab; the panel that shows the tab shows the window over
-    /// it, in front of the panel's window, and in front again after a click in Yardlet's window; the window goes and comes
-    /// with its tab; each task's agent closes its own window alone.
     /// The system's print dialog (⌘P, the panel's `print` command). Chromium runs it modal inside a block of the host's
     /// main dispatch queue, which then runs nothing else until the dialog closes, so the host takes Yardlet's commands
     /// through its run loop instead (MainRunLoop in the host). While the dialog is open the host still answers a
@@ -3113,7 +3106,7 @@ private final class BrowserHostQARunner {
     /// the tab's page answers and loads again. The page's renderer waits in its print request meanwhile, so the command
     /// asked of the open dialog is one the browser process answers itself (`Browser.getVersion`).
     private func exercisePrintDialog(_ controller: BrowserHostPaneController) async -> String {
-        final class Reply { var text: String? }
+        final class Reply { var text: String?; var isDone = false }
         guard let tab = controller.tab else {
             check("compat: the print dialog leaves the browser working", false, "no tab")
             return "no tab"
@@ -3125,9 +3118,11 @@ private final class BrowserHostQARunner {
         let reply = Reply()
         Task { @MainActor in
             let version = try? await tab.devTools.send("Browser.getVersion", [:])
-            reply.text = version?["product"]?.stringValue ?? "no product"
+            reply.text = version?["product"]?.stringValue
+            reply.isDone = true
         }
-        let answered = await waitUntil(.seconds(5)) { reply.text != nil }
+        let replied = await waitUntil(.seconds(5)) { reply.isDone }
+        let answered = replied && !(reply.text ?? "").isEmpty
         let placed = opened && presenter.presentCount > presentsBefore
             && presenter.placements.contains { placement in self.client.chromiumWindows.contains { $0.id == placement.window } }
         let closing = client.closeChromiumWindows()
@@ -3135,15 +3130,24 @@ private final class BrowserHostQARunner {
         let page = (try? await evaluate(controller, "String(6 * 7)")) ?? "no answer"
         controller.addressInput = base + "compat?after-print"
         controller.submitAddress()
-        _ = await waitUntil(.seconds(10)) { controller.title == "Compat" && !controller.isLoading }
+        _ = await waitUntil(.seconds(10)) {
+            (controller.tab?.currentURL ?? "").hasSuffix("compat?after-print") && controller.title == "Compat" && !controller.isLoading
+        }
         let loaded = (try? await evaluate(controller, "location.search")) == "?after-print"
-        let detail = "opened \(opened); answered while open \(answered) (\(reply.text ?? "nothing")); placed \(placed); "
+        let detail = "opened \(opened); answered while open \(answered) (\(replied ? reply.text ?? "no product" : "no reply")); placed \(placed); "
             + "closing sent \(closing), closed \(closed); the page then answers \(page), loads again \(loaded)"
         check("compat: the print dialog takes commands while open, is placed and closes, and the tab works after",
               opened && answered && placed && closing && closed && page == "42" && loaded, detail)
         return detail
     }
 
+    /// Chromium's windows belong to their tab (BROWSER_HOST section 3, "Chromium's windows and tabs"), shown with HTTP
+    /// authentication's sign-in window, a web-modal dialog of its tab as the passkey dialog is: another task's window is
+    /// not in this task's results and this task's agent cannot close it; this task's tabs and the person's panel take
+    /// clicks, typing and moves meanwhile, the tab under the window takes none; a window over a tab no panel shows waits
+    /// past the screens and its task's panel is set to show the tab; the panel that shows the tab shows the window over
+    /// it, in front of the panel's window, and in front again after a click in Yardlet's window; the window goes and comes
+    /// with its tab; each task's agent closes its own window alone.
     private func exerciseChromiumWindowOwners(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async -> JSONValue {
         let agentTools = BrowserAgentTools(usesMacEditingCommands: true, tabs: BrowserAgentTabs { MacBrowserHost.shared.client })
         let presenter = MacBrowserHost.shared.chromiumWindows

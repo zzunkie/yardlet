@@ -55,7 +55,7 @@ final class ChromiumWindows {
                 MainRunLoop.perform { self?.update() }
             })
         }
-        observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+        observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: NSApp,
                                             queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.focus() }
         })

@@ -438,12 +438,24 @@ final class BrowserHost {
             return
         }
         if yardlet_cef_open_browser_count() == 0 {
-            yardlet_cef_quit_message_loop()
+            quitMessageLoop()
             return
         }
         for tab in openTabs.union(waitingTabs.keys) { yardlet_cef_close_browser(Int32(tab)) }
         // Browsers close asynchronously; `browserClosed` quits the loop after the last one.
-        MainRunLoop.after(3) { yardlet_cef_quit_message_loop() }
+        MainRunLoop.after(3) { [weak self] in self?.quitMessageLoop() }
+    }
+
+    /// Quits CEF's message loop, outside any modal session: CEF quits it once (`[NSApp stop:]`), and inside the print
+    /// dialog's session that would end the dialog's loop and leave the host's running. A dialog still modal, or one that
+    /// opened while the browsers closed, is ended first.
+    private func quitMessageLoop() {
+        guard NSApp.modalWindow == nil else {
+            ChromiumWindows.endModal()
+            MainRunLoop.after(0.05) { [weak self] in self?.quitMessageLoop() }
+            return
+        }
+        yardlet_cef_quit_message_loop()
     }
 
     /// A DevTools call that cannot reach a page, answered at once with an error.
@@ -623,7 +635,7 @@ final class BrowserHost {
                     queued[open...].forEach(self.perform)
                 }
             }
-            if isShuttingDown, yardlet_cef_open_browser_count() == 0 { yardlet_cef_quit_message_loop() }
+            if isShuttingDown, yardlet_cef_open_browser_count() == 0 { quitMessageLoop() }
         case YardletCEFEventAddress.rawValue:
             send(["address": ["tab": tab, "url": text ?? ""]])
         case YardletCEFEventTitle.rawValue:
@@ -1156,9 +1168,7 @@ enum QAWindowWatcher {
     static func start(beside recordPath: String) {
         let directory = URL(filePath: recordPath).deletingLastPathComponent().appending(path: "host-windows")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            MainActor.assumeIsolated { look(in: directory) }
-        }
+        timer = MainRunLoop.after(0.5, repeats: true) { look(in: directory) }
     }
 
     private static func look(in directory: URL) {
