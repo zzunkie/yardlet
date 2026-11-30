@@ -173,6 +173,38 @@ final class ConversationRowListTests: XCTestCase {
         XCTAssertEqual(controller.scrollView.contentView.bounds.maxY, document.frame.height, accuracy: 1)
     }
 
+    func testDeferredHostingReleaseYieldsBetweenBatchesAndRetainsReentrantEvictions() async throws {
+        @MainActor final class Eviction {
+            let onRelease: () -> Void
+            init(_ onRelease: @escaping () -> Void) { self.onRelease = onRelease }
+            isolated deinit { onRelease() }
+        }
+
+        var now = ContinuousClock.now
+        let queue = DeferredHostingRelease(now: { now })
+        var released = 0
+        var nestedReleased = false
+        for _ in 0..<5 {
+            queue.enqueue(Eviction {
+                released += 1
+                now += .milliseconds(2)
+                if released == 1 {
+                    queue.enqueue(Eviction { nestedReleased = true })
+                }
+            })
+        }
+        XCTAssertEqual(released, 0)
+        // This block runs after the first drain and ahead of any continuation it schedules.
+        await withCheckedContinuation { done in
+            DispatchQueue.main.async {
+                XCTAssertEqual(released, 2)
+                XCTAssertFalse(nestedReleased)
+                done.resume()
+            }
+        }
+        try await waitUntil { released == 5 && nestedReleased }
+    }
+
     func testTaskSurfaceHostAndTurnCacheDeferEvictedHostings() async throws {
         let tasks = TaskSurfaceHostings()
         let render = ConversationRenderState()

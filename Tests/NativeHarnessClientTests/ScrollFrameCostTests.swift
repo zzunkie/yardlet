@@ -15,7 +15,7 @@ final class ScrollFrameCostTests: XCTestCase {
     /// Rows passing under a pointer at rest while their list scrolls take no hover: the row the
     /// pointer was on loses it at once, and the row it is on when the scroll rests takes it then
     /// (`ScrollHoverRest`). A list at rest hands hover on as it comes.
-    func testARowTakesThePointerOnceItsListRests() {
+    func testARowTakesThePointerOnceItsListRests() async throws {
         final class Row {}
         let rest = ScrollHoverRest()
         let first = Row(), second = Row(), third = Row()
@@ -34,16 +34,28 @@ final class ScrollFrameCostTests: XCTestCase {
         XCTAssertEqual(hovers, ["first true", "first false", "second false"],
                        "the row left loses the pointer; rows passing under it take none")
         rest.scrolls(false)
-        XCTAssertEqual(hovers.last, "third true", "the row under the pointer takes it once the list rests")
+        XCTAssertEqual(hovers.last, "second false", "idle does not redraw a row in the scroll callback")
+        try await waitUntil { hovers.last == "third true" }
         XCTAssertEqual(hovers.count, 4)
 
-        // A row that went away while the list scrolled takes nothing.
         rest.scrolls(true)
         pointer(false, third, "third")
         pointer(true, first, "first")
-        rest.forget(first)
         rest.scrolls(false)
-        XCTAssertEqual(hovers.last, "third false")
+        rest.scrolls(true)
+        await withCheckedContinuation { done in
+            DispatchQueue.main.async { done.resume() }
+        }
+        XCTAssertEqual(hovers.last, "third false", "scrolling resumed before hover was delivered")
+
+        rest.scrolls(false)
+        pointer(false, first, "first")
+        pointer(true, second, "second")
+        rest.forget(second)
+        pointer(true, third, "third")
+        try await waitUntil { hovers.last == "third true" }
+        XCTAssertEqual(Array(hovers.suffix(3)), ["third false", "first false", "third true"])
+        XCTAssertEqual(hovers.count, 7, "a row that was left or removed receives no deferred hover")
     }
 
     /// A reader's scroll through a conversation of 200 short turns with 60 of them drawn, 16 points a

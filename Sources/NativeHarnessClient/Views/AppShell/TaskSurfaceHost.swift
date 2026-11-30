@@ -129,17 +129,44 @@ extension EnvironmentValues {
 
 /// Keep evictions alive until AppKit finishes the current view update and display transaction.
 @MainActor
-enum DeferredHostingRelease {
-    private static var pending: [AnyObject] = []
+final class DeferredHostingRelease {
+    private static let shared = DeferredHostingRelease()
+    private let now: () -> ContinuousClock.Instant
+    private var pending: [AnyObject] = []
+    private var releasing: [AnyObject] = []
+    private var isDrainScheduled = false
+
+    init(now: @escaping () -> ContinuousClock.Instant = { .now }) {
+        self.now = now
+    }
 
     static func enqueue(_ hosting: AnyObject) {
-        if pending.isEmpty {
-            DispatchQueue.main.async {
-                let releasing = pending
-                pending = []
-                withExtendedLifetime(releasing) {}
-            }
-        }
+        shared.enqueue(hosting)
+    }
+
+    func enqueue(_ hosting: AnyObject) {
         pending.append(hosting)
+        guard !isDrainScheduled else { return }
+        isDrainScheduled = true
+        scheduleDrain()
+    }
+
+    private func scheduleDrain() {
+        DispatchQueue.main.async { self.drain() }
+    }
+
+    private func drain() {
+        // A deinit can enqueue another view. It must survive this turn too.
+        if releasing.isEmpty { swap(&releasing, &pending) }
+        let deadline = now() + .milliseconds(4)
+        repeat {
+            autoreleasepool { _ = releasing.removeLast() }
+        } while !releasing.isEmpty && now() < deadline
+
+        if releasing.isEmpty && pending.isEmpty {
+            isDrainScheduled = false
+        } else {
+            scheduleDrain()
+        }
     }
 }
