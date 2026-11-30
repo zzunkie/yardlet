@@ -185,13 +185,8 @@ struct ServiceAccountList: View {
                 Label(L10n.string("Shown in Mail"), systemImage: "envelope")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if provider == .google {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 123), alignment: .leading)], alignment: .leading, spacing: 5) {
-                    chips(account)
-                }
-            } else {
-                HStack(spacing: 6) { chips(account) }
-            }
+            // Chips keep their own width on one line and wrap to the next row when the row runs out.
+            SentAttachmentFlow(spacing: 6, alignsTrailing: false) { chips(account) }
             ForEach(reasons, id: \.self) { reason in
                 Text(reason)
                     .font(.caption)
@@ -240,9 +235,10 @@ struct ServiceAccountList: View {
                 }
             }
             .font(.caption)
+            .lineLimit(1)
             .padding(.horizontal, 9)
-            .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: 22)
+            .fixedSize()
             .background {
                 RoundedRectangle(cornerRadius: 6)
                     .fill(on ? ParityTheme.subtleFill : Color.clear)

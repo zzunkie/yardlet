@@ -4375,7 +4375,7 @@
 "Create a Personal Mode client for each Google account you use with agent tools." = "에이전트 도구에 사용할 Google 계정마다 Personal Mode 클라이언트를 만드세요.";
 "Enter the client ID and secret" = "클라이언트 ID와 보안 비밀번호 입력";
 "Only the Google Account that created this Personal Mode client can sign in. Open Personal Mode with the account you want to connect and create a client for it." = "이 Personal Mode 클라이언트를 만든 Google 계정으로만 로그인할 수 있습니다. 연결하려는 계정으로 Personal Mode를 열고 새 클라이언트를 만드세요.";
-"Open Google Cloud with the account you want to connect, then paste its client ID and secret." = "연결할 계정으로 Google Cloud를 열고, 발급받은 클라이언트 ID와 보안 비밀번호를 여기에 붙여 넣으세요.";
+"Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret." = "연결할 계정으로 Google Cloud를 열고 클라이언트 이름을 Yardlet으로 지은 뒤, 클라이언트 ID와 보안 비밀번호를 붙여 넣으세요.";
 "Shared app for Workspace, Analytics, or Ads" = "Workspace, 애널리틱스, Google Ads용 공용 앱";
 "Sign in to Google for Yardlet Calendar" = "Yardlet 캘린더용 Google 로그인";
 "Yardlet Calendar and Mailbox" = "Yardlet 캘린더 및 메일함";

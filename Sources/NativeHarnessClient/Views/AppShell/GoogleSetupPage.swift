@@ -152,8 +152,12 @@ struct GoogleClientFields: View {
 struct GooglePersonalModeLink: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Link(L10n.string("Create a Personal Mode client"), destination: GoogleOAuth.personalModeURL)
-            Text(L10n.string("Open Google Cloud with the account you want to connect, then paste its client ID and secret."))
+            // A bordered button, not a bare link: in the themed Settings a bare link reads as a heading.
+            Link(destination: GoogleOAuth.personalModeURL) {
+                Label(L10n.string("Create a Personal Mode client"), systemImage: "arrow.up.right")
+            }
+            .buttonStyle(.bordered)
+            Text(L10n.string("Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

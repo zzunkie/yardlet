@@ -4375,7 +4375,7 @@
 "Create a Personal Mode client for each Google account you use with agent tools." = "请为每个使用智能体工具的 Google 账号创建一个 Personal Mode 客户端。";
 "Enter the client ID and secret" = "输入客户端 ID 和密钥";
 "Only the Google Account that created this Personal Mode client can sign in. Open Personal Mode with the account you want to connect and create a client for it." = "只有创建此 Personal Mode 客户端的 Google 账号才能登录。请使用要连接的账号打开 Personal Mode，并为其创建客户端。";
-"Open Google Cloud with the account you want to connect, then paste its client ID and secret." = "使用要连接的账号打开 Google Cloud，然后在此粘贴获取的客户端 ID 和密钥。";
+"Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret." = "使用要连接的账号打开 Google Cloud，将客户端命名为 Yardlet，然后粘贴获取的客户端 ID 和密钥。";
 "Shared app for Workspace, Analytics, or Ads" = "适用于 Workspace、Google Analytics 或 Google Ads 的共用应用";
 "Sign in to Google for Yardlet Calendar" = "登录 Google 以使用 Yardlet 日历";
 "Yardlet Calendar and Mailbox" = "Yardlet 日历和邮箱";
