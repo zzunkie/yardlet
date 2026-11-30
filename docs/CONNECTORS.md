@@ -743,7 +743,8 @@ OAuth app for the native Calendar screen. Its grant covers `calendar.calendarlis
 `calendar.events`, `calendar.events.freebusy`, `openid` and `userinfo.email`.
 
 Agent tools use your own OAuth client. Choose **Create a Personal Mode client** and open Google's one-page
-setup with the account you want to connect. Paste its client ID and secret into Yardlet, select the services
+setup with the account you want to connect. Name the client Yardlet so it is easy to find later. Google documents no
+link parameter that fills in the name. Paste its client ID and secret into Yardlet, select the services
 and choose **Sign in with Google**. Personal Mode authorizes only the account that creates the client. It
 requires no app verification, shows no unverified-app warning and avoids the seven-day testing token expiry.
 A Workspace organization can also use an Internal app. Under **Shared app for Workspace, Analytics, or Ads**, save your custom client. Use a dedicated desktop

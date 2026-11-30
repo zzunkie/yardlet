@@ -4580,7 +4580,7 @@
 "Create a Personal Mode client for each Google account you use with agent tools." = "Create a Personal Mode client for each Google account you use with agent tools.";
 "Enter the client ID and secret" = "Enter the client ID and secret";
 "Only the Google Account that created this Personal Mode client can sign in. Open Personal Mode with the account you want to connect and create a client for it." = "Only the Google Account that created this Personal Mode client can sign in. Open Personal Mode with the account you want to connect and create a client for it.";
-"Open Google Cloud with the account you want to connect, then paste its client ID and secret." = "Open Google Cloud with the account you want to connect, then paste its client ID and secret.";
+"Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret." = "Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret.";
 "Shared app for Workspace, Analytics, or Ads" = "Shared app for Workspace, Analytics, or Ads";
 "Sign in to Google for Yardlet Calendar" = "Sign in to Google for Yardlet Calendar";
 "Yardlet Calendar and Mailbox" = "Yardlet Calendar and Mailbox";
