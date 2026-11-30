@@ -430,44 +430,30 @@ final class MacBrowserHost: NativeSurfaceResource {
         }
     }
 
-    /// Deletes the rebuildable caches (`BrowserTaskProfiles.rebuildableCaches`) of profiles left unused for a week, and
-    /// of the least recently used ones unused for a day while all caches together take more than 2 GiB
-    /// (docs/BROWSER_SESSION_ISOLATION.md, "Costs and limits"). Sizes are read off the main thread. While the host
-    /// runs, the default profile and every profile a tab is open in keep theirs, and so does any whose folder one of
-    /// the host's processes has a file open in (`BrowserProfileFolderUse`). Cookies, sign-ins, history and site
-    /// storage stay. The returned task finishes when the caches are moved.
-    @discardableResult
-    func pruneIdleCaches() -> Task<Void, Never>? {
-        let root = paths.root
-        let running = client.isHostRunning
-        let host = process?.processIdentifier
-        guard !running || host != nil else { return nil }
-        let folders = profiles.profileFolderNames()
-        guard !folders.isEmpty else { return nil }
-        return Task { [weak self] in
-            let chosen = await Task.detached(priority: .utility) {
-                BrowserTaskProfiles.cachesToPrune(BrowserTaskProfiles.cacheUse(in: root, folders: folders), now: Date())
-            }.value
-            guard let self, !chosen.isEmpty else { return }
-            var open: Set<String> = []
-            if running, let host {
-                let candidates = Dictionary(uniqueKeysWithValues: chosen.map { ($0, root.appending(path: $0, directoryHint: .isDirectory)) })
-                open = await Task.detached(priority: .utility) {
-                    BrowserProfileFolderUse.keys(of: candidates, openInTreeOf: host)
-                }.value
+    /// Deletes the rebuildable caches of idle profiles (docs/BROWSER_SESSION_ISOLATION.md, "Costs and limits"). While
+    /// the host runs, the default profile, every profile a tab is open in or starts from, and any whose folder one of
+    /// the host's processes has a file open in (`BrowserProfileFolderUse`) keep theirs.
+    private(set) lazy var cachePruner = BrowserIdleCachePruner(
+        profiles: profiles,
+        hostState: { [unowned self] in
+            .init(running: client.isHostRunning, process: process?.processIdentifier, openings: client.profileOpenings)
+        },
+        openFolders: { [unowned self] in
+            var open: Set<String> = [BrowserTaskProfiles.defaultFolderName]
+            for session in client.sessionsWithTabs {
+                let profile = profiles.profile(for: session)
+                open.insert(profile.map { BrowserTaskProfiles.folderPrefix + $0.key } ?? BrowserTaskProfiles.defaultFolderName)
+                if let seed = profile?.seedFrom { open.insert(BrowserTaskProfiles.folderPrefix + seed) }
             }
-            // The host started or ended meanwhile: the next look, at its end or later, decides.
-            guard self.client.isHostRunning == running, self.process?.processIdentifier == host else { return }
-            if running {
-                open.insert(BrowserTaskProfiles.defaultFolderName)
-                for session in self.client.sessionsWithTabs {
-                    open.insert(self.profiles.profile(for: session).map { BrowserTaskProfiles.folderPrefix + $0.key }
-                        ?? BrowserTaskProfiles.defaultFolderName)
-                }
-            }
-            self.profiles.pruneCaches(of: chosen.filter { !open.contains($0) })
+            return open
+        },
+        foldersInUse: { folders, host in
+            await Task.detached(priority: .utility) { BrowserProfileFolderUse.keys(of: folders, openInTreeOf: host) }.value
         }
-    }
+    )
+
+    @discardableResult
+    func pruneIdleCaches() -> Task<Void, Never>? { cachePruner.prune() }
 
     /// Every 6 hours while the app runs: the host can run for days while tabs stay open, and archived tasks' profiles
     /// and idle profiles' caches would otherwise wait for its end or the next launch.

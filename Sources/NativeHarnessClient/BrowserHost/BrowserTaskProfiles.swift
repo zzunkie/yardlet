@@ -290,35 +290,50 @@ final class BrowserTaskProfiles {
         }.sorted()
     }
 
+    /// Folders in a profile whose files Chromium changes as its pages run, without changing what is directly in the
+    /// profile's folder: the cookies, and localStorage and session storage's logs.
+    nonisolated static let activityFolders = ["Network", "Local Storage/leveldb", "Session Storage"]
+
     /// What each of these profile folders' caches take, read from the disk: off the main thread, since a cache holds
     /// thousands of files.
     nonisolated static func cacheUse(in root: URL, folders: [String]) -> [CacheUse] {
         folders.compactMap { name in
             let folder = root.appending(path: name, directoryHint: .isDirectory)
-            guard let lastUsed = lastUsed(of: folder) else { return nil }
-            let bytes = rebuildableCaches.reduce(Int64(0)) { $0 + allocatedSize(of: folder.appending(path: $1)) }
+            guard var lastUsed = newestChange(in: folder) else { return nil }
+            for activity in activityFolders {
+                if let changed = newestChange(in: folder.appending(path: activity)) { lastUsed = max(lastUsed, changed) }
+            }
+            var bytes: Int64 = 0
+            for cache in rebuildableCaches {
+                let (size, changed) = walk(folder.appending(path: cache))
+                bytes += size
+                if let changed { lastUsed = max(lastUsed, changed) }
+            }
             return CacheUse(folder: name, lastUsed: lastUsed, bytes: bytes)
         }
     }
 
-    /// The newest change of a profile folder or of what is directly in it: Chromium writes its preferences, network
-    /// state and logs there whenever the profile is open.
-    nonisolated static func lastUsed(of folder: URL) -> Date? {
+    /// The newest change of a folder or of what is directly in it: Chromium writes a profile's preferences, network
+    /// state and logs directly in its folder whenever the profile is open.
+    private nonisolated static func newestChange(in folder: URL) -> Date? {
         let keys: [URLResourceKey] = [.contentModificationDateKey]
         guard let own = try? folder.resourceValues(forKeys: Set(keys)).contentModificationDate else { return nil }
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
         return items.compactMap { try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate }.reduce(own, max)
     }
 
-    private nonisolated static func allocatedSize(of url: URL) -> Int64 {
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
-        guard let items = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) else { return 0 }
+    /// The bytes the files under `url` take on disk, and the newest change among them.
+    private nonisolated static func walk(_ url: URL) -> (bytes: Int64, newest: Date?) {
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey, .contentModificationDateKey]
+        guard let items = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) else { return (0, nil) }
         var total: Int64 = 0
+        var newest: Date?
         for case let item as URL in items {
-            guard let values = try? item.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
-            total += Int64(values.totalFileAllocatedSize ?? 0)
+            guard let values = try? item.resourceValues(forKeys: Set(keys)) else { continue }
+            if let changed = values.contentModificationDate { newest = max(newest ?? changed, changed) }
+            if values.isRegularFile == true { total += Int64(values.totalFileAllocatedSize ?? 0) }
         }
-        return total
+        return (total, newest)
     }
 
     /// Which profiles' caches go: every one unused for `idleAfter`, and then, while all caches together take more than

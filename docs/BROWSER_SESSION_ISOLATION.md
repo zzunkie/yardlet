@@ -119,13 +119,16 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
   no registration is left without its script; a site registers its worker again on its next visit. It goes from every
   profile, the default one or a task's, left unused for 7 days, and then, while all profiles' caches together take more
   than 2 GiB, from the least recently used of those unused for a day until they are under it. A profile's last use is
-  the newest change of what is directly in its folder, which Chromium writes whenever it has the profile open. Cookies,
+  the newest change of what is directly in its folder, which Chromium writes whenever it has the profile open, of what
+  is directly in `Network`, `Local Storage/leveldb` and `Session Storage`, and of any file in its caches. Cookies,
   history, localStorage, IndexedDB, session storage, `WebStorage`, `File System`, saved passwords, `Web Data` and
   `Preferences` stay, so the task keeps its sign-ins and its pages' data. Sizes are read off the main thread, and the
   caches move into `Browser/Removed task profiles` and are deleted there as removed profiles are (section 4). It runs at
-  launch, when the host ends and every 6 hours. While the host runs, the default profile, every profile a tab is open
-  in, and any profile one of the host's processes has a file open in (`BrowserProfileFolderUse`) keep their caches;
-  a look that the host starting or ending overlaps leaves the rest to the next one.
+  launch, when the host ends and every 6 hours (`BrowserIdleCachePruner`, one look at a time). While the host runs,
+  the default profile, every profile a tab is open in or that a tab's new profile starts from, and any profile one of
+  the host's processes has a file open in (`BrowserProfileFolderUse`) keep their caches, and the first two do not count
+  toward the 2 GiB. A look during which the host starts or ends, or is sent a tab's opening or a cookie import
+  (`BrowserHostClient.profileOpenings`), deletes nothing and leaves it to the next one.
 - **Limits:** the bridge's browser and context tables ([BROWSER_HOST](BROWSER_HOST.md) section 3, "Number of tabs").
   One browser process handles them.
 - A task that takes a profile of its own reloads its tabs once: a form the agent had filled in on another of its tabs
