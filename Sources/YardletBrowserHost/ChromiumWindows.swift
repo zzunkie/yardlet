@@ -50,23 +50,20 @@ final class ChromiumWindows {
         let center = NotificationCenter.default
         for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeMainNotification,
                      NSWindow.willCloseNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            observers.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
                 // A closing window is still in the list; look once it has gone.
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.update() } }
+                MainRunLoop.perform { self?.update() }
             })
         }
         observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
-                                            queue: .main) { [weak self] _ in
+                                            queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.focus() }
         })
         // A window Chromium orders in behind other apps' windows posts none of the notifications above
         // (it is not main, and its occlusion stays "not visible"), so the host also looks once a
         // second, with room for the system to batch the wake-up with others.
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.update() }
-        }
+        let timer = MainRunLoop.after(1, repeats: true) { [weak self] in self?.update() }
         timer.tolerance = 0.5
-        RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
@@ -254,7 +251,8 @@ final class ChromiumWindows {
     /// Closes the windows of these tabs (every window for nil) as a person pressing Escape would: Chromium's passkey
     /// dialog cancels and the page's request ends with NotAllowedError (its "Close" on a sheet that says no passkey is
     /// available does the same); the sign-in window and the print dialog cancel. A window still open half a second
-    /// later is closed. A window whose tab is not known is closed only for nil.
+    /// later is closed, and the print dialog's modal session, should it still run, is ended as Cancel would. A window
+    /// whose tab is not known is closed only for nil.
     func close(tabs: Set<Int>?) {
         let closing = shown.filter { window in tabs.map { $0.contains(owners[window.windowNumber] ?? -1) } ?? true }
         let numbers = Set(closing.map(\.windowNumber))
@@ -266,11 +264,20 @@ final class ChromiumWindows {
                 window.sendEvent(escape)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            MainActor.assumeIsolated {
-                for window in self.shown where numbers.contains(window.windowNumber) { window.performClose(nil) }
+        MainRunLoop.after(0.5) {
+            for window in self.shown where numbers.contains(window.windowNumber) {
+                if window === NSApp.modalWindow { Self.endModal() } else { window.performClose(nil) }
             }
         }
+    }
+
+    /// Ends the modal session of the print dialog, if one runs: its `runModalWithPrintInfo:` returns as for Cancel
+    /// (`NSModalResponseAbort` is not OK, so Chromium cancels the print job). It must run inside that session, as a
+    /// block or timer of its run loop: the host's commands, timers and shutdown all are (MainRunLoop).
+    static func endModal() {
+        guard NSApp.modalWindow != nil else { return }
+        HostLog.write("Yardlet Browser Host: ending the print dialog's modal session")
+        NSApp.abortModal()
     }
 
     /// The newest placed window takes the keyboard (a security key's PIN, Escape to cancel).
