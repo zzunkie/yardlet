@@ -331,19 +331,21 @@ screen"). A real device is asked for in each task, with what it can reach (below
 | `simulator_handoff` | `reason` (required), `timeout` (seconds, 600 by default), `device` | Hands the attached device to the person for a step only they can take (signing in with their own account, approving a payment, a CAPTCHA) and waits, as `browser_handoff` hands a tab (docs/AGENT_BROWSER_TOOLS.md, "2. Tools"): after the person's approval, and starting the device again if it shut down, it shows the Simulator tab of that device with a bar above it ("The agent handed this device to you", the reason, "Decline" and "I'm done") and posts a macOS notification ("The agent needs you on iPhone 17", the task's title and the reason), whose click opens the task with the tab. Returns on the person's answer, on a message the person sends the task instead (the result says so and that the message comes with it, as `browser_handoff`'s does), at the end of the turn, when the device is let go (`simulator_detach`, another device picked in the tab, the switch turned off), or at the timeout (within the harness limit `SessionToolPolicy.waitCeiling`, and a day at most). After the timeout the device stays handed over with its bar, and the next call waits on it again with its new reason and gets an answer given meanwhile; the turn's end takes the bar and the notification away. It sends the device nothing, and the agent's other tools still act on it meanwhile. No `text` to wait for: `simulator_snapshot` reads the screen once the call returns; the panel has no Face ID or fingerprint control, so the description does not offer those steps. A phone following the Mac (docs/REMOTE_PROTOCOL.md) does not show the handoff |
 
 **The person's approval.** The first time a task's agent uses a device, Yardlet asks on the request card in the
-task ("Let this task use the iPhone 17 simulator?"), whatever the task's permission mode, as the Claude app asks once
-for each device. The call waits for the answer as the browser tools' `file:` approval does: unanswered, the card is
-declined when the turn stops, or after ten minutes. Declined, the call is `refused` and nothing reaches the device.
+task ("Let this task use the iPhone 17 simulator?"), as the Claude app asks once for each device. The call waits for
+the answer as the browser tools' `file:` approval does: unanswered, the card is declined when the turn stops, or after
+ten minutes. Declined, the call is `refused` and nothing reaches the device.
 
-- A simulator's approval holds for every task, so a scheduled run uses a device the person allowed before, and one
-  not allowed yet waits on its card and is declined. It is kept in Yardlet's preferences
-  (`YardletSimulatorApprovedDevices`): turning the switch off removes every approval, and removing Yardlet removes its
-  preferences with them.
-- A real device's approval holds only in the task it was given in, and only while Yardlet runs; its card adds that
-  with real accounts signed in, the agent can send messages or make payments, and that pictures and text from
-  its screen are sent to the model's provider.
-- "Revoke Agent Access" in the device menu takes an approval back in every task; the next tool on the device asks
-  again.
+- An approval holds only in the task it was given in, and only while Yardlet runs, as each task attaches its own
+  devices and copies; the card says "Allowed for this task only." Another task, a scheduled run's among them, asks
+  again. Nothing is written down: turning the switch off or removing the task drops its approvals, and the
+  preference earlier builds kept approvals in (`YardletSimulatorApprovedDevices`) is removed as Yardlet starts.
+- A task that runs without asking (Claude Code's Bypass permissions, Codex's Full access, Antigravity's bypass; the
+  same judgment as the session tools' `sessionToolAsksPerson`) uses a simulator or an emulator without a card.
+- A real device is asked about in every task whatever its permission mode; its card adds that with real accounts
+  signed in, the agent can send messages or make payments, and that pictures and text from its screen are sent to
+  the model's provider.
+- "Revoke Agent Access" in the device menu takes the device's approval back in every task that has one; the next
+  tool on the device asks again (a task that runs without asking needs none for a simulator).
 - This card is the one that guards what an agent sees on a device, so `simulator_list`, `simulator_screenshot` and
   `simulator_snapshot` are listed with `readOnlyHint: true` and `openWorldHint: false` and go in Claude Code's
   `--allowedTools`: the harness does not ask again before the card.

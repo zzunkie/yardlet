@@ -26,11 +26,6 @@ enum SimulatorDeviceKind: String, Codable, Hashable, Sendable {
 
     /// A real device, which has a person's own accounts signed in.
     var isPhysical: Bool { self == .androidDevice }
-
-    /// Whether an approval to use the device holds for every task, or only for the task it was given in. A real
-    /// device's would otherwise let any later task, a scheduled run's or one that asks nothing, reach a phone signed
-    /// in to real accounts.
-    var approvalHoldsForEveryTask: Bool { !isPhysical }
 }
 
 /// The same device across boots, restarts of Yardlet and changes of adb serial: what a task's attachment, an

@@ -3999,7 +3999,6 @@
 "If real accounts are signed in on it, the agent can send messages or make payments." = "実際のアカウントにサインインしている場合、エージェントがメッセージを送信したり決済を行ったりできる可能性があります。";
 "Pictures and text from its screen are sent to the model's provider." = "画面の画像とテキストはモデルのプロバイダに送信されます。";
 "Allowed for this task only." = "このタスクでのみ許可されます。";
-"Once allowed, any task's agent can use it until you take that back in the Simulator tab." = "一度許可すると、シミュレータタブで解除するまでどのタスクのエージェントも使用できるようになります。";
 "Revoke Agent Access" = "エージェントのアクセスを取り消す";
 "Yardlet's simulator helper is missing. Reinstall Yardlet to use simulators." = "Yardlet のシミュレータヘルパーが見つかりません。シミュレータを使用するには Yardlet を再インストールしてください。";
 "Yardlet's simulator helper couldn't start." = "Yardlet のシミュレータヘルパーを起動できませんでした。";

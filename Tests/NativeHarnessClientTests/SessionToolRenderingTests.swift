@@ -232,9 +232,8 @@ final class SessionToolRenderingTests: XCTestCase {
         XCTAssertTrue(opened.isEmpty)
     }
 
-    /// The first use of a device asks on the task's card, whatever its permission mode: a simulator's card says the
-    /// approval holds for every task; a real device's says what an agent can reach on it and that it holds for this
-    /// task alone.
+    /// The first use of a device in a task asks on the task's card, which says the approval holds for this task alone;
+    /// a real device's also says what an agent can reach on it.
     func testASimulatorsFirstUseAsksOnTheTasksCard() throws {
         let caller = UUID()
         let devices = [

@@ -101,9 +101,12 @@ extension AppModel: SimulatorToolHandling {
     }
 
     func makeSimulatorTools() -> SimulatorAgentTools {
-        let tools = SimulatorAgentTools(center: { [unowned self] in simulators },
-                                        approvals: SimulatorApprovals(defaults: preferences))
+        let tools = SimulatorAgentTools(center: { [unowned self] in simulators }, approvals: SimulatorApprovals())
         tools.askPerson = { [weak self] device, task in await self?.asksToUseSimulator(device, task: task) ?? false }
+        tools.taskAsksPerson = { [weak self] task in
+            guard let self, let caller = sessionToolCaller(task) else { return true }
+            return sessionToolAsksPerson(caller)
+        }
         tools.taskTitle = { [weak self] id in self?.store.sessions.first { $0.id == id }?.title }
         tools.showPanel = { [weak self] task, tab in self?.showSimulatorTab(tab, for: task) ?? .notShown }
         tools.panelTabs = { [weak self] task in
@@ -171,8 +174,7 @@ extension AppModel: SimulatorToolHandling {
         return .shown
     }
 
-    /// Asks the person, on the request card in the calling task, to let its agent use the device, whatever the task's
-    /// permission mode, and waits for the answer as the browser's file approval does (`allowsBrowserFile`): with no
+    /// Asks the person, on the request card in the calling task, to let its agent use the device, and waits for the answer as the browser's file approval does (`allowsBrowserFile`): with no
     /// answer, the card is refused when the turn stops. A real device's card says what it can reach.
     func asksToUseSimulator(_ device: SimulatorDevice, task: UUID) async -> Bool {
         guard let caller = sessionToolCaller(task) else { return false }
@@ -196,10 +198,8 @@ struct SimulatorApprovalCard: Equatable {
         if device.identity.kind.isPhysical {
             lines.append(L10n.string("If real accounts are signed in on it, the agent can send messages or make payments."))
             lines.append(L10n.string("Pictures and text from its screen are sent to the model's provider."))
-            lines.append(L10n.string("Allowed for this task only."))
-        } else {
-            lines.append(L10n.string("Once allowed, any task's agent can use it until you take that back in the Simulator tab."))
         }
+        lines.append(L10n.string("Allowed for this task only."))
         detail = lines.joined(separator: "\n")
     }
 }

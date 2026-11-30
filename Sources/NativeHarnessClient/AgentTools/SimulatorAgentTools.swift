@@ -16,11 +16,12 @@ enum SimulatorPanelShowing: Equatable, Sendable {
 /// (`SimulatorDeviceDriving`). The checks that keep an agent to its own devices live here, in code: a tool acts only on
 /// a device attached in one of the task's Simulator tabs, which only `simulator_attach` or the person attaches, the one
 /// its `device` names or, without one, the task's only device or that of its Simulator tab used last
-/// (`targetDevice`); the person allows each device before a task's
-/// agent first uses it, whatever the task's permission mode (`SimulatorApprovals`); positions stay on the screen, and
-/// durations, counts and text within their limits; a snapshot's text is scrubbed as the browser tools' results are.
-/// A real Android device's approval holds only in the task it was given in, and its card says what the device can
-/// reach. `simulator_handoff` hands the attached device to the person and waits, as `browser_handoff` hands a tab over.
+/// (`targetDevice`); the person allows each device before a task's agent first uses it, and the approval holds for
+/// that task only (`SimulatorApprovals`), except that a simulator or an emulator needs none in a task that runs without
+/// asking, while a real Android device is asked about whatever the task's permission mode, its card saying what the
+/// device can reach; positions stay on the screen, and durations, counts and text within their limits; a snapshot's
+/// text is scrubbed as the browser tools' results are. `simulator_handoff` hands the attached device to the person
+/// and waits, as `browser_handoff` hands a tab over.
 @MainActor
 final class SimulatorAgentTools {
     /// How long after the person's last input on a device the tools say they are using it, as the browser tools say
@@ -41,6 +42,10 @@ final class SimulatorAgentTools {
     /// Asks the person, on a card in the calling task, to let the task's agent use the device, and waits for the
     /// answer: true to go ahead. The app asks (`AppModel.asksToUseSimulator`); without it (tests) the answer is no.
     var askPerson: @MainActor (SimulatorDevice, UUID) async -> Bool = { _, _ in false }
+    /// Whether the task asks the person before its tools act: false for one that runs without asking (Bypass
+    /// permissions, Full access; `AppModel.sessionToolAsksPerson`), whose agent uses a simulator or an emulator
+    /// without a card.
+    var taskAsksPerson: @MainActor (UUID) -> Bool = { _ in true }
     /// Shows one of the task's Simulator tabs, by its key, unless the person is using another tab of its panel.
     var showPanel: @MainActor (UUID, UUID) -> SimulatorPanelShowing = { _, _ in .notShown }
     /// The keys of the task's open Simulator tabs, the one used last first: where an attach goes when no tab has its
@@ -89,7 +94,7 @@ final class SimulatorAgentTools {
         }
     }
 
-    /// The task went away: a real device's approval for it goes too, and a device it handed to the person is theirs no
+    /// The task went away: its approvals go too, and a device it handed to the person is theirs no
     /// more.
     func taskRemoved(_ task: UUID) {
         approvals.taskRemoved(task)
@@ -644,11 +649,13 @@ final class SimulatorAgentTools {
 
     // MARK: - Approval
 
-    /// Asks the person when they have not let this task use the device yet; nil when the tool may go ahead.
+    /// Asks the person when they have not let this task use the device yet; nil when the tool may go ahead. A task
+    /// that runs without asking uses a simulator or an emulator without a card; a real device is always asked about.
     /// A copy is asked about as its original, which the person knows and allowed.
     private func approval(of device: SimulatorDevice, for task: UUID) async -> AgentToolResult? {
         let center = center()
         let identity = center.original(of: device.identity)
+        if !identity.kind.isPhysical, !taskAsksPerson(task) { return nil }
         guard !approvals.isApproved(identity, for: task) else { return nil }
         let asked = center.device(identity) ?? device
         guard await askPerson(asked, task) else {
