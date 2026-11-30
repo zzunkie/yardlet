@@ -191,6 +191,20 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
+        // `--ui-fixture-browser-check-only=print` runs compat's print dialog step alone.
+        if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "print" {
+            if let controller = await openPanel(label: "print", address: base + "compat") {
+                _ = await waitUntil(.seconds(10)) { controller.title == "Compat" && !controller.isLoading }
+                record["printDialog"] = .string(await exercisePrintDialog(controller))
+                // Left open: the tab closes and the app quits with the dialog still modal (run-check.sh reads the
+                // crash reports and what is left running; host.log says the host ended the dialog and shut down).
+                controller.printPage()
+                let reopened = await waitUntil(.seconds(10)) { self.client.chromiumWindows.contains { $0.kind == .print } }
+                check("print: the dialog opens again for the tab closing and the quit", reopened, "opened \(reopened)")
+                client.closeTabs(forSession: session)
+            }
+            return await finish()
+        }
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "popups" {
             if let controller = await openPanel(label: "popups", address: base), let view = controller.view {
                 do { try await exercisePopups(controller, view) } catch { check("popups", false, error.localizedDescription) }
@@ -2892,6 +2906,7 @@ private final class BrowserHostQARunner {
               appFailures.isEmpty, (appFailures.isEmpty ? appSteps : appFailures).joined(separator: "; "))
 
         results["windowOwners"] = await exerciseChromiumWindowOwners(controller, view)
+        results["printDialog"] = .string(await exercisePrintDialog(controller))
 
         // HTTP Basic authentication: Chromium asks in a window of its own, as for passkeys. The agent hears it as
         // the site's sign-in window (before 2026-10-25 its tools called every such window a passkey dialog), and
@@ -3082,6 +3097,48 @@ private final class BrowserHostQARunner {
         _ = await agent(AgentToolCatalog.navigate, ["url": .string(compat)])
         _ = await waitUntil(.seconds(5)) { controller.title == "Compat" && !controller.isLoading }
         return (steps, failures)
+    }
+
+    /// The system's print dialog (⌘P, the panel's `print` command). Chromium runs it modal inside a block of the host's
+    /// main dispatch queue, which then runs nothing else until the dialog closes, so the host takes Yardlet's commands
+    /// through its run loop instead (MainRunLoop in the host). While the dialog is open the host still answers a
+    /// command, Yardlet places the dialog (`presentChromiumWindows`) and `closeChromiumWindows` cancels it; after it,
+    /// the tab's page answers and loads again. The page's renderer waits in its print request meanwhile, so the command
+    /// asked of the open dialog is one the browser process answers itself (`Browser.getVersion`).
+    private func exercisePrintDialog(_ controller: BrowserHostPaneController) async -> String {
+        final class Reply { var text: String?; var isDone = false }
+        guard let tab = controller.tab else {
+            check("compat: the print dialog leaves the browser working", false, "no tab")
+            return "no tab"
+        }
+        let presenter = MacBrowserHost.shared.chromiumWindows
+        let presentsBefore = presenter.presentCount
+        controller.printPage()
+        let opened = await waitUntil(.seconds(10)) { self.client.chromiumWindows.contains { $0.kind == .print } }
+        let reply = Reply()
+        Task { @MainActor in
+            let version = try? await tab.devTools.send("Browser.getVersion", [:])
+            reply.text = version?["product"]?.stringValue
+            reply.isDone = true
+        }
+        let replied = await waitUntil(.seconds(5)) { reply.isDone }
+        let answered = replied && !(reply.text ?? "").isEmpty
+        let placed = opened && presenter.presentCount > presentsBefore
+            && presenter.placements.contains { placement in self.client.chromiumWindows.contains { $0.id == placement.window } }
+        let closing = client.closeChromiumWindows()
+        let closed = await waitUntil(.seconds(5)) { self.client.chromiumWindows.isEmpty }
+        let page = (try? await evaluate(controller, "String(6 * 7)")) ?? "no answer"
+        controller.addressInput = base + "compat?after-print"
+        controller.submitAddress()
+        _ = await waitUntil(.seconds(10)) {
+            (controller.tab?.currentURL ?? "").hasSuffix("compat?after-print") && controller.title == "Compat" && !controller.isLoading
+        }
+        let loaded = (try? await evaluate(controller, "location.search")) == "?after-print"
+        let detail = "opened \(opened); answered while open \(answered) (\(replied ? reply.text ?? "no product" : "no reply")); placed \(placed); "
+            + "closing sent \(closing), closed \(closed); the page then answers \(page), loads again \(loaded)"
+        check("compat: the print dialog takes commands while open, is placed and closes, and the tab works after",
+              opened && answered && placed && closing && closed && page == "42" && loaded, detail)
+        return detail
     }
 
     /// Chromium's windows belong to their tab (BROWSER_HOST section 3, "Chromium's windows and tabs"), shown with HTTP

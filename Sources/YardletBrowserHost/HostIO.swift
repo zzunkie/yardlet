@@ -150,6 +150,28 @@ enum CommandReader {
     }
 }
 
+/// Hands the host's work to its main thread through the main run loop in its common modes, never through the main
+/// dispatch queue. Chromium runs the system's print dialog modal (`NSPrintPanel runModalWithPrintInfo:` in
+/// `PrintingContextMac::AskUserForSettings`) inside a Core Animation transaction's completion block, which AppKit runs
+/// as a block of the main queue, and that queue runs one block at a time: until the dialog closes, nothing else given
+/// to it runs, Yardlet's commands that show and close the dialog and the end of input among them. The run loop keeps
+/// serving its common modes in the dialog's modal mode (`NSModalPanelRunLoopMode`). Blocks run in the order given.
+enum MainRunLoop {
+    static func perform(_ block: @escaping @MainActor () -> Void) {
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { MainActor.assumeIsolated { block() } }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    /// `block` once `seconds` have passed, on a timer of the main run loop in its common modes.
+    @MainActor
+    @discardableResult
+    static func after(_ seconds: TimeInterval, repeats: Bool = false, _ block: @escaping @MainActor () -> Void) -> Timer {
+        let timer = Timer(timeInterval: seconds, repeats: repeats) { _ in MainActor.assumeIsolated { block() } }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+}
+
 /// The host's own lines in host.log (standard error), each after its local time in the form Chromium's lines carry it
 /// (`[MMDD/HHMMSS.mmm]`), so that a line reads against what the person saw and when.
 enum HostLog {

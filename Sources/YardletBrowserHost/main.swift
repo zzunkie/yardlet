@@ -237,21 +237,18 @@ guard initialized == 1 else { fail("cef_initialize returned \(initialized)") }
 if arguments.browserLimit > 0 { yardlet_cef_set_browser_limit(arguments.browserLimit) }
 #endif
 
+// Through the run loop, not the main queue, so that they reach the host while the print dialog is open (MainRunLoop).
 CommandReader.start(
-    onCommand: { data in
-        DispatchQueue.main.async { MainActor.assumeIsolated { BrowserHost.shared.receive(data) } }
-    },
-    onEnd: {
-        DispatchQueue.main.async { MainActor.assumeIsolated { BrowserHost.shared.shutdown() } }
-    }
+    onCommand: { data in MainRunLoop.perform { BrowserHost.shared.receive(data) } },
+    onEnd: { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
 )
 // SIGTERM (logout, `kill`) ends the host in the same order as the end of input. CEF's signal handlers
 // stay off (disable_signal_handlers), so without this it would end the host at once, before its
 // browsers close and CefShutdown runs. A handler rather than SIG_IGN: Chromium's processes inherit
 // an ignored signal, and Chromium ends them with SIGTERM; a caught one returns to its default there.
 signal(SIGTERM) { _ in }
-let terminationSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-terminationSignal.setEventHandler { MainActor.assumeIsolated { BrowserHost.shared.shutdown() } }
+let terminationSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+terminationSignal.setEventHandler { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
 terminationSignal.resume()
 
 yardlet_cef_run_message_loop()

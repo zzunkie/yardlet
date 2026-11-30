@@ -130,13 +130,11 @@ final class BrowserHost {
             if created == 1 { advance(tab) }
             // A profile that never loads leaves no tab waiting for good.
             if created == 2, let generation = waitingTabs[tab]?.generation {
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.profileDeadline) { [weak self] in
-                    MainActor.assumeIsolated {
-                        guard let self, self.waitingTabs[tab]?.generation == generation,
-                              yardlet_cef_cancel_waiting_browser(Int32(tab)) == 1 else { return }
-                        self.notOpened(tab, "profile", "The tab's browser profile did not load within "
-                                        + "\(Int(Self.profileDeadline)) seconds")
-                    }
+                MainRunLoop.after(Self.profileDeadline) { [weak self] in
+                    guard let self, self.waitingTabs[tab]?.generation == generation,
+                          yardlet_cef_cancel_waiting_browser(Int32(tab)) == 1 else { return }
+                    self.notOpened(tab, "profile", "The tab's browser profile did not load within "
+                                    + "\(Int(Self.profileDeadline)) seconds")
                 }
             }
         case "importCookies":
@@ -428,13 +426,36 @@ final class BrowserHost {
             if getpgrp() == getpid() { killpg(getpid(), SIGKILL) }
             _exit(1)
         }
+        closeBrowsersOnceNothingIsModal()
+    }
+
+    /// The print dialog's modal session is ended first, as Cancel would, and the browsers close once it has returned:
+    /// quitting the message loop inside it would end the dialog's loop rather than the host's.
+    private func closeBrowsersOnceNothingIsModal() {
+        if NSApp.modalWindow != nil {
+            ChromiumWindows.endModal()
+            MainRunLoop.after(0.05) { [weak self] in self?.closeBrowsersOnceNothingIsModal() }
+            return
+        }
         if yardlet_cef_open_browser_count() == 0 {
-            yardlet_cef_quit_message_loop()
+            quitMessageLoop()
             return
         }
         for tab in openTabs.union(waitingTabs.keys) { yardlet_cef_close_browser(Int32(tab)) }
         // Browsers close asynchronously; `browserClosed` quits the loop after the last one.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { yardlet_cef_quit_message_loop() }
+        MainRunLoop.after(3) { [weak self] in self?.quitMessageLoop() }
+    }
+
+    /// Quits CEF's message loop, outside any modal session: CEF quits it once (`[NSApp stop:]`), and inside the print
+    /// dialog's session that would end the dialog's loop and leave the host's running. A dialog still modal, or one that
+    /// opened while the browsers closed, is ended first.
+    private func quitMessageLoop() {
+        guard NSApp.modalWindow == nil else {
+            ChromiumWindows.endModal()
+            MainRunLoop.after(0.05) { [weak self] in self?.quitMessageLoop() }
+            return
+        }
+        yardlet_cef_quit_message_loop()
     }
 
     /// A DevTools call that cannot reach a page, answered at once with an error.
@@ -477,11 +498,9 @@ final class BrowserHost {
             guard yardlet_cef_copy_cookies(request, seed, waiting.profile) == 1 else { return advance(tab) }
             // A copy that never reports still lets the page load. One that reported is done: host.log's
             // `count=-1` is a copy that did not report in time.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.waitingTabs.values.contains(where: { $0.copyRequest == request }) else { return }
-                    self.cookiesCopied(request: request, count: -1)
-                }
+            MainRunLoop.after(5) { [weak self] in
+                guard let self, self.waitingTabs.values.contains(where: { $0.copyRequest == request }) else { return }
+                self.cookiesCopied(request: request, count: -1)
             }
             return
         }
@@ -536,26 +555,20 @@ final class BrowserHost {
     private var openTabs = Set<Int>()
     /// Tabs whose renderer has not handled input for 15 seconds, as last reported to Yardlet.
     private var unresponsiveTabs = Set<Int>()
-    private var responsivenessTimer: DispatchSourceTimer?
+    private var responsivenessTimer: Timer?
 
     /// Chromium calls the hang monitor's handler only for a tab without a DevTools session (a debugger
     /// may be paused), and Yardlet's tabs have one; the renderer's state is read every second instead.
     private func watchResponsiveness() {
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 1, repeating: 1)
-        timer.setEventHandler { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                for tab in self.openTabs {
-                    self.reportResponsiveness(tab: tab, isResponsive: yardlet_cef_is_unresponsive(Int32(tab)) == 0)
-                    // A resize's letterbox that was the last frame: the page as it is now, once the size has held.
-                    _ = yardlet_cef_refresh_after_letterbox(Int32(tab))
-                }
-                self.unresponsiveTabs.formIntersection(self.openTabs)
+        responsivenessTimer = MainRunLoop.after(1, repeats: true) { [weak self] in
+            guard let self else { return }
+            for tab in self.openTabs {
+                self.reportResponsiveness(tab: tab, isResponsive: yardlet_cef_is_unresponsive(Int32(tab)) == 0)
+                // A resize's letterbox that was the last frame: the page as it is now, once the size has held.
+                _ = yardlet_cef_refresh_after_letterbox(Int32(tab))
             }
+            self.unresponsiveTabs.formIntersection(self.openTabs)
         }
-        timer.resume()
-        responsivenessTimer = timer
     }
 
     private func reportResponsiveness(tab: Int, isResponsive: Bool) {
@@ -616,13 +629,13 @@ final class BrowserHost {
             send([afterRelease[tab] == nil ? "closed" : "browserReleased": ["tab": tab]])
             if afterRelease[tab] != nil {
                 // Leave CEF's BeforeClose callback before creating another browser for this tab.
-                DispatchQueue.main.async { [weak self] in
+                MainRunLoop.perform { [weak self] in
                     guard let self, let queued = self.afterRelease.removeValue(forKey: tab), !self.isShuttingDown,
                           let open = queued.firstIndex(where: { $0["open"] != nil }) else { return }
                     queued[open...].forEach(self.perform)
                 }
             }
-            if isShuttingDown, yardlet_cef_open_browser_count() == 0 { yardlet_cef_quit_message_loop() }
+            if isShuttingDown, yardlet_cef_open_browser_count() == 0 { quitMessageLoop() }
         case YardletCEFEventAddress.rawValue:
             send(["address": ["tab": tab, "url": text ?? ""]])
         case YardletCEFEventTitle.rawValue:
@@ -976,29 +989,27 @@ final class BrowserHost {
     }
 
     private func checkForFrame(tab: Int, shownAt: UInt64) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.frameWait) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, var show = self.shownWithoutFrame[tab], show.shownAt == shownAt, show.steps < 3 else { return }
-                var signals = YardletCEFPageSignals()
-                let loading = yardlet_cef_page_signals(Int32(tab), &signals) == 1 ? "\(signals.loading)" : "-"
-                let state = self.paintingState(tab: tab, show)
-                switch show.steps {
-                case 0:
-                    HostLog.write("tab shown without a frame tab=\(tab) loading=\(loading) \(state)")
-                    yardlet_cef_set_hidden(Int32(tab), 0)
-                    show.steps = 1
-                case 1 where loading == "0":
-                    HostLog.write("tab shown again for a frame tab=\(tab) \(state)")
-                    self.setHidden(tab, true)
-                    self.setHidden(tab, false)
-                    show.steps = 2
-                default:
-                    HostLog.write("tab still without a frame tab=\(tab) loading=\(loading) \(state)")
-                    show.steps = 3
-                }
-                self.shownWithoutFrame[tab] = show
-                self.checkForFrame(tab: tab, shownAt: shownAt)
+        MainRunLoop.after(Self.frameWait) { [weak self] in
+            guard let self, var show = self.shownWithoutFrame[tab], show.shownAt == shownAt, show.steps < 3 else { return }
+            var signals = YardletCEFPageSignals()
+            let loading = yardlet_cef_page_signals(Int32(tab), &signals) == 1 ? "\(signals.loading)" : "-"
+            let state = self.paintingState(tab: tab, show)
+            switch show.steps {
+            case 0:
+                HostLog.write("tab shown without a frame tab=\(tab) loading=\(loading) \(state)")
+                yardlet_cef_set_hidden(Int32(tab), 0)
+                show.steps = 1
+            case 1 where loading == "0":
+                HostLog.write("tab shown again for a frame tab=\(tab) \(state)")
+                self.setHidden(tab, true)
+                self.setHidden(tab, false)
+                show.steps = 2
+            default:
+                HostLog.write("tab still without a frame tab=\(tab) loading=\(loading) \(state)")
+                show.steps = 3
             }
+            self.shownWithoutFrame[tab] = show
+            self.checkForFrame(tab: tab, shownAt: shownAt)
         }
     }
 
@@ -1157,9 +1168,7 @@ enum QAWindowWatcher {
     static func start(beside recordPath: String) {
         let directory = URL(filePath: recordPath).deletingLastPathComponent().appending(path: "host-windows")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            MainActor.assumeIsolated { look(in: directory) }
-        }
+        timer = MainRunLoop.after(0.5, repeats: true) { look(in: directory) }
     }
 
     private static func look(in directory: URL) {

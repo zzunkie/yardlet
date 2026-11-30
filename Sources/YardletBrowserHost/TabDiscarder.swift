@@ -114,11 +114,9 @@ final class TabDiscarder {
 
     /// A question not answered within `answerWait` keeps the tab.
     private func expire(tab: Int, query: Int32) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.answerWait) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.asking[tab]?.query == query else { return }
-                self.drop(tab, "unanswered")
-            }
+        MainRunLoop.after(Self.answerWait) { [weak self] in
+            guard let self, self.asking[tab]?.query == query else { return }
+            self.drop(tab, "unanswered")
         }
     }
 
