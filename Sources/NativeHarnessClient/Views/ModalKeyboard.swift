@@ -47,8 +47,8 @@ enum ModalEscapeStep: Equatable {
 
 /// A sheet's or popover's Escape. The key is a key equivalent of the sheet's window, so it works
 /// wherever the focus is (or with none), as a Cancel button's does; a sheet with this scope gives
-/// its Cancel button no Escape of its own. While an image viewer is open over the sheet, its Escape
-/// closes the image instead. While an input method composes in the sheet, its keys go to the input
+/// its Cancel button no Escape of its own. While an image viewer is open over the sheet (in the
+/// sheet's own window, not a window behind it), its Escape closes the image instead. While an input method composes in the sheet, its keys go to the input
 /// method before any key equivalent (`ModalComposition`), so Escape, Return and Command-Return
 /// neither close nor confirm the sheet then.
 struct ModalKeyboardScope: ViewModifier {
@@ -57,14 +57,52 @@ struct ModalKeyboardScope: ViewModifier {
     /// One step back before closing; true when it went back.
     var back: (() -> Bool)? = nil
     let dismiss: () -> Void
-    @Environment(\.isShowingImageViewer) private var isShowingImageViewer
+    @Environment(\.imageViewerWindow) private var imageViewerWindow
+    /// The window this scope's sheet or popover is in.
+    @State private var window: ObjectIdentifier?
 
     func body(content: Content) -> some View {
         content
-            .modalShortcut(isShowingImageViewer ? nil : command.binding) {
+            .modalShortcut(Self.yieldsEscape(imageViewerWindow: imageViewerWindow, scopeWindow: window)
+                           ? nil : command.binding) {
                 _ = ModalEscapeStep.run(isBusy: isBusy, back: back, dismiss: dismiss)
             }
             .background(ModalComposition())
+            .background(WindowIdentityReader { window = $0 })
+    }
+
+    /// An image viewer open in the scope's own window takes Escape. One open in a window behind
+    /// the sheet does not: the environment carries it into sheets presented from that window.
+    static func yieldsEscape(imageViewerWindow: ObjectIdentifier?, scopeWindow: ObjectIdentifier?) -> Bool {
+        imageViewerWindow != nil && imageViewerWindow == scopeWindow
+    }
+}
+
+/// Tells its owner which window it is in, after each move, outside the view update.
+struct WindowIdentityReader: NSViewRepresentable {
+    let onChange: (ObjectIdentifier?) -> Void
+
+    func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange) }
+    func updateNSView(_ nsView: ReaderView, context: Context) { nsView.onChange = onChange }
+
+    final class ReaderView: NSView {
+        var onChange: (ObjectIdentifier?) -> Void
+
+        init(onChange: @escaping (ObjectIdentifier?) -> Void) {
+            self.onChange = onChange
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let window = window.map(ObjectIdentifier.init)
+            DispatchQueue.main.async { [weak self] in self?.onChange(window) }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
@@ -75,6 +113,7 @@ struct ModalKeyboardScope: ViewModifier {
 struct ModalComposition: NSViewRepresentable {
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
     func updateNSView(_ nsView: MonitorView, context: Context) {}
+    static func dismantleNSView(_ nsView: MonitorView, coordinator: ()) { nsView.stop() }
 
     /// The text view a key goes to before the window's key equivalents, or nil to dispatch it as usual.
     @MainActor static func composingView(for event: NSEvent, in window: NSWindow?) -> NSView? {
@@ -88,11 +127,23 @@ struct ModalComposition: NSViewRepresentable {
 
     final class MonitorView: NSView {
         private var monitor: Any?
+        var isMonitoring: Bool { monitor != nil }
+
+        /// Removes the monitor. A sheet's window can close without its views being told they left
+        /// it, so the monitor also goes as the view is about to leave and as SwiftUI dismantles it.
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil { stop() }
+            super.viewWillMove(toWindow: newWindow)
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
+            stop()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let view = ModalComposition.composingView(for: event, in: self?.window) else { return event }
@@ -106,8 +157,8 @@ struct ModalComposition: NSViewRepresentable {
 }
 
 extension EnvironmentValues {
-    /// An image viewer is open over this view's window (`imageViewerHost()`), and Escape is its.
-    @Entry var isShowingImageViewer = false
+    /// The window an image viewer is open over (`imageViewerHost()`), whose Escape is the viewer's.
+    @Entry var imageViewerWindow: ObjectIdentifier? = nil
 }
 
 /// Puts the focus in a sheet's first field once the sheet's window takes the keyboard. A focus set

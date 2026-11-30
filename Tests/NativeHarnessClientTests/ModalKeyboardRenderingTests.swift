@@ -77,18 +77,37 @@ final class ModalKeyboardRenderingTests: XCTestCase {
         XCTAssertEqual(log.events.count, sent, "Nothing is sent or closed mid-composition")
     }
 
-    func testAnImageViewerOverTheSheetKeepsItsEscape() throws {
+    @Observable final class Viewer { var window: ObjectIdentifier? }
+
+    private struct ViewerForm: View {
+        let log: Log
+        let viewer: Viewer
+        var body: some View { Form(log: log).environment(\.imageViewerWindow, viewer.window) }
+    }
+
+    func testAnImageViewerKeepsEscapeOnlyInItsOwnWindow() throws {
         let log = Log()
-        let host = WindowlessRender.Host(Form(log: log).environment(\.isShowingImageViewer, true),
-                                         size: NSSize(width: 360, height: 220))
+        let viewer = Viewer()
+        let host = WindowlessRender.Host(ViewerForm(log: log, viewer: viewer), size: NSSize(width: 360, height: 220))
         defer { host.close() }
-        host.settle()
+        let behind = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        defer { behind.close() }
+        behind.isReleasedWhenClosed = false
         let escape = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: host.window.windowNumber, context: nil, characters: "\u{1b}",
             charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-        XCTAssertFalse(host.window.performKeyEquivalent(with: escape), "The viewer's Escape is not taken")
+
+        viewer.window = ObjectIdentifier(host.window)
+        host.settle()
+        XCTAssertFalse(host.window.performKeyEquivalent(with: escape), "The viewer over the sheet keeps its Escape")
         XCTAssertEqual(log.events, [])
+
+        viewer.window = ObjectIdentifier(behind)
+        host.settle()
+        XCTAssertTrue(host.window.performKeyEquivalent(with: escape),
+                      "A viewer in the window behind the sheet leaves the sheet its Escape")
+        XCTAssertEqual(log.events, ["clear"])
     }
 
     func testAListMovesAndChoosesFromTheSheetsTextField() throws {

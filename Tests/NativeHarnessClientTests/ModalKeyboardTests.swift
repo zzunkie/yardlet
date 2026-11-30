@@ -30,6 +30,16 @@ final class ModalKeyboardTests: XCTestCase {
                        .dismissed)
     }
 
+    func testOnlyAnImageViewerInTheSheetsOwnWindowTakesItsEscape() {
+        let sheet = NSObject(), behind = NSObject()
+        let here = ObjectIdentifier(sheet), there = ObjectIdentifier(behind)
+        XCTAssertTrue(ModalKeyboardScope.yieldsEscape(imageViewerWindow: here, scopeWindow: here))
+        XCTAssertFalse(ModalKeyboardScope.yieldsEscape(imageViewerWindow: there, scopeWindow: here),
+                       "A viewer in the window that presented the sheet")
+        XCTAssertFalse(ModalKeyboardScope.yieldsEscape(imageViewerWindow: nil, scopeWindow: here))
+        XCTAssertFalse(ModalKeyboardScope.yieldsEscape(imageViewerWindow: nil, scopeWindow: nil))
+    }
+
     func testASheetWithAMultilineEditorConfirmsWithCommandReturn() {
         XCTAssertEqual(ModalConfirmBehavior.returnKey.binding, MacShortcut.confirmDialog.binding)
         let command = ModalConfirmBehavior.commandReturn.binding
@@ -86,6 +96,23 @@ final class ModalKeyboardTests: XCTestCase {
                           "\(event.keyCode) goes to the input method first")
         }
         XCTAssertNil(ModalComposition.composingView(for: copy, in: window), "⌘C stays with the menus")
+    }
+
+    func testTheCompositionMonitorEndsWithItsSheet() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        defer { window.close() }
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: window.contentLayoutRect)
+        window.contentView = content
+        let monitor = ModalComposition.MonitorView()
+        content.addSubview(monitor)
+        XCTAssertTrue(monitor.isMonitoring)
+        monitor.removeFromSuperview()
+        XCTAssertFalse(monitor.isMonitoring, "Leaving the window removes the monitor")
+        content.addSubview(monitor)
+        ModalComposition.dismantleNSView(monitor, coordinator: ())
+        XCTAssertFalse(monitor.isMonitoring, "So does SwiftUI dismantling the view")
     }
 
     func testTheFirstFocusGivesWayToAFieldThePersonChose() throws {
