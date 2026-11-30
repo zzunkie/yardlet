@@ -239,6 +239,45 @@ final class IMAPMailTransportTests: XCTestCase {
         }
     }
 
+    /// A Google account signed in for Gmail's agent tools only is missing from the mailbox until its row's app
+    /// password adds it, over Gmail's servers at any domain; the address is matched without regard to case.
+    @MainActor
+    func testGoogleAccountsMissingFromTheMailboxConnectWithAnAppPasswordOverGmailServers() async throws {
+        func gmail(_ address: String, status: ConnectorRecord.Status = .connected, mailbox: Bool = false) -> ConnectorRecord {
+            var record = ConnectorRecord(name: "Gmail", slug: "gmail_\(address.prefix(4))", serverURL: LocalConnectorService.gmail.address,
+                                         authorization: .oauth, status: status, localService: .gmail, account: address,
+                                         accountSignInID: UUID())
+            if mailbox { record.googleMailboxSignIn = true }
+            return record
+        }
+        let state = FakeMailState()
+        let opener = FakeMailOpener(imap: { FakeIMAPServer(answer: state.answer) })
+        let credentials = InMemoryConnectorCredentialStore()
+        var environment = ConnectorCenter.Environment(
+            repository: InMemoryConnectorRepository(records: [
+                gmail("Ops@Company.test"), gmail("person@example.test", mailbox: true), gmail("solo@example.test"),
+                gmail("lapsed@example.test", status: .signInRequired),
+            ]),
+            credentials: credentials, http: FakeAppStoreConnect(), userAgent: nil,
+            sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9", now: { Self.now })
+        environment.mailSockets = opener
+        let center = ConnectorCenter(environment: environment)
+        XCTAssertEqual(center.googleAccountsMissingFromMailbox.compactMap(\.address), ["Ops@Company.test", "solo@example.test"])
+        XCTAssertEqual(center.googleAccounts.filter(center.isShownInMailbox).compactMap(\.address), ["person@example.test"])
+
+        let record = try await GoogleMailboxAppPasswordSheet.add("ops@company.test", password: " abcd efgh ijkl mnop ", to: center)
+        await center.waitForConnection(record.id)
+        XCTAssertEqual(record.mailServer?.imapHost, "imap.gmail.com")
+        XCTAssertEqual(record.mailServer?.imapPort, 993)
+        XCTAssertEqual(record.mailServer?.smtpHost, "smtp.gmail.com")
+        XCTAssertEqual(record.mailServer?.smtpPort, 465)
+        XCTAssertEqual(record.mailServer?.imapUsername, "ops@company.test")
+        XCTAssertTrue(opener.opened.allSatisfy { $0 == "imap.gmail.com:993 tls" } && !opener.opened.isEmpty, "\(opener.opened)")
+        XCTAssertEqual(try credentials.load(record.id),
+                       ConnectorCredential.password("abcdefghijklmnop").bound(to: try XCTUnwrap(record.mailServer).credentialDestination))
+        XCTAssertEqual(center.googleAccountsMissingFromMailbox.compactMap(\.address), ["solo@example.test"])
+    }
+
     /// The setup's check signs in to both servers before anything is stored; the password then lives in
     /// the secure store only, and the account is a connector and a mailbox account under one connection.
     @MainActor

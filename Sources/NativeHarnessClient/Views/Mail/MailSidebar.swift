@@ -8,6 +8,8 @@ struct MailListRail: View {
     @Bindable var window: MailWindowState
     let onNewMessage: () -> Void
     let onRefresh: () -> Void
+    var googleAccountsMissingFromMail: [String] = []
+    var onAddGoogleAccountsToMail: () -> Void = {}
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
@@ -59,8 +61,32 @@ struct MailListRail: View {
                 .padding(.top, 4)
                 .padding(.bottom, 12)
             }
+            if !googleAccountsMissingFromMail.isEmpty { googleNote }
         }
         .background(ParityTheme.innerRail)
+    }
+
+    /// Google accounts connected for agent tools only, which Mail signs in to separately, and the way to add them.
+    private var googleNote: some View {
+        let accounts = googleAccountsMissingFromMail
+        let text = accounts.count == 1
+            ? L10n.format("%@ is connected for agent tools, not Mail.", accounts[0])
+            : L10n.format("%lld Google accounts are connected for agent tools, not Mail.", accounts.count)
+        return VStack(alignment: .leading, spacing: 4) {
+            Rectangle().fill(ParityTheme.separator).frame(height: 1).padding(.horizontal, -12)
+            Text(text)
+                .font(.system(size: 11 * scale))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(accounts.joined(separator: ", "))
+            Button(L10n.string("Add to Mail…"), action: onAddGoogleAccountsToMail)
+                .parityLinkButton()
+                .font(.system(size: 11.5 * scale, weight: .medium))
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 
     /// Back to the folders, the mailbox listed and its account, and for spam or the trash what happens

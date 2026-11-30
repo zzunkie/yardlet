@@ -4566,7 +4566,16 @@
 "An app password connects Mailbox and basic mail_* tools without Google Cloud setup. For full Gmail tools, use the Google connector. Some Workspace organizations disable app passwords." = "An app password connects Mailbox and basic mail_* tools without Google Cloud setup. For full Gmail tools, use the Google connector. Some Workspace organizations disable app passwords.";
 "Agent tools" = "Agent tools";
 "Change OAuth client for this account…" = "Change OAuth client for this account…";
-"Connect Gmail with an app password in Mail (IMAP)" = "Connect Gmail with an app password in Mail (IMAP)";
+"Add a mail account with an app password (IMAP)" = "Add a mail account with an app password (IMAP)";
+"Show in Mail" = "Show in Mail";
+"Show in Mail with an app password…" = "Show in Mail with an app password…";
+"Shown in Mail" = "Shown in Mail";
+"Gmail's agent tools are connected, but Mail signs in separately." = "Gmail's agent tools are connected, but Mail signs in separately.";
+"Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords." = "Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords.";
+"Open Google App Passwords" = "Open Google App Passwords";
+"%@ is connected for agent tools, not Mail." = "%@ is connected for agent tools, not Mail.";
+"%lld Google accounts are connected for agent tools, not Mail." = "%lld Google accounts are connected for agent tools, not Mail.";
+"Add to Mail…" = "Add to Mail…";
 "Create a Personal Mode client" = "Create a Personal Mode client";
 "Create a Personal Mode client for each Google account you use with agent tools." = "Create a Personal Mode client for each Google account you use with agent tools.";
 "Enter the client ID and secret" = "Enter the client ID and secret";

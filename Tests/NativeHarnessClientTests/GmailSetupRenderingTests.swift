@@ -67,7 +67,7 @@ final class GmailSetupRenderingTests: XCTestCase {
         for title in [L10n.string("Agent tools"), L10n.string("Create a Personal Mode client"), L10n.string("OAuth client ID"),
                       L10n.string("Client secret"), L10n.string("Sign in with Google"),
                       L10n.string("Sign in to Google for Yardlet Calendar"),
-                      L10n.string("Connect Gmail with an app password in Mail (IMAP)")] {
+                      L10n.string("Add a mail account with an app password (IMAP)")] {
             XCTAssertTrue(text.contains { $0.contains(title) }, "Missing \(title)")
         }
     }
@@ -75,6 +75,11 @@ final class GmailSetupRenderingTests: XCTestCase {
     func testGoogleAccountRowsRenderWithIndependentCalendarStatus() throws {
         var accounts = Self.accounts
         accounts[0].hasGoogleUISignIn = true
+        // Mail lists this one over IMAP, its address written otherwise.
+        let mail = MailServerPreset.preset(id: "gmail")!.settings(for: "Developer@Company.test")
+        accounts.append(ConnectorRecord(name: "Gmail", slug: "mail", serverURL: IMAPMailSession.address(mail), authorization: .token,
+                                        status: .connected, localService: .imapMail, account: "Developer@Company.test",
+                                        mailServer: mail))
         let saved = center(accounts, app: true)
         let size = NSSize(width: 540, height: 470)
         let directory = try WindowlessRender.directory(Self.folder)
@@ -86,9 +91,57 @@ final class GmailSetupRenderingTests: XCTestCase {
         }
         let text = spoken(page(rows(), size: size, appearance: .light), size: size)
         for title in ["person@example.test", "developer@company.test", "old.address@example.test",
-                      L10n.string("Reconnect"), L10n.string("Yardlet Calendar connected")] {
+                      L10n.string("Reconnect"), L10n.string("Yardlet Calendar connected"),
+                      L10n.string("Show in Mail"), L10n.string("Shown in Mail")] {
             XCTAssertTrue(text.contains { $0.contains(title) }, "Missing \(title)")
         }
+        XCTAssertEqual(text.filter { $0.hasPrefix(L10n.string("Show in Mail") + " ") }.count, 1,
+                       "Only the account Mail does not list offers it: \(text)")
+    }
+
+    /// The app password sheet for a Workspace address, and the mail list's note naming accounts connected
+    /// for agent tools only, beside an account's mail and with no account, in both appearances.
+    func testShowingAGoogleAccountInMailRendersTheSheetAndTheMailNote() async throws {
+        let directory = try WindowlessRender.directory(Self.folder)
+        let saved = center(Self.accounts, app: true)
+        let sheetSize = NSSize(width: 440, height: 300)
+        let captures = try WindowlessRender.hostedInBothAppearances("google-mailbox-app-password", in: directory, size: sheetSize,
+                                                                     passes: 10) { appearance in
+            GoogleMailboxAppPasswordSheet(center: saved, address: "developer@company.test")
+                .environment(\.colorScheme, appearance.colorScheme)
+                .background(ParityTheme.canvas)
+        }
+        for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
+        let sheetText = spoken(GoogleMailboxAppPasswordSheet(center: saved, address: "developer@company.test")
+            .background(ParityTheme.canvas), size: sheetSize)
+        for title in ["developer@company.test", L10n.string("Open Google App Passwords"), L10n.string("App password"),
+                      L10n.string("Connect")] {
+            XCTAssertTrue(sheetText.contains { $0.contains(title) }, "Missing \(title): \(sheetText)")
+        }
+
+        let filled = MailboxCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("GoogleMailNote"))))
+        filled.setEnabled(true)
+        filled.setAccounts([(MailFixture.work, FixtureMailTransport(account: MailFixture.work, threads: []))])
+        await filled.refresh()
+        let empty = MailboxCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("GoogleMailNoteEmpty"))))
+        empty.setEnabled(true)
+        let size = NSSize(width: 900, height: 560)
+        for (name, mailbox, missing) in [("mail-google-note", filled, ["person@example.test"]),
+                                         ("mail-google-note-empty", empty, ["person@example.test", "developer@company.test"])] {
+            func mail() -> some View {
+                MailWorkspace(center: mailbox, window: MailWindowState(), actions: MailActions(), panel: nil,
+                              googleAccountsMissingFromMail: missing, onAddGoogleAccountsToMail: {})
+                    .background(ParityTheme.canvas)
+            }
+            try WindowlessRender.hostedInBothAppearances(name, in: directory, size: size, passes: 10) { appearance in
+                mail().environment(\.colorScheme, appearance.colorScheme)
+            }
+            let text = spoken(mail(), size: size)
+            XCTAssertTrue(text.contains { $0.contains(L10n.string("Add to Mail…")) }, "\(text)")
+        }
+        let remote = spoken(MailWorkspace(center: filled, window: MailWindowState(), actions: MailActions(), panel: nil,
+                                          googleAccountsMissingFromMail: ["person@example.test"]), size: size)
+        XCTAssertFalse(remote.contains { $0.contains(L10n.string("Add to Mail…")) }, "No way to add them, no note: \(remote)")
     }
 
     /// Not `async`: the sheet's scroll to the opened group is a `.task`, which runs only while the

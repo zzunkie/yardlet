@@ -13,6 +13,10 @@ struct MailWorkspace: View {
     var showsList = true
     var onNewMessage: (() -> Void)? = nil
     var onRefresh: (() -> Void)? = nil
+    /// This Mac's Google accounts whose Gmail agent tools are connected but which the mailbox does not list,
+    /// with what opens their settings; a remote host's window passes none.
+    var googleAccountsMissingFromMail: [String] = []
+    var onAddGoogleAccountsToMail: (() -> Void)? = nil
     @Environment(\.taskAreaHeader) private var areaHeader
 
     var body: some View {
@@ -50,7 +54,9 @@ struct MailWorkspace: View {
                         },
                         onRefresh: {
                             if let onRefresh { onRefresh() } else { Task { await center.refresh() } }
-                        }
+                        },
+                        googleAccountsMissingFromMail: onAddGoogleAccountsToMail == nil ? [] : googleAccountsMissingFromMail,
+                        onAddGoogleAccountsToMail: onAddGoogleAccountsToMail ?? {}
                     )
                     .frame(width: railWidth)
                     Rectangle().fill(ParityTheme.separator).frame(width: 1)

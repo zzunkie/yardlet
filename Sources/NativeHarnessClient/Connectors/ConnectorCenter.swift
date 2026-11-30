@@ -767,6 +767,25 @@ final class ConnectorCenter: ConnectorToolProviding {
         }
     }
 
+    /// Whether the mailbox lists this Google account: its Gmail row holds the mailbox's own sign-in, or a
+    /// connected IMAP mail account has its address (`mailAccounts()`).
+    func isShownInMailbox(_ account: ServiceAccount) -> Bool {
+        guard account.provider == .google, let address = account.address?.lowercased() else { return false }
+        if account.record(.gmail)?.googleMailboxSignIn == true { return true }
+        return connectors.contains {
+            $0.localService == .imapMail && $0.status == .connected && $0.account?.lowercased() == address
+        }
+    }
+
+    /// The Google accounts whose Gmail agent tools are connected but which the mailbox does not list:
+    /// Google keeps the agent tools' sign-in apart from the mailbox's.
+    var googleAccountsMissingFromMailbox: [ServiceAccount] {
+        googleAccounts.filter { account in
+            account.address != nil && account.enabled.contains(.gmail)
+                && account.record(.gmail)?.status == .connected && !isShownInMailbox(account)
+        }
+    }
+
     private func account(_ accountID: UUID) -> ServiceAccount? {
         ConnectorAccountProvider.allCases.lazy.compactMap { [self] in accounts($0).first { $0.id == accountID } }.first
     }

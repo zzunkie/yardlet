@@ -4361,7 +4361,16 @@
 "An app password connects Mailbox and basic mail_* tools without Google Cloud setup. For full Gmail tools, use the Google connector. Some Workspace organizations disable app passwords." = "使用应用专用密码即可连接邮箱和基本的 mail_* 工具，无需设置 Google Cloud。如需完整的 Gmail 工具，请使用 Google 连接器。部分 Workspace 组织停用了应用专用密码。";
 "Agent tools" = "智能体工具";
 "Change OAuth client for this account…" = "更改此账号的 OAuth 客户端…";
-"Connect Gmail with an app password in Mail (IMAP)" = "在邮件 (IMAP) 中使用应用专用密码连接 Gmail";
+"Add a mail account with an app password (IMAP)" = "使用应用专用密码添加邮件账户 (IMAP)";
+"Show in Mail" = "在邮件中显示";
+"Show in Mail with an app password…" = "使用应用专用密码在邮件中显示…";
+"Shown in Mail" = "已在邮件中显示";
+"Gmail's agent tools are connected, but Mail signs in separately." = "Gmail 的智能体工具已连接，但邮件需要单独登录。";
+"Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords." = "Google 将智能体工具和邮件的登录分开。使用 Google 应用专用密码，无需 Google Cloud 即可将此账户添加到邮件。Workspace 账户需要管理员允许两步验证和应用专用密码。";
+"Open Google App Passwords" = "打开 Google 应用专用密码";
+"%@ is connected for agent tools, not Mail." = "%@ 仅连接了智能体工具，未添加到邮件。";
+"%lld Google accounts are connected for agent tools, not Mail." = "%lld 个 Google 账户仅连接了智能体工具，未添加到邮件。";
+"Add to Mail…" = "添加到邮件…";
 "Create a Personal Mode client" = "创建 Personal Mode 客户端";
 "Create a Personal Mode client for each Google account you use with agent tools." = "请为每个使用智能体工具的 Google 账号创建一个 Personal Mode 客户端。";
 "Enter the client ID and secret" = "输入客户端 ID 和密钥";
