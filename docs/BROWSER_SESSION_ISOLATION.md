@@ -80,7 +80,7 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
   site's host, the task and the sign-in or script it was about to make; never a value or an account) and opens the
   task's tabs again (`BrowserHostClient.reopenTabs`, departure cause `ownProfile`). `BrowserHostClient` attaches the
   profile every time it opens a task's tab (`BrowserTaskProfiles.opening`, where a child task's first tab decides).
-  `MacBrowserHost.removeUnusedProfiles` cleans up at launch, when the host ends, and after a task's tabs close as it is
+  `MacBrowserHost.removeUnusedProfiles` cleans up at launch, when the host ends, every 6 hours, and after a task's tabs close as it is
   archived or deleted or its subagent ends (`BrowserHostClient.closeTabs(forSession:)`). Cleanup runs only after the
   saved task list has been read in full, and a subagent still running counts as a task, since its tabs are under its
   own ID. It forgets the profiles of tasks that are gone at once. While the host runs, it removes only the folders that
@@ -88,8 +88,8 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
   (`BrowserProfileFolderUse`: `proc_pidinfo` and `proc_pidfdinfo` for the host and the Chromium processes under it).
   The bridge releasing a context is not enough, because Chromium closes the profile's files in the browser process
   and its network and storage services after that (within a second in the isolation QA). So after a task's tabs close it looks 10 seconds, 1
-  minute, 5 minutes and 30 minutes later, until the folder is gone, and the host's end or the next launch removes
-  what is left. A folder that a kept task's new profile is about to start from (its parent's, before the child's own
+  minute, 5 minutes and 30 minutes later, until the folder is gone, and the host's end, the next launch or the look every 6 hours
+  (`MacBrowserHost.startProfileMaintenance`, since tabs keep the host running for days) removes what is left. A folder that a kept task's new profile is about to start from (its parent's, before the child's own
   folder is made) stays. Each folder removed moves into `Browser/Removed task profiles` and is deleted there off the
   main thread, so a profile with a large cache does not hold up the app; a deletion that a quit cut short is finished
   at the next launch. Chromium writes every profile it opens into `Local State` (`profile.info_cache`,
@@ -110,8 +110,22 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
   `kDiskCacheSize`, which every profile's HTTP, shared dictionary and code caches take as their size (CEF has no cache
   size setting of its own). Chromium evicts the least recently used entries to stay under it as it writes to a cache,
   so a profile whose cache grew larger before keeps it until it next writes there, or until its folder goes with its
-  task (section 4). Cookies, localStorage, IndexedDB, Cache Storage and service worker scripts are a site's data, not
-  a cache, and stay as they are; the cap does not bound them.
+  task (section 4). The cap does not bound service workers, their scripts and Cache Storage, nor the GPU shader
+  caches, and it applies per profile, so the folder still grew with the number of task profiles.
+- **Idle profiles' caches:** `MacBrowserHost.pruneIdleCaches` deletes what Chromium rebuilds as a site is visited again
+  (`BrowserTaskProfiles.rebuildableCaches`): `Cache`, `Code Cache`, `GPUCache`, `GrShaderCache`, `ShaderCache`,
+  `DawnWebGPUCache`, `DawnGraphiteCache`, `Shared Dictionary` and the whole `Service Worker` folder. The service
+  worker folder goes as one, its registrations (`Database`) with their scripts (`ScriptCache`) and `CacheStorage`, so
+  no registration is left without its script; a site registers its worker again on its next visit. It goes from every
+  profile, the default one or a task's, left unused for 7 days, and then, while all profiles' caches together take more
+  than 2 GiB, from the least recently used of those unused for a day until they are under it. A profile's last use is
+  the newest change of what is directly in its folder, which Chromium writes whenever it has the profile open. Cookies,
+  history, localStorage, IndexedDB, session storage, `WebStorage`, `File System`, saved passwords, `Web Data` and
+  `Preferences` stay, so the task keeps its sign-ins and its pages' data. Sizes are read off the main thread, and the
+  caches move into `Browser/Removed task profiles` and are deleted there as removed profiles are (section 4). It runs at
+  launch, when the host ends and every 6 hours. While the host runs, the default profile, every profile a tab is open
+  in, and any profile one of the host's processes has a file open in (`BrowserProfileFolderUse`) keep their caches;
+  a look that the host starting or ending overlaps leaves the rest to the next one.
 - **Limits:** the bridge's browser and context tables ([BROWSER_HOST](BROWSER_HOST.md) section 3, "Number of tabs").
   One browser process handles them.
 - A task that takes a profile of its own reloads its tabs once: a form the agent had filled in on another of its tabs

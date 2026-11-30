@@ -315,7 +315,10 @@ final class MacBrowserHost: NativeSurfaceResource {
         client.onTabClosed = { tab in BrowserAgentUse.shared.tabClosed(tab) }
         client.profileForSession = { [unowned self] in self.profiles.profile(for: $0) }
         client.openingProfileForSession = { [unowned self] in self.profiles.opening(for: $0) }
-        client.onHostEnded = { [unowned self] in self.removeUnusedProfiles() }
+        client.onHostEnded = { [unowned self] in
+            self.removeUnusedProfiles()
+            self.pruneIdleCaches()
+        }
         client.onSessionClosed = { [unowned self] in self.removeProfileOnceLetGo(of: $0) }
         client.externalApps = LaunchServicesApps()
         client.addressHistory = addressHistory
@@ -424,6 +427,66 @@ final class MacBrowserHost: NativeSurfaceResource {
                   let kept = self.keptTasks?() else { return }
             let still = Set(self.profiles.unusedFolders(keeping: kept))
             self.profiles.removeFolders(unused.filter { still.contains($0) && !open.contains($0) })
+        }
+    }
+
+    /// Deletes the rebuildable caches (`BrowserTaskProfiles.rebuildableCaches`) of profiles left unused for a week, and
+    /// of the least recently used ones unused for a day while all caches together take more than 2 GiB
+    /// (docs/BROWSER_SESSION_ISOLATION.md, "Costs and limits"). Sizes are read off the main thread. While the host
+    /// runs, the default profile and every profile a tab is open in keep theirs, and so does any whose folder one of
+    /// the host's processes has a file open in (`BrowserProfileFolderUse`). Cookies, sign-ins, history and site
+    /// storage stay. The returned task finishes when the caches are moved.
+    @discardableResult
+    func pruneIdleCaches() -> Task<Void, Never>? {
+        let root = paths.root
+        let running = client.isHostRunning
+        let host = process?.processIdentifier
+        guard !running || host != nil else { return nil }
+        let folders = profiles.profileFolderNames()
+        guard !folders.isEmpty else { return nil }
+        return Task { [weak self] in
+            let chosen = await Task.detached(priority: .utility) {
+                BrowserTaskProfiles.cachesToPrune(BrowserTaskProfiles.cacheUse(in: root, folders: folders), now: Date())
+            }.value
+            guard let self, !chosen.isEmpty else { return }
+            var open: Set<String> = []
+            if running, let host {
+                let candidates = Dictionary(uniqueKeysWithValues: chosen.map { ($0, root.appending(path: $0, directoryHint: .isDirectory)) })
+                open = await Task.detached(priority: .utility) {
+                    BrowserProfileFolderUse.keys(of: candidates, openInTreeOf: host)
+                }.value
+            }
+            // The host started or ended meanwhile: the next look, at its end or later, decides.
+            guard self.client.isHostRunning == running, self.process?.processIdentifier == host else { return }
+            if running {
+                open.insert(BrowserTaskProfiles.defaultFolderName)
+                for session in self.client.sessionsWithTabs {
+                    open.insert(self.profiles.profile(for: session).map { BrowserTaskProfiles.folderPrefix + $0.key }
+                        ?? BrowserTaskProfiles.defaultFolderName)
+                }
+            }
+            self.profiles.pruneCaches(of: chosen.filter { !open.contains($0) })
+        }
+    }
+
+    /// Every 6 hours while the app runs: the host can run for days while tabs stay open, and archived tasks' profiles
+    /// and idle profiles' caches would otherwise wait for its end or the next launch.
+    private var maintenance: Task<Void, Never>?
+    private static let maintenanceInterval: Duration = .seconds(6 * 3600)
+
+    /// At launch, once the saved tasks are read: removes archived tasks' profiles, before the host opens any, and idle
+    /// profiles' caches, then again every `maintenanceInterval`.
+    func startProfileMaintenance() {
+        removeUnusedProfiles()
+        pruneIdleCaches()
+        guard maintenance == nil else { return }
+        maintenance = Task { [weak self] in
+            while true {
+                do { try await Task.sleep(for: Self.maintenanceInterval) } catch { return }
+                guard let self else { return }
+                await self.removeUnusedProfiles()?.value
+                await self.pruneIdleCaches()?.value
+            }
         }
     }
 
