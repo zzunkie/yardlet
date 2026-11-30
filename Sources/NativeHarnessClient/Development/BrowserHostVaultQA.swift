@@ -1619,6 +1619,40 @@ final class BrowserHostVaultQA {
               emailFilled && listed.first == saved.id && listed.contains(decoy.id) && elsewhere == nil && passwordFilled,
               "email \(emailFilled), first \(listed.first == saved.id), elsewhere \(String(describing: elsewhere)), password \(passwordFilled)")
 
+        // A password step offers the account its page names, without case, over the earlier step's: a hidden email
+        // field, or an account chip as after an account chooser (never the hidden password field beside it). An
+        // account no item holds leaves the earlier step's.
+        func signInOffer(_ query: String) async -> (items: [UUID], first: UUID?)? {
+            controller.vaultSignInOffer = nil
+            guard let tab = await open(steps + "vault/second?" + query) else { return nil }
+            _ = await page(tab, "document.getElementById('pass').focus()")
+            guard await waitUntilAsync(.seconds(5), { controller.vaultSignInOffer?.page.hasSuffix("?" + query) == true }) else { return nil }
+            let items = controller.vaultSignInOffer?.items.map(\.id) ?? []
+            controller.vaultSignInOffer = nil
+            return (items, controller.vaultItemFromEarlierStep(on: tab.currentURL))
+        }
+        let chip = await signInOffer("chip"), identifier = await signInOffer("identifier"), unknown = await signInOffer("unknown")
+        check("panel: a password step offers the account its page names, from a hidden field or an account chip",
+              chip?.items == [decoy.id] && chip?.first == decoy.id && identifier?.items == [saved.id]
+                && identifier?.first == saved.id && unknown?.items == [saved.id] && unknown?.first == saved.id,
+              "chip \(String(describing: chip)), identifier \(String(describing: identifier)), unknown \(String(describing: unknown))")
+
+        // A username typed on the first step, with other case, is the account its password step offers.
+        if let typedStep = await open(steps + "vault/first") {
+            await type(typedStep, "user", "STEPS@example.test")
+            await press(typedStep, "next")
+        }
+        controller.vaultSignInOffer = nil
+        let typedSecond = await open(steps + "vault/second", until: steps + "vault/second")
+        if let typedSecond { _ = await page(typedSecond, "document.getElementById('pass').focus()") }
+        let typedOffered = await waitUntilAsync(.seconds(5)) { controller.vaultSignInOffer != nil }
+        let typedItems = controller.vaultSignInOffer?.items.map(\.id)
+        let typedFirst = controller.vaultItemFromEarlierStep(on: typedSecond?.currentURL)
+        controller.vaultSignInOffer = nil
+        check("panel: the username typed on the first step is the account its password step offers",
+              typedOffered && typedItems == [saved.id] && typedFirst == saved.id,
+              "offered \(typedOffered), items \(String(describing: typedItems)), first \(String(describing: typedFirst))")
+
         // An item saved without a username is offered the username, and keeps none until the person saves it.
         controller.vaultOffer = nil
         let blankOffered = await signInInSteps(blankSite, email: "blank@example.test", password: "qa-blank-not-real")

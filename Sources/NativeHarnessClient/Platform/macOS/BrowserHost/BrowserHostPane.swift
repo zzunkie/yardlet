@@ -112,6 +112,8 @@ final class BrowserHostPaneController {
     @ObservationIgnored var madePassword: BrowserVaultMadePassword?
     /// A sign-in's earlier step in a tab (§17): the username typed or the item filled there, for the password step.
     @ObservationIgnored var signInStep: BrowserVaultSignInStep?
+    /// The account a password step's page names, which the key button's list puts first on that page.
+    @ObservationIgnored var signInPageAccount: BrowserVaultPageAccount?
     /// Addresses and cards (§18): the saved ones offered at an empty field of their form, the pages where the person
     /// said not now, and one the person sent, offered for saving.
     var walletFillOffer: BrowserWalletFillOffer?

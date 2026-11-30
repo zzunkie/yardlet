@@ -2271,7 +2271,13 @@ final class BrowserAgentToolsTests: XCTestCase {
                       "!isCodeField(e.target) && !looksLikeCodeField(e.target)",
                       "e.target.type !== 'search' && e.target.getAttribute('role') !== 'searchbox'",
                       "!newPasswordFields(e.target).length",
-                      "!ac.includes('one-time-code')"] {
+                      "!ac.includes('one-time-code')",
+                      // A password step names its account from a filled username field, hidden ones too, else from an
+                      // account chip, and never from a password field.
+                      "step: 'password', page: location.href, username }",
+                      "['text', 'email', 'tel', 'hidden', ''].includes(f.type)",
+                      "isPasswordField(f) || wasPassword().has(f)",
+                      "[data-identifier], [data-email]"] {
             XCTAssertTrue(script.contains(check), "watchScript must include \(check)")
         }
         // A wallet field returns before the sign-in branch runs, so `walletFocus` cannot fall through to a stray
@@ -2283,6 +2289,24 @@ final class BrowserAgentToolsTests: XCTestCase {
         let signInIndex = walletTail.range(of: "signInFocus")!.lowerBound
         let returnInBetween = walletTail[..<signInIndex].contains("return;")
         XCTAssertTrue(returnInBetween, "the walletFocus branch must return before the signInFocus branch")
+    }
+
+    /// A password step offers the items of the account its page or earlier step names, without case, and all of the
+    /// site's items when it names none of them; the account is one word of at most 254 characters.
+    func testSignInOfferNarrowsToTheNamedAccount() {
+        let item = { (username: String) in
+            VaultItem(id: UUID(), name: username, sites: ["example.com"], username: username, hasPassword: true, policy: .always)
+        }
+        let user = item("user@example.test"), other = item("other@example.test")
+        let orgOne = item("admin"), orgTwo = item("admin")
+        let items = [other, user, orgOne, orgTwo]
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: " User@Example.TEST\n").map(\.id), [user.id])
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: "ADMIN").map(\.id), [orgOne.id, orgTwo.id])
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: "someone@else.test").map(\.id), items.map(\.id))
+        XCTAssertEqual(BrowserVaultSignInOffer.items(items, of: nil).map(\.id), items.map(\.id))
+        XCTAssertNil(BrowserVaultSignInOffer.account("two words"))
+        XCTAssertNil(BrowserVaultSignInOffer.account(String(repeating: "a", count: 255)))
+        XCTAssertNil(BrowserVaultSignInOffer.account("  "))
     }
 
     /// `BrowserVaultSignInOffer.Step` raw values stay stable so the watch's payload keeps matching the host's parser.
