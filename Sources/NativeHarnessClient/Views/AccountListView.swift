@@ -599,7 +599,7 @@ struct AccountRow: View {
         if let usage, !usage.usageBlocks.isEmpty {
             VStack(alignment: .trailing, spacing: 8) {
                 ForEach(usage.usageBlocks) { block in
-                    AccountUsageBlockView(title: choice.title, block: block, resetChoice: usage.resetChoice(for: block),
+                    AccountUsageBlockView(title: choice.fullTitle, block: block, resetChoice: usage.resetChoice(for: block),
                                           isSummary: isManaged)
                 }
             }
@@ -643,7 +643,8 @@ private struct AccountGroupHeader: View {
             } else {
                 VStack(alignment: .trailing, spacing: 8) {
                     ForEach(group.usageBlocks) { block in
-                        AccountUsageBlockView(title: group.identity.displayLabel, block: block,
+                        AccountUsageBlockView(title: group.identity.displayLabel + (organization.map { " (\($0))" } ?? ""),
+                                              block: block,
                                               resetChoice: group.resetChoice(for: block), isSummary: isManaged)
                     }
                 }
@@ -725,15 +726,51 @@ struct AccountTitleLine: View {
     var weight: Font.Weight = .medium
 
     var body: some View {
-        HStack(spacing: 4) {
+        TitleAndOrganization {
             Text(title).lineLimit(1).truncationMode(organization == nil ? .tail : .middle)
-                .frame(minWidth: organization == nil ? 0 : 72, alignment: .leading)
             if let organization {
-                // Whole beside the address ("(Personal)"); only a team name longer than the row allows shortens.
-                Text("(\(organization))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail).layoutPriority(1)
+                Text("(\(organization))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
         }
         .font(.system(size: 13, weight: weight))
+    }
+
+    /// The address, then its organization 4 points after it. In a narrow line the address shortens first,
+    /// down to 72 points; only a team name longer than what is left shortens too.
+    private struct TitleAndOrganization: Layout {
+        private let spacing: CGFloat = 4
+        private let leastAddress: CGFloat = 72
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let frames = arrange(width: proposal.width, subviews: subviews)
+            return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for (subview, frame) in zip(subviews, arrange(width: bounds.width, subviews: subviews)) {
+                subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                              proposal: ProposedViewSize(frame.size))
+            }
+        }
+
+        private func arrange(width proposed: CGFloat?, subviews: Subviews) -> [CGRect] {
+            let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+            guard ideal.count == 2 else {
+                let width = min(proposed ?? ideal.first?.width ?? 0, ideal.first?.width ?? 0)
+                return ideal.first.map { [CGRect(x: 0, y: 0, width: width, height: $0.height)] } ?? []
+            }
+            var address = ideal[0].width, organization = ideal[1].width
+            if let proposed, address + spacing + organization > proposed {
+                address = max(min(address, leastAddress), proposed - spacing - organization)
+                organization = max(0, min(organization, proposed - spacing - address))
+                // A shortened address is narrower than the room it was given; the organization follows what it draws.
+                address = min(address, subviews[0].sizeThatFits(ProposedViewSize(width: address, height: nil)).width)
+            }
+            let height = max(ideal[0].height, ideal[1].height)
+            return [CGRect(x: 0, y: (height - ideal[0].height) / 2, width: address, height: ideal[0].height),
+                    CGRect(x: address + spacing, y: (height - ideal[1].height) / 2, width: organization,
+                           height: ideal[1].height)]
+        }
     }
 }
 
@@ -871,7 +908,7 @@ struct AccountUsageBlockView: View {
                     ViewThatFits(in: .horizontal) {
                         resetLine(resets.joined(separator: " · "))
                         VStack(alignment: .trailing, spacing: 1) {
-                            ForEach(resets, id: \.self) { resetLine($0) }
+                            ForEach(Array(resets.enumerated()), id: \.offset) { resetLine($0.element) }
                         }
                     }
                 }

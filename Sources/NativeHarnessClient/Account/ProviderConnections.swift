@@ -524,12 +524,17 @@ final class ProviderConnectionStore {
     /// How a message names a saved account: the name the person gave it, or its address and organization
     /// as its row shows them, with its folder when another saved account of the harness would read the same.
     func displayName(of connection: ProviderConnection) -> String {
+        // A name that is the address itself (a folder found by its login) reads as the address does.
         func name(_ choice: AccountChoice) -> String {
-            guard let connection = choice.connection, connection.hasAutomaticName else { return choice.connection?.name ?? choice.title }
-            return choice.fullTitle
+            guard let connection = choice.connection, !connection.hasAutomaticName,
+                  connection.name.caseInsensitiveCompare(choice.title) != .orderedSame else { return choice.fullTitle }
+            return connection.name
         }
         let choices = choices(for: [connection.harness], includingMoving: true).filter { $0.connection != nil }
-        guard let choice = choices.first(where: { $0.connection?.id == connection.id }) else { return connection.name }
+        guard let choice = choices.first(where: { $0.connection?.id == connection.id }) else {
+            // An account no longer on the list (a task's, after its removal).
+            return connection.hasAutomaticName ? connection.harness.displayName : connection.name
+        }
         let shown = name(choice)
         guard choices.contains(where: { $0.id != choice.id && name($0) == shown }), let folder = choice.folderName
         else { return shown }

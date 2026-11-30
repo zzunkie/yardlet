@@ -1323,7 +1323,10 @@ struct ConnectionCenterContent: View {
     }
 
     private func connectionHeading(descriptor: HarnessDescriptor) -> String {
-        if let connection = model.activeConnection { return connection.consoleTitle }
+        if let connection = model.activeConnection {
+            let shown = connections.displayName(of: connection)
+            return shown == descriptor.displayName ? shown : "\(shown) · \(descriptor.displayName)"
+        }
         return switch model.loginController.operation {
         case .connect:
             L10n.format("Connect %@", descriptor.displayName)

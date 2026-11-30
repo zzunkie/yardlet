@@ -52,11 +52,15 @@ struct AccountChoice: Identifiable, Equatable {
         return connection.name
     }
     /// The folder a saved connection keeps its login in, as short as tells it apart: a folder named
-    /// by a UUID (Session Switch names its account folders so) by its first eight characters. Nil
+    /// by a UUID (Session Switch names its account folders so) by its first eight characters, and one
+    /// Yardlet made (`<UUID>/<harness>`, `ProviderConnectionStore.makeAccountHome`) by its UUID's. Nil
     /// for the default login.
     var folderName: String? {
         guard let path = connection?.homePath, !path.isEmpty else { return nil }
-        let name = URL(filePath: path).lastPathComponent
+        let url = URL(filePath: path)
+        let name = url.lastPathComponent
+        let parent = url.deletingLastPathComponent().lastPathComponent
+        if name == harness.rawValue, UUID(uuidString: parent) != nil { return String(parent.prefix(8)) }
         return UUID(uuidString: name) != nil ? String(name.prefix(8)) : name
     }
     var subtitle: String {

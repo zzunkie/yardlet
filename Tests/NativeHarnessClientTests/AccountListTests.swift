@@ -248,6 +248,24 @@ import XCTest
         XCTAssertEqual(ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
             .choice(for: harness, connection: numbered).title, "owner@example.test", "And after the next launch")
         XCTAssertEqual(store.connections(for: harness).first { $0.id == "numbered" }?.name, "Claude Code account 6")
+
+        // A folder found by its login is saved under its address, and reads with its organization as well.
+        let found = try save("found", "owner@example.test")
+        store.publish(reading("owner@example.test", organization: "Example Team"), for: found)
+        XCTAssertTrue(store.displayName(of: found).hasPrefix("owner@example.test (Example Team)"))
+        // A task's account no longer on the list keeps no number either.
+        XCTAssertEqual(store.displayName(of: ProviderConnection(id: "gone", name: "Claude Code 계정 3", harness: harness,
+            providerID: nil, homePath: nil, credentialSelector: nil)), harness.displayName)
+
+        // Folders Yardlet makes (`<UUID>/<harness>`) read apart by their UUID, not by the harness's folder name.
+        store.accountsRoot = root.appending(path: "made")
+        let made = try (0..<2).map { _ in
+            try store.add(name: HarnessKind.codex.displayName, harness: .codex, home: try store.makeAccountHome(for: .codex))
+        }
+        let folders = made.map { store.choice(for: .codex, connection: $0).folderName }
+        XCTAssertEqual(folders.map { $0?.count }, [8, 8])
+        XCTAssertNotEqual(folders[0], folders[1])
+        XCTAssertEqual(folders[0], made[0].homePath.map { String(URL(filePath: $0).deletingLastPathComponent().lastPathComponent.prefix(8)) })
     }
 
     func testSettingsSignsASignedInAccountInAgainAndShowsItWhileItsLoginExpires() throws {

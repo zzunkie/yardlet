@@ -659,6 +659,9 @@ import XCTest
         store.publish(try claude("alexandra.montgomery-whitfield@example.com", short: 100, weekly: 100, at: now,
             resets: resets, organization: "alexandra.montgomery-whitfield@example.com's Organization",
             loginExpiresAt: now.addingTimeInterval(-3_600)), for: personal)
+        let short = try save("short", HarnessKind.claudeCode.displayName)
+        store.publish(try claude("hi@x.io", short: 50, weekly: 40, at: now, resets: resets,
+            organization: "hi@x.io's Organization"), for: short)
         let choice = store.choice(for: .claudeCode, connection: numbered)
         XCTAssertEqual(choice.fullTitle, "jordan.lee.platform-infrastructure@example.com (Example Platform Team)")
         XCTAssertEqual(AccountListProjection.accountLine(choice), "Claude Code · Claude Max plan")
@@ -675,7 +678,7 @@ import XCTest
             }
         }
         for width in [720.0, 629.0, 520.0] {
-            try render("manage-resets-\(Int(width))", NSSize(width: width, height: 1_120)) {
+            try render("manage-resets-\(Int(width))", NSSize(width: width, height: 1_280)) {
                 AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in },
                             onConnect: { _ in }, onRenew: { _ in }, onAdd: { _ in },
                             harnessUsage: AccountHarnessScope.Usage(withTasks: [.claudeCode], chosenForNewTask: .claudeCode))
