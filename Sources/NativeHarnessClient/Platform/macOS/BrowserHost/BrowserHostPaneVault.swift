@@ -260,11 +260,14 @@ extension BrowserHostPaneController {
         dismissedSetups = []
         passkeyTask?.cancel()
         passkeySignInTask?.cancel()
+        passkeySignIn.disarm()
         view?.contextMenuItems = nil
     }
 
     /// The page moved to another address: the code and setup bars were for the document left.
     func vaultPageMoved(to address: String) {
+        // A passkey armed for the person comes off once the page leaves its origin.
+        passkeySignIn.pageMoved(to: address)
         if let offer = vaultCodeOffer, offer.page != address { vaultCodeOffer = nil }
         if let offer = vaultSetupOffer, offer.page != address {
             vaultSetupOffer = nil
@@ -850,6 +853,8 @@ extension BrowserHostPaneController {
     /// the page's passkey sign-in. Only on a page of the passkey's relying party, after Touch ID (`passkeyForPerson`).
     private func signInWithPasskey(_ item: VaultItem) {
         guard let tab else { return }
+        // A new choice replaces the sign-in waiting before it, also while its Touch ID is asked.
+        passkeySignIn.disarm()
         passkeySignInTask?.cancel()
         passkeySignInTask = Task { @MainActor [weak self] in
             guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)) else { return }
@@ -860,37 +865,28 @@ extension BrowserHostPaneController {
                 return self.showVaultNotice(L10n.format("The passkey in “%@” is not for %@.", item.name, VaultSite.host(of: frame.origin)))
             case .unavailable: return
             }
-            guard !Task.isCancelled, self.tab === tab, self.vault.isEnabled else { return }
-            let timeout: Duration = .seconds(10)
-            let authenticator: String
-            do {
-                authenticator = try await VaultPasskeyAuthenticator.attach(tab.devTools, timeout: timeout)
-            } catch {
-                return self.showVaultNotice(L10n.string("The browser did not make an authenticator for the passkey."))
-            }
-            let mark = tab.devTools.eventLogMark
-            do {
-                _ = try await tab.devTools.send("WebAuthn.addCredential", [
-                    "authenticatorId": .string(authenticator), "credential": VaultPasskeyAuthenticator.credential(passkey)
-                ], timeout: timeout)
-            } catch {
-                await VaultPasskeyAuthenticator.detach(tab.devTools, authenticator, timeout: timeout)
-                return self.showVaultNotice(L10n.string("The browser did not take the passkey."))
-            }
-            self.vault.noteUsed(item.id)
-            self.showVaultNotice(L10n.format("Start this page's passkey sign-in: “%@” answers it for the next minute.", item.name),
-                                 for: .seconds(60))
-            // The authenticator answers one request, then goes; unused, it goes after the minute, or with the tab.
-            let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", on: tab.devTools, after: mark,
-                                                                 limit: BrowserAgentTools.passkeyWindow) {
-                Task.isCancelled || self.tab !== tab
-            }
-            if let count = asserted?["credential"]?["signCount"]?.integerValue {
-                await self.vault.updatePasskeyCount(of: item.id, to: Int(count))
-                if self.tab === tab { self.closeNotice() }
-            }
-            // Also when the panel let the tab go (a cancelled task): the authenticator goes in a task of its own.
-            Task { @MainActor in await VaultPasskeyAuthenticator.detach(tab.devTools, authenticator, timeout: timeout) }
+            guard !Task.isCancelled, self.tab === tab else { return }
+            self.passkeySignIn.arm(passkey, origin: frame.origin, on: tab.devTools, window: BrowserAgentTools.passkeyWindow,
+                                   // The page may have moved while Touch ID was asked: read again before the key goes in.
+                                   currentOrigin: { (try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)))?.origin },
+                                   isLive: { [weak self] in self?.tab === tab && !tab.isClosed && self?.vault.isEnabled == true },
+                                   onArmed: { [weak self] in
+                                       self?.vault.noteUsed(item.id)
+                                       self?.showVaultNotice(L10n.format(
+                                           "Start this page's passkey sign-in: “%@” answers it for the next minute.", item.name),
+                                           for: .seconds(60))
+                                   },
+                                   done: { [weak self] outcome in
+                                       switch outcome {
+                                       case .used(let count):
+                                           if let count { await self?.vault.updatePasskeyCount(of: item.id, to: count) }
+                                           if self?.tab === tab { self?.closeNotice() }
+                                       case .failed(let message):
+                                           if self?.tab === tab { self?.showVaultNotice(message) }
+                                       case .stopped, .unused:
+                                           break
+                                       }
+                                   })
         }
     }
 

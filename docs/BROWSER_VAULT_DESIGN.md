@@ -463,11 +463,14 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
   page's field is a sign-in's, its two-factor codes when it is a code field. Choosing one fills the current form for
   the person. A fill for the person happens right away whatever the step (the person clicked); only a
   password chosen for a site it is not saved for waits for Touch ID (section 16). An item with a passkey and no
-  password (its row says Passkey) signs the person in with the passkey: on a page its relying party allows, after Touch
-  ID (the authenticator tells the site the user was verified, as Safari and Chrome verify the person before a passkey
-  signs in), the same virtual authenticator as the agent's passkey fill (section 5.2) answers the tab's next passkey
-  request for 60 seconds, and the person starts the page's passkey sign-in. Another site's page is refused before
-  anything is asked.
+  password (its row says Passkey) signs the person in with the passkey: on a secure page (`https`, or `http` on
+  localhost) its relying party allows, after Touch ID (the authenticator tells the site the user was verified, as
+  Safari and Chrome verify the person before a passkey signs in), the same virtual authenticator as the agent's passkey
+  fill (section 5.2) answers the tab's next passkey request for 60 seconds, and the person starts the page's passkey
+  sign-in (`VaultPersonPasskeySignIn`). Another site's page, an insecure page and a passkey that names no relying party
+  are refused before anything is asked. The page's origin is read again after Touch ID, and nothing goes in if it
+  moved; the passkey comes off when the page leaves that origin, the tab closes, the vault turns off or the panel lets
+  the tab go. One sign-in at a time: a new one attaches only after the previous authenticator is gone.
 - **Page right-click menu** (the existing CEF menu → `NSMenu`): "Use Strong Password" on a password field (the one
   the menu is on, or the one the watch saw take the focus), "Fill Saved Sign-In" (the site's sign-ins, filled as the
   key button's list fills them), "Add to Password Manager…" (an item sheet with the current site and the typed username

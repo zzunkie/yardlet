@@ -71,6 +71,13 @@ final class BrowserHostEverydayQA {
             added.forEach { client.closeTab($0) }
             _ = await waitUntil(.seconds(5)) { self.client.tabs(forSession: self.session).count == before.count }
         }
+        // A web page's link to a local file opens no tab, as Chromium keeps web pages from local files.
+        let before = client.tabs(forSession: session).count
+        mouse(tab, .down, x: 450, y: 30, button: .left, modifiers: .command)
+        mouse(tab, .up, x: 450, y: 30, button: .left, modifiers: .command)
+        let leaked = await waitUntil(.seconds(3)) { self.client.tabs(forSession: self.session).count > before }
+        check("Command-click: a web page's file: link opens no tab", !leaked && tab.currentURL?.hasSuffix("/everyday") == true,
+              "tabs \(client.tabs(forSession: session).map { $0.currentURL ?? "-" })")
     }
 
     /// The page's menu on the link, on the image, on selected text and on the page; each is answered with nothing
@@ -112,7 +119,7 @@ final class BrowserHostEverydayQA {
         // The right click selects the link's word, as on the Mac it does: Copy and a search come too, as in Chrome.
         let pageCommands: Set<Int> = [100, 101, 102, 131, 132]
         check("menu on a link: Open Link in New Tab and Copy Link Address, no page navigation",
-              onLink.map { Array(BrowserPageMenuAction.actions(for: $0).prefix(2)) == [
+              onLink.map { Array(BrowserPageMenuAction.actions(for: $0, pageURL: tab.currentURL).prefix(2)) == [
                   .openLinkInNewTab(base + "second?everyday"), .copyLinkAddress(base + "second?everyday")] } == true
                 && onLink.map { BrowserContextMenuEntry.entries(for: $0).allSatisfy { entry in
                     if case .page(let item) = entry { !pageCommands.contains(item.commandID ?? 0) } else { entry != .reload }
@@ -121,7 +128,7 @@ final class BrowserHostEverydayQA {
         let onImage = await rightClick(50, 110)
         record["menu-image"] = .string(describe(onImage))
         check("menu on an image: open, save and copy the image",
-              onImage.map { BrowserPageMenuAction.actions(for: $0) == [
+              onImage.map { BrowserPageMenuAction.actions(for: $0, pageURL: tab.currentURL) == [
                   .openImageInNewTab(base + "icon-green.png"), .saveImage(base + "icon-green.png"),
                   .copyImage(base + "icon-green.png")] } == true, describe(onImage))
         let onPage = await rightClick(600, 400)
@@ -136,7 +143,7 @@ final class BrowserHostEverydayQA {
         let onSelection = await rightClick(60, 190)
         record["menu-selection"] = .string(describe(onSelection))
         check("menu on selected text: Search Google for it after Copy",
-              onSelection.map { BrowserPageMenuAction.actions(for: $0) == [.searchWeb("Yardlet yardlet YARDLET")] } == true,
+              onSelection.map { BrowserPageMenuAction.actions(for: $0, pageURL: tab.currentURL) == [.searchWeb("Yardlet yardlet YARDLET")] } == true,
               describe(onSelection))
         _ = try? await tab.devTools.send("Runtime.evaluate", ["expression": .string("getSelection().removeAllRanges(); 'ok'")],
                                          timeout: .seconds(5))

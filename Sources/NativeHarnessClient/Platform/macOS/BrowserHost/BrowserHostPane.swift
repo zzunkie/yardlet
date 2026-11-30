@@ -136,6 +136,7 @@ final class BrowserHostPaneController {
     @ObservationIgnored var passkeyTask: Task<Void, Never>?
     /// The person's sign-in with a passkey from the vault, while its authenticator waits for the page's request.
     @ObservationIgnored var passkeySignInTask: Task<Void, Never>?
+    @ObservationIgnored let passkeySignIn = VaultPersonPasskeySignIn()
     /// The panel picks an element of the page for the task's next message (`BrowserElementPicker`):
     /// the toolbar's button turns it on and off, Escape and a pick end it.
     private(set) var isPickingElement = false
@@ -348,6 +349,7 @@ final class BrowserHostPaneController {
     /// Stops showing the tab: its dialogs, accessibility, frames and events go back to nobody, unless another panel
     /// took them since (`BrowserTab.panel`).
     private func stopShowing(_ tab: BrowserTab) {
+        statusText = nil
         guard !isPanelParked else { return }
         stopPickingElement()
         // The tab's dialog and file chooser stay with it, waiting for the next panel that shows it.
@@ -837,13 +839,23 @@ final class BrowserHostPaneController {
         OutsideBrowser.open(url)
     }
 
+    /// The longest link address the status bubble shows; the bubble cuts it to one line anyway.
+    static let statusTextLength = 2048
+
+    /// What the status bubble shows of the host's status text: nothing for one that carries a value the vault filled,
+    /// as a title that carries one is not kept (`BrowserTab`), and at most `statusTextLength` characters.
+    static func statusText(_ text: String?, carriesFilledValue: (String) -> Bool) -> String? {
+        guard let text, !text.isEmpty, !carriesFilledValue(text) else { return nil }
+        return String(text.prefix(statusTextLength))
+    }
+
     // MARK: The page's context menu
 
     /// Chrome's items for what the menu is on (`BrowserHostView.contextMenuItems`): a link's and an image's before the
     /// page's own items, and a search for the selected text after them.
     func pageMenuItems(for menu: BrowserContextMenu) -> BrowserPanelMenuItems {
         var items = BrowserPanelMenuItems()
-        for action in BrowserPageMenuAction.actions(for: menu) {
+        for action in BrowserPageMenuAction.actions(for: menu, pageURL: tab?.currentURL) {
             let item = BrowserPanelMenuItem(action.title) { [weak self] in self?.perform(action) }
             if case .searchWeb = action { items.following.append(item) } else { items.leading.append(item) }
         }
@@ -851,7 +863,12 @@ final class BrowserHostPaneController {
     }
 
     private func perform(_ action: BrowserPageMenuAction) {
-        guard let tab else { return }
+        // The page may have moved since the menu opened: the action runs only where it is still offered, and nothing
+        // that carries a value the vault filled leaves the page (a link or a search that holds the password).
+        guard let tab, action.mayRun(from: tab.currentURL) else { return }
+        guard !client.carriesFilledValue(action.value) else {
+            return showNotice(L10n.string("The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move."))
+        }
         tab.notePersonInput()
         switch action {
         case .openLinkInNewTab(let url), .openImageInNewTab(let url):
@@ -1022,7 +1039,7 @@ final class BrowserHostPaneController {
         case .tooltip(_, let text):
             view?.setTooltip(text)
         case .statusText(_, let text):
-            statusText = text
+            statusText = Self.statusText(text, carriesFilledValue: client.carriesFilledValue)
         case .zoomLevel(_, let percent):
             zoomPercent = percent
         case .contextMenu(_, let menu):
@@ -1034,6 +1051,7 @@ final class BrowserHostPaneController {
         case .passwordField(_, let isFocused):
             view?.isPasswordFieldFocused = isFocused
         case .address(_, let url):
+            statusText = nil
             showAddress(url)
             isBlankPage = Self.isBlank(url)
             vaultPageMoved(to: url)
@@ -1087,10 +1105,12 @@ final class BrowserHostPaneController {
         case .filledValueBlocked:
             showNotice(L10n.string("The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move."))
         case .pageCrashed:
+            statusText = nil
             blockedPopupRequests = []
             // The crash shows instead (`crash`); a load error before it was the ended page's.
             clearError()
         case .discarded:
+            statusText = nil
             accessibility?.handle(event)
             blockedPopupRequests = []
         case .javaScriptDialog, .javaScriptDialogReset, .fileDialog, .dialogClosed:
@@ -1120,6 +1140,7 @@ final class BrowserHostPaneController {
             errorMessage = failed == nil ? message : Self.message(for: BrowserTabOpenFailure(message: message, limit: limit))
             errorAddress = nil
         case .terminated(let reason):
+            statusText = nil
             picker = nil
             isPickingElement = false
             javaScriptDialog = nil
@@ -1704,13 +1725,13 @@ struct BrowserHostPane: View {
                 }
                 .onMacShortcutExit { controller.escapeAddress() }
                 .padding(.leading, 10)
-                .padding(.trailing, controller.zoomPercent == 100 ? 10 : 56)
+                .padding(.trailing, controller.zoomPercent == 100 || controller.showsStartPage ? 10 : 56)
                 .frame(height: 30)
                 .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(alignment: .trailing) {
                     // Safari's zoom in the address field, as Chrome's magnifier there: the page is not at 100%, and a
                     // click puts it back.
-                    if controller.zoomPercent != 100 {
+                    if controller.zoomPercent != 100, !controller.showsStartPage {
                         BrowserZoomButton(percent: controller.zoomPercent) { controller.resetZoom() }
                             .padding(.trailing, 4)
                     }
@@ -1991,7 +2012,8 @@ struct BrowserHostPane: View {
                         && NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
                 }
                 .onMacKeyPress(.previousFindMatch, phases: .down) { press in
-                    guard MacShortcut.previousFindMatch.isCustomized || press.modifiers.contains(.shift) else { return .ignored }
+                    guard MacShortcut.previousFindMatch.isCustomized || press.modifiers.contains(.shift),
+                          !ComposerFieldEditor.hasMarkedText else { return .ignored }
                     controller.find(backward: true)
                     return .handled
                 }

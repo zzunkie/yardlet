@@ -487,24 +487,24 @@ final class BrowserHostClientTests: XCTestCase {
         let onPage = BrowserContextMenu(id: 1, x: 0, y: 0, items: page)
         XCTAssertEqual(BrowserContextMenuEntry.entries(for: onPage),
                        [.page(page[0]), .page(page[1]), .reload, .separator, .page(page[3])])
-        XCTAssertEqual(BrowserPageMenuAction.actions(for: onPage), [])
+        XCTAssertEqual(BrowserPageMenuAction.actions(for: onPage, pageURL: "https://a.test/"), [])
 
         let onLinkedImage = BrowserContextMenu(id: 1, x: 0, y: 0, items: page, linkURL: "https://a.test/next",
                                                sourceURL: "https://a.test/i.png", isImage: true)
         XCTAssertEqual(BrowserContextMenuEntry.entries(for: onLinkedImage), [], "no page navigation on a link or an image")
-        XCTAssertEqual(BrowserPageMenuAction.actions(for: onLinkedImage), [
+        XCTAssertEqual(BrowserPageMenuAction.actions(for: onLinkedImage, pageURL: "https://a.test/"), [
             .openLinkInNewTab("https://a.test/next"), .copyLinkAddress("https://a.test/next"),
             .openImageInNewTab("https://a.test/i.png"), .saveImage("https://a.test/i.png"), .copyImage("https://a.test/i.png")
         ])
         // A video's address is no image's.
         XCTAssertEqual(BrowserPageMenuAction.actions(for: BrowserContextMenu(id: 1, x: 0, y: 0, items: [],
-                                                                           sourceURL: "https://a.test/v.mp4", isImage: false)), [])
+                                                                           sourceURL: "https://a.test/v.mp4", isImage: false), pageURL: "https://a.test/"), [])
 
         let copy = BrowserContextMenuItem(commandID: 113, title: "Copy", isEnabled: true, isChecked: false)
         let selected = BrowserContextMenu(id: 1, x: 0, y: 0, items: [copy],
                                           selectionText: "  a long selection\nthat goes on past what the menu names  ")
         XCTAssertEqual(BrowserContextMenuEntry.entries(for: selected), [.page(copy)])
-        let search = BrowserPageMenuAction.actions(for: selected)
+        let search = BrowserPageMenuAction.actions(for: selected, pageURL: "https://a.test/")
         XCTAssertEqual(search, [.searchWeb("a long selection\nthat goes on past what the menu names")])
         XCTAssertEqual(BrowserPageMenuAction.shortened("a long selection\nthat goes on past what the menu names"),
                        "a long selection that goes on pa…", "on one line, cut as Chrome names it")

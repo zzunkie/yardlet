@@ -16,7 +16,15 @@ enum VaultPasskeyAuthenticator {
     /// Whether a page on `host` may use a credential for `relyingPartyID` (WebAuthn: the RP ID is the
     /// host or a registrable suffix of it).
     nonisolated static func host(_ host: String, mayUse relyingPartyID: String) -> Bool {
-        host == relyingPartyID || host.hasSuffix("." + relyingPartyID)
+        !relyingPartyID.isEmpty && (host == relyingPartyID || host.hasSuffix("." + relyingPartyID))
+    }
+
+    /// Whether a page at `origin` is a secure context WebAuthn runs in: `https`, or `http` on the Mac itself
+    /// (`localhost`, `127.0.0.1`, `[::1]`).
+    nonisolated static func isSecure(_ origin: String) -> Bool {
+        guard let url = URL(string: origin), let scheme = url.scheme?.lowercased(),
+              let host = url.host(percentEncoded: false)?.lowercased(), !host.isEmpty else { return false }
+        return scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host))
     }
 
     static func attach(_ cdp: any BrowserAgentCDP, timeout: Duration) async throws -> String {
@@ -57,6 +65,106 @@ enum VaultPasskeyAuthenticator {
         }
         return nil
     }
+}
+
+/// The person's sign-in with a passkey from the vault in one browser panel (docs/BROWSER_VAULT_DESIGN.md §8.3): the
+/// passkey goes into a virtual authenticator on the tab for the page's next request, and comes out once the page used
+/// it, after `window`, when the page leaves the origin it was armed for, or when `disarm` is called. One sign-in at a
+/// time: a new one first waits until the previous authenticator is gone, so taking one off never meets the next.
+@MainActor
+final class VaultPersonPasskeySignIn {
+    /// The origin the armed passkey is for, while one is armed or being armed.
+    private(set) var origin: String?
+    private var task: Task<Void, Never>?
+    private var generation = 0
+
+    enum Outcome: Equatable {
+        /// The page left the origin, the tab or vault went, or another sign-in replaced this one before it was armed.
+        case stopped
+        case failed(String)
+        /// The page used it; its new signature count.
+        case used(signCount: Int?)
+        case unused
+    }
+
+    /// Arms `passkey` on `cdp` for the page at `origin`, which the person confirmed it for. `currentOrigin` reads the
+    /// page's origin again just before the authenticator goes in (the page may have moved during Touch ID), and
+    /// `isLive` says the tab and vault are still there. `onArmed` says it is ready; `done` how it ended.
+    func arm(_ passkey: VaultPasskey, origin: String, on cdp: any BrowserAgentCDP, window: Duration,
+             timeout: Duration = .seconds(10), currentOrigin: @escaping @MainActor () async -> String?,
+             isLive: @escaping @MainActor () -> Bool, onArmed: @escaping @MainActor () -> Void,
+             done: @escaping @MainActor (Outcome) async -> Void) {
+        let origin = VaultSite.origin(of: origin) ?? origin
+        let previous = task
+        previous?.cancel()
+        generation += 1
+        let generation = generation
+        self.origin = origin
+        task = Task { @MainActor [weak self] in
+            await previous?.value
+            @MainActor func live() -> Bool { !Task.isCancelled && self?.generation == generation && isLive() }
+            @MainActor func finish(_ outcome: Outcome) async {
+                if self?.generation == generation { self?.origin = nil }
+                await done(outcome)
+            }
+            guard live(), await currentOrigin().flatMap(VaultSite.origin(of:)) == origin, live() else {
+                return await finish(.stopped)
+            }
+            let authenticator: String
+            do {
+                authenticator = try await VaultPasskeyAuthenticator.attach(cdp, timeout: timeout)
+            } catch {
+                return await finish(.failed(L10n.string("The browser did not make an authenticator for the passkey.")))
+            }
+            // Taken off in a task of its own, which a cancelled sign-in does not stop, and waited for, so the next
+            // sign-in attaches only after it.
+            @MainActor func detach() async {
+                await Task { @MainActor in await VaultPasskeyAuthenticator.detach(cdp, authenticator, timeout: timeout) }.value
+            }
+            let mark = cdp.eventLogMark
+            guard live() else {
+                await detach()
+                return await finish(.stopped)
+            }
+            do {
+                _ = try await cdp.send("WebAuthn.addCredential", [
+                    "authenticatorId": .string(authenticator), "credential": VaultPasskeyAuthenticator.credential(passkey)
+                ], timeout: timeout)
+            } catch {
+                await detach()
+                return await finish(.failed(L10n.string("The browser did not take the passkey.")))
+            }
+            guard live() else {
+                await detach()
+                return await finish(.stopped)
+            }
+            onArmed()
+            let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", on: cdp, after: mark,
+                                                                 limit: window) { !live() }
+            await detach()
+            if let asserted {
+                await finish(.used(signCount: asserted["credential"]?["signCount"]?.integerValue.map(Int.init)))
+            } else {
+                await finish(live() ? .unused : .stopped)
+            }
+        }
+    }
+
+    /// Takes the armed passkey off (its authenticator goes once the waiting task sees it).
+    func disarm() {
+        task?.cancel()
+        generation += 1
+        origin = nil
+    }
+
+    /// The page moved: a passkey armed for another origin comes off.
+    func pageMoved(to address: String) {
+        guard let origin, VaultSite.origin(of: address) != origin else { return }
+        disarm()
+    }
+
+    /// Waits until the current sign-in is over (tests).
+    func settled() async { await task?.value }
 }
 
 /// A passkey the vault put into a tab's authenticator, until the page uses it or its time runs out.

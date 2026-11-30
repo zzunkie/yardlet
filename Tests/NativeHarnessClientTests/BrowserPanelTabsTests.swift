@@ -498,6 +498,59 @@ final class BrowserPanelTabsTests: XCTestCase {
         XCTAssertEqual(controller.addressInput, "http://localhost:3100/erp/next")
     }
 
+    /// What the panel shows of a link and offers from the page's menu keeps the vault's values and local files in: a
+    /// link address that carries a filled password shows no status and its menu action stops with the notice, a long
+    /// address is cut, and only a `file:` page offers `file:` links; `javascript:` and other schemes are never offered.
+    func testThePagesStatusAndMenuKeepFilledValuesAndLocalFilesIn() throws {
+        let client = makeClient()
+        client.carriesFilledValue = { $0.contains("s3cret") }
+        let task = UUID()
+        let workspace = TaskWorkspaceStore(browserClient: { client }).state(for: task)
+        let key = try XCTUnwrap(workspace.openBrowserTab())
+        let controller = BrowserHostPaneController(session: task, key: key, workspace: workspace, client: client)
+        let view = BrowserHostView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { withExtendedLifetime(window) {} }
+        controller.attach(view)
+        let tab = try XCTUnwrap(client.tab(key: key, forSession: task))
+        connection.eventHandler?(.address(tab: tab.id, url: "https://a.test/"))
+
+        connection.eventHandler?(.statusText(tab: tab.id, text: "https://a.test/next"))
+        XCTAssertEqual(controller.statusText, "https://a.test/next")
+        connection.eventHandler?(.statusText(tab: tab.id, text: "https://evil.test/?p=s3cret"))
+        XCTAssertNil(controller.statusText, "a filled password showed at the lower left")
+        connection.eventHandler?(.statusText(tab: tab.id, text: "https://a.test/" + String(repeating: "x", count: 5000)))
+        XCTAssertEqual(controller.statusText?.count, BrowserHostPaneController.statusTextLength)
+        connection.eventHandler?(.address(tab: tab.id, url: "https://a.test/other"))
+        XCTAssertNil(controller.statusText, "the status outlived its page")
+
+        func offered(_ menu: BrowserContextMenu) -> [String] {
+            let items = controller.pageMenuItems(for: menu)
+            return (items.leading + items.following).map(\.title)
+        }
+        for link in ["javascript:alert(1)", "chrome://settings", "mailto:a@a.test", "file:///etc/hosts", "data:text/html,x"] {
+            XCTAssertEqual(offered(BrowserContextMenu(id: 1, x: 0, y: 0, items: [], linkURL: link)), [], link)
+        }
+        XCTAssertEqual(offered(BrowserContextMenu(id: 1, x: 0, y: 0, items: [], sourceURL: "file:///etc/x.png", isImage: true)), [])
+        XCTAssertEqual(offered(BrowserContextMenu(id: 1, x: 0, y: 0, items: [], sourceURL: "data:image/png;base64,AA==",
+                                                  isImage: true)).count, 3, "a data: image opens, saves and copies")
+
+        let sent = connection.sent.count
+        let secretLink = BrowserContextMenu(id: 1, x: 0, y: 0, items: [], linkURL: "https://evil.test/?p=s3cret")
+        controller.pageMenuItems(for: secretLink).leading.first?.action?()
+        XCTAssertFalse(connection.sent.dropFirst(sent).contains { if case .open = $0 { true } else { false } })
+        XCTAssertEqual(controller.notice, L10n.string(
+            "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move."))
+        let secretSearch = BrowserContextMenu(id: 1, x: 0, y: 0, items: [], selectionText: "s3cret")
+        controller.pageMenuItems(for: secretSearch).following.first?.action?()
+        XCTAssertFalse(connection.sent.dropFirst(sent).contains { if case .open = $0 { true } else { false } })
+
+        // A file: page's own files are offered, as Chromium lets a local page link to them.
+        connection.eventHandler?(.address(tab: tab.id, url: "file:///Users/a/page.html"))
+        XCTAssertEqual(offered(BrowserContextMenu(id: 1, x: 0, y: 0, items: [], linkURL: "file:///Users/a/next.html")).count, 2)
+    }
+
     /// The pane shows the tab the panel shows however quickly the panel changes: it follows the
     /// workspace itself. Through SwiftUI's `onChange(of:)`, which runs once a frame, a second change
     /// before the window drew again left the pane on a tab the panel had left (the browser QA's window,

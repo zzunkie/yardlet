@@ -693,6 +693,27 @@ static void emit_external_protocol(int tab, cef_frame_t *frame, const cef_string
     if (source) p_cef_string_userfree_utf16_free(source);
 }
 
+/// Whether the tab's page may hand `url` on outside itself (a link opened in a new tab, an image the person opens, copies
+/// or saves): an address the URL policy allows, a `file:` one only from a `file:` page (as Chromium keeps web pages from
+/// local files), and none that carries a value the vault filled into the page.
+static int page_may_pass_on(BrowserSlot *slot, const char *url) {
+    if (slot == NULL || slot->browser == NULL || url == NULL || *url == '\0' || !url_is_allowed(url)) return 0;
+    cef_string_t value = {0};
+    set_string(&value, url);
+    int filled = url_carries_filled_value(slot, &value);
+    p_cef_string_utf16_clear(&value);
+    if (filled) return 0;
+    if (strncasecmp(url, "file:", 5) != 0) return 1;
+    cef_frame_t *main = slot->browser->get_main_frame(slot->browser);
+    cef_string_userfree_t address = main ? main->get_url(main) : NULL;
+    char *page = address ? copy_string(address) : NULL;
+    if (address) p_cef_string_userfree_utf16_free(address);
+    YARDLET_RELEASE(main);
+    int local = page && strncasecmp(page, "file:", 5) == 0;
+    free(page);
+    return local;
+}
+
 // Chromium's PDF viewer: a PDF page's frame loads the viewer from Chrome's built-in PDF extension, as
 // in Chrome. Refusing it left every PDF a blank page. Only a frame inside a page may go there; a tab
 // still never opens it.
@@ -1449,8 +1470,8 @@ static FaviconDownload *new_image_download(int tab, int copy) {
 }
 
 void yardlet_cef_copy_image(int tab, const char *url) {
-    cef_browser_host_t *host = host_for_tab(tab);
-    FaviconDownload *download = host && url && *url ? new_image_download(tab, 1) : NULL;
+    cef_browser_host_t *host = page_may_pass_on(slot_for_tab(tab), url) ? host_for_tab(tab) : NULL;
+    FaviconDownload *download = host ? new_image_download(tab, 1) : NULL;
     if (download) {
         cef_string_t value = {0};
         set_string(&value, url);
@@ -1526,7 +1547,21 @@ static void CEF_CALLBACK display_on_media_access_change(cef_display_handler_t *s
 static void CEF_CALLBACK display_on_status_message(cef_display_handler_t *self, cef_browser_t *browser,
                                                    const cef_string_t *value) {
     (void)self;
-    emit(tab_of(browser), YardletCEFEventStatusMessage, value && value->length > 0 ? value : NULL, NULL, 0);
+    // An address that carries a value the vault filled shows nothing, and a long one is cut: the bubble shows one line.
+    enum { kMaximumStatusLength = 2048 };
+    BrowserSlot *slot = slot_for_browser(browser);
+    if (value && value->length > 0 && !url_carries_filled_value(slot, value)) {
+        cef_string_t shown = *value;
+        if (shown.length > kMaximumStatusLength) {
+            shown.length = kMaximumStatusLength;
+            // Not half a surrogate pair.
+            if (shown.str[shown.length - 1] >= 0xD800 && shown.str[shown.length - 1] <= 0xDBFF) shown.length--;
+        }
+        shown.dtor = NULL;
+        emit(tab_of(browser), YardletCEFEventStatusMessage, &shown, NULL, 0);
+    } else {
+        emit(tab_of(browser), YardletCEFEventStatusMessage, NULL, NULL, 0);
+    }
     YARDLET_RELEASE(browser);
 }
 
@@ -1573,17 +1608,25 @@ static int CEF_CALLBACK request_on_open_urlfrom_tab(cef_request_handler_t *self,
     // tabs and the tab's profile, and the new tab's own navigation meets the URL policy.
     int newTab = disposition == CEF_WOD_NEW_FOREGROUND_TAB || disposition == CEF_WOD_NEW_BACKGROUND_TAB
               || disposition == CEF_WOD_NEW_WINDOW || disposition == CEF_WOD_NEW_POPUP;
-    BrowserSlot *slot = newTab ? slot_for_browser(browser) : NULL;
-    if (slot && target_url) {
-        int tab = slot->tab;
-        if (url_carries_filled_value(slot, target_url)) {
-            emit(tab, YardletCEFEventFilledValueBlocked, NULL, NULL, 0);
-        } else if (!string_is_allowed(target_url)) {
-            if (is_external_scheme(target_url)) emit_external_protocol(tab, frame, target_url, user_gesture);
-            else emit(tab, YardletCEFEventNavigationBlocked, target_url, NULL, 0);
-        } else {
-            emit(tab, YardletCEFEventPopupBlocked, target_url, NULL,
-                 (disposition == CEF_WOD_NEW_BACKGROUND_TAB ? 1 : 0) | (user_gesture ? 2 : 0));
+    if (newTab) {
+        // Never loaded in this tab instead: without a slot or an address it opens nothing.
+        BrowserSlot *slot = slot_for_browser(browser);
+        if (slot && target_url) {
+            int tab = slot->tab;
+            char *address = copy_string(target_url);
+            if (url_carries_filled_value(slot, target_url)) {
+                emit(tab, YardletCEFEventFilledValueBlocked, NULL, NULL, 0);
+            } else if (!string_is_allowed(target_url)) {
+                if (is_external_scheme(target_url)) emit_external_protocol(tab, frame, target_url, user_gesture);
+                else emit(tab, YardletCEFEventNavigationBlocked, target_url, NULL, 0);
+            } else if (!page_may_pass_on(slot, address) || strncasecmp(address, "data:", 5) == 0) {
+                // As Chromium refuses a page's own move to a `data:` address in a tab, and a web page's to a file.
+                emit(tab, YardletCEFEventNavigationBlocked, target_url, NULL, 0);
+            } else {
+                emit(tab, YardletCEFEventPopupBlocked, target_url, NULL,
+                     (disposition == CEF_WOD_NEW_BACKGROUND_TAB ? 1 : 0) | (user_gesture ? 2 : 0));
+            }
+            free(address);
         }
     } else if (target_url && string_is_allowed(target_url)) {
         cef_frame_t *main_frame = browser->get_main_frame(browser);
@@ -3455,8 +3498,8 @@ void yardlet_cef_print(int tab) {
 
 void yardlet_cef_save_url(int tab, const char *url) {
     BrowserSlot *slot = slot_for_tab(tab);
-    cef_browser_host_t *host = host_for_tab(tab);
-    if (slot == NULL || host == NULL || url == NULL || *url == '\0') {
+    cef_browser_host_t *host = page_may_pass_on(slot, url) ? host_for_tab(tab) : NULL;
+    if (host == NULL) {
         YARDLET_RELEASE(host);
         return;
     }

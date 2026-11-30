@@ -230,7 +230,8 @@ drop.addEventListener('drop', e => {
 # The panel's everyday browsing (BrowserHostEverydayQA): a link and an image at known places, and text to find.
 EVERYDAY = '''<!doctype html><meta charset="utf-8"><title>Everyday</title><style>body{margin:0;font:20px -apple-system}
 #link{display:block;width:300px;height:60px;line-height:60px}#img{display:block;width:100px;height:100px}</style>
-<a id="link" href="/second?everyday">Next page</a><img id="img" src="/icon-green.png" alt="Green">
+<a id="link" href="/second?everyday">Next page</a>
+<a id="local" href="file:///etc/hosts" style="position:absolute;left:400px;top:0;width:200px;height:60px">Local file</a><img id="img" src="/icon-green.png" alt="Green">
 <p>Yardlet yardlet YARDLET</p>'''
 
 SECOND = '''<!doctype html><meta charset="utf-8"><title>Second</title><link rel="icon" href="/icon-blue.png"><h1>Second page</h1>

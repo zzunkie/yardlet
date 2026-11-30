@@ -66,13 +66,15 @@ enum BrowserPageMenuAction: Equatable {
     /// Chrome shortens the selection it names to about this many characters.
     static let searchTitleLength = 32
 
-    static func actions(for menu: BrowserContextMenu) -> [BrowserPageMenuAction] {
+    /// What the menu offers on a page at `pageURL`. A link opens only at `http` and `https` addresses, an image also at a
+    /// `data:` one, and either at a `file:` address only from a `file:` page, as Chromium keeps web pages from local
+    /// files; never another scheme (`javascript:`, `chrome:`, another app's).
+    static func actions(for menu: BrowserContextMenu, pageURL: String?) -> [BrowserPageMenuAction] {
         var actions: [BrowserPageMenuAction] = []
-        if let link = menu.linkURL, !link.isEmpty {
+        if let link = menu.linkURL, mayOpen(link, image: false, from: pageURL) {
             actions += [.openLinkInNewTab(link), .copyLinkAddress(link)]
         }
-        // An image's own address: a `data:` image opens and saves too, as in Chrome.
-        if menu.isImage == true, let image = menu.sourceURL, !image.isEmpty {
+        if menu.isImage == true, let image = menu.sourceURL, mayOpen(image, image: true, from: pageURL) {
             actions += [.openImageInNewTab(image), .saveImage(image), .copyImage(image)]
         }
         let selection = (menu.selectionText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,6 +82,41 @@ enum BrowserPageMenuAction: Equatable {
             actions.append(.searchWeb(selection))
         }
         return actions
+    }
+
+    static func mayOpen(_ url: String, image: Bool, from pageURL: String?) -> Bool {
+        switch scheme(of: url) {
+        case "http", "https": true
+        case "data": image
+        case "file": scheme(of: pageURL ?? "") == "file"
+        default: false
+        }
+    }
+
+    private static func scheme(of url: String) -> String? {
+        guard let colon = url.firstIndex(of: ":") else { return nil }
+        let scheme = url[..<colon]
+        guard let first = scheme.first, first.isASCII, first.isLetter,
+              scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }) else { return nil }
+        return scheme.lowercased()
+    }
+
+    /// The address or text the action sends out of the page.
+    var value: String {
+        switch self {
+        case .openLinkInNewTab(let value), .copyLinkAddress(let value), .openImageInNewTab(let value), .saveImage(let value),
+             .copyImage(let value), .searchWeb(let value):
+            value
+        }
+    }
+
+    /// Whether the action may still run on the page at `pageURL`: its address is one `actions` offers there.
+    func mayRun(from pageURL: String?) -> Bool {
+        switch self {
+        case .openLinkInNewTab(let url), .copyLinkAddress(let url): Self.mayOpen(url, image: false, from: pageURL)
+        case .openImageInNewTab(let url), .saveImage(let url), .copyImage(let url): Self.mayOpen(url, image: true, from: pageURL)
+        case .searchWeb: true
+        }
     }
 
     var title: String {

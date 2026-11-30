@@ -314,11 +314,16 @@ extension MacShortcut {
         switch self {
         case .browserNext, .browserPrevious:
             return event.keyCode == 48 && flags == required
-        case .browserNew, .browserReopen, .browserClose, .browserUndo, .browserRedo, .browserFindNext,
+        case .browserClose, .browserAddress:
+            // ⌘W and ⌘L alone: ⇧⌘W, ⌃⌘W, ⌥⌘W, ⇧⌘L, ⌃⌘L and ⌥⌘L stay the window's and the field's (these two act from
+            // the address field too).
+            let extra: NSEvent.ModifierFlags = [.shift, .control, .option]
+            return flags.contains(.command) && flags.isDisjoint(with: extra) && event.character == key
+        case .browserNew, .browserReopen, .browserUndo, .browserRedo, .browserFindNext,
              .browserFindPrevious, .browserHardReload, .browserPrint:
             return flags.contains(.command) && flags.contains(.shift) == required.contains(.shift) && event.character == key
         case .browserZoomIn, .browserZoomOut, .browserReset, .browserBack, .browserForward,
-             .browserReload, .browserFind, .browserAddress, .browserCopy, .browserCut, .browserPaste, .browserSelectAll:
+             .browserReload, .browserFind, .browserCopy, .browserCut, .browserPaste, .browserSelectAll:
             return flags.contains(.command) && (event.character == key || (self == .browserZoomIn && event.character == "+"))
         case .terminalAlternate:
             return flags.subtracting([.function, .numericPad, .capsLock]) == required &&
