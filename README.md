@@ -5,9 +5,10 @@
 [![License: MIT](https://img.shields.io/github/license/zzunkie/yardlet)](LICENSE)
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white)](#requirements)
 
-Lightweight, non-intrusive, yet versatile ADE. Yardlet is a native macOS app that runs the real agent
-CLIs you already use, Codex, Claude Code, OpenCode, Antigravity CLI and others, side by side in one
-window of projects and tasks, each with the agent loop, sign-in and session history it already has.
+Lightweight, non-intrusive, yet versatile Agentic Development Environment (ADE) and coding agent
+multiplexer. Yardlet is a native macOS app that runs the real agent CLIs you already use, Codex,
+Claude Code, OpenCode, Antigravity CLI and others, side by side in one window of projects and tasks,
+each with the agent loop, sign-in and session history it already has.
 By default it adds no agent layer of its own: no hooks, no wrappers around the agent commands, and
 nothing written into the agents' settings. The few options that go further are off until you turn
 them on (see [Off by default](#off-by-default)).
