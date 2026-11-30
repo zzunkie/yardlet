@@ -1629,6 +1629,12 @@ final class SessionToolTests: XCTestCase {
         ] {
             XCTAssertEqual(TaskPermissionLevel.level(harness: .antigravityCLI, options: options), level, "\(options)")
         }
+        // A child asked to run at the harness's default does not fall back to the earlier key's bypass.
+        let defaulted = AppModel.options([StructuredHeadlessOptionID.executionMode: AntigravityPermissionMode.bypass,
+                                      AntigravityPermissionMode.optionID: AntigravityPermissionMode.standard],
+                                     withPermission: nil, harness: .antigravityCLI)
+        XCTAssertNil(defaulted[StructuredHeadlessOptionID.executionMode])
+        XCTAssertEqual(TaskPermissionLevel.level(harness: .antigravityCLI, options: defaulted), .standard)
 
         let fixture = try Fixture(callerOptions: [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.bypassPermissions],
                                   codexOptions: [CodexRunLocation.storageKey: CodexRunLocation.dangerFullAccess.rawValue],

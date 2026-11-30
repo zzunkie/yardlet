@@ -1784,6 +1784,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         guard let key = permissionKey(for: harness) else { return options }
         var options = options
         options[key] = permission
+        // The earlier key would stand in for a mode taken away (`AntigravityPermissionMode.saved(in:)`).
+        if harness == .antigravityCLI { options[StructuredHeadlessOptionID.executionMode] = nil }
         return options
     }
 

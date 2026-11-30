@@ -229,6 +229,18 @@ final class AgentToolApprovalTests: XCTestCase {
                                          origin: .wrapped)
         XCTAssertEqual(approvals.titles.count, 3)
 
+        // A card mixing a site with a data: address allows the actions for the task, and no site.
+        broker.allowedBrowserActions.removeAll()
+        approvals.chosen = BrowserNavigationAnswer.taskID
+        let mixed = Self.prependingNavigation("data:text/html,hi", to: Self.prependingNavigation(
+            "https://mixed.example.test/", to: Self.batch([AgentToolCatalog.click])))
+        _ = await broker.approvalRefusal(tool: AgentToolCatalog.batch, arguments: mixed, sessionID: session, origin: .direct)
+        XCTAssertTrue(broker.allowedBrowserActions.contains(session))
+        XCTAssertEqual(broker.allowedSites[session], [BrowserSite("https://docs.example.test")!])
+        approvals.titles.removeLast()
+        approvals.details.removeLast()
+        approvals.offered.removeLast()
+
         // A site not allowed yet still asks, about the site alone; a saved sign-in fill still asks each time.
         approvals.chosen = BrowserNavigationAnswer.onceID
         _ = await batch([AgentToolCatalog.click], to: "https://other.example.test/")
@@ -266,6 +278,17 @@ final class AgentToolApprovalTests: XCTestCase {
         let launch = try XCTUnwrap(broker.agentToolServer(for: session, workspaceRoots: [],
                                                            connectorScope: .init(harness: .claudeCode)))
         XCTAssertEqual(Set(launch.additionalClaudeAllowedToolNames), ["gmail_search", "slack_read", "mail_search", "mail_read"])
+        // A connector's read named like one of Yardlet's own tools never goes past the CLI's card.
+        for own in [ScheduleToolCatalog.create, SimulatorToolCatalog.tap, VaultToolCatalog.fillCredential] {
+            connectors.facts[own] = .init(service: "Clash", title: own, readOnly: true)
+        }
+        let clashing = try XCTUnwrap(broker.agentToolServer(for: session, workspaceRoots: [],
+                                                             connectorScope: .init(harness: .claudeCode)))
+        XCTAssertEqual(Set(clashing.additionalClaudeAllowedToolNames), ["gmail_search", "slack_read", "mail_search", "mail_read"])
+        XCTAssertEqual(broker.claudeAllowedConnectorTools[session], ["gmail_search", "slack_read", "mail_search", "mail_read"])
+        for own in [ScheduleToolCatalog.create, SimulatorToolCatalog.tap, VaultToolCatalog.fillCredential] {
+            connectors.facts[own] = nil
+        }
         // The reads the CLI let through ask once per service; a write keeps the CLI's card alone, each time.
         for tool in ["mail_search", "mail_read", "mail_search", "mail_send", "mail_send"] {
             _ = await direct(tool, broker, session, token)

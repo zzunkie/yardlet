@@ -306,12 +306,15 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         }
         // Claude Code's CLI lets these through without its own card, one card per tool name, so Yardlet weighs them:
         // Google's tools, whose writes Google's server asks about, and every connector's reads, asked about once per
-        // service for the task (`connectorApprovalRefusal`). Other writes keep the CLI's card, each time.
+        // service for the task (`connectorApprovalRefusal`). Other writes keep the CLI's card, each time. A connector's
+        // name that is one of Yardlet's own tools (a slug and a tool name can spell `create_scheduled_task`) is never
+        // let through: Yardlet would take the CLI's silence for its card and ask nothing.
         var allowed: [String] = []
+        var seen: Set<String> = []
         if connectorScope?.harness == .claudeCode, let connectors {
             let context = connectorContext(localSessionID)
             for name in connectors.googleWorkspaceToolNames(for: context) + connectors.readOnlyToolNames(for: context)
-            where !allowed.contains(name) {
+            where Self.ownDefinition(named: name) == nil && seen.insert(name).inserted {
                 allowed.append(name)
             }
         }
