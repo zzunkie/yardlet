@@ -37,11 +37,12 @@ struct AccountChoice: Identifiable, Equatable {
     }
     /// How this row names itself under an account block: the connection the user
     /// saved, instead of repeating the account name from the block header. A saved
-    /// name that is the account name itself falls back to the harness, as the default row does.
+    /// name that is the account name itself, or the name Yardlet gave an account that has since
+    /// said which account it is, falls back to the harness, as the default row does.
     var connectionTitle: String {
-        guard let name = connection?.name,
-              name.caseInsensitiveCompare(identity.displayLabel) != .orderedSame else { return harness.displayName }
-        return name
+        guard let connection, connection.name.caseInsensitiveCompare(identity.displayLabel) != .orderedSame,
+              !(identity.isIdentified && connection.hasAutomaticName) else { return harness.displayName }
+        return connection.name
     }
     /// The folder a saved connection keeps its login in, as short as tells it apart: a folder named
     /// by a UUID (Session Switch names its account folders so) by its first eight characters. Nil

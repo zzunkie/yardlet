@@ -633,6 +633,47 @@ import XCTest
         try render("antigravity-long-address")
     }
 
+    /// Settings › Harness Accounts' rows with when their limits reset under what is left, an account Yardlet
+    /// named by number shown by its address, and the sign-in again of one whose login expires soon, at the
+    /// Settings window's width and narrower.
+    func testSettingsRowsSayTheirResetsAndRenewAnExpiringSignIn() throws {
+        let directory = try WindowlessRender.directory("account-list-qa")
+        let (store, _) = try fixture()
+        let root = try XCTUnwrap(roots.last)
+        let now = Date()
+        func save(_ id: String, _ name: String) throws -> ProviderConnection {
+            let home = root.appending(path: id)
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            let connection = ProviderConnection(id: id, name: name, harness: .claudeCode, providerID: nil,
+                homePath: home.path, credentialSelector: nil)
+            try store.save(connection)
+            return connection
+        }
+        let numbered = try save("numbered", L10n.format("%@ account %lld", HarnessKind.claudeCode.displayName, Int64(6)))
+        store.publish(try claude("max.subscriber@example.test", short: 28, weekly: 100, at: now,
+            resets: (now.addingTimeInterval(2 * 3_600), now.addingTimeInterval(4 * 86_400 + 3_600)),
+            loginExpiresAt: now.addingTimeInterval(3 * 86_400)), for: numbered)
+        let choice = store.choice(for: .claudeCode, connection: numbered)
+        XCTAssertEqual(AccountListProjection.accountLine(choice), "Claude Code · Claude Max plan")
+        XCTAssertTrue(AccountListProjection.offersRenewalOnRow(choice, mode: .manage))
+        let runtime = RuntimeSelectionStore(discoversRuntimes: false)
+        for width in [629.0, 540.0] {
+            let size = NSSize(width: width, height: 900)
+            for capture in try WindowlessRender.hostedInBothAppearances("manage-resets-\(Int(width))", in: directory,
+                                                                        size: size, content: { appearance in
+                AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in },
+                            onConnect: { _ in }, onRenew: { _ in }, onAdd: { _ in },
+                            harnessUsage: AccountHarnessScope.Usage(withTasks: [.claudeCode], chosenForNewTask: .claudeCode))
+                    .padding(.horizontal, 16).padding(.top, 16)
+                    .frame(width: size.width, height: size.height, alignment: .top)
+                    .background(ParityTheme.canvas)
+                    .environment(\.colorScheme, appearance.colorScheme)
+            }) {
+                XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
+            }
+        }
+    }
+
     /// The confirmation an account list's and a limit card's "Use a reset" opens, before the person
     /// confirms, after a reset was used, and after a use that got no answer.
     func testUsageResetConfirmationAndItsAnswersRender() async throws {
@@ -669,15 +710,19 @@ import XCTest
         try render("usage-reset-failed")
     }
 
-    private func claude(_ email: String, short: Double, weekly: Double, at checkedAt: Date) throws
+    private func claude(_ email: String, short: Double, weekly: Double, at checkedAt: Date,
+                        resets: (session: Date, weekly: Date)? = nil, loginExpiresAt: Date? = nil) throws
         -> HarnessAccountSnapshot {
+        let format = ISO8601DateFormatter()
+        let session = resets.map { format.string(from: $0.session) } ?? "2030-01-01T05:00:00+00:00"
+        let week = resets.map { format.string(from: $0.weekly) } ?? "2030-01-06T00:00:00+00:00"
         let response = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
-        {"rate_limits":{"limits":[{"kind":"session","group":"session","percent":\#(short),"resets_at":"2030-01-01T05:00:00+00:00"},
-          {"kind":"weekly_all","group":"weekly","percent":\#(weekly),"resets_at":"2030-01-06T00:00:00+00:00"},
+        {"rate_limits":{"limits":[{"kind":"session","group":"session","percent":\#(short),"resets_at":"\#(session)"},
+          {"kind":"weekly_all","group":"weekly","percent":\#(weekly),"resets_at":"\#(week)"},
           {"kind":"weekly_scoped","group":"weekly","percent":3,"scope":{"model":{"display_name":"Fable"}}}]}}
         """#.utf8))
         return HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil, state: .signedIn,
-            accountLabel: email, accountPlan: "Claude Max plan", detail: "", credentialOwner: "",
+            accountLabel: email, accountPlan: "Claude Max plan", loginExpiresAt: loginExpiresAt, detail: "", credentialOwner: "",
             checkedAt: checkedAt, usage: try XCTUnwrap(ClaudeUsageProbe.usage(from: response)), canLogin: false,
             canLogout: true)
     }

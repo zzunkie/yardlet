@@ -266,11 +266,31 @@ enum MenuBarMenuProjection {
     /// reading with neither lists its windows by their own names. Settings › Harness Accounts says an account's
     /// limits in the same words.
     static func windowSummary(_ metrics: [AccountUsageMetric]) -> [(text: String, window: AccountLimitWindow)] {
+        summaryWindows(metrics).map { (text: "\($0.name) \(leftText($0.window))", window: $0.window) }
+    }
+
+    /// When the windows `windowSummary` names reset, in its order and words ("5h 3:00 PM", "Weekly Dec 4,
+    /// 9:00 AM"), a lone window's without its name. A window without a reset still to come is left out.
+    static func windowResets(_ metrics: [AccountUsageMetric], now: Date = Date()) -> [String] {
+        let resets = summaryWindows(metrics).compactMap { entry in
+            entry.window.resetsAt.flatMap { $0 > now ? (name: entry.name, time: ProviderNoticeText.resetTime($0, now: now)) : nil }
+        }
+        return resets.count == 1 ? [resets[0].time] : resets.map { "\($0.name) \($0.time)" }
+    }
+
+    /// `windowResets` on one line ("Resets 5h 3:00 PM · Weekly Dec 4, 9:00 AM"); nil when none has a reset.
+    static func windowResetSummary(_ metrics: [AccountUsageMetric], now: Date = Date()) -> String? {
+        let resets = windowResets(metrics, now: now)
+        return resets.isEmpty ? nil : L10n.format("Resets %@", resets.joined(separator: " · "))
+    }
+
+    /// The five-hour and weekly windows by their short names, or every window by its own name.
+    private static func summaryWindows(_ metrics: [AccountUsageMetric]) -> [(name: String, window: AccountLimitWindow)] {
         let windows = metrics.map { (kind: windowKind(of: $0), window: AccountLimitWindow(metric: $0)) }
         let named = [LimitWindowKind.fiveHour, .weekly].compactMap { kind in
-            windows.first { $0.kind == kind }.map { (text: "\(kind.title) \(leftText($0.window))", window: $0.window) }
+            windows.first { $0.kind == kind }.map { (name: kind.title, window: $0.window) }
         }
-        return named.isEmpty ? windows.map { (text: "\($0.window.name) \(leftText($0.window))", window: $0.window) } : named
+        return named.isEmpty ? windows.map { (name: $0.window.name, window: $0.window) } : named
     }
 
     /// A reading older than this says its age on its line: an hour is a fifth of the shortest window.

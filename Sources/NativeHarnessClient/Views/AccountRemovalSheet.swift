@@ -10,6 +10,8 @@ struct AccountRemovalSheet: View {
         /// The folders the tasks can move to.
         let targets: [Target]
         let tasks: AccountTaskCount
+        /// How the heading names the account (`ProviderConnectionStore.displayName(of:)`).
+        var title: String? = nil
         var id: String { connection.id }
     }
 
@@ -42,7 +44,7 @@ struct AccountRemovalSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(L10n.format("Remove %@ from the List?", request.connection.name)).font(.headline)
+            Text(L10n.format("Remove %@ from the List?", request.title ?? request.connection.name)).font(.headline)
             Text(request.tasks.archived == 0
                  ? L10n.format("%lld tasks use this account. The login and its folder stay.", Int64(request.tasks.total))
                  : L10n.format("%lld tasks use this account, %lld of them archived. The login and its folder stay.",

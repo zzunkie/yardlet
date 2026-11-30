@@ -57,6 +57,26 @@ struct ProviderConnection: Identifiable, Codable, Hashable, Sendable {
 
     var providerDisplayName: String { Self.providerDisplayName(providerID) }
 
+    /// The name a new account gets when the person gives none, in each language the app has, so a
+    /// name given in one language is still known after the app changes to another.
+    private static let automaticNameFormats = L10n.translations(of: "%@ account %lld")
+
+    /// The number in an automatic name of `harness`'s account ("Claude Code account 5") in any of the
+    /// app's languages; nil for a name the person chose.
+    static func automaticNameNumber(_ name: String, harness: HarnessKind) -> Int? {
+        for format in automaticNameFormats {
+            let parts = format.replacingOccurrences(of: "%@", with: harness.displayName).components(separatedBy: "%lld")
+            guard parts.count == 2, name.count > parts[0].count + parts[1].count,
+                  name.hasPrefix(parts[0]), name.hasSuffix(parts[1]) else { continue }
+            let digits = name.dropFirst(parts[0].count).dropLast(parts[1].count)
+            if digits.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(digits), number > 0 { return number }
+        }
+        return nil
+    }
+
+    /// Whether the account keeps the name Yardlet gave it, not one the person chose.
+    var hasAutomaticName: Bool { Self.automaticNameNumber(name, harness: harness) != nil }
+
     static func providerDisplayName(_ providerID: String?) -> String {
         switch providerID {
         case "openai-codex", "openai_codex": "ChatGPT (OpenAI)"
@@ -499,6 +519,28 @@ final class ProviderConnectionStore {
 
     func connections(for harness: HarnessKind) -> [ProviderConnection] {
         connections.filter { $0.harness == harness }
+    }
+
+    /// The name a new account of `harness` gets when the person gives none: "<Harness> account N"
+    /// with the smallest N no saved account of the harness uses, in any language, so removing an
+    /// account never leads to two accounts with one name.
+    func automaticName(for harness: HarnessKind) -> String {
+        let taken = Set(connections(for: harness).compactMap {
+            ProviderConnection.automaticNameNumber($0.name, harness: harness)
+        })
+        var number = 1
+        while taken.contains(number) { number += 1 }
+        return L10n.format("%@ account %lld", harness.displayName, Int64(number))
+    }
+
+    /// How a message names a saved account: the name the person gave it, or for one Yardlet named,
+    /// the account it is signed in to once that is known.
+    func displayName(of connection: ProviderConnection) -> String {
+        guard connection.hasAutomaticName,
+              let choice = choices(for: [connection.harness], includingMoving: true)
+                .first(where: { $0.connection?.id == connection.id }),
+              choice.identity.isIdentified else { return connection.name }
+        return choice.title
     }
 
     func selected(for harness: HarnessKind) -> ProviderConnection? {

@@ -69,6 +69,19 @@ final class AccountBoundaryTests: XCTestCase {
         }
     }
 
+    func testClaudeSignInAgainFillsInTheAccountsAddress() async {
+        let broker = HarnessAccountBroker()
+        let executable = URL(filePath: "/tmp/claude")
+        let renew = await broker.loginCommand(for: .claudeCode, executableURL: executable, email: " owner@example.test ")
+        XCTAssertEqual(renew?.arguments, ["auth", "login", "--email", "owner@example.test"])
+        for unsafe in ["-owner@example.test", "owner@example.test --console", "Owner", "", nil] {
+            let login = await broker.loginCommand(for: .claudeCode, executableURL: executable, email: unsafe)
+            XCTAssertEqual(login?.arguments, ["auth", "login"], unsafe ?? "nil")
+        }
+        let cursor = await broker.loginCommand(for: .cursorAgent, executableURL: executable, email: "owner@example.test")
+        XCTAssertEqual(cursor?.arguments, ["login"], "Other harnesses' sign-ins take no address")
+    }
+
     func testCursorStatusNamesOnlyTheReportedEmail() {
         XCTAssertEqual(HarnessAccountBroker.cursorAccountEmail(from: #"{"status":"authenticated","email":"owner@example.test"}"#),
                        "owner@example.test")

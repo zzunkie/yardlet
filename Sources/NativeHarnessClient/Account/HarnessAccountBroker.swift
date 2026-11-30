@@ -88,9 +88,12 @@ actor HarnessAccountBroker {
         await monitor?.stop()
     }
 
+    /// The harness's own sign-in command. `email`, the address of an account signing in again,
+    /// fills Claude's sign-in page (`claude auth login --email`); other harnesses ignore it.
     func loginCommand(
         for harness: HarnessKind,
-        executableURL: URL
+        executableURL: URL,
+        email: String? = nil
     ) async -> AccountInteractiveCommand? {
         let arguments: [String]
         let initialInput: String?
@@ -101,7 +104,7 @@ actor HarnessAccountBroker {
             initialInput = nil
             startupMessage = nil
         case .claudeCode:
-            arguments = ["auth", "login"]
+            arguments = ["auth", "login"] + (Self.loginEmail(email).map { ["--email", $0] } ?? [])
             initialInput = nil
             startupMessage = nil
         case .cursorAgent:
@@ -1284,6 +1287,15 @@ actor HarnessAccountBroker {
             resetsAt: nil,
             evidence: .notExposed
         )
+    }
+
+    /// An address to hand a sign-in command as the value of an option: a plain address, never one
+    /// the command could read as an option of its own.
+    static func loginEmail(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.hasPrefix("-"),
+              value.range(of: #"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#,
+                          options: .regularExpression) != nil else { return nil }
+        return value
     }
 
     private func supportsLogin(_ harness: HarnessKind) -> Bool {

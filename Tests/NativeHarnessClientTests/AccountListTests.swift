@@ -190,6 +190,97 @@ import XCTest
         XCTAssertEqual(freshness, [L10n.string("Updated just now")])
     }
 
+    func testAutomaticNamesStayApartAndGiveWayToTheAccountOnceKnown() throws {
+        let store = ProviderConnectionStore()
+        let harness = HarnessKind.claudeCode
+        func automatic(_ name: String, _ number: Int64) -> String { L10n.format("%@ account %lld", name, number) }
+        func save(_ id: String, _ name: String) throws -> ProviderConnection {
+            let connection = ProviderConnection(id: id, name: name, harness: harness, providerID: nil,
+                homePath: "/tmp/\(id)", credentialSelector: nil)
+            try store.save(connection)
+            return connection
+        }
+        // Accounts 1 to 3 were removed; one name was given in Korean, one by the person.
+        _ = try save("four", "Claude Code account 4")
+        _ = try save("five", "Claude Code 계정 5")
+        let work = try save("work", "Work")
+        XCTAssertEqual(store.automaticName(for: harness), automatic("Claude Code", 1))
+        let first = try store.add(name: store.automaticName(for: harness), harness: harness, home: URL(filePath: "/tmp/one"))
+        XCTAssertEqual(store.automaticName(for: harness), automatic("Claude Code", 2),
+            "A removed account's number comes back, never one a saved account still has")
+        _ = try save("two", automatic("Claude Code", 2)); _ = try save("three", automatic("Claude Code", 3))
+        XCTAssertEqual(store.automaticName(for: harness), automatic("Claude Code", 6))
+        XCTAssertEqual(store.automaticName(for: .codex), automatic("Codex", 1), "Each harness counts its own")
+        XCTAssertNil(ProviderConnection.automaticNameNumber("Claude Code account 2b", harness: harness))
+        XCTAssertNil(ProviderConnection.automaticNameNumber(automatic("Codex", 2), harness: harness))
+
+        // Once the account says who it is, the name Yardlet gave it is not shown; the person's name is.
+        let unread = AccountChoice(harness: harness, connection: first, snapshot: nil)
+        XCTAssertEqual(unread.title, automatic("Claude Code", 1), "Until then it is what tells the row apart")
+        store.publish(signedIn("first@example.test", left: 0.5), for: first)
+        store.publish(signedIn("first@example.test", left: 0.5), for: work)
+        let identified = store.choice(for: harness, connection: first)
+        XCTAssertEqual(identified.connectionTitle, harness.displayName)
+        XCTAssertEqual(AccountListProjection.accountLine(identified), "Claude Code · Claude Max plan")
+        XCTAssertEqual(store.displayName(of: first), "first@example.test")
+        XCTAssertEqual(store.choice(for: harness, connection: work).connectionTitle, "Work")
+        XCTAssertEqual(store.displayName(of: work), "Work")
+
+        // Two folders of one account, both named by Yardlet, still read apart under the account.
+        let five = try XCTUnwrap(store.connections(for: harness).first { $0.id == "five" })
+        store.publish(signedIn("first@example.test", left: 0.5), for: five)
+        let group = try XCTUnwrap(AccountListProjection.groups(store.choices(for: [harness]))
+            .first { $0.identity.displayLabel == "first@example.test" })
+        let titles = group.choices.map(group.memberTitle)
+        XCTAssertEqual(Set(titles).count, titles.count, "\(titles)")
+        XCTAssertTrue(titles.contains("Claude Code · " + L10n.format("Folder %@", "one")), "\(titles)")
+    }
+
+    func testSettingsSignsASignedInAccountInAgainAndShowsItWhileItsLoginExpires() throws {
+        let fixture = try makeFixture()
+        let store = fixture.store
+        let b = store.choice(for: .claudeCode, connection: fixture.b)
+        XCTAssertTrue(AccountListProjection.offersRenewal(b, mode: .manage))
+        XCTAssertFalse(AccountListProjection.offersRenewalOnRow(b, mode: .manage), "In its menu while the login is good")
+        XCTAssertFalse(AccountListProjection.offersConnect(b, mode: .manage))
+        for mode in [AccountListMode.newTask(.claudeCode), .switchTask(fixture.task)] {
+            XCTAssertFalse(AccountListProjection.offersRenewal(b, mode: mode), "Only Settings signs in again")
+        }
+        XCTAssertFalse(AccountListProjection.offersRenewal(store.choice(for: .claudeCode, connection: fixture.signedOut),
+            mode: .manage), "A signed-out account signs in, not again")
+        XCTAssertTrue(AccountListProjection.offersRenewal(store.choice(for: .codex, connection: nil), mode: .manage),
+            "A default login signs in again as well as with another account")
+
+        store.publish(signedIn("personal@example.test", left: 0.8, expiresAt: Date().addingTimeInterval(3 * 86_400)),
+                      for: fixture.b)
+        XCTAssertTrue(AccountListProjection.offersRenewalOnRow(store.choice(for: .claudeCode, connection: fixture.b),
+            mode: .manage))
+
+        let provider = AccountChoice(harness: .openCode, connection: nil, snapshot: signedIn("x@example.test",
+            harness: .openCode, provider: "anthropic", left: 0.5))
+        XCTAssertFalse(AccountListProjection.offersRenewal(provider, mode: .manage),
+            "A harness that connects providers connects another instead")
+    }
+
+    func testSettingsSaysWhenTheSummarizedWindowsReset() {
+        let now = Date()
+        let soon = now.addingTimeInterval(2 * 3600), later = now.addingTimeInterval(4 * 86_400)
+        func metric(_ id: String, _ label: String, _ resetsAt: Date?) -> AccountUsageMetric {
+            AccountUsageMetric(id: id, label: label, usedFraction: 0.3, detail: "70% remaining", resetsAt: resetsAt,
+                               evidence: .exactQuota)
+        }
+        let metrics = [metric("session", "5 hour limit", soon), metric("weekly", "7 day limit", later),
+                       metric("fable", "Fable · 7 day limit", later)]
+        let names = MenuBarMenuProjection.windowSummary(metrics).map { $0.text.components(separatedBy: " ")[0] }
+        XCTAssertEqual(MenuBarMenuProjection.windowResetSummary(metrics, now: now), L10n.format("Resets %@",
+            "\(names[0]) \(ProviderNoticeText.resetTime(soon, now: now)) · \(names[1]) \(ProviderNoticeText.resetTime(later, now: now))"),
+            "In the summary's order and words, a day away with its date")
+        XCTAssertEqual(MenuBarMenuProjection.windowResetSummary([metrics[1], metric("session", "5 hour limit",
+            now.addingTimeInterval(-60))], now: now), L10n.format("Resets %@", ProviderNoticeText.resetTime(later, now: now)),
+            "A window already reset is left out, and a lone one needs no name")
+        XCTAssertNil(MenuBarMenuProjection.windowResetSummary([metric("session", "5 hour limit", nil)], now: now))
+    }
+
     func testSortingByTheLimitLeftKeepsTiesAndPutsUncheckedLast() {
         func choice(_ id: String, left: Double?) -> AccountChoice {
             let connection = ProviderConnection(id: id, name: id, harness: .claudeCode, providerID: nil,
@@ -264,9 +355,10 @@ import XCTest
 }
 
 private func signedIn(_ email: String, harness: HarnessKind = .claudeCode, provider: String? = nil,
-                      left: Double) -> HarnessAccountSnapshot {
+                      left: Double, expiresAt: Date? = nil) -> HarnessAccountSnapshot {
     HarnessAccountSnapshot(id: harness.rawValue, harness: harness, providerID: provider, state: .signedIn,
-        accountLabel: email, accountPlan: harness == .claudeCode ? "Claude Max plan" : "ChatGPT Pro", detail: "",
+        accountLabel: email, accountPlan: harness == .claudeCode ? "Claude Max plan" : "ChatGPT Pro",
+        loginExpiresAt: expiresAt, detail: "",
         credentialOwner: harness.displayName, checkedAt: Date(), usage: [
             AccountUsageMetric(id: "session", label: "5 hour limit", usedFraction: 1 - left,
                 detail: "\(Int(left * 100))% remaining", resetsAt: nil, evidence: .exactQuota),
