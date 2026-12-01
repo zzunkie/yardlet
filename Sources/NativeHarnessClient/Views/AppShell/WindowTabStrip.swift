@@ -10,6 +10,9 @@ struct WindowTabBar<SelectedTitle: View>: View {
     /// The title bar's part for the window's buttons and the sidebar button (`TitleBarSidebarPart`), while
     /// the sidebar is hidden.
     var windowLead: AnyView? = nil
+    /// Back and Forward, ahead of the tabs and outside their strip, so a drop's place among the tabs
+    /// leaves them out.
+    var history: TitleBarHistory? = nil
     @ViewBuilder let selectedTitle: () -> SelectedTitle
 
     var body: some View {
@@ -19,6 +22,12 @@ struct WindowTabBar<SelectedTitle: View>: View {
                 windowLead.overlay(alignment: .bottom) {
                     Rectangle().fill(ParityTheme.separator).frame(height: 1)
                 }
+            }
+            if let history {
+                TitleBarHistoryNavigation(history: history)
+                // A hairline sets them apart from the tabs, so they do not read as the strip's scroll arrows.
+                Rectangle().fill(ParityTheme.separator).frame(width: 1, height: 16)
+                    .padding(.leading, ParitySpace.s8)
             }
             HStack(spacing: 0) {
                 WindowTabStrip(tabs: tabs.tabs, selection: tabs.selection, onSelect: tabs.onSelect,

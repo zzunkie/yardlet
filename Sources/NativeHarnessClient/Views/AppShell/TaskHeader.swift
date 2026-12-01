@@ -374,6 +374,8 @@ struct SplitViewTitleMenu: View {
 /// pane then drags by its harness beside its title, as the shown tab drags by its mark.
 struct SplitPaneHeader<Identity: View, Controls: View>: View {
     static var height: CGFloat { SplitLayoutMetrics.paneHeaderHeight }
+    /// The room Back and Forward take ahead of the header part, with the hairline after them.
+    static var historyWidth: CGFloat { TitleBarHistoryNavigation.width + ParitySpace.s8 + 1 }
 
     let isFocused: Bool
     let onFocus: () -> Void
@@ -390,6 +392,10 @@ struct SplitPaneHeader<Identity: View, Controls: View>: View {
     /// The title bar's part for the window's buttons and the sidebar button
     /// (`TitleBarSidebarPart`), ahead of the top-left pane while the sidebar is hidden.
     var windowLead: AnyView? = nil
+    /// Back and Forward, in the top-left pane's header of a split view with no tab bar over it, where the
+    /// title bar has them for one task. They stand outside the pane's header part: a press on them neither
+    /// focuses nor drags the pane, and the header's width leaves them out.
+    var history: TitleBarHistory? = nil
     @ViewBuilder let identity: (_ isFolded: Bool) -> Identity
     /// The pane's buttons, folded into a menu when the header is narrow.
     @ViewBuilder let controls: (_ isFolded: Bool) -> Controls
@@ -401,6 +407,15 @@ struct SplitPaneHeader<Identity: View, Controls: View>: View {
         HStack(spacing: 0) {
             if let windowLead {
                 windowLead
+                Rectangle().fill(ParityTheme.separator).frame(width: 1)
+            }
+            if let history {
+                // The window's chrome, as the sidebar part is: it keeps its tone whichever pane has the focus,
+                // and a full-height line parts it from the pane's header.
+                TitleBarHistoryNavigation(history: history)
+                    .padding(.trailing, ParitySpace.s8)
+                    .frame(maxHeight: .infinity)
+                    .background(ParityTheme.canvas)
                 Rectangle().fill(ParityTheme.separator).frame(width: 1)
             }
             header

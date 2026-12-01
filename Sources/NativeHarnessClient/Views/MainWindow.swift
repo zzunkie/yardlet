@@ -831,7 +831,8 @@ struct MainWindow: View {
             ),
             windowLead: isSidebarVisible ? nil : AnyView(TitleBarSidebarPart(
                 isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
-                onToggleSidebar: toggleSidebar, onNewTask: showNewTask, height: ParityTheme.windowTabBarHeight))
+                onToggleSidebar: toggleSidebar, onNewTask: showNewTask, height: ParityTheme.windowTabBarHeight)),
+            history: titleBarHistory
         ) {
             // A split view has no header of its own, so its tab's name opens its actions.
             switch model.splits.selection {
@@ -856,7 +857,12 @@ struct MainWindow: View {
         let frame = split.root.frames()[pane.id]
         let isMaximized = model.splits.maximizedPane?.id == pane.id
         let isAtWindowTop = !showsWindowTabBar && (isMaximized || frame?.y == 0)
-        let leadsWindow = isAtWindowTop && (isMaximized || frame?.x == 0) && !isSidebarVisible
+        let isWindowTopLeft = isAtWindowTop && (isMaximized || frame?.x == 0)
+        let leadsWindow = isWindowTopLeft && !isSidebarVisible
+        // The window's chrome ahead of the top-left pane's header: the sidebar part, Back and Forward.
+        let history = isWindowTopLeft ? titleBarHistory : nil
+        let chromeWidth = (leadsWindow ? TitleBarSidebarPart.collapsedWidth + 1 : 0)
+            + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth : 0)
         return Group {
             if let session {
                 // The pane's header heads its task's area, where a side panel beside the conversation
@@ -867,11 +873,11 @@ struct MainWindow: View {
                         isTitleBar: isAtWindowTop,
                         content: AnyView(paneHeader(pane, session: session, isFocused: isFocused,
                                                     isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow,
-                                                    isMaximized: isMaximized))))
+                                                    history: history, isMaximized: isMaximized))))
             } else {
                 VStack(spacing: 0) {
-                    paneHeader(pane, session: nil, isFocused: isFocused,
-                               isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow, isMaximized: isMaximized)
+                    paneHeader(pane, session: nil, isFocused: isFocused, isAtWindowTop: isAtWindowTop,
+                               leadsWindow: leadsWindow, history: history, isMaximized: isMaximized)
                     newTaskHome
                 }
             }
@@ -887,7 +893,18 @@ struct MainWindow: View {
         // The composer taking the keyboard, by a click or Tab, brings its pane the focus.
         .environment(\.activateSplitPane, isFocused ? nil : SplitPaneActivation { focusPane(pane) })
         .overlay {
-            if !isFocused { ParityTheme.paneWash.allowsHitTesting(false).accessibilityHidden(true) }
+            // The window's chrome in the top-left pane's header keeps its tone whichever pane has the focus.
+            if !isFocused {
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        Color.clear.frame(width: chromeWidth)
+                        ParityTheme.paneWash
+                    }
+                    .frame(height: chromeWidth > 0 ? ParityTheme.titleBarHeight : 0)
+                    ParityTheme.paneWash
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
         // A press on what AppKit draws in the pane (its composer's or conversation's text, a terminal, a browser
         // page) never reaches the tap below.
@@ -911,7 +928,8 @@ struct MainWindow: View {
     /// bar, and in the top-left corner while the sidebar is hidden it keeps the title bar's part for the
     /// window's buttons and the sidebar button.
     private func paneHeader(_ pane: SplitPane, session: SessionRecord?, isFocused: Bool,
-                            isAtWindowTop: Bool, leadsWindow: Bool, isMaximized: Bool) -> some View {
+                            isAtWindowTop: Bool, leadsWindow: Bool, history: TitleBarHistory?,
+                            isMaximized: Bool) -> some View {
         SplitPaneHeader(
             isFocused: isFocused,
             onFocus: { focusPane(pane) },
@@ -926,6 +944,7 @@ struct MainWindow: View {
             windowLead: leadsWindow ? AnyView(TitleBarSidebarPart(
                 isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                 onToggleSidebar: toggleSidebar, onNewTask: showNewTask)) : nil,
+            history: history,
             identity: { isFolded in
                 if let session {
                     // A narrow pane's title takes the room of the harness's name, its mark staying.
@@ -1052,6 +1071,13 @@ struct MainWindow: View {
             if hasStandIn { closeStandIns() } else { model.splits.goBack() }
             focusCurrentContent()
         }
+    }
+
+    /// Back and Forward in the window's top row while tasks show (`TitleBarHistoryNavigation`); the mail,
+    /// calendar and personal agents keep no task history and show none.
+    private var titleBarHistory: TitleBarHistory? {
+        guard sidebarSection == .tasks else { return nil }
+        return TitleBarHistory(goBack: goBack, goForward: goForward)
     }
 
     private var goForward: (() -> Void)? {
@@ -2510,7 +2536,8 @@ struct MainWindow: View {
             draftPanels: item == .home ? taskPanelState : nil,
             isBelowTabBar: item != nil && showsWindowTabBar,
             title: title,
-            accessory: accessory
+            accessory: accessory,
+            history: titleBarHistory
         )
     }
 
