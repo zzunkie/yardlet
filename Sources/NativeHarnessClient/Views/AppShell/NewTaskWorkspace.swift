@@ -73,7 +73,8 @@ struct NewTaskWorkspace<Home: View>: View {
                 Color.clear.onAppear { closeTab(shown) }
             }
         } else if shown == "files" {
-            FilesPane(workspaceURL: folder, state: workspaceState.files, onClose: { closeTab("files") })
+            FilesPane(workspaceURL: folder, state: workspaceState.files, onClose: { closeTab("files") },
+                      openInBrowser: { openPage($0.absoluteString) })
                 .id(folder)
         } else if let key = Navigation.browserKey(inTab: shown) {
             browser(key)

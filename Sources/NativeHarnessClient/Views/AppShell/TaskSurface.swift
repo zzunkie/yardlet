@@ -167,7 +167,7 @@ struct TaskDetail: View {
                         browserTabPane(key)
                     } else if panelState.trailingSurfaceID == "files" {
                         FilesPane(workspaceURL: session.workspaceURL, state: workspaceState.files,
-                                  onClose: { closeSidePanelTab("files") })
+                                  onClose: { closeSidePanelTab("files") }, openInBrowser: openInTaskBrowser)
                     } else if let id = panelState.trailingSurfaceID,
                               let key = TaskSurfaceNavigationProjection.simulatorKey(inTab: id) {
                         if offersSimulator, let simulatorPanel {

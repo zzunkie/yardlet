@@ -71,7 +71,7 @@ extension EnvironmentValues {
 /// A link's items in a conversation's menus, by what it names, for a message's text and for the cards that
 /// name a task or a file alike. A task offers what its sidebar row's menu offers (open, in a new tab, in a
 /// split view, in the side panel); a web page, the task's browser panel and the default browser; a file, the
-/// task's files, its own app and Finder (for a file on another computer, `transcriptOpensLocalFiles`, only its
+/// task's files, its own app and Finder, and an HTML file the task's browser panel too (for a file on another computer, `transcriptOpensLocalFiles`, only its
 /// path, and opening it where that computer's files can be read). Each ends with its copy. An anchor to a place in the message offers nothing.
 /// Yardlet's windows share one selection, so a task has no "Open in New Window".
 enum ConversationLinkMenu {
@@ -81,6 +81,8 @@ enum ConversationLinkMenu {
         case openInNewTab
         case openInSplitView
         case openInSidePanel
+        /// A local HTML file as a page in the task's browser panel.
+        case openInBrowserPanel
         case openInDefaultBrowser
         case openInItsApp
         case revealInFinder
@@ -88,8 +90,9 @@ enum ConversationLinkMenu {
         case copyPath
     }
 
-    /// The items for `url`, in groups with a separator between them.
-    static func items(for url: URL, opensLocalFiles: Bool, places: ConversationLinkPlaces) -> [[Item]] {
+    /// The items for `url`, in groups with a separator between them. `workspace` is the folder a relative
+    /// link reads from, as a click on it does.
+    static func items(for url: URL, opensLocalFiles: Bool, places: ConversationLinkPlaces, workspace: URL? = nil) -> [[Item]] {
         switch ConversationLinkKind(url) {
         case .task:
             let beside: [Item] = places.task == nil ? [] : [.openInNewTab, .openInSplitView, .openInSidePanel]
@@ -103,7 +106,10 @@ enum ConversationLinkMenu {
             }
             // A program or a package is only shown in Finder: its own app would run it.
             let itsApp: [Item] = FileElsewhereButtons.runs(url) ? [] : [.openInItsApp]
-            return [[.open] + itsApp + [.revealInFinder], [.copyPath]]
+            // An HTML file's own app is the default browser, so the page has only the task's browser to add.
+            let page: [Item] = places.browserPanel != nil && WorkspaceFileLocation.webPage(url, in: workspace) != nil
+                ? [.openInBrowserPanel] : []
+            return [[.open] + page + itsApp + [.revealInFinder], [.copyPath]]
         case .place:
             return []
         case .other:
@@ -122,6 +128,7 @@ enum ConversationLinkMenu {
         case .openInNewTab: L10n.string("Open in New Tab")
         case .openInSplitView: L10n.string("Open in Split View")
         case .openInSidePanel: L10n.string("Open in Side Panel")
+        case .openInBrowserPanel: L10n.string("Open in the browser panel")
         case .openInDefaultBrowser: L10n.string("Open in default browser")
         case .openInItsApp: L10n.string("Open in its app")
         case .revealInFinder: L10n.string("Reveal in Finder")
@@ -130,9 +137,11 @@ enum ConversationLinkMenu {
         }
     }
 
-    /// Does `item` for `url`; `open` is what a click on it does, and `text` the words it is written with.
+    /// Does `item` for `url`; `open` is what a click on it does, `text` the words it is written with, and
+    /// `workspace` the folder a relative link reads from.
     @MainActor
-    static func perform(_ item: Item, url: URL, text: String?, places: ConversationLinkPlaces, open: (URL) -> Void) {
+    static func perform(_ item: Item, url: URL, text: String?, places: ConversationLinkPlaces, workspace: URL? = nil,
+                        open: (URL) -> Void) {
         // A host file never reaches a local-file action, even when drawn outside a remote environment.
         if RemoteConversationFileLink.path(url) != nil {
             if item == .open { places.fileElsewhere?(url) }
@@ -145,6 +154,8 @@ enum ConversationLinkMenu {
         case .openInNewTab: place(url, .newTab, places)
         case .openInSplitView: place(url, .splitView, places)
         case .openInSidePanel: place(url, .sidePanel, places)
+        case .openInBrowserPanel:
+            if let page = WorkspaceFileLocation.webPage(url, in: workspace) { places.browserPanel?(page) }
         case .openInDefaultBrowser: OutsideBrowser.open(url)
         case .openInItsApp: NSWorkspace.shared.open(url)
         case .revealInFinder: NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -200,17 +211,18 @@ private struct ConversationLinkMenuItems: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.conversationLinkPlaces) private var places
     @Environment(\.transcriptOpensLocalFiles) private var opensLocalFiles
+    @Environment(\.transcriptWorkspaceURL) private var workspace
     let url: URL
     let text: String?
     let open: (@MainActor () -> Void)?
 
     var body: some View {
-        let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: opensLocalFiles, places: places)
+        let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: opensLocalFiles, places: places, workspace: workspace)
         ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
             if index > 0 { Divider() }
             ForEach(group, id: \.self) { item in
                 Button(ConversationLinkMenu.title(item, for: url)) {
-                    ConversationLinkMenu.perform(item, url: url, text: text, places: places) { url in
+                    ConversationLinkMenu.perform(item, url: url, text: text, places: places, workspace: workspace) { url in
                         if let open { open() } else { openURL(url) }
                     }
                 }
