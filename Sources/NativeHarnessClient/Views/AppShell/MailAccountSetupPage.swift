@@ -57,11 +57,9 @@ struct MailAccountSetupPage: View {
             && MailServerPreset.connectorService(for: trimmedAddress) == nil
     }
 
-    private var assistant: ConnectorSetupAssistant {
-        .mail(preset, opened: ConnectorSetupProgress.decode(openedSteps), accountEntered: canConnect)
-    }
-
     var body: some View {
+        let assistant = ConnectorSetupAssistant.mail(preset, address: trimmedAddress, opened: ConnectorSetupProgress.decode(openedSteps),
+                                                    accountEntered: canConnect)
         VStack(alignment: .leading, spacing: 14) {
             Label {
                 Text(L10n.string("Yardlet signs in to your mail server itself with an app password, which stays in your keychain. Mail is read from the server and kept in memory only."))
@@ -135,11 +133,8 @@ struct MailAccountSetupPage: View {
         VStack(alignment: .leading, spacing: 8) {
             field(L10n.string("Email address"), text: $address, prompt: "name@example.com", focus: $isAddressFocused)
                 .modalInitialFocus($isAddressFocused)
-            HStack(spacing: 8) {
-                Text(L10n.string("App password")).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
+            MailAppPasswordField(url: preset?.appPasswordURL(for: trimmedAddress), onOpen: markAppPasswordStep) {
                 SecureField("", text: $password)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(L10n.string("App password"))
             }
             if let preset, preset.id == "gmail" {
                 Text(verbatim: "\(preset.imap.host):\(preset.imap.port) · \(preset.smtp.host):\(preset.smtp.port)")
@@ -277,6 +272,12 @@ struct MailAccountSetupPage: View {
         openedSteps = ConnectorSetupProgress.encode(opened)
     }
 
+    private func markAppPasswordStep() {
+        if let index = preset?.appPasswordStepIndex, ConnectorSetupAssistant.mailServiceSteps.indices.contains(index) {
+            mark(ConnectorSetupAssistant.mailServiceSteps[index])
+        }
+    }
+
     private func mark(_ step: ConnectorSetupAssistant.StepID) {
         var opened = ConnectorSetupProgress.decode(openedSteps)
         opened.insert(step)
@@ -287,5 +288,34 @@ struct MailAccountSetupPage: View {
         var opened = ConnectorSetupProgress.decode(openedSteps)
         if opened.contains(step) { opened.remove(step) } else { opened.insert(step) }
         openedSteps = ConnectorSetupProgress.encode(opened)
+    }
+}
+
+/// Keeps the password field at full width, with the service's setup action immediately below it.
+struct MailAppPasswordField<Field: View>: View {
+    let url: URL?
+    var onOpen: () -> Void = {}
+    @ViewBuilder var field: () -> Field
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(L10n.string("App password"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 110, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
+                field()
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(L10n.string("App password"))
+                if let url {
+                    Button {
+                        if OutsideBrowser.open(url) { onOpen() }
+                    } label: {
+                        Label(L10n.string("Create app password"), systemImage: "arrow.up.right")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
     }
 }

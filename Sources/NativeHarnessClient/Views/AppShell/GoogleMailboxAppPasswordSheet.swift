@@ -13,7 +13,6 @@ struct GoogleMailboxAppPasswordSheet: View {
     @FocusState private var isPasswordFocused: Bool
 
     static let preset = MailServerPreset.preset(id: "gmail")!
-    static let appPasswordsURL = URL(string: "https://myaccount.google.com/apppasswords")!
 
     private var normalizedPassword: String { Self.preset.normalizedPassword(password) }
 
@@ -24,7 +23,6 @@ struct GoogleMailboxAppPasswordSheet: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Link(L10n.string("Open Google App Passwords"), destination: Self.appPasswordsURL)
             VStack(alignment: .leading, spacing: 8) {
                 row(L10n.string("Email address")) {
                     Text(address)
@@ -33,10 +31,8 @@ struct GoogleMailboxAppPasswordSheet: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                row(L10n.string("App password")) {
+                MailAppPasswordField(url: Self.preset.appPasswordURL(for: address)) {
                     SecureField("", text: $password, prompt: Text(verbatim: "xxxx xxxx xxxx xxxx"))
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel(L10n.string("App password"))
                         .focused($isPasswordFocused)
                         .onMacShortcutSubmit(.confirmDialog, perform: connect)
                 }

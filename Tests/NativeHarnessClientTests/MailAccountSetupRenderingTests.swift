@@ -32,14 +32,16 @@ final class MailAccountSetupRenderingTests: XCTestCase {
                in: spoken(page(MailAccountSetupPage(center: empty, address: "dana@naver.com"), store)), "Naver")
 
         try render("imap-setup-other", MailAccountSetupPage(center: empty, address: "dana@example.org"), store, directory)
+        let other = spoken(page(MailAccountSetupPage(center: empty, address: "dana@example.org"), store))
+        XCTAssertFalse(other.contains { $0.contains(L10n.string("Create app password")) })
         expect([L10n.string("Other IMAP server"), L10n.string("IMAP server"), L10n.string("SMTP port"), L10n.string("User name")],
-               in: spoken(page(MailAccountSetupPage(center: empty, address: "dana@example.org"), store)), "other")
+               in: other, "other")
 
         let address = ["user", "gmail.com"].joined(separator: "@")
         let gmail = try XCTUnwrap(MailServerPreset.matching(address))
         let setup = MailAccountSetupPage(center: empty, address: address, password: UUID().uuidString)
-        try render("imap-setup-gmail", setup, store, directory)
-        expect(gmail.steps.map { L10n.string($0.text) } + [L10n.string("Connect")],
+        try render("imap-setup-gmail", setup, store, directory, size: NSSize(width: 440, height: Self.size.height))
+        expect(gmail.steps.map { L10n.string($0.text) } + [L10n.string("Create app password"), L10n.string("Connect")],
                in: spoken(page(setup, store)), "Gmail")
 
         let host = WindowlessRender.Host(page(setup, store), size: Self.size)
@@ -91,18 +93,18 @@ final class MailAccountSetupRenderingTests: XCTestCase {
     }
 
     private func page<Content: View>(_ content: Content, _ store: UserDefaults,
-                                     appearance: WindowlessRender.Appearance = .light) -> some View {
+                                     appearance: WindowlessRender.Appearance = .light, size: NSSize = MailAccountSetupRenderingTests.size) -> some View {
         ScrollView { content.padding(20) }
             .defaultAppStorage(store)
             .environment(\.colorScheme, appearance.colorScheme)
-            .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(ParityTheme.canvas)
     }
 
     private func render<Content: View>(_ name: String, _ content: @autoclosure () -> Content, _ store: UserDefaults,
-                                       _ directory: URL) throws {
-        try WindowlessRender.hostedInBothAppearances(name, in: directory, size: Self.size, passes: 12) { appearance in
-            page(content(), store, appearance: appearance)
+                                       _ directory: URL, size: NSSize = MailAccountSetupRenderingTests.size) throws {
+        try WindowlessRender.hostedInBothAppearances(name, in: directory, size: size, passes: 12) { appearance in
+            page(content(), store, appearance: appearance, size: size)
         }
     }
 

@@ -4369,7 +4369,7 @@
 "Shown in Mail" = "已在邮件中显示";
 "Gmail's agent tools are connected, but Mail signs in separately." = "Gmail 的智能体工具已连接，但邮件需要单独登录。";
 "Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords." = "Google 将智能体工具和邮件的登录分开。使用 Google 应用专用密码，无需 Google Cloud 即可将此账户添加到邮件。Workspace 账户需要管理员允许两步验证和应用专用密码。";
-"Open Google App Passwords" = "打开 Google 应用专用密码";
+"Create app password" = "创建应用密码";
 "%@ is connected for agent tools, not Mail." = "%@ 仅连接了智能体工具，未添加到邮件。";
 "%lld Google accounts are connected for agent tools, not Mail." = "%lld 个 Google 账户仅连接了智能体工具，未添加到邮件。";
 "Add to Mail…" = "添加到邮件…";

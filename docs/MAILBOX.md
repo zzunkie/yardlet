@@ -87,7 +87,9 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
 - **Adding.** The address picks the service (`MailServerPreset`): its IMAP and SMTP servers, the user name
   (iCloud's is the part before the `@`) and what the person does first on the service's website, each step
   with a link: turn on two-step verification, make an app password, and turn on IMAP where the service has
-  a switch for it (Naver, Daum, Kakao, Zoho). **Other IMAP server** takes the servers, ports, TLS or
+  a switch for it (Naver, Daum, Kakao, Zoho). **Create app password** below the password field opens the
+  service's app password or account settings page. For Gmail it passes the entered address to Google to select the
+  account, including a Workspace account. **Other IMAP server** takes the servers, ports, TLS or
   STARTTLS and the user name by hand. Outlook.com, Hotmail, Live and MSN addresses use Microsoft 365.
   **Connect** signs in to the IMAP server and to the SMTP server once and out again, reading and sending
   nothing; only then is the account added. A refused sign-in says to check the app password and the steps.
