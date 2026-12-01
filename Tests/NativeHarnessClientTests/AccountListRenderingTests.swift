@@ -822,15 +822,20 @@ import YardletRemote
             host.accessibilityElements().contains { $0.label.contains(piTitle) || $0.value.contains(piTitle) }
         }
         host.settle(until: { isSelected(inUse) })
+        XCTAssertTrue(isAccessibilitySelected(inUse, in: host))
         XCTAssertFalse(showsPiAccount())
         XCTAssertTrue(host.hosting.pressButton(labeled: all))
         host.settle(until: { isSelected(all) && showsPiAccount() })
+        XCTAssertTrue(isAccessibilitySelected(all, in: host))
+        XCTAssertFalse(isAccessibilitySelected(inUse, in: host))
         XCTAssertNil(selection.harness)
         XCTAssertTrue(host.hosting.pressButton(labeled: add))
         host.settle(until: { addRequests.count == 1 })
 
         XCTAssertTrue(host.hosting.pressButton(labeled: pi), "The logo exposes the harness name and a button action")
         host.settle(until: { isSelected(pi) && showsPiAccount() })
+        XCTAssertTrue(isAccessibilitySelected(pi, in: host))
+        XCTAssertFalse(isAccessibilitySelected(all, in: host))
         XCTAssertEqual(selection.harness, .pi)
         XCTAssertTrue(host.hosting.pressButton(labeled: add))
         host.settle(until: { addRequests.count == 2 })
@@ -838,6 +843,8 @@ import YardletRemote
 
         XCTAssertTrue(host.hosting.pressButton(labeled: inUse))
         host.settle(until: { isSelected(inUse) && !showsPiAccount() })
+        XCTAssertTrue(isAccessibilitySelected(inUse, in: host))
+        XCTAssertFalse(isAccessibilitySelected(pi, in: host))
         XCTAssertNil(selection.harness)
 
         let unscoped = WindowlessRender.Host(
@@ -848,6 +855,7 @@ import YardletRemote
         unscoped.settle(until: {
             unscoped.accessibilityElements().contains { $0.role == "AXButton" && $0.label == all && $0.value == selected }
         })
+        XCTAssertTrue(isAccessibilitySelected(all, in: unscoped))
         XCTAssertFalse(unscoped.accessibilityElements().contains { $0.role == "AXButton" && $0.label == inUse })
     }
 
@@ -875,13 +883,31 @@ import YardletRemote
         }
 
         host.settle(until: { isSelected(codex) })
+        XCTAssertTrue(isAccessibilitySelected(codex, in: host))
+        XCTAssertFalse(isAccessibilitySelected(pi, in: host))
         XCTAssertFalse(buttons().contains { $0.label == HarnessKind.claudeCode.displayName }, "No installed runtime")
         XCTAssertFalse(buttons().contains { $0.label == HarnessKind.cursorAgent.displayName }, "No separate home")
         XCTAssertFalse(showsProvider())
         XCTAssertTrue(host.hosting.pressButton(labeled: pi))
         host.settle(until: { isSelected(pi) && showsProvider() })
+        XCTAssertTrue(isAccessibilitySelected(pi, in: host))
+        XCTAssertFalse(isAccessibilitySelected(codex, in: host))
         XCTAssertTrue(host.hosting.pressButton(labeled: codex))
         host.settle(until: { isSelected(codex) && !showsProvider() })
+    }
+
+    private func isAccessibilitySelected(_ label: String, in host: WindowlessRender.Host<some View>) -> Bool {
+        WindowlessRender.withAccessibilityTree {
+            func findButton(_ node: AnyObject) -> AnyObject? {
+                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                    if (child.accessibilityRole?() ?? nil) == .button,
+                       (child.accessibilityLabel?() ?? nil) == label { return child }
+                    if let found = findButton(child) { return found }
+                }
+                return nil
+            }
+            return findButton(host.hosting)?.isAccessibilitySelected?() ?? false
+        }
     }
 
     @Observable fileprivate final class HarnessFilterSelection {

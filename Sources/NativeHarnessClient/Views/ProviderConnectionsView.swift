@@ -124,6 +124,7 @@ struct AccountHarnessButton<Selection: Equatable>: View {
         .help(title)
         .accessibilityLabel(title)
         .accessibilityValue(isSelected ? L10n.string("Selected") : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
