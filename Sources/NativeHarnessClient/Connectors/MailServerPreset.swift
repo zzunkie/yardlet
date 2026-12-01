@@ -34,6 +34,7 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
         /// Localized with `L10n.string`.
         var text: String
         var link: URL?
+        var createsAppPassword = false
     }
 
     let id: String
@@ -52,6 +53,27 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
         return MailServerSettings(preset: id, imapHost: imap.host, imapPort: imap.port, imapSecurity: imap.security,
                                   imapUsername: imapUsesNamePart ? name : address,
                                   smtpHost: smtp.host, smtpPort: smtp.port, smtpSecurity: smtp.security, smtpUsername: address)
+    }
+
+    var appPasswordStepIndex: Int? { steps.firstIndex(where: \.createsAppPassword) }
+
+    /// The service's password setup page. Google can select a signed-in account by its full address.
+    func appPasswordURL(for address: String? = nil) -> URL? {
+        guard let index = appPasswordStepIndex, let url = steps[index].link else { return nil }
+        guard id == "gmail", let address = address?.trimmingCharacters(in: .whitespacesAndNewlines),
+              Self.isAccountAddress(address),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        components.queryItems = [URLQueryItem(name: "authuser", value: address)]
+        // Google decodes the query as form data, where a literal plus would become a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.url ?? url
+    }
+
+    private static func isAccountAddress(_ address: String) -> Bool {
+        let atom = #"[\p{L}\p{N}!#$%&'*+/=?^_`{|}~-]+"#
+        let domainLabel = #"[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?"#
+        let pattern = #"^\#(atom)(?:\.\#(atom))*@\#(domainLabel)(?:\.\#(domainLabel))+$"#
+        return address.range(of: pattern, options: .regularExpression) != nil
     }
 
     func normalizedPassword(_ password: String) -> String {
@@ -77,6 +99,10 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
         Step(text: text, link: link.flatMap(URL.init(string:)))
     }
 
+    private static func appPasswordStep(_ text: String, _ link: String) -> Step {
+        Step(text: text, link: URL(string: link), createsAppPassword: true)
+    }
+
     /// The services, most used here first. Servers and ports are those the services' help pages give
     /// (docs/MAILBOX.md, "Mail accounts over IMAP").
     static let all: [MailServerPreset] = [
@@ -85,74 +111,75 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
             imap: Server(host: "imap.gmail.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.gmail.com", port: 465, security: .tls),
             steps: [step("Turn on 2-Step Verification in your Google Account."),
-                    step("Create an app password for Yardlet in Google App Passwords.", "https://myaccount.google.com/apppasswords"),
+                    appPasswordStep("Create an app password for Yardlet in Google App Passwords.", "https://myaccount.google.com/apppasswords"),
                     step("Paste the 16-character app password below. Spaces are ignored.")]),
         MailServerPreset(
             id: "naver", name: "Naver Mail", domains: ["naver.com"],
             imap: Server(host: "imap.naver.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.naver.com", port: 465, security: .tls),
             steps: [step("Turn on 2-step verification in your Naver ID's security settings.", "https://nid.naver.com"),
-                    step("There, create an application password: choose to enter its name yourself and name it Yardlet."),
+                    appPasswordStep("There, create an application password: choose to enter its name yourself and name it Yardlet.",
+                                    "https://nid.naver.com/user2/help/myInfoV2?lang=ko_KR"),
                     step("In Naver Mail, Settings › POP3/IMAP Settings › IMAP/SMTP, choose Use.", "https://mail.naver.com")]),
         MailServerPreset(
             id: "daum", name: "Daum Mail", domains: ["daum.net", "hanmail.net"],
             imap: Server(host: "imap.daum.net", port: 993, security: .tls),
             smtp: Server(host: "smtp.daum.net", port: 465, security: .tls),
             steps: [step("Turn on 2-step verification for the account you sign in to Daum with.", "https://accounts.kakao.com"),
-                    step("Create an app password on Daum's My Page (Daum member › My Page › Account security).", "https://mail.daum.net"),
+                    appPasswordStep("Create an app password on Daum's My Page (Daum member › My Page › Account security).", "https://member.daum.net/my"),
                     step("In Daum Mail, Settings › IMAP/POP3, choose Use.", "https://mail.daum.net")]),
         MailServerPreset(
             id: "kakao", name: "Kakao Mail", domains: ["kakao.com"],
             imap: Server(host: "imap.kakao.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.kakao.com", port: 465, security: .tls),
             steps: [step("Turn on 2-step verification in your Kakao account's security settings.", "https://accounts.kakao.com"),
-                    step("There, create an app password (2-step verification › App password)."),
+                    appPasswordStep("There, create an app password (2-step verification › App password).", "https://accounts.kakao.com"),
                     step("In Kakao Mail, Settings › POP3/IMAP, choose Use.", "https://mail.kakao.com/setting/POP3IMAP")]),
         MailServerPreset(
             id: "naverworks", name: "NAVER WORKS", domains: [],
             imap: Server(host: "imap.worksmobile.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.worksmobile.com", port: 465, security: .tls),
             steps: [step("Your administrator allows IMAP/SMTP for your account (Standard plan or above)."),
-                    step("Create a third-party app password in your profile › Security.",
-                         "https://help.worksmobile.com/en/use-guides/settings/security/3rd-party-app-password/")]),
+                    appPasswordStep("Create a third-party app password in your profile › Security.",
+                                    "https://common.worksmobile.com/security-settings/")]),
         MailServerPreset(
             id: "icloud", name: "iCloud Mail", domains: ["icloud.com", "me.com", "mac.com"],
             imap: Server(host: "imap.mail.me.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.mail.me.com", port: 587, security: .startTLS),
             imapUsesNamePart: true,
             steps: [step("Your Apple Account uses two-factor authentication."),
-                    step("Create an app-specific password in your Apple Account › Sign-In and Security › App-Specific Passwords.",
-                         "https://account.apple.com")]),
+                    appPasswordStep("Create an app-specific password in your Apple Account › Sign-In and Security › App-Specific Passwords.",
+                                    "https://account.apple.com")]),
         MailServerPreset(
             id: "yahoo", name: "Yahoo Mail", domains: ["yahoo.com", "ymail.com", "rocketmail.com"],
             imap: Server(host: "imap.mail.yahoo.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.mail.yahoo.com", port: 465, security: .tls),
-            steps: [step("Create an app password in Yahoo's Account Security.", "https://login.yahoo.com/account/security")]),
+            steps: [appPasswordStep("Create an app password in Yahoo's Account Security.", "https://login.yahoo.com/account/security")]),
         MailServerPreset(
             id: "aol", name: "AOL Mail", domains: ["aol.com"],
             imap: Server(host: "imap.aol.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.aol.com", port: 465, security: .tls),
-            steps: [step("Create an app password in AOL's Account Security.", "https://login.aol.com/account/security")]),
+            steps: [appPasswordStep("Create an app password in AOL's Account Security.", "https://login.aol.com/account/security")]),
         MailServerPreset(
             id: "zoho", name: "Zoho Mail", domains: ["zoho.com", "zohomail.com"],
             imap: Server(host: "imap.zoho.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.zoho.com", port: 465, security: .tls),
             steps: [step("In Zoho Mail, Settings › Mail Accounts › IMAP Access, turn IMAP on (paid plans).", "https://mail.zoho.com"),
-                    step("With two-factor sign-in on, create an app-specific password in Zoho Accounts › Security.",
-                         "https://accounts.zoho.com")]),
+                    appPasswordStep("With two-factor sign-in on, create an app-specific password in Zoho Accounts › Security.",
+                                    "https://accounts.zoho.com/home#security/app_password")]),
         MailServerPreset(
             id: "zoho-organization", name: "Zoho Mail for organizations", domains: [],
             imap: Server(host: "imappro.zoho.com", port: 993, security: .tls),
             smtp: Server(host: "smtppro.zoho.com", port: 465, security: .tls),
             steps: [step("In Zoho Mail, Settings › Mail Accounts › IMAP Access, turn IMAP on.", "https://mail.zoho.com"),
-                    step("With two-factor sign-in on, create an app-specific password in Zoho Accounts › Security.",
-                         "https://accounts.zoho.com")]),
+                    appPasswordStep("With two-factor sign-in on, create an app-specific password in Zoho Accounts › Security.",
+                                    "https://accounts.zoho.com/home#security/app_password")]),
         MailServerPreset(
             id: "fastmail", name: "Fastmail", domains: ["fastmail.com", "fastmail.fm"],
             imap: Server(host: "imap.fastmail.com", port: 993, security: .tls),
             smtp: Server(host: "smtp.fastmail.com", port: 465, security: .tls),
-            steps: [step("Create an app password with IMAP and SMTP access in Fastmail's Settings › Privacy & Security.",
-                         "https://app.fastmail.com/settings/security")]),
+            steps: [appPasswordStep("Create an app password with IMAP and SMTP access in Fastmail's Settings › Privacy & Security.",
+                                    "https://app.fastmail.com/settings/security")]),
         MailServerPreset(
             id: "proton-bridge", name: "Proton Mail Bridge", domains: [],
             imap: Server(host: "127.0.0.1", port: 1143, security: .startTLS),

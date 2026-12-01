@@ -4574,7 +4574,7 @@
 "Shown in Mail" = "Shown in Mail";
 "Gmail's agent tools are connected, but Mail signs in separately." = "Gmail's agent tools are connected, but Mail signs in separately.";
 "Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords." = "Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords.";
-"Open Google App Passwords" = "Open Google App Passwords";
+"Create app password" = "Create app password";
 "%@ is connected for agent tools, not Mail." = "%@ is connected for agent tools, not Mail.";
 "%lld Google accounts are connected for agent tools, not Mail." = "%lld Google accounts are connected for agent tools, not Mail.";
 "Add to Mail…" = "Add to Mail…";

@@ -114,7 +114,7 @@ final class GmailSetupRenderingTests: XCTestCase {
         for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
         let sheetText = spoken(GoogleMailboxAppPasswordSheet(center: saved, address: "developer@company.test")
             .background(ParityTheme.canvas), size: sheetSize)
-        for title in ["developer@company.test", L10n.string("Open Google App Passwords"), L10n.string("App password"),
+        for title in ["developer@company.test", L10n.string("Create app password"), L10n.string("App password"),
                       L10n.string("Connect")] {
             XCTAssertTrue(sheetText.contains { $0.contains(title) }, "Missing \(title): \(sheetText)")
         }

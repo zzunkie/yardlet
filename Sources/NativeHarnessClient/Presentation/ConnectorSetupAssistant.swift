@@ -214,11 +214,12 @@ struct ConnectorSetupAssistant: Equatable {
     /// A mail account's setup: what the chosen service asks first on its website (`MailServerPreset.steps`),
     /// then the address and app password, then the check. A website step counts as done once its page
     /// was opened or ticked, and every one once the account connected.
-    static func mail(_ preset: MailServerPreset?, opened: Set<StepID>, accountEntered: Bool) -> ConnectorSetupAssistant {
+    static func mail(_ preset: MailServerPreset?, address: String? = nil, opened: Set<StepID>, accountEntered: Bool) -> ConnectorSetupAssistant {
         let serviceSteps = (preset?.steps ?? []).prefix(mailServiceSteps.count).enumerated().map { index, step in
             let id = mailServiceSteps[index]
+            let url = step.createsAppPassword ? preset?.appPasswordURL(for: address) : step.link
             return Step(id: id, title: L10n.string(step.text), detail: nil,
-                        link: step.link.map { Link(title: L10n.string("Open"), url: $0) },
+                        link: url.map { Link(title: L10n.string("Open"), url: $0) },
                         isDone: opened.contains(id) || accountEntered)
         }
         return ConnectorSetupAssistant(service: .mail, steps: serviceSteps + [
