@@ -4409,3 +4409,11 @@
 "The passkey in “%@” is not for %@." = "“%@”의 패스키는 %@용이 아닙니다.";
 "Start this page's passkey sign-in: “%@” answers it for the next minute." = "이 페이지에서 패스키 로그인을 시작하세요. 1분 동안 “%@”의 패스키로 응답합니다.";
 "The browser did not take the passkey." = "브라우저가 패스키를 받지 않았습니다.";
+"File view" = "파일 보기";
+"View source" = "원문 보기";
+"No table data" = "표 데이터 없음";
+"Column %d" = "%d열";
+"Copy cell" = "셀 복사";
+"Table preview is limited" = "표의 일부만 표시됩니다";
+"Table preview stopped at a malformed row" = "형식이 잘못된 행 앞까지만 표시됩니다";
+"File source" = "원문";

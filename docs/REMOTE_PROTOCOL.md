@@ -2136,7 +2136,11 @@ Content uses `readFile` (§15.22), including its scope checks, size limit, rate 
 The desktop uses the same Files panel, reader and editor as local files, with a remote provider that reads the
 host's file into the window's private temporary copies. It never resolves a host path against the
 client's filesystem, and a save writes nothing on the client: the copy stays a copy. Image and PDF previews read
-those copies; text preserves its host-relative path. Small source files keep the same syntax colors and layout, and
+those copies; text preserves its host-relative path. Markdown and CSV/TSV open in the shared Files preview by
+default, with a header control to switch to Source and use the editor's find bar. Both views show unsaved edits.
+Rendered Markdown uses the document's folder for file links and can load linked host images on request. Partial
+or oversized Markdown falls back to Source, while large CSV/TSV previews keep only the complete records within
+their preview limits. Small source files keep the same syntax colors and layout, and
 what the local panel edits is editable: a whole text file of at most 2 MiB that decodes, named by a path relative to
 the task's folder. The remote panel offers no client Finder or local-app actions for a host path. Copies are removed
 when the host window closes, as in §18; the panel's open file and reading place stay with the window, in memory, per
