@@ -34,6 +34,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
     let handlers: [Bool]
     let actions: [Bool]
     /// The task's limit state, for a turn that draws a limit card.
+    let drawsLimitCard: Bool
     let limitCardEntryID: UUID?
     let autoContinueResetsAt: Date?
     let canContinue: Bool
@@ -42,7 +43,8 @@ struct ConversationTurnOffers: Equatable, Sendable {
     let hidesInlinePlan: Bool
 
     @MainActor
-    init(turn: ConversationTurn, context: ConversationItemContext, handlers: ConversationTurnHandlers) {
+    init(turn: ConversationTurn, context: ConversationItemContext, handlers: ConversationTurnHandlers,
+         drawsLimitCard: Bool) {
         harness = context.harness
         workspaceURL = context.workspaceURL
         self.handlers = [handlers.retry != nil, handlers.edit != nil, handlers.fork != nil,
@@ -53,7 +55,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
                         actions.subtaskControls != nil, actions.subtaskControls?.stop != nil,
                         actions.providerNotices != nil, actions.rewind != nil, actions.runInTerminal != nil,
                         actions.signIn != nil, actions.signIn?.moveTo != nil]
-        let drawsLimitCard = turn.drawsLimitCard
+        self.drawsLimitCard = drawsLimitCard
         let notices = drawsLimitCard ? actions.providerNotices : nil
         limitCardEntryID = drawsLimitCard ? context.limitCardEntryID : nil
         autoContinueResetsAt = notices?.autoContinueResetsAt
@@ -169,21 +171,22 @@ struct ConversationTurnView: View, Equatable {
     private let foldsWork: Bool
 
     init(turn: ConversationTurn, part: ConversationRowPart = .whole, context: ConversationItemContext,
-         handlers: ConversationTurnHandlers) {
+         handlers: ConversationTurnHandlers, offers: ConversationTurnOffers? = nil) {
         self.turn = turn
         self.part = part
         self.context = context
         self.handlers = handlers
-        offers = ConversationTurnOffers(turn: turn, context: context, handlers: handlers)
+        self.offers = offers ?? ConversationTurnOffers(turn: turn, context: context, handlers: handlers,
+                                                      drawsLimitCard: turn.drawsLimitCard)
         foldsWork = part == .whole && turn.foldsWork
     }
 
     /// The timeline draws each turn `.equatable()`, so an update redraws only the turns it changed
-    /// rather than every turn of the conversation: the handlers and actions are closures made afresh
-    /// each time, so they are compared by what they offer. What a card reads through Observation or
-    /// the environment still updates it on its own.
+    /// rather than every turn of the conversation. Projection and row caches keep unchanged item
+    /// storage. A new buffer can change the rendering, so treat it as an update without comparing
+    /// its items inside SwiftUI's layout pass. Handlers are compared by what they offer.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.turn == rhs.turn && lhs.part == rhs.part && lhs.offers == rhs.offers
+        lhs.part == rhs.part && lhs.offers == rhs.offers && lhs.turn.isUnchanged(from: rhs.turn)
     }
 
     /// The live line, drawn by the part that closes the turn.

@@ -77,8 +77,16 @@ struct ConversationTurnRows {
 
     /// A turn in parts, and the calls its parts before the tail hold.
     struct Split {
-        let parts: [ConversationTurn]
+        var parts: [ConversationTurn]
         let stepsBeforeTail: Int
+
+        /// Splitting a new version of a turn rebuilds its slices. Keep equal earlier rows so that
+        /// their views see the same storage when SwiftUI next measures them.
+        mutating func keepUnchangedParts(from previous: Self) {
+            for index in 0..<min(parts.count, previous.parts.count) where parts[index] == previous.parts[index] {
+                parts[index] = previous.parts[index]
+            }
+        }
     }
 
     /// The turn the row `rowID` draws or draws part of.
@@ -168,10 +176,11 @@ final class ConversationTurnRowCache {
         let rows = ConversationTurnRows(turns: presentation) { turn in
             // A turn too short to be split is told at once.
             guard turn.work.count > ConversationTurnRows.partsAbove else { return nil }
-            let split = if let cached = splits[turn.id], turn.isUnchanged(from: cached.turn) {
-                cached.split
-            } else {
-                ConversationTurnRows.split(turn)
+            let cached = splits[turn.id]
+            var split = cached?.split
+            if cached.map({ turn.isUnchanged(from: $0.turn) }) != true {
+                split = ConversationTurnRows.split(turn)
+                if let previous = cached?.split { split?.keepUnchangedParts(from: previous) }
             }
             kept[turn.id] = (turn, split)
             return split

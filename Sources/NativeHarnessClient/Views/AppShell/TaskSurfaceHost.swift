@@ -63,16 +63,35 @@ struct TaskSurfaceHost: NSViewRepresentable {
 /// the conversations keep turns for (`ConversationRenderState.recentLimit`) and lets older ones go.
 @MainActor
 final class TaskSurfaceHostings {
-    private var kept: [(taskID: UUID, hosting: NSHostingView<AnyView>, presence: TaskSurfacePresence)] = []
+    private struct Entry {
+        let taskID: UUID
+        let hosting: NSHostingView<AnyView>
+        let presence: TaskSurfacePresence
+
+        @MainActor func evict() {
+            DeferredHostingRelease.enqueue {
+                // The release queue drains from the end. Keep the outer graph alive until the
+                // list's independently hosted rows have left AppKit.
+                DeferredHostingRelease.enqueue(hosting)
+                presence.dismantleConversations()
+            }
+        }
+    }
+
+    private var kept: [Entry] = []
+
+    isolated deinit {
+        for entry in kept { entry.evict() }
+    }
 
     func hosting(for taskID: UUID) -> (NSHostingView<AnyView>, TaskSurfacePresence) {
         let found = kept.first { $0.taskID == taskID }
         let hosting = found?.hosting ?? Self.makeHosting()
         let presence = found?.presence ?? TaskSurfacePresence()
         kept.removeAll { $0.taskID == taskID }
-        kept.append((taskID, hosting, presence))
+        kept.append(Entry(taskID: taskID, hosting: hosting, presence: presence))
         if kept.count > ConversationRenderState.recentLimit {
-            DeferredHostingRelease.enqueue(kept.removeFirst().hosting)
+            kept.removeFirst().evict()
         }
         return (hosting, presence)
     }
@@ -112,6 +131,15 @@ struct TaskSurfaceFocusScope<Content: View>: View {
 @Observable
 final class TaskSurfacePresence {
     var isInWindow = true
+    @ObservationIgnored private let conversationLists = NSHashTable<ConversationRowListController>.weakObjects()
+
+    func register(_ list: ConversationRowListController) {
+        conversationLists.add(list)
+    }
+
+    func dismantleConversations() {
+        for list in conversationLists.allObjects { list.dismantle() }
+    }
 }
 
 private struct TaskSurfacePresenceKey: EnvironmentKey {
@@ -132,8 +160,8 @@ extension EnvironmentValues {
 final class DeferredHostingRelease {
     private static let shared = DeferredHostingRelease()
     private let now: () -> ContinuousClock.Instant
-    private var pending: [AnyObject] = []
-    private var releasing: [AnyObject] = []
+    private var pending: [@MainActor () -> Void] = []
+    private var releasing: [@MainActor () -> Void] = []
     private var isDrainScheduled = false
 
     init(now: @escaping () -> ContinuousClock.Instant = { .now }) {
@@ -144,8 +172,16 @@ final class DeferredHostingRelease {
         shared.enqueue(hosting)
     }
 
+    static func enqueue(_ release: @escaping @MainActor () -> Void) {
+        shared.enqueue(release)
+    }
+
     func enqueue(_ hosting: AnyObject) {
-        pending.append(hosting)
+        enqueue { withExtendedLifetime(hosting) {} }
+    }
+
+    private func enqueue(_ release: @escaping @MainActor () -> Void) {
+        pending.append(release)
         guard !isDrainScheduled else { return }
         isDrainScheduled = true
         scheduleDrain()
@@ -160,7 +196,7 @@ final class DeferredHostingRelease {
         if releasing.isEmpty { swap(&releasing, &pending) }
         let deadline = now() + .milliseconds(4)
         repeat {
-            autoreleasepool { _ = releasing.removeLast() }
+            autoreleasepool { releasing.removeLast()() }
         } while !releasing.isEmpty && now() < deadline
 
         if releasing.isEmpty && pending.isEmpty {
