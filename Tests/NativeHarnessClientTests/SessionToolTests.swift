@@ -70,8 +70,8 @@ final class SessionToolTests: XCTestCase {
                         "mcp__yardlet__simulator_snapshot"])
         XCTAssertEqual(AgentToolServerLaunch.codexToolTimeoutSeconds, 1_800, "Codex lets a call wait 30 minutes")
         let invoker = UnixSocketToolInvoker(environment: [:])
-        XCTAssertEqual(invoker.timeout, 180)
-        XCTAssertEqual(invoker.sessionToolTimeout, 31 * 60, "A session tool's socket outwaits the app's own deadline")
+        XCTAssertGreaterThan(invoker.timeout, TimeInterval(SessionToolPolicy.waitCeiling(for: .claudeCode).components.seconds),
+                             "Any call may wait on a card until the call's deadline, so every socket outwaits it")
         XCTAssertEqual(SessionToolPolicy.waitCeiling(for: .claudeCode), .seconds(25 * 60))
         XCTAssertEqual(SessionToolPolicy.waitCeiling(for: .codex), .seconds(25 * 60))
         XCTAssertEqual(SessionToolPolicy.waitCeiling(for: .openCode), .seconds(50))
