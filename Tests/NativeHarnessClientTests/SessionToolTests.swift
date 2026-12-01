@@ -2556,7 +2556,9 @@ final class SessionToolTests: XCTestCase {
         XCTAssertEqual(parentRefused.failure?.kind, .archived, parentRefused.text)
         let scheduleRefused = await model.callScheduleTool(
             named: ScheduleToolCatalog.create,
-            arguments: try suggestionToolJSON(["prompt": "Check", "fireAt": "2026-12-01T09:00:00Z",
+            // A time still ahead, so the refusal is for the archived task rather than a past time.
+            arguments: try suggestionToolJSON(["prompt": "Check",
+                                               "fireAt": Date().addingTimeInterval(86_400).ISO8601Format(),
                                                "continueTaskId": archivedClaude.id.uuidString]),
             callerID: caller.id)
         XCTAssertEqual(scheduleRefused.failure?.kind, .archived, scheduleRefused.text)
