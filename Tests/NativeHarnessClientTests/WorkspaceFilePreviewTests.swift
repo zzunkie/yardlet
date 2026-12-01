@@ -124,5 +124,9 @@ final class WorkspaceFilePreviewTests: XCTestCase {
         let target = try XCTUnwrap(WorkspaceMarkdownLinks.fileURL(link, relativeTo: folder))
         XCTAssertEqual(WorkspaceMarkdownLinks.hostLocation(target, in: root),
                        WorkspaceFileLocation(relativePath: "assets/example file.md", line: 10, column: 3))
+
+        let image = try XCTUnwrap(TranscriptPictureTarget.linkURL("  ../assets/100% chart.png  "))
+        let imageTarget = try XCTUnwrap(WorkspaceMarkdownLinks.fileURL(image, relativeTo: folder))
+        XCTAssertEqual(WorkspaceMarkdownLinks.hostLocation(imageTarget, in: root).relativePath, "assets/100% chart.png")
     }
 }

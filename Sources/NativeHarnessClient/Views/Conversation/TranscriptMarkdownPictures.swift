@@ -38,9 +38,7 @@ enum TranscriptPictureTarget: Equatable {
             self = .image(url)
             return
         }
-        let escaped = trimmed.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
-        guard let encoded = escaped.addingPercentEncoding(withAllowedCharacters: Self.linkCharacters),
-              let url = URL(string: encoded) else { self = .none; return }
+        guard let url = Self.linkURL(trimmed) else { self = .none; return }
         let file: URL
         switch url.scheme?.lowercased() {
         case "http", "https":
@@ -98,6 +96,13 @@ enum TranscriptPictureTarget: Equatable {
         }
     }
 
+    static func linkURL(_ source: String) -> URL? {
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let escaped = trimmed.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
+        guard let encoded = escaped.addingPercentEncoding(withAllowedCharacters: linkCharacters) else { return nil }
+        return URL(string: encoded)
+    }
+
     private static let linkCharacters = CharacterSet(charactersIn:
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%")
 }
@@ -130,9 +135,9 @@ struct TranscriptMarkdownPictures: View {
                               maximumHeight: (isOneOfSeveral ? Self.maximumHeightOfSeveral : Self.maximumHeight) * interfaceScale,
                               minimumHeight: Self.minimumRowHeight * interfaceScale) {
             ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
-                if let remoteImages, let url = URL(string: picture.source), url.scheme == nil {
-                    RemoteMarkdownPicture(picture: picture, isOneOfSeveral: isOneOfSeveral, load: remoteImages.load)
-                        .layoutValue(key: TranscriptPictureRows.Scales.self, value: true)
+                if let remoteImages, let url = TranscriptPictureTarget.linkURL(picture.source), url.scheme == nil {
+                    RemoteMarkdownPicture(picture: picture, source: url, isOneOfSeveral: isOneOfSeveral,
+                                          load: remoteImages.load)
                 } else {
                     let target = TranscriptPictureTarget(picture.source, workspace: workspaceURL)
                     // A remote document's absolute file names never describe this Mac.
@@ -207,35 +212,40 @@ extension TranscriptImageThumbnails.Preview {
 /// A host image uses the Files provider's checked copy path, on the person's request.
 private struct RemoteMarkdownPicture: View {
     let picture: TranscriptMarkdownPicture
+    let source: URL
     let isOneOfSeveral: Bool
-    let load: @MainActor (String) async -> URL?
+    let load: @MainActor (URL) async -> URL?
     @Environment(\.openImageViewer) private var openImageViewer
     @State private var copy: URL?
     @State private var isLoading = false
     @State private var failed = false
 
     var body: some View {
-        if let copy {
-            TranscriptMarkdownPictureView(picture: picture, target: .image(copy), isOneOfSeveral: isOneOfSeveral) { url in
-                openImageViewer(ImageViewerRequest(items: [ImageViewerItem(name: picture.label, source: .url(url))], index: 0))
-            }
-        } else {
-            HStack(spacing: 8) {
-                TranscriptPictureLink(name: picture.label, systemImage: "photo", help: picture.source, action: nil)
-                if isLoading {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button(L10n.string(failed ? "Try again" : "Load image")) { isLoading = true }
-                        .parityLinkButton()
+        Group {
+            if let copy {
+                TranscriptMarkdownPictureView(picture: picture, target: .image(copy), isOneOfSeveral: isOneOfSeveral) { url in
+                    openImageViewer(ImageViewerRequest(items: [ImageViewerItem(name: picture.label, source: .url(url))], index: 0))
+                }
+            } else {
+                HStack(spacing: 8) {
+                    TranscriptPictureLink(name: picture.label, systemImage: "photo", help: picture.source, action: nil)
+                    if isLoading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button(L10n.string(failed ? "Try again" : "Load image")) { isLoading = true }
+                            .parityLinkButton()
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .task(id: isLoading) {
+                    guard isLoading else { return }
+                    copy = await load(source)
+                    failed = copy == nil
+                    isLoading = false
                 }
             }
-            .task(id: isLoading) {
-                guard isLoading else { return }
-                copy = await load(picture.source)
-                failed = copy == nil
-                isLoading = false
-            }
         }
+        .layoutValue(key: TranscriptPictureRows.Scales.self, value: copy != nil)
     }
 }
 
@@ -606,6 +616,7 @@ struct TranscriptPictureRows: Layout {
         let fixed = row.filter { !items[$0].scales }.reduce(0) { $0 + items[$1].natural.width }
         let aspects = row.filter { items[$0].scales }.reduce(0) { $0 + items[$1].aspect }
         let gaps = spacing * CGFloat(max(row.count - 1, 0))
+        guard fixed + gaps <= width else { return 0 }
         guard aspects > 0 else { return maximumHeight }
         return min(maximumHeight, max(0, width - fixed - gaps) / aspects)
     }

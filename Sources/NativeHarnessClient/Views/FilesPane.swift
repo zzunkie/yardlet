@@ -8,7 +8,7 @@ struct FilesPane: View {
     var openInBrowser: (@MainActor (URL) -> Void)?
     @FocusState private var isSearchFocused: Bool
     @State private var confirmsDiscard = false
-    @State private var preview: (revision: UUID, content: WorkspaceFilePreview)?
+    @State private var preview: (documentID: UUID, revision: UUID, content: WorkspaceFilePreview)?
     @State private var mountedReader: UUID?
     @State private var panelWidth: CGFloat = 0
     @Environment(\.openURL) private var openURL
@@ -52,6 +52,9 @@ struct FilesPane: View {
         }
         .background(ParityTheme.canvas)
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { panelWidth = $0 }
+        .onChange(of: state.document?.id) { _, id in
+            if preview?.documentID != id { preview = nil }
+        }
         .confirmationDialog(L10n.string("Discard unsaved changes?"), isPresented: $confirmsDiscard) {
             Button(L10n.string("Discard changes"), role: .destructive) { state.discard(in: workspaceURL) }
         }
@@ -128,8 +131,9 @@ struct FilesPane: View {
     }
 
     private func allowsPreview(_ document: WorkspaceFileDocument) -> Bool {
-        if state.previewKind == .markdown && !WorkspaceFilePreview.canTryMarkdown(document) { return false }
-        if preview?.revision == document.revision, case .sourceOnly? = preview?.content { return false }
+        if state.previewKind == .markdown && document.isPartial { return false }
+        // Keep a size or rendering fallback for the life of this open file, including edits.
+        if preview?.documentID == document.id, case .sourceOnly? = preview?.content { return false }
         return true
     }
 
@@ -177,8 +181,8 @@ struct FilesPane: View {
             let parsed = await Task.detached(priority: .userInitiated) {
                 WorkspaceFilePreview.read(document, as: kind)
             }.value
-            guard !Task.isCancelled else { return }
-            preview = (document.revision, parsed)
+            guard !Task.isCancelled, state.document?.revision == document.revision else { return }
+            preview = (document.id, document.revision, parsed)
         }
     }
 
@@ -188,7 +192,7 @@ struct FilesPane: View {
             switch preview.content {
             case let .markdown(markdown):
                 let folder = fileURL(document.path).deletingLastPathComponent()
-                markdownPreview(markdown, folder: folder)
+                markdownPreview(markdown, source: document.text, folder: folder)
             case let .table(data):
                 VStack(spacing: 0) {
                     if let notice = data.notice {
@@ -229,10 +233,10 @@ struct FilesPane: View {
         return .handled
     }
 
-    private func markdownPreview(_ markdown: TranscriptMarkdownDocument, folder: URL) -> some View {
+    private func markdownPreview(_ markdown: TranscriptMarkdownDocument, source: String, folder: URL) -> some View {
         let images = state.isLocal ? nil : RemoteMarkdownImages(state: state, workspace: workspaceURL, folder: folder)
         let action = OpenURLAction { url in openMarkdownLink(url, relativeTo: folder) }
-        return WorkspaceMarkdownPreview(markdown: markdown, documentFolder: state.isLocal ? folder : nil, remoteImages: images)
+        return WorkspaceMarkdownPreview(markdown: markdown, source: source, documentFolder: state.isLocal ? folder : nil, remoteImages: images)
             .environment(\.openURL, action)
     }
 

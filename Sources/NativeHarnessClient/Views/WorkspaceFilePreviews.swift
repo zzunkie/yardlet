@@ -15,9 +15,8 @@ struct RemoteMarkdownImages: Equatable {
         lhs.state === rhs.state && lhs.workspace == rhs.workspace && lhs.folder == rhs.folder
     }
 
-    @MainActor func load(_ source: String) async -> URL? {
-        guard let url = URL(string: source),
-              let target = WorkspaceMarkdownLinks.fileURL(url, relativeTo: folder) else { return nil }
+    @MainActor func load(_ source: URL) async -> URL? {
+        guard let target = WorkspaceMarkdownLinks.fileURL(source, relativeTo: folder) else { return nil }
         let location = WorkspaceMarkdownLinks.hostLocation(target, in: workspace)
         guard !location.isOutsideWorkspace,
               case let .media(media)? = try? await state.provider.read(location, in: workspace),
@@ -28,6 +27,7 @@ struct RemoteMarkdownImages: Equatable {
 
 struct WorkspaceMarkdownPreview: View {
     let markdown: TranscriptMarkdownDocument
+    let source: String
     let documentFolder: URL?
     var remoteImages: RemoteMarkdownImages?
 
@@ -35,7 +35,7 @@ struct WorkspaceMarkdownPreview: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: ParityTheme.proseBlockSpacing) {
                 ForEach(markdown.blocks.indices, id: \.self) { index in
-                    TranscriptMarkdownBlockView(block: markdown.blocks[index], fullSource: "", dialect: .standard, path: [index])
+                    TranscriptMarkdownBlockView(block: markdown.blocks[index], fullSource: source, dialect: .standard, path: [index])
                 }
             }
             .frame(maxWidth: 760, alignment: .leading)
@@ -48,6 +48,7 @@ struct WorkspaceMarkdownPreview: View {
         .environment(\.remoteMarkdownImages, remoteImages)
         .environment(\.conversationFindSlot, nil)
         .environment(\.transcriptWebImages, nil)
+        .environment(\.transcriptTerminalRun, .init())
     }
 }
 
@@ -102,26 +103,35 @@ struct WorkspaceTablePreview: NSViewRepresentable {
 
         func show(_ preview: DelimitedFilePreview, revision: UUID, scale: CGFloat) {
             guard let table, self.revision != revision || self.scale != scale else { return }
-            sortTask?.cancel()
-            self.preview = preview
-            self.revision = revision
+            let previousScale = self.scale
             self.scale = scale
-            order = nil
-            table.sortDescriptors = []
             table.rowHeight = ceil(24 * scale)
             table.intercellSpacing = NSSize(width: 8 * scale, height: 1)
-            for column in table.tableColumns { table.removeTableColumn(column) }
-            for index in 0..<preview.columnCount {
-                let identifier = NSUserInterfaceItemIdentifier(String(index))
-                let column = NSTableColumn(identifier: identifier)
-                let title = preview.headers.indices.contains(index) ? preview.headers[index] : ""
-                // A blank header still has a name by which it can be sorted and read out.
-                column.title = title.isEmpty ? L10n.format("Column %d", index + 1) : String(title.prefix(160))
-                column.headerCell.lineBreakMode = .byTruncatingTail
-                column.minWidth = 72 * scale
-                column.width = 144 * scale
-                column.sortDescriptorPrototype = NSSortDescriptor(key: identifier.rawValue, ascending: true)
-                table.addTableColumn(column)
+            if self.revision == revision {
+                for column in table.tableColumns {
+                    let width = column.width * scale / previousScale
+                    column.minWidth = 72 * scale
+                    column.width = width
+                }
+            } else {
+                sortTask?.cancel()
+                self.preview = preview
+                self.revision = revision
+                order = nil
+                table.sortDescriptors = []
+                for column in table.tableColumns { table.removeTableColumn(column) }
+                for index in 0..<preview.columnCount {
+                    let identifier = NSUserInterfaceItemIdentifier(String(index))
+                    let column = NSTableColumn(identifier: identifier)
+                    let title = preview.headers.indices.contains(index) ? preview.headers[index] : ""
+                    // A blank header still has a name by which it can be sorted and read out.
+                    column.title = title.isEmpty ? L10n.format("Column %d", index + 1) : String(title.prefix(160))
+                    column.headerCell.lineBreakMode = .byTruncatingTail
+                    column.minWidth = 72 * scale
+                    column.width = 144 * scale
+                    column.sortDescriptorPrototype = NSSortDescriptor(key: identifier.rawValue, ascending: true)
+                    table.addTableColumn(column)
+                }
             }
             table.reloadData()
         }

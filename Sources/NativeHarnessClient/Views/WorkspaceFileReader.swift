@@ -75,7 +75,10 @@ struct WorkspaceFileReader: NSViewRepresentable {
         coordinator.onBookmark = onBookmark
         coordinator.document = document
         coordinator.onEdit = onEdit
-        if !isVisible, text.window?.firstResponder === text { text.window?.makeFirstResponder(nil) }
+        if !isVisible, let window = view.window, let active = TextFinderRouting.responderView(window.firstResponder),
+           active.isDescendant(of: view) {
+            window.makeFirstResponder(nil)
+        }
         view.isHidden = !isVisible
         text.isEditable = isVisible && onEdit != nil && !isSaving
         // Typing changes the text under the same document; only another text is drawn again.

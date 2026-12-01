@@ -26,6 +26,7 @@ struct TranscriptProseText: NSViewRepresentable {
         let environment = context.environment
         view.setLinkAccent(in: environment)
         view.fullSource = fullSource
+        view.fileMarkdown = environment.workspaceMarkdownDocument
         view.dialect = dialect
         view.openURL = environment.openURL
         view.linkPlaces = environment.conversationLinkPlaces
@@ -66,6 +67,7 @@ struct TranscriptProseFind: Equatable {
 final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextViewDelegate {
     let textView = TranscriptProseTextView(usingTextLayoutManager: true)
     var fullSource = ""
+    var fileMarkdown: TranscriptMarkdownDocument?
     var dialect: TranscriptMarkdownDialect = .standard
     var openURL: OpenURLAction?
     /// Where the links' menus open them besides where a click does (`ConversationLinkMenu`).
@@ -484,7 +486,7 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
         codeControls = codeBlocks.map { block in
             let payload: () -> String? = { [weak self] in
                 guard let self else { return nil }
-                return TranscriptCopyPayload.code(in: fullSource, blockPath: block.path, dialect: dialect)
+                return code(at: block.path)
             }
             // The code text is in the text view, so the buttons of two blocks would read alike.
             let firstLine = (textView.string as NSString).substring(with: block.range)
@@ -557,7 +559,12 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
     /// The whole of the code block drawn at `point` (in this view), for the menu's "Copy code".
     func code(at point: CGPoint) -> String? {
         guard let block = codeBlocks.first(where: { codeFrame($0)?.contains(point) == true }) else { return nil }
-        return TranscriptCopyPayload.code(in: fullSource, blockPath: block.path, dialect: dialect)
+        return code(at: block.path)
+    }
+
+    private func code(at path: [Int]) -> String? {
+        if let fileMarkdown { return TranscriptCopyPayload.code(in: fileMarkdown, blockPath: path) }
+        return TranscriptCopyPayload.code(in: fullSource, blockPath: path, dialect: dialect)
     }
 
     /// The link drawn at `point` (in this view), and the words it is written with.

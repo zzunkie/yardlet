@@ -31,14 +31,11 @@ enum WorkspaceFilePreview: Sendable {
     // Parsing runs off-main. Also bound the amount of markup/AppKit layout any single block can create.
     static let markdownBytes = 128 * 1024
 
-    static func canTryMarkdown(_ document: WorkspaceFileDocument) -> Bool {
-        !document.isPartial && document.utf16Length <= markdownBytes && document.lineStarts.count <= 2_000
-    }
-
     static func read(_ document: WorkspaceFileDocument, as kind: WorkspaceFilePreviewKind) -> Self {
         switch kind {
         case .markdown:
-            guard canTryMarkdown(document), document.text.utf8.count <= markdownBytes else { return .sourceOnly }
+            guard !document.isPartial, document.utf16Length <= markdownBytes, document.lineStarts.count <= 2_000,
+                  document.text.utf8.count <= markdownBytes else { return .sourceOnly }
             let markdown = TranscriptMarkdownDocument(document.text)
             guard markdown.blocks.allSatisfy({ $0.previewCost <= 400 }) else { return .sourceOnly }
             return .markdown(markdown)
