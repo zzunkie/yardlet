@@ -128,6 +128,7 @@
 "Project %@" = "项目 %@";
 "%lld tasks · %lld active" = "%lld 个任务 · %lld 个活动";
 "Project options" = "项目选项";
+"Task options" = "任务选项";
 "Show project details" = "显示项目详情";
 "New task in project" = "在项目中新建任务";
 "Pin project" = "置顶项目";

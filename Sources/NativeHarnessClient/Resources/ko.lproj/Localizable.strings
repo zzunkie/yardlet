@@ -128,6 +128,7 @@
 "Project %@" = "프로젝트 %@";
 "%lld tasks · %lld active" = "작업 %lld개 · 활성 %lld개";
 "Project options" = "프로젝트 옵션";
+"Task options" = "작업 옵션";
 "Show project details" = "프로젝트 세부 정보 보기";
 "New task in project" = "프로젝트에서 새 작업";
 "Pin project" = "프로젝트 고정";

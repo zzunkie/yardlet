@@ -1499,9 +1499,10 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
             familyToggle: familyToggle,
             isSelected: isSelected || isDropTargeted,
             onSelect: onSelect,
-            onTogglePinned: { onTogglePinned(session) },
-            onArchive: { onArchive(session) }
-        )
+            onNewNestedTask: onNewNestedTask.map { action in { action(session) } }
+        ) {
+            menuContents
+        }
         .contextMenu { menuContents }
         // Dragged onto a task's row in the sidebar's families, a task goes under it or beside it;
         // onto a split view's row or a pane, it joins the split view.
@@ -2064,7 +2065,7 @@ private struct SidebarSplitEntry: View {
 /// One task's row, the same for every harness: the harness shows only as the small mark before
 /// the title. A task in a linked worktree adds the worktree mark the Codex app puts at the row's
 /// end; its name is in the row's help and accessibility value.
-private struct TaskRow: View {
+private struct TaskRow<Options: View>: View {
     let session: SessionRecord
     let title: String
     /// A second line under the title (the project, in the activity view).
@@ -2077,9 +2078,11 @@ private struct TaskRow: View {
     var familyToggle: SidebarFamilyToggle? = nil
     let isSelected: Bool
     let onSelect: () -> Void
-    let onTogglePinned: () -> Void
-    let onArchive: () -> Void
-    @State private var isHovering = false
+    /// Starting a task nested under this one, where the row is listed in the sidebar's families.
+    var onNewNestedTask: (() -> Void)? = nil
+    /// The row's menu, which its hover button opens as its context menu does.
+    @ViewBuilder let options: () -> Options
+    @State private var isPointerOver = false
     /// Reads the task's saved conversation once the pointer has rested on the row a moment.
     @State private var prefetch: Task<Void, Never>?
     @Environment(\.prefetchTaskConversation) private var prefetchConversation
@@ -2110,8 +2113,21 @@ private struct TaskRow: View {
     /// Renaming from the recent conversation: the row shows it at work in place of its marks and its
     /// hover buttons, as an archived row being restored does.
     private var isRenaming: Bool { renamingTaskIDs.contains(session.id) }
+    private var isHovering: Bool {
+#if DEBUG
+        if HoverRevealedActionsCapture.hoveredSidebarTaskIDs.contains(session.id) { return true }
+#endif
+        return isPointerOver
+    }
     private var showsHoverActions: Bool { isHovering && !isRenaming }
-    private var showsCollapsedFamilyButton: Bool { !isRenaming && !showsHoverActions && familyToggle?.isCollapsed == true }
+    /// The family caret after the title: while the nested tasks are hidden, and on hover.
+    private var showsFamilyCaret: Bool { familyToggle?.isCollapsed == true || showsHoverActions }
+    /// Room the hover buttons take at the row's end: 21 pt each, 1 pt between, 4 pt from the edge,
+    /// and 6 pt before them.
+    private var hoverActionsWidth: CGFloat {
+        let count: CGFloat = onNewNestedTask == nil ? 1 : 2
+        return count * 21 + (count - 1) + 4 + 6
+    }
 
     private var cpuPercent: Int? {
         resources.flatMap { SidebarTaskIndicatorProjection.cpuPercent(for: [session.id], busyCPU: $0.busyCPU(of: [session.id])) }
@@ -2173,10 +2189,15 @@ private struct TaskRow: View {
                                             size: SidebarMetrics.nestedIconSize * interfaceScale)
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(title)
-                            .font(.parity(.control, weight: session.hasUnreadUpdate ? .semibold : .regular,
-                                          scale: interfaceScale))
-                            .lineLimit(1)
+                        HStack(spacing: 0) {
+                            Text(title)
+                                .font(.parity(.control, weight: session.hasUnreadUpdate ? .semibold : .regular,
+                                              scale: interfaceScale))
+                                .lineLimit(1)
+                            if let familyToggle, showsFamilyCaret {
+                                familyCaret(familyToggle)
+                            }
+                        }
                         if let subtitle {
                             Text(subtitle)
                                 .font(.parity(.caption, scale: interfaceScale))
@@ -2196,8 +2217,7 @@ private struct TaskRow: View {
                         SidebarRowTrailingItemsView(items: trailingItems)
                     }
                 }
-                .padding(.trailing, showsHoverActions ? (familyToggle != nil ? 76 : 53)
-                         : (showsCollapsedFamilyButton ? SidebarMetrics.rowTrailingPadding + 22 : SidebarMetrics.rowTrailingPadding))
+                .padding(.trailing, showsHoverActions ? hoverActionsWidth : SidebarMetrics.rowTrailingPadding)
                 .frame(height: rowHeight)
                 .contentShape(Rectangle())
                 .background(alignment: .leading) {
@@ -2216,37 +2236,39 @@ private struct TaskRow: View {
             .accessibilityLabel("\(title), \(session.harness.displayName)")
             .accessibilityValue(accessibilityStatus)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            // The caret is drawn inside the row's button, which reads as one element.
+            .accessibilityActions {
+                if let familyToggle {
+                    Button(familyToggle.title, action: familyToggle.action)
+                }
+            }
 
             if showsHoverActions {
+                // The project label's pair: its menu, and a new task under it.
                 HStack(spacing: 1) {
-                    if let familyToggle {
+                    Menu {
+                        options()
+                    } label: {
+                        Label(L10n.string("Task options"), systemImage: "ellipsis")
+                            .labelStyle(.iconOnly)
+                            .font(.system(size: 10 * interfaceScale, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 21, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .parityPointer()
+                    .help(L10n.string("Task options"))
+                    if let onNewNestedTask {
                         TaskRowActionButton(
-                            systemName: familyToggle.isCollapsed ? "chevron.right" : "chevron.down",
-                            label: familyToggle.title,
-                            action: { hoverCard?.dismiss(); familyToggle.action() }
+                            systemName: "plus",
+                            label: L10n.string("New nested task"),
+                            action: { hoverCard?.dismiss(); onNewNestedTask() }
                         )
                     }
-                    // The Task menu's keys act on the shown task, so only its row names them.
-                    TaskRowActionButton(
-                        systemName: session.isPinned ? "pin.fill" : "pin",
-                        label: session.isPinned ? L10n.string("Unpin") : L10n.string("Pin"),
-                        shortcut: isSelected ? MacShortcut.togglePinned.binding : nil,
-                        action: { hoverCard?.dismiss(); onTogglePinned() }
-                    )
-                    TaskRowActionButton(
-                        systemName: "archivebox",
-                        label: L10n.string("Archive"),
-                        shortcut: isSelected ? MacShortcut.archive.binding : nil,
-                        action: { hoverCard?.dismiss(); onArchive() }
-                    )
                 }
-                .padding(.trailing, 4)
-            } else if showsCollapsedFamilyButton, let familyToggle {
-                TaskRowActionButton(
-                    systemName: "chevron.right",
-                    label: familyToggle.title,
-                    action: { hoverCard?.dismiss(); familyToggle.action() }
-                )
                 .padding(.trailing, 4)
             }
         }
@@ -2288,7 +2310,7 @@ private struct TaskRow: View {
         .onChange(of: hoverContent) { _, content in hoverCard?.rowChanged(content) }
         .onDisappear { hoverCard?.rowLeft(session.id) }
         .onRestingHover { hovering in
-            isHovering = hovering && !Self.ignoresHover
+            isPointerOver = hovering && !Self.ignoresHover
             prefetch?.cancel()
             prefetch = nil
             guard hovering, !isSelected else { return }
@@ -2307,6 +2329,25 @@ private struct TaskRow: View {
 
     private var worktreeDetail: String? {
         SidebarWorktreeProjection.detail(for: session)
+    }
+
+    /// The caret after the title, as the Claude app's session family and the project's label show it:
+    /// while the nested tasks are hidden, and on hover turned down while they are shown. It hides or
+    /// shows them and leaves the row's selection alone.
+    private func familyCaret(_ toggle: SidebarFamilyToggle) -> some View {
+        Button {
+            hoverCard?.dismiss()
+            toggle.action()
+        } label: {
+            DisclosureCaret(isOpen: !toggle.isCollapsed, size: 8 * interfaceScale)
+                .foregroundStyle(.secondary)
+                .frame(width: 18 * interfaceScale, height: 22 * interfaceScale)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .parityPointer()
+        .help(toggle.title)
+        .accessibilityHidden(true)
     }
 
     /// The row's frame in the window (`SidebarHoverCardMetrics.space`), where its hover card goes.

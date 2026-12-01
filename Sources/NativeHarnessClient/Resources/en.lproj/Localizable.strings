@@ -128,6 +128,7 @@
 "Project %@" = "Project %@";
 "%lld tasks · %lld active" = "%lld tasks · %lld active";
 "Project options" = "Project options";
+"Task options" = "Task options";
 "Show project details" = "Show project details";
 "New task in project" = "New task in project";
 "Pin project" = "Pin project";
