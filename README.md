@@ -186,12 +186,12 @@ macOS asks you the first time:
   you turn them on.
 - **Local network:** your phone finding this Mac on the same Wi-Fi, when the phone remote is on.
 
-Agents ask in their own name. The agents Yardlet starts, and the local MCP servers it starts for them,
-do not use the permissions you gave Yardlet: Claude Code asks as itself, as it does in the Claude app,
-and every other agent asks as **Yardlet Agents**, which carries the same kinds of access listed above for
-commands. macOS asks the first time an agent needs a permission, such as a project folder on your Desktop,
-and lists each under its own name in **System Settings > Privacy & Security**. Programs you run in the
-terminal ask as Yardlet, as they would in Terminal.
+Agents ask as **Yardlet Agents**. The agents Yardlet starts, Claude Code among them, and the local MCP
+servers it starts for them do not use the permissions you gave Yardlet: they ask as Yardlet Agents, which
+carries the same kinds of access listed above for commands. macOS asks the first time an agent needs a
+permission, such as a project folder on your Desktop, lists Yardlet Agents apart from Yardlet in
+**System Settings > Privacy & Security**, and keeps what you allowed when an agent's CLI updates itself.
+Programs you run in the terminal ask as Yardlet, as they would in Terminal.
 
 Four helpers in the app bundle do work outside the main process:
 
@@ -414,9 +414,9 @@ YARDLET_SIGNING_IDENTITY="Developer ID Application: <name> (<team>)" ./scripts/b
   identifier. It takes each program, with its arguments, environment and folder, from the Yardlet that
   started it, over a local socket. Yardlet gives them only to a process running the helper's own code, by
   its designated requirement; signed by a team, the helper takes them only from the app with that
-  identifier signed by the same team. An agent whose own signature has a team and the Apple Events entitlement
-  (Claude Code) starts responsible for itself instead, asking in its own name. A build without the
-  helper starts agents as Yardlet's own children.
+  identifier signed by the same team. Every agent starts this way, whatever its own signature, and the
+  helper runs no program named on its own command line. A build without the helper starts agents as
+  Yardlet's own children.
 - The lid helper behind Settings › General › "Keep tasks working with the lid closed"
   (`Contents/Helpers/yardlet-lid-helper`, with its launchd property list in
   `Contents/Library/LaunchDaemons`) is signed with its label, `<app identifier>.lid-helper`, as its

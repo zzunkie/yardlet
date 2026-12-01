@@ -5,7 +5,7 @@ import Foundation
 /// app has its own (Platform/Windows/NativeProcessTree.swift).
 enum NativeProcessTree {
     /// Starts a process Yardlet may end with `terminate(process:)`; here it just runs. `asAgent` matters on the Mac
-    /// alone, where an agent asks for macOS's privacy permissions in its own name.
+    /// alone, where an agent asks for macOS's privacy permissions as Yardlet Agents.
     static func run(_ process: Process, asAgent: Bool = false) throws {
         try process.run()
     }

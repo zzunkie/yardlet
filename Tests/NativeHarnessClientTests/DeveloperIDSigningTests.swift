@@ -75,7 +75,8 @@ final class DeveloperIDSigningTests: XCTestCase {
         XCTAssertEqual(try keys("BrowserHost"), ["com.apple.security.device.bluetooth", "com.apple.security.device.usb",
                                                  "com.apple.security.device.camera", "com.apple.security.device.audio-input"])
         XCTAssertEqual(try keys("Yardlet"), Set(["com.apple.security.device.bluetooth"]).union(Self.commandPermissions.keys))
-        // The agents it starts ask as Yardlet Agents for what commands asked Yardlet for.
+        // The agents it starts ask as Yardlet Agents for what commands asked Yardlet for, which covers the privacy
+        // entitlements Claude Code's own signature carries (Apple Events, microphone).
         XCTAssertEqual(try keys("AgentHost"), Set(Self.commandPermissions.keys))
         let script = try String(contentsOf: root.appending(path: "scripts/sign-app.sh"), encoding: .utf8)
         XCTAssertTrue(script.contains(#"*"(Renderer).app"|*"(GPU).app") sign_runtime --entitlements "$ENTITLEMENTS/BrowserHelperJIT.entitlements""#))

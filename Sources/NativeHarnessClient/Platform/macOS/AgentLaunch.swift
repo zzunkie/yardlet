@@ -4,13 +4,12 @@ import Security
 
 /// How Yardlet starts an agent, a harness or a local MCP server it starts for one, so that macOS's privacy system (TCC)
 /// asks for the agent's permissions in a name of its own rather than giving it Yardlet's: macOS holds the app that
-/// started a process responsible for it and for everything it starts (README "Permissions"). The helper
-/// `Yardlet Agents.app` in the bundle's Helpers does the starting (Sources/YardletAgentHost):
-/// - A program whose own signature lets it ask, signed by a developer team with the Apple Events entitlement (Claude
-///   Code), becomes responsible for itself and asks in its own name, as it does in its maker's app.
-/// - Any other program runs under Yardlet Agents, which asks as "Yardlet Agents", with the entitlements and usage
-///   descriptions agents need. The helper takes the program, its arguments, environment and folder from Yardlet over
-///   `AgentHostLaunches`, never from its own command line.
+/// started a process responsible for it and for everything it starts (README "Permissions"). Every agent runs under the
+/// helper `Yardlet Agents.app` in the bundle's Helpers (Sources/YardletAgentHost), which asks as "Yardlet Agents", with
+/// the entitlements and usage descriptions agents need. macOS keeps what the person allowed it by the helper's bundle
+/// identifier and signature, so an agent's update, which may move its executable, asks nothing again. The helper takes
+/// the program, its arguments, environment and folder from Yardlet over `AgentHostLaunches`, never from its own command
+/// line.
 ///
 /// The process Yardlet holds is the helper's: signals reach the program, and the program's exit is the process's. A
 /// build without the helper (one run outside an app bundle) starts programs as before.
@@ -31,15 +30,8 @@ enum AgentLaunch {
             try process.run()
             return
         }
-        let path = program.path(percentEncoded: false)
-        if asksInItsOwnName(program) {
-            process.arguments = ["--own", path] + (process.arguments ?? [])
-            process.executableURL = helper
-            try process.run()
-            return
-        }
         let launch = try JSONEncoder().encode(AgentHostLaunches.Launch(
-            executable: path, arguments: process.arguments ?? [],
+            executable: program.path(percentEncoded: false), arguments: process.arguments ?? [],
             environment: process.environment ?? ProcessInfo.processInfo.environment,
             directory: (process.currentDirectoryURL ?? URL(filePath: FileManager.default.currentDirectoryPath))
                 .path(percentEncoded: false)))
@@ -59,25 +51,6 @@ enum AgentLaunch {
             try process.run()
             return process.processIdentifier
         }
-    }
-
-    /// Whether `program` is validly signed by a developer team with the Apple Events entitlement, so that under the
-    /// hardened runtime it can ask for what agents ask for in its own name. A script asks in its interpreter's name, so
-    /// it never is.
-    static func asksInItsOwnName(_ program: URL) -> Bool {
-        var code: SecStaticCode?
-        var information: CFDictionary?
-        var requirement: SecRequirement?
-        guard SecStaticCodeCreateWithPath(program.resolvingSymlinksInPath() as CFURL, [], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString("anchor apple generic" as CFString, [], &requirement) == errSecSuccess,
-              let requirement,
-              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSBasicValidateOnly), requirement) == errSecSuccess,
-              SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation | kSecCSRequirementInformation),
-                                            &information) == errSecSuccess,
-              let information = information as? [String: Any],
-              information[kSecCodeInfoTeamIdentifier as String] is String,
-              let entitlements = information[kSecCodeInfoEntitlementsDict as String] as? [String: Any] else { return false }
-        return entitlements["com.apple.security.automation.apple-events"] as? Bool == true
     }
 }
 

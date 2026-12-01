@@ -5,11 +5,10 @@ import Security
 // Yardlet Agents: how Yardlet starts the agents it runs (harnesses, and the MCP servers it starts for them), so that
 // macOS's privacy system (TCC) asks for their permissions in a name of their own instead of giving them Yardlet's.
 // macOS holds the app that started a process responsible for it, so without this every agent would use what the
-// person allowed Yardlet itself (README "Permissions").
+// person allowed Yardlet itself (README "Permissions"). Every agent runs this way, so what the person allows is kept
+// for "Yardlet Agents" by its bundle identifier and signature, and an agent's update, which may move its executable,
+// asks nothing again.
 //
-//   Yardlet Agents --own <program> [arguments…]
-//       The program becomes responsible for itself, in this same process: it asks in its own name, as a program whose
-//       own signature lets it ask does (Claude Code), and as it does in its maker's app.
 //   Yardlet Agents --host
 //       A copy of this helper, responsible for itself, takes over this process, asks Yardlet what to run, and runs it as
 //       its child. macOS holds the copy responsible for the program and what it runs, so they ask as "Yardlet Agents",
@@ -305,8 +304,6 @@ func host(_ launch: Launch) -> Never {
 
 let arguments = CommandLine.arguments
 switch arguments.count > 1 ? arguments[1] : "" {
-case "--own" where arguments.count >= 3 && arguments[2].hasPrefix("/"):
-    _ = spawn(arguments[2], Array(arguments.dropFirst(3)), replacing: true, disclaimed: true)
 case "--host":
     // The copy, responsible for itself, takes over this process.
     _ = spawn(copyOutsideTheApp().path(percentEncoded: false), ["--hosting"], replacing: true, disclaimed: true)
@@ -317,6 +314,6 @@ case "--hosting":
     guard bundle(of: ownExecutable()).depth <= 1 else { fail("runs only as its copy") }
     host(launchFromYardlet())
 default:
-    fail("usage: --own <program path> [arguments…] | --host")
+    fail("usage: --host")
 }
 fail("cannot replace itself")

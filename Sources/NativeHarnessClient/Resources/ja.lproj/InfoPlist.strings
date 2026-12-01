@@ -1,7 +1,7 @@
 /* スマートフォンでのパスキー認証（WebAuthn ハイブリッド）用の Bluetooth 権限プロンプト */
 "NSBluetoothAlwaysUsageDescription" = "Yardlet の内蔵ブラウザは、スマートフォンやタブレットのパスキーでサインインするために Bluetooth を使用します。";
 "NSBluetoothPeripheralUsageDescription" = "Yardlet の内蔵ブラウザは、スマートフォンやタブレットのパスキーでサインインするために Bluetooth を使用します。";
-/* Yardlet のターミナル内のプログラムおよび内蔵ブラウザホストのプライバシー権限プロンプト。エージェントは Yardlet Agents または自身の名前で要求する */
+/* Yardlet のターミナル内のプログラムおよび内蔵ブラウザホストのプライバシー権限プロンプト。エージェントは Yardlet Agents として要求する */
 "NSAppleEventsUsageDescription" = "Yardlet のターミナル内のプログラムが他のアプリを制御しようとしています。";
 "NSMicrophoneUsageDescription" = "Yardlet の内蔵ブラウザでサイトにマイクの使用を許可した場合、または Yardlet のターミナル内のプログラムがマイクを使用しようとしています。";
 "NSCameraUsageDescription" = "Yardlet の内蔵ブラウザでサイトにカメラの使用を許可した場合、または Yardlet のターミナル内のプログラムがカメラを使用しようとしています。";

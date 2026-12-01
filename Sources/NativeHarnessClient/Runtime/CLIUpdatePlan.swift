@@ -8,7 +8,7 @@ struct CLICommand: Equatable, Sendable {
     var timeout: Duration
     /// What the command reads on its standard input, which keeps a value out of its arguments; nil gives it none.
     var standardInput: Data? = nil
-    /// The command runs a harness, which asks for macOS's privacy permissions in its own name (`NativeProcessTree.run`).
+    /// The command runs a harness, which asks for macOS's privacy permissions as Yardlet Agents (`NativeProcessTree.run`).
     var asAgent = false
 }
 

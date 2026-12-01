@@ -250,8 +250,8 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
     /// A process tree ends whole, whether its root started directly or as an agent through Yardlet Agents
     /// (`AgentLaunch`), which macOS then holds responsible for the program and what it starts in place of Yardlet. Through
     /// the helper the program runs with the arguments, environment and folder Yardlet gave it, its exit status and an
-    /// interrupt reach Yardlet as the program's own, and a program started in its own name (`--own`) is the process
-    /// Yardlet holds, responsible for itself. A helper Yardlet did not start runs nothing.
+    /// interrupt reach Yardlet as the program's own. Every program goes through the helper, whatever its signature. A
+    /// helper Yardlet did not start runs nothing, and the helper starts nothing from its own command line.
     func testNativeProcessTreeStopsWrapperDescendants() async throws {
         let helper = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appending(path: "YardletAgentHost")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: helper.path), "the test target builds the helper")
@@ -328,8 +328,8 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
 
         let own = try agent(helper.path(percentEncoded: false), ["--own", "/bin/sleep", "120"], helper: nil)
         defer { if own.isRunning { NativeProcessTree.terminate(process: own) } }
-        try await waitUntil { Self.executablePath(of: own.processIdentifier) == "/bin/sleep" }
-        XCTAssertEqual(DisclaimedSpawn.responsibleProcess(for: own.processIdentifier), own.processIdentifier)
+        try await waitUntil { !own.isRunning }
+        XCTAssertEqual(own.terminationStatus, 126, "the helper runs no program named on its command line")
 
         // A process Yardlet started for a launch gets it only when it runs the code the launch was recorded for.
         func ask(asCodeOf program: URL) throws -> String {
@@ -357,12 +357,6 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
         }
         XCTAssertEqual(try ask(asCodeOf: URL(filePath: "/usr/bin/nc")), "launch")
         XCTAssertEqual(try ask(asCodeOf: helper), "", "a process running other code than the helper's gets nothing")
-    }
-
-    private static func executablePath(of process: pid_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        guard proc_pidpath(process, &buffer, UInt32(buffer.count)) > 0 else { return nil }
-        return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     /// Waiting for a child holds no thread. More waits than the concurrency pool has threads all

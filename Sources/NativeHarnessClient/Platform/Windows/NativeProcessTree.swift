@@ -12,7 +12,7 @@ import WinSDK
 /// `run(_:)` also names each environment variable once (`ExecutableLookup.normalized`) and starts what npm's
 /// shim would rather than the shim, refusing any other batch file (`NPMCommandShim`).
 enum NativeProcessTree {
-    /// `asAgent` matters on the Mac alone, where an agent asks for macOS's privacy permissions in its own name.
+    /// `asAgent` matters on the Mac alone, where an agent asks for macOS's privacy permissions as Yardlet Agents.
     static func run(_ process: Process, asAgent: Bool = false) throws {
         let lookup = ExecutableLookup.current
         let environment = lookup.normalized(process.environment ?? ProcessInfo.processInfo.environment)
