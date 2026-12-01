@@ -570,8 +570,9 @@ threads the same way, in the workspace sandbox asking on request; `readOnly` and
   deadline of one call: 25 minutes for Claude Code and Codex, 50 seconds for other harnesses
   (`SessionToolPolicy.waitCeiling`). A call made inside `run_yardlet_script` shares the script's call's deadline. An
   approval card that outlasts its call stays up (section 6, "Approvals"). The `tool_timeout_sec` of the `yardlet` server put into Codex is 1,800 seconds, and
-  `yardlet-mcp` waits on the app socket 31 minutes for session tools only (180 seconds for the rest, longer than the 150
-  seconds a connector call may take in the app, [CONNECTORS](CONNECTORS.md) section 4). When the deadline
+  `yardlet-mcp` waits on the app socket 31 minutes for every call, since any call may wait on a card until its
+  deadline; the app's own limits, such as the 150 seconds a connector call may take ([CONNECTORS](CONNECTORS.md)
+  section 4), answer first. When the deadline
   passes, the call answers with the state and ID, and the work goes on. For a `tools/call` that gave
   `_meta.progressToken`, the server sends `notifications/progress` (no text) every 20 seconds until the end
   (`MCPStdioLoop`), because Claude Code drops a stdio call that sends nothing for 30 minutes

@@ -316,14 +316,12 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
     package let session: String?
     /// The app run that started this server (`AgentToolEnvironment.appProcess`); nil from an earlier build.
     package let appProcess: Int32?
-    /// Longer than any single browser tool and than a connector call (`AgentToolTimeLimits.connectorCall`),
-    /// so the app's own time limits decide.
-    package var timeout: TimeInterval = 180
-    /// A session tool may wait for another task's turn or the person's approval, and a scheduled-task
-    /// call from a scheduled run for the person's approval; the app answers
-    /// before each caller harness's own limit on one call (at most 30 minutes), so this only
-    /// catches an app that stopped answering.
-    package var sessionToolTimeout: TimeInterval = 31 * 60
+    /// How long a call waits for the app's answer. Any call may wait for the person: on a card Yardlet or a
+    /// connector's server raises, directly or from inside a wrapper such as `run_yardlet_script`, for another
+    /// task's turn, or on a handed-over tab. The app answers every call within its caller harness's limit on
+    /// one call (`SessionToolPolicy.waitCeiling`, at most 25 minutes), so this only catches an app that stopped
+    /// answering; an app that quit closes the connection at once.
+    package var timeout: TimeInterval = 31 * 60
 
     package init(environment: [String: String]) {
         endpoint = environment[AgentToolEnvironment.endpoint].flatMap { $0.isEmpty ? nil : $0 }
@@ -357,16 +355,6 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         guard let request = try? JSONEncoder().encode(call) else {
             return .error("The tool arguments could not be encoded.")
         }
-        // A scheduled-task call from a scheduled run may wait for the person too, and a handed-over
-        // tab or simulator waits for them.
-        let waits = SessionToolCatalog.definition(named: tool) != nil
-            || ScheduleToolCatalog.definition(named: tool) != nil
-            || tool == AgentToolCatalog.handoff
-            || tool == SimulatorToolCatalog.handoff
-            || (tool == SimulatorGatewayToolCatalog.callTool
-                && arguments["tool"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    == SimulatorToolCatalog.handoff)
-        let timeout = waits ? sessionToolTimeout : timeout
         let appProcess = appProcess
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {

@@ -353,9 +353,9 @@ registry package, or a server that another app or harness starts (the "Harnesses
   section 2).
 - One call has one time limit, 150 seconds (`AgentToolTimeLimits.connectorCall`), for everything it takes: renewing the
   sign-in, initializing the server, a new session when the server forgot the old one, and the call. `yardlet-mcp` waits
-  180 seconds for the app, so the app's answer comes first. Past the limit Yardlet cancels the request: a read
-  (`readOnlyHint: true`) answers that calling again is safe, and any other call that whether it took effect is unknown
-  (`outcome_unknown`). A read the server could not answer (connection lost, timed out, HTTP 502–504) goes once more within
+  longer for the app (31 minutes, since a call may wait on a card), so the app's answer comes first. Past the limit
+  Yardlet cancels the request: a read (`readOnlyHint: true`) answers that calling again is safe, and any other call
+  that whether it took effect is unknown (`outcome_unknown`). A read the server could not answer (connection lost, timed out, HTTP 502–504) goes once more within
   the limit; a call that changes something never goes twice, and its failure says whether it went out at all.
 - Injection: harnesses with an injection path always get the Yardlet MCP server. A task started with the browser tools
   off gets only the other tools, and a call to a browser tool returns an error that points to the setting.
