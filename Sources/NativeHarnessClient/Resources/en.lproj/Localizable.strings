@@ -4622,3 +4622,6 @@
 "Table preview is limited" = "Table preview is limited";
 "Table preview stopped at a malformed row" = "Table preview stopped at a malformed row";
 "File source" = "Source";
+
+/* Composer checklist */
+"Task checklist" = "Task checklist";

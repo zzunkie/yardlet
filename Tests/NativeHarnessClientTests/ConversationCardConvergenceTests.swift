@@ -143,10 +143,9 @@ final class ConversationCardConvergenceTests: XCTestCase {
 
     // MARK: - M12c: plans
 
-    /// Every harness's plan is the Codex step card: Claude Code's task list (☑/◉/☐) and an ACP
-    /// plan (`[status] content`) as steps with their status marks, text that is not steps as one
-    /// block in the same card.
-    func testEveryHarnessPlanIsTheStepCard() throws {
+    /// A conversation panel without a composer keeps the shared step card inline, including
+    /// plans that read as prose.
+    func testEveryHarnessPlanInAConversationPanelUsesTheStepCard() throws {
         let cases: [(String, HarnessKind, String, [String])] = [
             ("plan-claude", .claudeCode, "☑ Run the tests\n◉ Fix add\n☐ Run them again",
              ["Run the tests", "Fix add", "Run them again"]),
@@ -155,7 +154,10 @@ final class ConversationCardConvergenceTests: XCTestCase {
             ("plan-text", .grokBuild, "1. Preserve event order\n2. Group completed work", [])
         ]
         for (name, harness, text, steps) in cases {
-            let drawn = try drawTranscript(ConvergenceFixtures.plan(text), harness: harness, name: name, height: 500)
+            let drawn = try draw(name: name, height: 500) {
+                TranscriptConversationView(harness: harness, entries: ConvergenceFixtures.plan(text),
+                                           sessionStatus: .running)
+            }
             XCTAssertTrue(drawn.contains(label: L10n.string("Plan")), "\(name): \(drawn)")
             if steps.isEmpty {
                 XCTAssertTrue(drawn.contains(text: text), "\(name) stays one block: \(drawn)")

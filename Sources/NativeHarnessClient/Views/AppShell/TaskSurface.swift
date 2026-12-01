@@ -1071,6 +1071,7 @@ struct TaskConversationView: View {
     var diagnosticID: String? = nil
     /// What the task keeps of its conversation between the times it is shown.
     var renderState: ConversationRenderState? = nil
+    var placement: ConversationPlacement = .task
 
     var body: some View {
         if HarnessPresentationPolicy(harness: harness).usesCodexTimeline {
@@ -1082,6 +1083,7 @@ struct TaskConversationView: View {
                     transcript, harness: harness, status: sessionStatus,
                     latestTurnIsComplete: latestTurnIsComplete, latestTurnWasCutOff: latestTurnWasCutOff
                 ),
+                placement: placement,
                 snapshotThreadID: providerSessionID,
                 readingPosition: codexReading,
                 earlierReadingPosition: transcriptReading,
@@ -1099,7 +1101,7 @@ struct TaskConversationView: View {
                 sessionStatus: sessionStatus,
                 readingPosition: transcriptReading,
                 actions: actions,
-                placement: .task,
+                placement: placement,
                 turnWindowCount: turnWindowCount,
                 isLoading: isReadingSavedConversation,
                 diagnosticID: diagnosticID,

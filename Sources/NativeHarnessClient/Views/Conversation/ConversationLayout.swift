@@ -34,10 +34,12 @@ enum ConversationPlacement: Equatable, Sendable {
     /// A task's own conversation: it paints the window's canvas behind itself and reads as the task's
     /// main content, ahead of the composer.
     case task
+    /// An archived conversation uses the task layout with a read-only footer in place of the composer.
+    case archivedTask
     /// A conversation inside another surface (a subtask's side panel, a reading fixture): it takes
     /// that surface's background and reads in layout order, after the panel's header.
     case panel
 
-    var paintsCanvas: Bool { self == .task }
-    var accessibilitySortPriority: Double { self == .task ? ParityAccessibility.mainContent : 0 }
+    var paintsCanvas: Bool { self != .panel }
+    var accessibilitySortPriority: Double { self == .panel ? 0 : ParityAccessibility.mainContent }
 }

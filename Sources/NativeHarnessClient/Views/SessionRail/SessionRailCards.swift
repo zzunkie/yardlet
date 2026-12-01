@@ -401,10 +401,10 @@ struct SessionRailConnectorsCard: View {
 
 /// The task's plan, its current step marked (the Claude app's Progress card).
 struct SessionRailProgressCard: View {
-    @Environment(\.yardletInterfaceScale) private var interfaceScale
     let progress: SessionRailContent.Progress
 
     var body: some View {
+        let currentStepID = progress.currentStepID
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             if let explanation = progress.plan.explanation, !explanation.isEmpty {
                 Text(explanation)
@@ -413,40 +413,10 @@ struct SessionRailProgressCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(progress.plan.steps) { step in
-                let isCurrent = step.id == progress.currentStepID
-                HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
-                    Image(systemName: Self.symbol(step.status))
-                        .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(Self.tint(step.status, current: isCurrent))
-                        .frame(width: 13)
-                    Text(step.text)
-                        .foregroundStyle(step.status == .completed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                        .fontWeight(isCurrent ? .semibold : .regular)
-                        .strikethrough(step.status == .completed, color: .secondary.opacity(0.5))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(isCurrent ? L10n.string("In progress")
-                                    : step.status == .completed ? L10n.string("Completed") : L10n.string("Pending"))
+                ConversationPlanStepRow(step: step, isCurrent: step.id == currentStepID)
             }
         }
         .textSelection(.enabled)
-    }
-
-    static func symbol(_ status: ConversationPlan.StepStatus) -> String {
-        switch status {
-        case .completed: "checkmark.circle.fill"
-        case .inProgress: "circle.dotted.circle"
-        case .pending, .unknown: "circle"
-        }
-    }
-
-    static func tint(_ status: ConversationPlan.StepStatus, current: Bool) -> Color {
-        if current { return ParityTheme.accent }
-        return switch status {
-        case .completed: .green
-        default: .secondary
-        }
     }
 }
 

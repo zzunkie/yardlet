@@ -32,8 +32,8 @@ enum SessionRailCardKind: String, CaseIterable, Codable, Sendable, Identifiable 
 
     static let defaultOrder: [SessionRailCardKind] = allCases
 
-    /// `kZ`: the cards that start folded.
-    static let foldedByDefault: Set<SessionRailCardKind> = [.connectors, .context, .usage, .backgroundTasks]
+    /// Progress starts folded because the task also keeps its checklist above the composer.
+    static let foldedByDefault: Set<SessionRailCardKind> = [.connectors, .context, .usage, .progress, .backgroundTasks]
 
     /// `SZ`: the environment card cannot be hidden.
     var canHide: Bool { self != .environment }

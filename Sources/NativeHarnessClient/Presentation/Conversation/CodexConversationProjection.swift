@@ -383,7 +383,7 @@ enum CodexConversationProjection {
         }
         result.prompt = marked(project(layout.userItems.filter { !steered.contains($0.id) }))
         result.notices = project(layout.noticeItems)
-        result.plan = turn.plan.map(plan)
+        result.plan = turn.plan.map(ConversationPlan.init(codex:))
         // Everything after the request in the order Codex wrote it, laid out by the rule every harness
         // shares: only the answer that closes the turn goes under the work.
         let workIDs = Set(layout.workItems.map(\.id)).union(steered)
@@ -813,18 +813,6 @@ enum CodexConversationProjection {
         case .failed: .failed
         case let .unknown(value): .unknown(value)
         }
-    }
-
-    private static func plan(_ plan: CodexPlanState) -> ConversationPlan {
-        ConversationPlan(explanation: plan.explanation, steps: plan.steps.map { step in
-            let status: ConversationPlan.StepStatus = switch step.status {
-            case .pending: .pending
-            case .inProgress: .inProgress
-            case .completed: .completed
-            case let .unknown(value): .unknown(value)
-            }
-            return ConversationPlan.Step(id: step.id, text: step.text, status: status)
-        })
     }
 
     /// The messages the person sent into the turn after its work began (`turn/steer`): every user
