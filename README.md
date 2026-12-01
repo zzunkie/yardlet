@@ -5,6 +5,8 @@
 [![License: MIT](https://img.shields.io/github/license/zzunkie/yardlet)](LICENSE)
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white)](#requirements)
 
+English | [한국어](docs/i18n/README.ko.md) | [日本語](docs/i18n/README.ja.md) | [简体中文](docs/i18n/README.zh-CN.md) | [繁體中文](docs/i18n/README.zh-TW.md) | [Español](docs/i18n/README.es.md) | [Deutsch](docs/i18n/README.de.md) | [Français](docs/i18n/README.fr.md) | [Português](docs/i18n/README.pt-BR.md)
+
 Lightweight, non-intrusive, yet versatile Agentic Development Environment (ADE) and coding agent
 multiplexer. Yardlet is a native macOS app that runs the real agent CLIs you already use, Codex,
 Claude Code, OpenCode, Antigravity CLI and others, side by side in one window of projects and tasks,
