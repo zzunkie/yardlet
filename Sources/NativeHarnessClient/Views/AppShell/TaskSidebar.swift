@@ -2246,21 +2246,7 @@ private struct TaskRow<Options: View>: View {
             if showsHoverActions {
                 // The project label's pair: its menu, and a new task under it.
                 HStack(spacing: 1) {
-                    Menu {
-                        options()
-                    } label: {
-                        Label(L10n.string("Task options"), systemImage: "ellipsis")
-                            .labelStyle(.iconOnly)
-                            .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 21, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .parityPointer()
-                    .help(L10n.string("Task options"))
+                    TaskRowMenuButton(options: options)
                     if let onNewNestedTask {
                         TaskRowActionButton(
                             systemName: "plus",
@@ -2389,6 +2375,40 @@ extension EnvironmentValues {
     var sidebarListOrigin: SidebarListOrigin? {
         get { self[SidebarListOriginKey.self] }
         set { self[SidebarListOriginKey.self] = newValue }
+    }
+}
+
+/// A task row's menu on hover, drawn as its other hover buttons are.
+private struct TaskRowMenuButton<Options: View>: View {
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @ViewBuilder let options: () -> Options
+    @State private var isHovering = false
+
+    var body: some View {
+        Menu {
+            options()
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 10 * interfaceScale, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 21, height: 22)
+                .contentShape(Rectangle())
+                .background(
+                    isHovering ? ParityTheme.hoverFill : .clear,
+                    in: RoundedRectangle(cornerRadius: ParityRadius.control)
+                )
+                .accessibilityElement(children: .ignore)
+        }
+        // SwiftUI draws the label, in the size and tone of the row's other buttons; as an AppKit
+        // pop-up button it drew its own.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .parityPointer()
+        .onHover { isHovering = $0 }
+        .help(L10n.string("Task options"))
+        .accessibilityLabel(L10n.string("Task options"))
     }
 }
 
