@@ -1678,7 +1678,7 @@
 "reset time unavailable" = "초기화 시간 사용할 수 없음";
 "Alert:" = "경고:";
 "%1$lld%% left on %2$@" = "%2$@에 %1$lld%% 남음";
-"Harnesses in use" = "사용 중인 하네스";
+"In use" = "사용 중";
 "Updated just now" = "방금 업데이트됨";
 "Updated %@" = "%@에 업데이트됨";
 "Couldn't refresh · updated %@" = "새로고침하지 못함 · %@에 업데이트됨";

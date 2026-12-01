@@ -89,6 +89,42 @@ struct ProviderConnectionControl: View {
     }
 }
 
+/// A harness or scope option in the account list and add-account flow.
+struct AccountHarnessButton: View {
+    let title: String
+    let harness: HarnessKind?
+    var showsName = true
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ParityRadius.control)
+        Button(action: action) {
+            HStack(spacing: ParitySpace.s4) {
+                if let harness { HarnessIdentityIcon(harness: harness) }
+                if showsName { Text(title).font(.callout) }
+            }
+            .padding(.horizontal, showsName ? ParitySpace.s8 : ParitySpace.s4)
+            .frame(minWidth: 28, minHeight: 28)
+            .background(isSelected ? ParityTheme.selectedFill : (isHovering ? ParityTheme.hoverFill : ParityTheme.subtleFill),
+                        in: shape)
+            .overlay {
+                if isSelected {
+                    shape.strokeBorder(ParityTheme.strongSeparator, lineWidth: 1).allowsHitTesting(false)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .parityPointer()
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityValue(isSelected ? L10n.string("Selected") : "")
+    }
+}
+
 /// A single step inside the connection window. Storage paths and aliases are optional advanced choices.
 struct AddProviderConnectionView: View {
     let store: ProviderConnectionStore
@@ -124,10 +160,7 @@ struct AddProviderConnectionView: View {
             Text(L10n.string(existingChoice == nil ? "Add another account" : "Connect account"))
                 .font(.system(size: 20, weight: .semibold))
             if initialHarness == nil && existingChoice == nil {
-                Picker(L10n.string("Harness"), selection: $harness) {
-                    ForEach(HarnessCatalog.builtIns.filter { HarnessConnectionCapabilities.capabilities(for: $0.id).supportsSeparateHome
-                        && runtimeSelections.knownURL(for: $0.id) != nil }) { Text($0.displayName).tag($0.id) }
-                }
+                harnessChoices
             } else { HarnessIdentityLabel(harness: harness) }
             if harness == .pi { PiConnectionProviderPicker(selection: $provider) }
             if existingChoice == nil {
@@ -157,6 +190,22 @@ struct AddProviderConnectionView: View {
             Spacer(minLength: 0)
         }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .onChange(of: harness) { _, _ in home = nil; provider = "" }
+    }
+
+    private var harnessChoices: some View {
+        let available = HarnessCatalog.builtIns.filter {
+            HarnessConnectionCapabilities.capabilities(for: $0.id).supportsSeparateHome
+                && runtimeSelections.knownURL(for: $0.id) != nil
+        }
+        return ControlRowLayout(spacing: ParitySpace.s4, rowSpacing: ParitySpace.s8) {
+            ForEach(available) { option in
+                AccountHarnessButton(title: option.displayName, harness: option.id, isSelected: harness == option.id) {
+                    harness = option.id
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.string("Harness"))
     }
 
     private func add() {

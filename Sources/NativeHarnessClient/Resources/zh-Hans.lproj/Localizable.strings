@@ -1678,7 +1678,7 @@
 "reset time unavailable" = "重置时间不可用";
 "Alert:" = "提醒：";
 "%1$lld%% left on %2$@" = "%2$@ 剩余 %1$lld%%";
-"Harnesses in use" = "正在使用的引擎";
+"In use" = "使用中";
 "Updated just now" = "刚刚更新";
 "Updated %@" = "更新于 %@";
 "Couldn't refresh · updated %@" = "无法刷新 · 更新于 %@";

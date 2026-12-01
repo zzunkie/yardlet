@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 /// Renders the account list in an unshown window into `.build/account-list-qa`, light and dark.
@@ -35,6 +36,39 @@ import XCTest
             }
         }
         XCTAssertTrue(store.checkingKeys.isEmpty, "Drawing the lists checked nothing")
+    }
+
+    func testHarnessChoicesRenderAtSettingsWidths() throws {
+        let directory = try WindowlessRender.directory("account-harness-qa")
+        let (store, _) = try fixture()
+        let runtime = installedRuntimes(HarnessCatalog.builtIns.map(\.id))
+        let usage = AccountHarnessScope.Usage(withTasks: [.codex, .claudeCode], chosenForNewTask: .codex)
+        let language = L10n.string("All") == "전체" ? "ko" : "en"
+        for width in [520, 629, 720] {
+            let size = NSSize(width: width, height: 720)
+            for capture in try WindowlessRender.hostedInBothAppearances("\(language)-filter-\(width)",
+                in: directory, size: size, content: { appearance in
+                    AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in },
+                                onAdd: { _ in }, harnessUsage: usage)
+                        .padding(.horizontal, ParitySpace.s16).padding(.top, ParitySpace.s16)
+                        .frame(width: size.width, height: size.height)
+                        .background(ParityTheme.canvas)
+                        .environment(\.colorScheme, appearance.colorScheme)
+                }) {
+                XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
+            }
+            let sheetSize = NSSize(width: width, height: 380)
+            for capture in try WindowlessRender.hostedInBothAppearances("\(language)-add-\(width)",
+                in: directory, size: sheetSize, content: { appearance in
+                    AddProviderConnectionView(store: store, runtimeSelections: runtime, initialHarness: nil,
+                        showsAdvanced: .constant(false), closesOnCancel: false, onCancel: {}, onLogin: { _, _ in })
+                        .frame(width: sheetSize.width, height: sheetSize.height)
+                        .background(ParityTheme.canvas)
+                        .environment(\.colorScheme, appearance.colorScheme)
+                }) {
+                XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
+            }
+        }
     }
 
     /// Settings › Harness Accounts with one address signed in to a personal and a team organization, and
@@ -755,4 +789,111 @@ import XCTest
             checkedAt: checkedAt, usage: try XCTUnwrap(ClaudeUsageProbe.usage(from: response)), canLogin: false,
             canLogout: true)
     }
+}
+
+@MainActor final class AccountHarnessButtonTests: XCTestCase {
+    func testSettingsHarnessButtonsChangeScopeAndAddAccountContext() {
+        let store = ProviderConnectionStore()
+        let runtime = installedRuntimes([.codex, .claudeCode, .pi])
+        let selection = HarnessFilterSelection()
+        let filter = Binding(get: { selection.harness }, set: { selection.harness = $0 })
+        var addRequests: [HarnessKind?] = []
+        let piTitle = "pi-scope@example.test"
+        store.publishDefaults([HarnessAccountSnapshot(id: "pi", harness: .pi, providerID: "anthropic",
+            state: .signedIn, accountLabel: piTitle, detail: "", credentialOwner: "", checkedAt: Date(), usage: [],
+            canLogin: false, canLogout: true)])
+        let pi = HarnessKind.pi.displayName
+        let inUse = L10n.string("In use")
+        let all = L10n.string("All")
+        let add = L10n.string("Add account")
+        let selected = L10n.string("Selected")
+        let host = WindowlessRender.Host(
+            AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in },
+                        onAdd: { addRequests.append($0) }, harnessFilter: filter,
+                        harnessUsage: .init(withTasks: [.codex, .claudeCode], chosenForNewTask: .codex)),
+            size: NSSize(width: 520, height: 1100)
+        )
+        defer { host.close() }
+
+        func isSelected(_ label: String) -> Bool {
+            host.accessibilityElements().contains { $0.role == "AXButton" && $0.label == label && $0.value == selected }
+        }
+        func showsPiAccount() -> Bool {
+            host.accessibilityElements().contains { $0.label.contains(piTitle) || $0.value.contains(piTitle) }
+        }
+        host.settle(until: { isSelected(inUse) })
+        XCTAssertFalse(showsPiAccount())
+        XCTAssertTrue(host.hosting.pressButton(labeled: all))
+        host.settle(until: { isSelected(all) && showsPiAccount() })
+        XCTAssertNil(selection.harness)
+        XCTAssertTrue(host.hosting.pressButton(labeled: add))
+        host.settle(until: { addRequests.count == 1 })
+
+        XCTAssertTrue(host.hosting.pressButton(labeled: pi), "The logo exposes the harness name and a button action")
+        host.settle(until: { isSelected(pi) && showsPiAccount() })
+        XCTAssertEqual(selection.harness, .pi)
+        XCTAssertTrue(host.hosting.pressButton(labeled: add))
+        host.settle(until: { addRequests.count == 2 })
+        XCTAssertEqual(addRequests, [nil, .pi])
+
+        XCTAssertTrue(host.hosting.pressButton(labeled: inUse))
+        host.settle(until: { isSelected(inUse) && !showsPiAccount() })
+        XCTAssertNil(selection.harness)
+
+        let unscoped = WindowlessRender.Host(
+            AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in }),
+            size: NSSize(width: 520, height: 1100)
+        )
+        defer { unscoped.close() }
+        unscoped.settle(until: {
+            unscoped.accessibilityElements().contains { $0.role == "AXButton" && $0.label == all && $0.value == selected }
+        })
+        XCTAssertFalse(unscoped.accessibilityElements().contains { $0.role == "AXButton" && $0.label == inUse })
+    }
+
+    func testAddAccountHarnessButtonsSelectPiAndKeepInstallAndHomeRequirements() {
+        let runtime = installedRuntimes([.codex, .pi, .cursorAgent])
+        let host = WindowlessRender.Host(
+            AddProviderConnectionView(store: ProviderConnectionStore(), runtimeSelections: runtime, initialHarness: nil,
+                showsAdvanced: .constant(false), closesOnCancel: false, onCancel: {}, onLogin: { _, _ in
+                    XCTFail("Selecting a harness must not start sign-in")
+                }),
+            size: NSSize(width: 520, height: 380)
+        )
+        defer { host.close() }
+        let pi = HarnessKind.pi.displayName
+        let codex = HarnessKind.codex.displayName
+        let chooseProvider = L10n.string("Choose provider")
+        func buttons() -> [WindowlessRender.AccessibilityElement] {
+            host.accessibilityElements().filter { $0.role == "AXButton" }
+        }
+        func isSelected(_ label: String) -> Bool {
+            buttons().contains { $0.label == label && $0.value == L10n.string("Selected") }
+        }
+        func showsProvider() -> Bool {
+            host.accessibilityElements().contains { $0.role == "AXPopUpButton" && $0.value == chooseProvider }
+        }
+
+        host.settle(until: { isSelected(codex) })
+        XCTAssertFalse(buttons().contains { $0.label == HarnessKind.claudeCode.displayName }, "No installed runtime")
+        XCTAssertFalse(buttons().contains { $0.label == HarnessKind.cursorAgent.displayName }, "No separate home")
+        XCTAssertFalse(showsProvider())
+        XCTAssertTrue(host.hosting.pressButton(labeled: pi))
+        host.settle(until: { isSelected(pi) && showsProvider() })
+        XCTAssertTrue(host.hosting.pressButton(labeled: codex))
+        host.settle(until: { isSelected(codex) && !showsProvider() })
+    }
+
+    @Observable fileprivate final class HarnessFilterSelection {
+        var harness: HarnessKind?
+    }
+}
+
+@MainActor private func installedRuntimes(_ harnesses: [HarnessKind]) -> RuntimeSelectionStore {
+    let runtime = RuntimeSelectionStore(defaults: SuggestionVolatileDefaults(), discoversRuntimes: false,
+                                        loadsPersistedSelections: false)
+    runtime.remoteRuntimes = Dictionary(uniqueKeysWithValues: harnesses.map {
+        ($0, RemoteHarnessRuntime(harness: $0.rawValue, installed: true))
+    })
+    return runtime
 }

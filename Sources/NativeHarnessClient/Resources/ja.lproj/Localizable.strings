@@ -1678,7 +1678,7 @@
 "reset time unavailable" = "リセット時刻は利用できません";
 "Alert:" = "警告:";
 "%1$lld%% left on %2$@" = "%2$@ の残り %1$lld%%";
-"Harnesses in use" = "使用中のハーネス";
+"In use" = "使用中";
 "Updated just now" = "たった今更新";
 "Updated %@" = "%@ に更新";
 "Couldn't refresh · updated %@" = "更新できませんでした · %@ に更新";
