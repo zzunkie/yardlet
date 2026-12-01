@@ -28,7 +28,8 @@ struct ArchivedTaskConversation: View {
                     providerSessionID: session.providerSessionID,
                     actions: actions,
                     isReadingSavedConversation: reading.outcome == .reading,
-                    diagnosticID: session.id.uuidString
+                    diagnosticID: session.id.uuidString,
+                    placement: .archivedTask
                 )
                 .environment(\.transcriptWorkspaceURL, session.workspaceURL)
             case .unsupported, .unavailable:

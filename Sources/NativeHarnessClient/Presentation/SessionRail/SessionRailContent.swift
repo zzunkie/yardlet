@@ -95,7 +95,7 @@ struct SessionRailContent: Equatable {
         var plan: ConversationPlan
 
         var total: Int { plan.steps.count }
-        var done: Int { plan.steps.filter { $0.status == .completed }.count }
+        var done: Int { plan.completedCount }
 
         /// The step being worked on: the one in progress, otherwise — once a step is done — the first
         /// one still pending (the Claude app's `nD`).
@@ -224,7 +224,7 @@ struct SessionRailContent: Equatable {
         let hasSettings = settings.model != nil || settings.mode != nil || settings.permission != nil
             || settings.accountName != nil
 
-        let plan = codexPlan.map(Self.plan) ?? Self.latestPlan(in: entries)
+        let plan = codexPlan.map(ConversationPlan.init(codex:)) ?? Self.latestPlan(in: entries)
         // Agents have their own card; this one keeps the shells, monitors and the like.
         let background = BackgroundTasksProjection(entries: entries, includesAgents: false)
         let changes = Changes(
@@ -470,17 +470,5 @@ struct SessionRailContent: Equatable {
             }
         }
         return nil
-    }
-
-    static func plan(_ plan: CodexPlanState) -> ConversationPlan {
-        ConversationPlan(explanation: plan.explanation, steps: plan.steps.map { step in
-            let status: ConversationPlan.StepStatus = switch step.status {
-            case .pending: .pending
-            case .inProgress: .inProgress
-            case .completed: .completed
-            case let .unknown(value): .unknown(value)
-            }
-            return ConversationPlan.Step(id: step.id, text: step.text, status: status)
-        })
     }
 }

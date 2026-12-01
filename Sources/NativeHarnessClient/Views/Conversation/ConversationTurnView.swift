@@ -39,6 +39,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
     let canContinue: Bool
     let switchError: String?
     let docksRequests: Bool
+    let hidesInlinePlan: Bool
 
     @MainActor
     init(turn: ConversationTurn, context: ConversationItemContext, handlers: ConversationTurnHandlers) {
@@ -59,6 +60,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
         canContinue = notices?.canContinue ?? false
         switchError = notices?.switchError
         docksRequests = context.docksRequests
+        hidesInlinePlan = turn.status == .running && turn.id == context.dockedPlanTurnID
     }
 }
 
@@ -250,7 +252,7 @@ struct ConversationTurnView: View, Equatable {
             }
 
             if workDetailsAreVisible {
-                if let plan = turn.plan {
+                if !offers.hidesInlinePlan, let plan = turn.plan {
                     planCard(plan)
                 }
 
@@ -262,7 +264,7 @@ struct ConversationTurnView: View, Equatable {
             } else {
                 // A running turn keeps its plan in view while its work folds: it is what the turn works
                 // through, as the Claude app keeps its task list open while it works.
-                if turn.status == .running, let plan = turn.plan {
+                if !offers.hidesInlinePlan, turn.status == .running, let plan = turn.plan {
                     planCard(plan)
                 }
                 // What the fold keeps in view, as the Codex app keeps it out of its folded work, parted

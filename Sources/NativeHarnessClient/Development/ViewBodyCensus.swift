@@ -28,6 +28,7 @@ enum ViewBodyCensus {
         case personalAgentAvatar
         /// The conversation's timeline (`ConversationTimeline`), which projects and lays out its turns.
         case conversationTimeline
+        case conversationPlanDock
         /// The conversation's column of turns placed in its window, a layout pass of the conversation.
         case conversationLayout
         /// A turn's place told to the conversation's reading tracker (`transcriptReadingAnchor`).

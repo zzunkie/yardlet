@@ -27,7 +27,7 @@ final class SessionRailTests: XCTestCase {
         XCTAssertFalse(preferences.isDefault)
         preferences.setHidden(.usage, false)
         XCTAssertTrue(preferences.isDefault)
-        XCTAssertEqual(SessionRailCardKind.foldedByDefault, [.connectors, .context, .usage, .backgroundTasks])
+        XCTAssertEqual(SessionRailCardKind.foldedByDefault, [.connectors, .context, .usage, .progress, .backgroundTasks])
     }
 
     /// A stored order that lacks a card a later build added gets it after the nearest card before it

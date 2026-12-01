@@ -12,6 +12,8 @@ struct ConversationItemContext {
     /// The conversation docks its waiting requests above the composer (`ConversationRequestDock`), so its
     /// turns do not draw them.
     var docksRequests = false
+    /// The latest turn, when its checklist sits above the composer.
+    var dockedPlanTurnID: String? = nil
 }
 
 /// One item of a turn, drawn from its normalized `kind` with one card per kind, whatever the harness:

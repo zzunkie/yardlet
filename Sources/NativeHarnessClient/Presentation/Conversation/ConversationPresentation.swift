@@ -24,6 +24,13 @@ struct ConversationPresentation: Equatable, Sendable {
     /// The limit card the task continues from, where the conversation came from another Mac whose host decides it
     /// (docs/REMOTE_PROTOCOL.md §15.17); nil where the timeline reads it from the record (`UsageLimitContinuation.card`).
     var limitCardEntryID: UUID? = nil
+
+    /// Only the latest turn can pin a plan. A request takes the whole dock while it waits.
+    func composerPlan(hasWaitingRequest: Bool) -> ConversationPlan? {
+        guard !hasWaitingRequest, let turn = turns.last, let plan = turn.plan, !plan.steps.isEmpty,
+              turn.status == .running || plan.completedCount < plan.steps.count else { return nil }
+        return plan
+    }
 }
 
 /// Turns before the first one shown.
@@ -224,9 +231,33 @@ struct ConversationPlan: Equatable, Sendable {
     }
 
     var explanation: String?
-    var steps: [Step]
+    let steps: [Step]
     /// The shared transcript's plan entry, which today's plan card draws; nil for Codex.
     var source: ConversationItemSource? = nil
+    let completedCount: Int
+    /// The step in progress, the next unfinished step, or the final step of a finished plan.
+    let headlineStep: Step?
+
+    init(explanation: String?, steps: [Step], source: ConversationItemSource? = nil) {
+        self.explanation = explanation
+        self.steps = steps
+        self.source = source
+        completedCount = steps.count { $0.status == .completed }
+        headlineStep = steps.first { $0.status == .inProgress }
+            ?? steps.first { $0.status != .completed } ?? steps.last
+    }
+
+    init(codex plan: CodexPlanState) {
+        self.init(explanation: plan.explanation, steps: plan.steps.map { step in
+            let status: StepStatus = switch step.status {
+            case .pending: .pending
+            case .inProgress: .inProgress
+            case .completed: .completed
+            case let .unknown(value): .unknown(value)
+            }
+            return Step(id: step.id, text: step.text, status: status)
+        })
+    }
 }
 
 // MARK: - Items

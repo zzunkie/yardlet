@@ -119,7 +119,8 @@ struct ConversationTimeline: View {
         // The whole conversation is what find searches and saved places resolve against; the window
         // is what is drawn. Both are read in rows: a long turn whose work shows is drawn in parts
         // (`ConversationTurnRows`), each a row the window counts.
-        let rows = rendering.parts.rows(of: project())
+        let projected = project()
+        let rows = rendering.parts.rows(of: projected)
         let whole = rows.presentation
         // What the closures below read of the whole conversation, by reference (`LoadedConversation`).
         let loaded = LoadedConversation(rows: rows, threadID: threadID)
@@ -131,6 +132,9 @@ struct ConversationTimeline: View {
         // What waits on the person, from the turns drawn (a request waits under its turn, Yardlet's own at the
         // latest), docked above the composer in a task's own conversation.
         let dockedRequests = docksRequests ? turns.flatMap(\.requests) : []
+        // Read the latest logical turn, before splitting it into rows or applying the history window.
+        let plan = placement == .task ? projected.composerPlan(hasWaitingRequest: !dockedRequests.isEmpty) : nil
+        let planTurnID = plan == nil ? nil : projected.turns.last?.id
         // The turns the rows drawn are of, which the rail marks.
         let railTurns = rows.turns(drawnIn: turns)
         let hasEarlierTurns = hasEarlierTurns(presentation.earlier, firstDrawn: railTurns.first, rows: rows)
@@ -139,7 +143,7 @@ struct ConversationTimeline: View {
         // than the last (notices Claude wrote after it open turns of their own). It changes only as a
         // card comes or the task moves past it, not with each entry added, so a turn is not drawn
         // again for each of them.
-        let context = itemContext(presentation)
+        let context = itemContext(presentation, dockedPlanTurnID: planTurnID)
         let latestRequestID = latestRequest.id(
             firstTurnID: whole.turns.first?.id, latestTurnID: railTurns.last?.id,
             holds: { id in loaded.whole.turns.contains { $0.id == id } },
@@ -380,6 +384,13 @@ struct ConversationTimeline: View {
                 ConversationRequestDock(requests: dockedRequests, actions: actions,
                                         maximumHeight: conversationHeight * ConversationRequestDock.heightShare)
                     .clearOfFloatingPanel()
+            } else if let plan, let planTurnID {
+                ConversationPlanDock(plan: plan)
+                    .equatable()
+                    .id(planTurnID)
+                    .conversationColumn()
+                    .padding(.bottom, ParitySpace.s4)
+                    .clearOfFloatingPanel()
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
@@ -563,11 +574,12 @@ struct ConversationTimeline: View {
 
     /// A task's own conversation docks what waits on the person above its composer, as the Claude app does;
     /// one in a side panel keeps its requests under their turns.
-    private var docksRequests: Bool { placement == .task }
+    private var docksRequests: Bool { placement != .panel }
 
-    private func itemContext(_ presentation: ConversationPresentation) -> ConversationItemContext {
+    private func itemContext(_ presentation: ConversationPresentation, dockedPlanTurnID: String?) -> ConversationItemContext {
         var context = ConversationItemContext(harness: presentation.harness, workspaceURL: workspaceURL, actions: actions)
         context.docksRequests = docksRequests
+        context.dockedPlanTurnID = dockedPlanTurnID
         if case let .transcript(transcript, _, _, _, _) = source {
             context.limitCardEntryID = UsageLimitContinuation.card(in: transcript.entries)?.id
         } else if let card = presentation.limitCardEntryID {
