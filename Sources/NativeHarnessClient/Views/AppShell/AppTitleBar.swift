@@ -46,6 +46,37 @@ struct TitleBarSidebarPart: View {
     }
 }
 
+/// View › Back and Forward (`SplitStore.goBack`) for the title bar's buttons: nil where the window has
+/// nowhere to go that way, which leaves the button disabled.
+struct TitleBarHistory {
+    var goBack: (() -> Void)?
+    var goForward: (() -> Void)?
+}
+
+/// Back and Forward at the leading end of the window's top row while tasks show, as a browser's: in the
+/// title bar for one task, ahead of the tabs once there are two, and in the top-left pane's header of a
+/// split view. They stay in place, disabled, when there is no history, so what follows them does not shift.
+struct TitleBarHistoryNavigation: View {
+    let history: TitleBarHistory
+
+    /// The buttons and their leading room, which the header after them leaves out of its own width.
+    static let width: CGFloat = ParitySpace.s8 + ParityHeader.controlSize * 2 + spacing
+    private static let spacing: CGFloat = 2
+
+    var body: some View {
+        HStack(spacing: Self.spacing) {
+            ParityHeaderButton(systemName: "chevron.left", help: L10n.string("Back"),
+                               shortcut: MacShortcut.back.binding) { history.goBack?() }
+                .disabled(history.goBack == nil)
+            ParityHeaderButton(systemName: "chevron.right", help: L10n.string("Forward"),
+                               shortcut: MacShortcut.forward.binding) { history.goForward?() }
+                .disabled(history.goForward == nil)
+        }
+        .padding(.leading, ParitySpace.s8)
+        .fixedSize()
+    }
+}
+
 /// The window's tabs, once there are two or more, for its tab bar (`WindowTabBar`).
 struct TitleBarTabs {
     let tabs: [WindowTab]
@@ -113,6 +144,8 @@ struct IntegratedTitleBar: View {
     var title: String? = nil
     /// A screen's own row in the bar's place, with its own drag region: the calendar's month and buttons.
     var accessory: AnyView? = nil
+    /// Back and Forward at the bar's leading end while tasks show; under the tab bar the bar has them.
+    var history: TitleBarHistory? = nil
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.windowDrag) private var drag
@@ -147,6 +180,12 @@ struct IntegratedTitleBar: View {
                 TitleBarSidebarPart(isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                                     onToggleSidebar: onToggleSidebar, onNewTask: onNewTask)
                 Rectangle().fill(ParityTheme.separator).frame(width: 1)
+            }
+            // Outside the header part, so the header's width, its fold and its drop frame leave them out.
+            if let history, !isBelowTabBar {
+                TitleBarHistoryNavigation(history: history)
+                    .frame(maxHeight: .infinity)
+                    .background(ParityTheme.canvas)
             }
 
             HStack(spacing: 8) {
