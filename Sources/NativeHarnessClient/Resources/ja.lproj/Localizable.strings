@@ -4409,3 +4409,11 @@
 "The passkey in “%@” is not for %@." = "「%@」のパスキーは %@ 用ではありません。";
 "Start this page's passkey sign-in: “%@” answers it for the next minute." = "このページでパスキーによるサインインを始めてください。この1分間は「%@」が応答します。";
 "The browser did not take the passkey." = "ブラウザがパスキーを受け付けませんでした。";
+"File view" = "ファイル表示";
+"View source" = "ソースを表示";
+"No table data" = "表データがありません";
+"Column %d" = "列 %d";
+"Copy cell" = "セルをコピー";
+"Table preview is limited" = "表の一部を表示しています";
+"Table preview stopped at a malformed row" = "形式が正しくない行の手前まで表示しています";
+"File source" = "ソース";

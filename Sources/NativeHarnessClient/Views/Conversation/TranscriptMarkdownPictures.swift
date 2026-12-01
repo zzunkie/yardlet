@@ -38,9 +38,7 @@ enum TranscriptPictureTarget: Equatable {
             self = .image(url)
             return
         }
-        let escaped = trimmed.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
-        guard let encoded = escaped.addingPercentEncoding(withAllowedCharacters: Self.linkCharacters),
-              let url = URL(string: encoded) else { self = .none; return }
+        guard let url = Self.linkURL(trimmed) else { self = .none; return }
         let file: URL
         switch url.scheme?.lowercased() {
         case "http", "https":
@@ -78,6 +76,13 @@ enum TranscriptPictureTarget: Equatable {
         }
     }
 
+    var isLocalFile: Bool {
+        switch self {
+        case let .image(url), let .movie(url), let .audio(url), let .file(url): url.isFileURL
+        case .web, .none: false
+        }
+    }
+
     var isImage: Bool {
         if case .image = self { return true }
         return false
@@ -89,6 +94,13 @@ enum TranscriptPictureTarget: Equatable {
         case .image, .movie: true
         case .audio, .file, .web, .none: false
         }
+    }
+
+    static func linkURL(_ source: String) -> URL? {
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let escaped = trimmed.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
+        guard let encoded = escaped.addingPercentEncoding(withAllowedCharacters: linkCharacters) else { return nil }
+        return URL(string: encoded)
     }
 
     private static let linkCharacters = CharacterSet(charactersIn:
@@ -107,6 +119,8 @@ struct TranscriptMarkdownPictures: View {
     @Environment(\.openImageViewer) private var openImageViewer
     @Environment(\.pauseTranscriptFollowing) private var pauseFollowing
     @Environment(\.transcriptWebImages) private var webImages
+    @Environment(\.workspaceMarkdownDocument) private var fileMarkdown
+    @Environment(\.remoteMarkdownImages) private var remoteImages
 
     /// A picture alone, as tall as this at most: a phone screenshot stays within a screenful.
     static let maximumHeight: CGFloat = 480
@@ -121,10 +135,17 @@ struct TranscriptMarkdownPictures: View {
                               maximumHeight: (isOneOfSeveral ? Self.maximumHeightOfSeveral : Self.maximumHeight) * interfaceScale,
                               minimumHeight: Self.minimumRowHeight * interfaceScale) {
             ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
-                let target = TranscriptPictureTarget(picture.source, workspace: workspaceURL)
-                TranscriptMarkdownPictureView(picture: picture, target: target,
-                                              isOneOfSeveral: isOneOfSeveral) { url in open(url) }
-                    .layoutValue(key: TranscriptPictureRows.Scales.self, value: target.scales)
+                if let remoteImages, let url = TranscriptPictureTarget.linkURL(picture.source), url.scheme == nil {
+                    RemoteMarkdownPicture(picture: picture, source: url, isOneOfSeveral: isOneOfSeveral,
+                                          load: remoteImages.load)
+                } else {
+                    let target = TranscriptPictureTarget(picture.source, workspace: workspaceURL)
+                    // A remote document's absolute file names never describe this Mac.
+                    let shown = remoteImages != nil && target.isLocalFile ? .none : target
+                    TranscriptMarkdownPictureView(picture: picture, target: shown,
+                                                  isOneOfSeveral: isOneOfSeveral) { url in open(url) }
+                        .layoutValue(key: TranscriptPictureRows.Scales.self, value: shown.scales)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -132,7 +153,9 @@ struct TranscriptMarkdownPictures: View {
 
     /// Opens the message's images over the window at `url`'s.
     private func open(_ url: URL) {
-        let items = Self.images(in: fullSource, dialect: dialect, workspace: workspaceURL, webImages: webImages)
+        let blocks = fileMarkdown?.blocks ?? TranscriptMarkdownDocument(fullSource, dialect: dialect).blocks
+        let items = Self.images(in: blocks, workspace: workspaceURL, webImages: webImages,
+                                allowsLocalFiles: remoteImages == nil)
         guard let index = items.firstIndex(where: { $0.url == url }) else { return }
         pauseFollowing()
         openImageViewer(ImageViewerRequest(
@@ -144,6 +167,12 @@ struct TranscriptMarkdownPictures: View {
     @MainActor
     static func images(in source: String, dialect: TranscriptMarkdownDialect, workspace: URL?,
                        webImages: TranscriptWebImages? = nil) -> [(name: String, url: URL)] {
+        images(in: TranscriptMarkdownDocument(source, dialect: dialect).blocks, workspace: workspace, webImages: webImages)
+    }
+
+    @MainActor
+    private static func images(in blocks: [TranscriptMarkdownBlock], workspace: URL?,
+                               webImages: TranscriptWebImages?, allowsLocalFiles: Bool = true) -> [(name: String, url: URL)] {
         var found: [(name: String, url: URL)] = []
         func visit(_ blocks: [TranscriptMarkdownBlock]) {
             for block in blocks {
@@ -152,7 +181,7 @@ struct TranscriptMarkdownPictures: View {
                     for picture in pictures {
                         let url: URL
                         switch TranscriptPictureTarget(picture.source, workspace: workspace) {
-                        case let .image(image): url = image
+                        case let .image(image) where allowsLocalFiles || !image.isFileURL: url = image
                         case let .web(web):
                             guard let loaded = webImages?.loaded(web) else { continue }
                             url = loaded
@@ -168,7 +197,7 @@ struct TranscriptMarkdownPictures: View {
                 }
             }
         }
-        visit(TranscriptMarkdownDocument(source, dialect: dialect).blocks)
+        visit(blocks)
         return found
     }
 }
@@ -177,6 +206,46 @@ extension TranscriptImageThumbnails.Preview {
     var isImage: Bool {
         if case .image = self { return true }
         return false
+    }
+}
+
+/// A host image uses the Files provider's checked copy path, on the person's request.
+private struct RemoteMarkdownPicture: View {
+    let picture: TranscriptMarkdownPicture
+    let source: URL
+    let isOneOfSeveral: Bool
+    let load: @MainActor (URL) async -> URL?
+    @Environment(\.openImageViewer) private var openImageViewer
+    @State private var copy: URL?
+    @State private var isLoading = false
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let copy {
+                TranscriptMarkdownPictureView(picture: picture, target: .image(copy), isOneOfSeveral: isOneOfSeveral) { url in
+                    openImageViewer(ImageViewerRequest(items: [ImageViewerItem(name: picture.label, source: .url(url))], index: 0))
+                }
+            } else {
+                HStack(spacing: 8) {
+                    TranscriptPictureLink(name: picture.label, systemImage: "photo", help: picture.source, action: nil)
+                    if isLoading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button(L10n.string(failed ? "Try again" : "Load image")) { isLoading = true }
+                            .parityLinkButton()
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .task(id: isLoading) {
+                    guard isLoading else { return }
+                    copy = await load(source)
+                    failed = copy == nil
+                    isLoading = false
+                }
+            }
+        }
+        .layoutValue(key: TranscriptPictureRows.Scales.self, value: copy != nil)
     }
 }
 
@@ -547,6 +616,7 @@ struct TranscriptPictureRows: Layout {
         let fixed = row.filter { !items[$0].scales }.reduce(0) { $0 + items[$1].natural.width }
         let aspects = row.filter { items[$0].scales }.reduce(0) { $0 + items[$1].aspect }
         let gaps = spacing * CGFloat(max(row.count - 1, 0))
+        guard fixed + gaps <= width else { return 0 }
         guard aspects > 0 else { return maximumHeight }
         return min(maximumHeight, max(0, width - fixed - gaps) / aspects)
     }

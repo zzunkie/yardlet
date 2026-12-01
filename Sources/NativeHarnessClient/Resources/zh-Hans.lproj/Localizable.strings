@@ -4409,3 +4409,11 @@
 "The passkey in “%@” is not for %@." = "“%@”中的通行密钥不适用于 %@。";
 "Start this page's passkey sign-in: “%@” answers it for the next minute." = "请在此页面开始通行密钥登录：接下来一分钟内由“%@”应答。";
 "The browser did not take the passkey." = "浏览器未接受该通行密钥。";
+"File view" = "文件视图";
+"View source" = "查看源文件";
+"No table data" = "没有表格数据";
+"Column %d" = "第 %d 列";
+"Copy cell" = "复制单元格";
+"Table preview is limited" = "仅显示部分表格";
+"Table preview stopped at a malformed row" = "预览在格式有误的行前停止";
+"File source" = "源文本";

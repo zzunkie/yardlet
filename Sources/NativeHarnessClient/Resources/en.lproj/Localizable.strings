@@ -4614,3 +4614,11 @@
 "The passkey in “%@” is not for %@." = "The passkey in “%@” is not for %@.";
 "Start this page's passkey sign-in: “%@” answers it for the next minute." = "Start this page's passkey sign-in: “%@” answers it for the next minute.";
 "The browser did not take the passkey." = "The browser did not take the passkey.";
+"File view" = "File view";
+"View source" = "View source";
+"No table data" = "No table data";
+"Column %d" = "Column %d";
+"Copy cell" = "Copy cell";
+"Table preview is limited" = "Table preview is limited";
+"Table preview stopped at a malformed row" = "Table preview stopped at a malformed row";
+"File source" = "Source";

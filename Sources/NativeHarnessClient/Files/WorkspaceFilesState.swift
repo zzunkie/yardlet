@@ -37,6 +37,9 @@ final class WorkspaceFilesState {
     private(set) var fileError: String?
     private(set) var navigationID = UUID()
     private(set) var requestedLocation: WorkspaceFileLocation?
+    private(set) var fileView: WorkspaceFileView = .source
+    var previewKind: WorkspaceFilePreviewKind? { document.flatMap { WorkspaceFilePreviewKind(path: $0.path) } }
+    @ObservationIgnored private let viewDefaults: UserDefaults
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var indexedWorkspace: URL?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
@@ -47,9 +50,17 @@ final class WorkspaceFilesState {
     @ObservationIgnored let provider: any WorkspaceFiles
     var isLocal: Bool { provider.isLocal }
 
-    init(preferences: WorkspaceFilePreferences = .init(), provider: any WorkspaceFiles = LocalWorkspaceFiles()) {
+    init(preferences: WorkspaceFilePreferences = .init(), provider: any WorkspaceFiles = LocalWorkspaceFiles(),
+         viewDefaults: UserDefaults = .standard) {
         self.preferences = preferences
         self.provider = provider
+        self.viewDefaults = viewDefaults
+    }
+
+    func selectFileView(_ view: WorkspaceFileView) {
+        guard let kind = previewKind else { return }
+        fileView = view
+        viewDefaults.set(view.rawValue, forKey: kind.preferenceKey)
     }
     var isDirty: Bool { document.flatMap { preferences.drafts?[$0.path] } != nil }
     var canEdit: Bool { document?.isEditable == true && document?.sourceDigest != nil && !isSaving }
@@ -162,6 +173,11 @@ final class WorkspaceFilesState {
         requestedLocation = location
         navigationID = UUID()
         fileError = nil
+        // A link to a source line opens that line without changing the preferred view of other files.
+        if location.line != nil || location.column != nil { fileView = .source }
+        else if document?.path != location.relativePath {
+            fileView = WorkspaceFilePreviewKind(path: location.relativePath)?.preferredView(in: viewDefaults) ?? .source
+        }
         if !refresh, document?.path == location.relativePath { return }
         loadTask?.cancel()
         let id = UUID()

@@ -73,18 +73,24 @@ enum TextFinderRouting {
         return true
     }
 
-    /// The text with a find bar that `responder` is, or whose find bar it is typing in.
+    /// Field editors belong to the control they edit, which can be inside an AppKit find bar.
+    @MainActor
+    static func responderView(_ responder: NSResponder?) -> NSView? {
+        if let editor = responder as? NSTextView, editor.isFieldEditor, let control = editor.delegate as? NSView {
+            return control
+        }
+        return responder as? NSView
+    }
+
+    /// The visible text with a find bar that `responder` is, or whose find bar it is typing in.
     @MainActor
     static func textWithFindBar(from responder: NSResponder?) -> NSTextView? {
-        var view: NSView?
-        if let editor = responder as? NSTextView, editor.isFieldEditor {
-            view = editor.delegate as? NSView
-        } else {
-            view = responder as? NSView
-        }
-        if let text = view as? NSTextView, text.usesFindBar { return text }
+        guard let active = responderView(responder), !active.isHiddenOrHasHiddenAncestor else { return nil }
+        if let text = active as? NSTextView, text.usesFindBar { return text }
+        var view: NSView? = active
         while let current = view {
-            if let scroll = current as? NSScrollView, let text = scroll.documentView as? NSTextView, text.usesFindBar {
+            if let scroll = current as? NSScrollView, let text = scroll.documentView as? NSTextView,
+               text.usesFindBar, !text.isHiddenOrHasHiddenAncestor {
                 return text
             }
             view = current.superview

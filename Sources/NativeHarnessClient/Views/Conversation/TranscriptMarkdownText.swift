@@ -206,7 +206,8 @@ extension EnvironmentValues {
     }
 }
 
-private struct TranscriptMarkdownBlockView: View {
+struct TranscriptMarkdownBlockView: View {
+    @Environment(\.workspaceMarkdownDocument) private var fileMarkdown
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.transcriptItemID) private var itemID
     let block: TranscriptMarkdownBlock
@@ -243,12 +244,12 @@ private struct TranscriptMarkdownBlockView: View {
 
         case let .code(language, text):
             TranscriptCodeBlock(language: language, text: text, findKey: .block(path)) {
-                TranscriptCopyPayload.code(in: fullSource, blockPath: path, dialect: dialect)
+                fileMarkdown != nil ? text : TranscriptCopyPayload.code(in: fullSource, blockPath: path, dialect: dialect)
             }
 
         case let .mermaid(text):
             TranscriptMermaidBlock(text: text, findKey: .block(path)) {
-                TranscriptCopyPayload.code(in: fullSource, blockPath: path, dialect: dialect)
+                fileMarkdown != nil ? text : TranscriptCopyPayload.code(in: fullSource, blockPath: path, dialect: dialect)
             }
 
         case let .table(headers, rows, alignments):

@@ -12,6 +12,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
     let onNavigated: (UUID) -> Void
     var onEdit: ((String) -> Void)? = nil
     var isSaving = false
+    var isVisible = true
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -50,6 +51,10 @@ struct WorkspaceFileReader: NSViewRepresentable {
         text.usesFindBar = true
         text.isIncrementalSearchingEnabled = true
         scroll.documentView = text
+        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.didUndoOrRedo),
+                name: name, object: context.coordinator.undo)
+        }
         let view = WorkspaceFileContainer(scroll: scroll)
         context.coordinator.gutter = view.gutter
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -70,7 +75,12 @@ struct WorkspaceFileReader: NSViewRepresentable {
         coordinator.onBookmark = onBookmark
         coordinator.document = document
         coordinator.onEdit = onEdit
-        text.isEditable = onEdit != nil && !isSaving
+        if !isVisible, let window = view.window, let active = TextFinderRouting.responderView(window.firstResponder),
+           active.isDescendant(of: view) {
+            window.makeFirstResponder(nil)
+        }
+        view.isHidden = !isVisible
+        text.isEditable = isVisible && onEdit != nil && !isSaving
         // Typing changes the text under the same document; only another text is drawn again.
         // Nothing here grows with the file: this runs again whenever the reading position is kept.
         // In the code font, at its size for the 12 points the reader was given.
@@ -116,7 +126,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
         view.gutter.needsDisplay = true
         if let request = focus?.request, request.target == .files {
             DispatchQueue.main.async { [weak text] in
-                guard let text, let window = text.window, focus?.consume(request) == true else { return }
+                guard let text, !text.isHiddenOrHasHiddenAncestor, let window = text.window, focus?.consume(request) == true else { return }
                 window.makeFirstResponder(text)
             }
         }
@@ -144,7 +154,14 @@ struct WorkspaceFileReader: NSViewRepresentable {
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
         func textDidChange(_ notification: Notification) {
-            guard !isApplying, let text = notification.object as? WorkspaceFileTextView else { return }
+            guard !isApplying, !undo.isUndoing, !undo.isRedoing,
+                  let text = notification.object as? WorkspaceFileTextView else { return }
+            onEdit?(text.documentText)
+        }
+
+        // TextKit may replace the storage on undo without an NSTextView change notification.
+        @objc func didUndoOrRedo(_ notification: Notification) {
+            guard !isApplying, let text = scroll?.documentView as? WorkspaceFileTextView else { return }
             onEdit?(text.documentText)
         }
 

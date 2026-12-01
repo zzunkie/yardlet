@@ -51,7 +51,11 @@ enum TranscriptCopyPayload {
     }
 
     static func code(in source: String, blockPath: [Int], dialect: TranscriptMarkdownDialect = .standard) -> String? {
-        switch TranscriptMarkdownDocument(source, dialect: dialect).block(at: blockPath) {
+        code(in: TranscriptMarkdownDocument(source, dialect: dialect), blockPath: blockPath)
+    }
+
+    static func code(in document: TranscriptMarkdownDocument, blockPath: [Int]) -> String? {
+        switch document.block(at: blockPath) {
         case let .code(_, text)?, let .mermaid(text)?: text
         default: nil
         }

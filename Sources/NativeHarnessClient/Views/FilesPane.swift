@@ -8,6 +8,10 @@ struct FilesPane: View {
     var openInBrowser: (@MainActor (URL) -> Void)?
     @FocusState private var isSearchFocused: Bool
     @State private var confirmsDiscard = false
+    @State private var preview: (documentID: UUID, revision: UUID, content: WorkspaceFilePreview)?
+    @State private var mountedReader: UUID?
+    @State private var panelWidth: CGFloat = 0
+    @Environment(\.openURL) private var openURL
     /// The tasks that edited or read the open file.
     @State private var fileTasks = FileTasks()
     @Environment(\.taskKeyboardFocus) private var keyboardFocus
@@ -22,6 +26,7 @@ struct FilesPane: View {
                 // Closes the tab as every tab's close does; the folder button goes back to the list.
                 onClose: onClose
             ) {
+                fileViewPicker
                 if state.isDirty {
                     Button(L10n.string("Save")) { Task { await state.save(in: workspaceURL) } }
                         .keyboardShortcut("s", modifiers: .command)
@@ -46,6 +51,10 @@ struct FilesPane: View {
             fileContent
         }
         .background(ParityTheme.canvas)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { panelWidth = $0 }
+        .onChange(of: state.document?.id) { _, id in
+            if preview?.documentID != id { preview = nil }
+        }
         .confirmationDialog(L10n.string("Discard unsaved changes?"), isPresented: $confirmsDiscard) {
             Button(L10n.string("Discard changes"), role: .destructive) { state.discard(in: workspaceURL) }
         }
@@ -83,18 +92,152 @@ struct FilesPane: View {
                     FileTasksLine(tasks: fileTasks).padding(.horizontal, 10).padding(.vertical, 7)
                     Divider()
                 }
-                WorkspaceFileReader(document: document,
-                    bookmark: state.preferences.bookmarks[document.path] ?? .init(),
-                    location: state.requestedLocation, navigationID: state.navigationID,
-                    fontSize: 12 * interfaceScale, focus: keyboardFocus,
-                    onBookmark: { state.preferences.bookmarks[document.path] = $0 },
-                    onNavigated: { state.didNavigate($0) }, onEdit: document.isEditable ? { state.edit($0) } : nil,
-                    isSaving: state.isSaving)
+                documentContent(document)
             }
             .loadsFileTasks(for: state.isLocal ? fileURL(document.path) : nil, into: $fileTasks)
         } else if state.isLoading {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else { filePicker }
+    }
+
+    @ViewBuilder
+    private var fileViewPicker: some View {
+        if let document = state.document, state.previewKind != nil {
+            let previewTitle = L10n.string("Preview")
+            let sourceTitle = L10n.string("File source", fallback: "Source")
+            let viewTitle = L10n.string("File view")
+            let source = showsSource(document)
+            Group {
+                // Leave room for the file title and Save when the sidebar is narrow.
+                if panelWidth < (state.isDirty ? 460 : 355) {
+                    Button(source ? previewTitle : sourceTitle) { selectFileView(source ? .preview : .source) }
+                        .buttonStyle(.bordered)
+                        .help(viewTitle)
+                } else {
+                    Picker(viewTitle, selection: Binding(
+                        get: { source ? .source : .preview },
+                        set: { selectFileView($0) }
+                    )) {
+                        Text(previewTitle).tag(WorkspaceFileView.preview)
+                        Text(sourceTitle).tag(WorkspaceFileView.source)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                }
+            }
+            .controlSize(.small)
+            .disabled(!allowsPreview(document))
+        }
+    }
+
+    private func allowsPreview(_ document: WorkspaceFileDocument) -> Bool {
+        if state.previewKind == .markdown && document.isPartial { return false }
+        // Keep a size or rendering fallback for the life of this open file, including edits.
+        if preview?.documentID == document.id, case .sourceOnly? = preview?.content { return false }
+        return true
+    }
+
+    private func showsSource(_ document: WorkspaceFileDocument) -> Bool {
+        state.fileView == .source || !allowsPreview(document)
+    }
+
+    private func selectFileView(_ view: WorkspaceFileView) {
+        state.selectFileView(view)
+        if view == .source { keyboardFocus?.move(to: .files) }
+    }
+
+    private func documentContent(_ document: WorkspaceFileDocument) -> some View {
+        let isSource = showsSource(document)
+        return VStack(spacing: 0) {
+            if !allowsPreview(document), !document.isPartial, state.fileView == .preview {
+                Text(L10n.string("File is too large to preview"))
+                    .font(.caption).foregroundStyle(.secondary).padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(ParityTheme.subtleFill)
+            }
+            ZStack {
+                // Keep the editor and its undo manager alive once it has been visited.
+                if isSource || mountedReader == document.id {
+                    WorkspaceFileReader(document: document,
+                        bookmark: state.preferences.bookmarks[document.path] ?? .init(),
+                        location: state.requestedLocation, navigationID: state.navigationID,
+                        fontSize: 12 * interfaceScale, focus: isSource ? keyboardFocus : nil,
+                        onBookmark: { state.preferences.bookmarks[document.path] = $0 },
+                        onNavigated: { state.didNavigate($0) }, onEdit: document.isEditable ? { state.edit($0) } : nil,
+                        isSaving: state.isSaving, isVisible: isSource)
+                        .id(document.id)
+                        .opacity(isSource ? 1 : 0)
+                        .allowsHitTesting(isSource)
+                        .accessibilityHidden(!isSource)
+                }
+                if !isSource { renderedFile(document) }
+            }
+        }
+        .onChange(of: isSource ? document.id : nil, initial: true) { _, id in
+            if let id { mountedReader = id }
+        }
+        .task(id: isSource ? nil : document.revision) {
+            guard !isSource, preview?.revision != document.revision, let kind = state.previewKind else { return }
+            let parsed = await Task.detached(priority: .userInitiated) {
+                WorkspaceFilePreview.read(document, as: kind)
+            }.value
+            guard !Task.isCancelled, state.document?.revision == document.revision else { return }
+            preview = (document.id, document.revision, parsed)
+        }
+    }
+
+    @ViewBuilder
+    private func renderedFile(_ document: WorkspaceFileDocument) -> some View {
+        if let preview, preview.revision == document.revision {
+            switch preview.content {
+            case let .markdown(markdown):
+                let folder = fileURL(document.path).deletingLastPathComponent()
+                markdownPreview(markdown, source: document.text, folder: folder)
+            case let .table(data):
+                VStack(spacing: 0) {
+                    if let notice = data.notice {
+                        HStack {
+                            Text(L10n.string(notice == .limited ? "Table preview is limited" : "Table preview stopped at a malformed row"))
+                                .lineLimit(2)
+                            Spacer()
+                            Button(L10n.string("View source")) { selectFileView(.source) }
+                                .buttonStyle(.borderless)
+                        }
+                        .font(.caption).foregroundStyle(.secondary).padding(8)
+                        .background(ParityTheme.subtleFill)
+                        Divider()
+                    }
+                    if data.columnCount > 0 {
+                        WorkspaceTablePreview(preview: data, revision: document.revision)
+                    } else if data.notice == nil {
+                        WorkSurfaceEmptyState(title: L10n.string("No table data"), systemName: "tablecells")
+                    } else {
+                        Spacer()
+                    }
+                }
+            case .sourceOnly: EmptyView()
+            }
+        } else {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func openMarkdownLink(_ url: URL, relativeTo folder: URL) -> OpenURLAction.Result {
+        guard url.scheme == nil || url.isFileURL else { openURL(url); return .handled }
+        guard let target = WorkspaceMarkdownLinks.fileURL(url, relativeTo: folder) else { return .discarded }
+        if state.isLocal {
+            state.open(target, in: workspaceURL)
+        } else {
+            state.open(WorkspaceMarkdownLinks.hostLocation(target, in: workspaceURL), in: workspaceURL)
+        }
+        return .handled
+    }
+
+    private func markdownPreview(_ markdown: TranscriptMarkdownDocument, source: String, folder: URL) -> some View {
+        let images = state.isLocal ? nil : RemoteMarkdownImages(state: state, workspace: workspaceURL, folder: folder)
+        let action = OpenURLAction { url in openMarkdownLink(url, relativeTo: folder) }
+        return WorkspaceMarkdownPreview(markdown: markdown, source: source, documentFolder: state.isLocal ? folder : nil, remoteImages: images)
+            .environment(\.openURL, action)
     }
 
     private var filePicker: some View {
