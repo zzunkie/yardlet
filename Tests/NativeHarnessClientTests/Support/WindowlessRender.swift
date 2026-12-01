@@ -110,8 +110,9 @@ enum WindowlessRender {
 
         var backingScaleFactor: CGFloat { window.backingScaleFactor }
 
-        /// The exclusions the pointer is on (`isMovable(withPointerAt:)`).
-        private var enteredExclusions = Set<ObjectIdentifier>()
+        /// Whether the pointer is in each tracking area of the window-move exclusions, as AppKit keeps it: an area
+        /// starts inside when it is added with `assumeInside`. The area is kept so that its identifier stays its own.
+        private var areaStates: [ObjectIdentifier: (area: NSTrackingArea, isInside: Bool)] = [:]
 
         /// Whether the window server may move the window with the pointer resting at `point`, from the window's
         /// top-left: the pointer enters the tracking areas of the window-move exclusions there and leaves the
@@ -122,16 +123,17 @@ enum WindowlessRender {
                 (view as? WindowMoveExclusionView).map { [$0] } ?? view.subviews.flatMap(exclusions)
             }
             let location = NSPoint(x: point.x, y: window.frame.height - point.y)
+            // The pointer rests there for views that appear or move under it, which AppKit tells nothing.
+            WindowMoveExclusionView.pointerLocation = { [weak window] in $0 === window ? location : nil }
             for exclusion in exclusions(in: hosting) {
-                let area = try XCTUnwrap(exclusion.trackingAreas.first)
+                // A view that shows nothing, as a tab scrolled out of its strip, tracks nothing.
+                guard let area = exclusion.trackingAreas.first else { continue }
                 let tracked = area.options.contains(.inVisibleRect) ? exclusion.visibleRect : area.rect
                 let isIn = exclusion.convert(tracked, to: nil).contains(location)
-                guard isIn != enteredExclusions.contains(ObjectIdentifier(exclusion)) else { continue }
-                if isIn {
-                    enteredExclusions.insert(ObjectIdentifier(exclusion))
-                } else {
-                    enteredExclusions.remove(ObjectIdentifier(exclusion))
-                }
+                let id = ObjectIdentifier(area)
+                let wasIn = areaStates[id]?.isInside ?? area.options.contains(.assumeInside)
+                areaStates[id] = (area, isIn)
+                guard isIn != wasIn else { continue }
                 let event = try XCTUnwrap(NSEvent.enterExitEvent(
                     with: isIn ? .mouseEntered : .mouseExited, location: location, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -209,6 +211,7 @@ enum WindowlessRender {
         }
 
         func close() {
+            WindowMoveExclusionView.pointerLocation = { _ in nil }
             window.contentView = nil
             window.close()
         }
