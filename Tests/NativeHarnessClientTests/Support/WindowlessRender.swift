@@ -110,9 +110,6 @@ enum WindowlessRender {
 
         var backingScaleFactor: CGFloat { window.backingScaleFactor }
 
-        /// The exclusions the pointer is on (`isMovable(withPointerAt:)`).
-        private var enteredExclusions = Set<ObjectIdentifier>()
-
         /// Whether the window server may move the window with the pointer resting at `point`, from the window's
         /// top-left: the pointer enters the tracking areas of the window-move exclusions there and leaves the
         /// others', whose owners AppKit tells (a test's events do not move AppKit's pointer). In the app the window
@@ -122,16 +119,16 @@ enum WindowlessRender {
                 (view as? WindowMoveExclusionView).map { [$0] } ?? view.subviews.flatMap(exclusions)
             }
             let location = NSPoint(x: point.x, y: window.frame.height - point.y)
+            // The pointer rests there for views that appear or move under it, which AppKit tells nothing.
+            WindowMoveExclusionView.pointerLocation = { [weak window] in
+                $0 === window ? location : $0.mouseLocationOutsideOfEventStream
+            }
             for exclusion in exclusions(in: hosting) {
                 let area = try XCTUnwrap(exclusion.trackingAreas.first)
                 let tracked = area.options.contains(.inVisibleRect) ? exclusion.visibleRect : area.rect
                 let isIn = exclusion.convert(tracked, to: nil).contains(location)
-                guard isIn != enteredExclusions.contains(ObjectIdentifier(exclusion)) else { continue }
-                if isIn {
-                    enteredExclusions.insert(ObjectIdentifier(exclusion))
-                } else {
-                    enteredExclusions.remove(ObjectIdentifier(exclusion))
-                }
+                // An area added under the pointer starts inside, as the view finds itself.
+                guard isIn != exclusion.isHolding else { continue }
                 let event = try XCTUnwrap(NSEvent.enterExitEvent(
                     with: isIn ? .mouseEntered : .mouseExited, location: location, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -209,6 +206,7 @@ enum WindowlessRender {
         }
 
         func close() {
+            WindowMoveExclusionView.pointerLocation = { $0.mouseLocationOutsideOfEventStream }
             window.contentView = nil
             window.close()
         }

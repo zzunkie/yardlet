@@ -358,19 +358,37 @@ private struct TabDragHandleStyle: ButtonStyle {
 /// window server reads before the press reaches the app), so the press drags the tab; the room between and
 /// beside them still moves the window. Presses pass through to what lies over it.
 struct WindowMoveExclusion: View {
+    @State private var frame: CGRect = .zero
+
     var body: some View {
-        WindowMoveExclusionRepresentable().allowsHitTesting(false).accessibilityHidden(true)
+        WindowMoveExclusionRepresentable(frame: frame)
+            // SwiftUI moves what holds the view, not the view, so the view hears of a move from here.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if frame != $0 { frame = $0 } }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
 private struct WindowMoveExclusionRepresentable: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { WindowMoveExclusionView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    /// Where the view is in the window; a change has the view find the pointer again.
+    var frame: CGRect
+
+    func makeNSView(context: Context) -> WindowMoveExclusionView { WindowMoveExclusionView() }
+    /// Once AppKit has the view where SwiftUI moved it, after this update.
+    func updateNSView(_ nsView: WindowMoveExclusionView, context: Context) {
+        DispatchQueue.main.async { [weak nsView] in nsView?.track() }
+    }
 }
 
 final class WindowMoveExclusionView: NSView {
+    /// Where the pointer is in `window`, in the window's coordinates. A test sets where its pointer rests, as a
+    /// test's events do not move AppKit's pointer.
+    static var pointerLocation: (NSWindow) -> NSPoint = { $0.mouseLocationOutsideOfEventStream }
+
     /// The window kept still while the pointer is on this view.
     private var held: NSWindow?
+    /// The pointer is on the view, as far as it knows.
+    var isHolding: Bool { held != nil }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -392,17 +410,27 @@ final class WindowMoveExclusionView: NSView {
         track()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        track()
+    }
+
     /// Tracks the pointer over the view's bounds: a view in SwiftUI's hierarchy does not clip to its bounds, so its
     /// visible rectangle can take in the whole panel around it. Whether or not the window is key or the app active,
     /// as the window server moves any window by its title bar.
-    private func track() {
-        if let area = trackingAreas.first, area.rect == bounds { return }
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
-        // A new area starts outside; one that no longer has the pointer lets the window go.
-        if held != nil, let window, !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
-            hold(nil)
+    ///
+    /// AppKit sends no `mouseEntered` for an area that is added, or a view that appears, moves or grows, under a
+    /// resting pointer: the area starts with the pointer inside and its first event is `mouseExited`. A tab that came
+    /// under the pointer that way (a new tab where New Tab was, the next tab where a closed one was, a tab resized
+    /// as the selection changed) left the window movable, and dragging it moved the window. So the hold follows
+    /// where the pointer is now, besides the pointer's entering and leaving.
+    func track() {
+        if trackingAreas.first?.rect != bounds {
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
         }
+        guard let window else { return hold(nil) }
+        hold(bounds.contains(convert(Self.pointerLocation(window), from: nil)) ? window : nil)
     }
 
     override func mouseEntered(with event: NSEvent) { hold(window) }

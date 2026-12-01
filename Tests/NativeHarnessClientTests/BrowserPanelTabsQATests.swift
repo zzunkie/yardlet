@@ -1166,6 +1166,34 @@ final class BrowserPanelTabsQATests: XCTestCase {
         try drag(from: markStart, by: otherWindowTab.frame.midX + 10 - markStart.x)
         XCTAssertEqual(moves, 1, "the window's shown tab moved the window")
         XCTAssertEqual(model.splits.tabs, [.session(fixture.legacy.id), .session(task.id)], "the window's shown tab moved")
+
+        // The tab not shown, a button, by its middle past the middle of the shown tab: it moves, and a click on the tab
+        // then not shown selects it.
+        let notShown = try XCTUnwrap(controls(in: host).first { $0.label == fixture.legacy.title }).frame
+        let notShownStart = CGPoint(x: notShown.midX, y: y)
+        XCTAssertFalse(try isMovable(at: notShownStart), "on the window's tab not shown")
+        try drag(from: notShownStart, by: notShown.width)
+        XCTAssertEqual(moves, 1, "the window's tab not shown moved the window")
+        XCTAssertEqual(model.splits.tabs, [.session(task.id), .session(fixture.legacy.id)], "the window's tab not shown moved")
+        let other = try XCTUnwrap(model.splits.tabs.first { $0 != model.splits.selection })
+        let otherTitle = other == .session(task.id) ? task.title : fixture.legacy.title
+        let otherTab = try XCTUnwrap(controls(in: host).first {
+            $0.label == otherTitle && $0.frame.maxY <= ParityTheme.windowTabBarHeight
+        }).frame
+        try drag(from: CGPoint(x: otherTab.midX, y: y), by: 0)
+        XCTAssertEqual(model.splits.selection, other, "a click selects the tab")
+        XCTAssertEqual(moves, 1, "a click on a tab moved the window")
+
+        // A tab that comes under the resting pointer, which AppKit tells nothing: past the last tab, where New Tab's
+        // new tab opens, and the window stays while the pointer is on it.
+        let firstTabX = otherTab.minX - CGFloat(model.splits.tabs.firstIndex(of: other) ?? 0) * otherTab.width
+        let resting = CGPoint(x: firstTabX + otherTab.width * 2 + 40, y: y)
+        XCTAssertTrue(try isMovable(at: resting), "past the last tab")
+        model.splits.newTab()
+        host.settle(passes: 12, interval: 0.03)
+        XCTAssertEqual(model.splits.tabs.count, 3)
+        XCTAssertFalse(host.window.isMovable, "on the new tab, which came under the resting pointer")
+        XCTAssertTrue(try isMovable(at: CGPoint(x: resting.x, y: ParityTheme.windowTabBarHeight + 80)), "off the tabs")
     }
 
     /// A Claude adapter that starts sessions and sends nothing.
