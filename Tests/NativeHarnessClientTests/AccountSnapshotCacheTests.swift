@@ -193,6 +193,34 @@ import XCTest
             "The default login the last check found signed out does not flash in as an unknown account")
     }
 
+    func testAnEarlierCacheFileLoadsAndALoginThatNeedsAttentionKeepsOnlyAnAccount() throws {
+        let url = try directory().appending(path: "account-snapshots.json")
+        // A file written before organizations were kept with the last address.
+        try Data(#"""
+        {"version":1,"entries":{"a":{"harness":"claude-code","state":"signedOut","checkedAt":"2026-11-30T09:00:00Z",
+        "usage":[],"lastAccountLabel":"owner@example.test"}}}
+        """#.utf8).write(to: url)
+        var cache = AccountSnapshotCache(fileURL: url)
+        XCTAssertEqual(cache.entries["a"]?.knownAccount, RememberedAccount(label: "owner@example.test", organization: nil))
+
+        let attention = HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil,
+            state: .actionRequired, accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [],
+            canLogin: false, canLogout: false)
+        cache.remember(attention, key: "a")
+        XCTAssertEqual(cache.entries["a"]?.state, .actionRequired)
+        XCTAssertEqual(cache.entries["a"]?.knownAccount?.label, "owner@example.test")
+        cache.remember(signedIn(email: "b@example.test", checkedAt: Date(), usage: []), key: "b")
+        cache.forget("a")
+        cache.remember(HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil, state: .signedOut,
+            accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
+            canLogout: false), key: "c")
+        XCTAssertNotNil(cache.entries["c"])
+        cache.remember(attention, key: "c")
+        XCTAssertNil(cache.entries["c"], "Needing attention with no account to name remembers nothing")
+        StateFileWriter.shared.flush()
+        XCTAssertEqual(Set(AccountSnapshotCache(fileURL: url).entries.keys), ["b"])
+    }
+
     func testFreshnessWording() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertNil(AccountFreshnessProjection.text(checkedAt: nil, status: nil, isChecking: true, now: now))

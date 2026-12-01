@@ -2758,6 +2758,10 @@ public struct RemoteAccount: Codable, Equatable, Sendable {
     public var connectionName: String?
     public var providerId: String?
     public var organization: String?
+    /// For a row whose login names no account now (signed out, expired, needing attention, or not
+    /// yet checked), the address and organization it last signed in to (§15.37); older peers ignore them.
+    public var lastAccount: String?
+    public var lastAccountOrganization: String?
     public var plan: String?
     public var credentialOwner: String?
     public var readingStatus: String?

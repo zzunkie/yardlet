@@ -1073,8 +1073,12 @@ final class ProviderConnectionStore {
                 )
             } else {
                 snapshot = nil
-                knownAccounts[remote.id] = RememberedAccount(label: remote.name, organization: remote.organization)
             }
+            // The account the host remembers for a login that names none now; an older host's
+            // unchecked row names it by its name.
+            knownAccounts[remote.id] = RememberedAccount(label: remote.lastAccount,
+                                                         organization: remote.lastAccountOrganization)
+                ?? (snapshot == nil ? RememberedAccount(label: remote.name, organization: remote.organization) : nil)
             if isDefault {
                 if let snapshot { defaultsByHarness[harness] = snapshot }
             } else {

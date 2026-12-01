@@ -302,6 +302,11 @@ extension AppModelRemoteBridge {
         account.connectionName = choice.connection?.name
         account.providerId = choice.connection?.providerID ?? snapshot?.providerID
         account.organization = snapshot?.accountOrganization
+        // A login that names no account now still names the one it last signed in to.
+        if snapshot?.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+            account.lastAccount = choice.knownLabel
+            account.lastAccountOrganization = choice.knownLabel == nil ? nil : choice.knownOrganization
+        }
         account.plan = snapshot?.accountPlan
         account.credentialOwner = snapshot?.credentialOwner
         account.readingStatus = store.readingStatus(for: choice)?.rawValue

@@ -338,6 +338,16 @@ enum MenuBarMenuProjection {
     static func accountNames(choices: [AccountChoice]) -> [String: String] {
         var names: [String: String] = [:]
         for group in AccountGroupProjection.groups(from: choices) {
+            // A login that names no account now is its own group, named after the account it last
+            // signed in to, so its earlier requests stay with that account's.
+            guard group.identity.isIdentified else {
+                for choice in group.choices {
+                    let organization = choice.knownLabel == nil ? nil
+                        : AccountIdentityProjection.sharedOrganization(choice.knownOrganization, of: choice.title)
+                    names[choice.id] = organization.map { "\(choice.title) (\($0))" } ?? choice.title
+                }
+                continue
+            }
             let label = group.identity.displayLabel
             let organization = group.choices.lazy.compactMap {
                 AccountIdentityProjection.sharedOrganization($0.snapshot?.accountOrganization, of: label)
