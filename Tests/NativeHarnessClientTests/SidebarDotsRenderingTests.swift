@@ -28,10 +28,13 @@ final class SidebarDotsRenderingTests: XCTestCase {
                          selected: SessionRecord?, waiting: Set<UUID> = [],
                          archivedParents: [UUID: UUID] = [:], rowLimit: Int? = nil,
                          onNest: @escaping (UUID, UUID?) -> Void = { _, _ in },
+                         onNewNestedTask: ((SessionRecord) -> Void)? = nil,
+                         disclosure givenDisclosure: SidebarDisclosureStore? = nil,
                          onActivate: @escaping (WindowItem) -> Void = { _ in }) -> some View {
         let groups = projects.visibleGroups(sessions: sessions)
         let selection = selected.map { WindowItem.session($0.id) } ?? .home
-        let disclosure = SidebarDisclosureStore(defaults: UserDefaults(suiteName: testDefaultsSuite("SidebarDots"))!)
+        let disclosure = givenDisclosure
+            ?? SidebarDisclosureStore(defaults: UserDefaults(suiteName: testDefaultsSuite("SidebarDots"))!)
         for key in collapsed { disclosure.collapse(key) }
         let layout = SidebarProjection.layout(
             visibleGroups: groups, allGroups: groups, chats: chats, splits: splits, isFiltering: false,
@@ -42,7 +45,7 @@ final class SidebarDotsRenderingTests: XCTestCase {
             projects: projects, onEditProject: { _ in },
             onArchiveProjectChats: { _ in }, onRemoveProject: { _ in }, onTogglePinned: { _ in },
             onArchive: { _ in }, onDelete: { _ in }, onRename: { _ in }, onMarkRead: { _ in },
-            onNest: onNest, disclosure: disclosure)
+            onNest: onNest, onNewNestedTask: onNewNestedTask, disclosure: disclosure)
             .environment(monitor)
             .environment(pullRequests)
             .environment(\.taskAttentionDetails, details)
@@ -217,6 +220,149 @@ final class SidebarDotsRenderingTests: XCTestCase {
         XCTAssertTrue(spoken.contains { $0.contains(more) }, spoken.description)
         XCTAssertTrue(spoken.contains { $0.contains(L10n.format("Show %@", L10n.format("%lld nested sessions", 3))) },
                       spoken.description)
+    }
+
+    /// A task with nested tasks shows the Claude app's caret after its title: while they are hidden,
+    /// and on hover. Pressing it hides or shows them without selecting the row, as the row's
+    /// accessibility action does, and every row's state stays in one column at the row's end. A
+    /// hovered row offers its menu and "New nested task", as a project's label offers its menu and a
+    /// new task; where no nested task can start, its menu alone. Drawn at the sidebar's narrowest
+    /// width into `.build/sidebar-dots-qa/family-caret-{rest,hover}-*.png`, light and dark.
+    func testAFamilyCaretFollowsTheTitleAndAHoveredRowOffersANestedTask() throws {
+        let yardlet = URL(filePath: "/tmp/sidebar-dots-qa/yardlet", directoryHint: .isDirectory)
+        let projects = ProjectStore()
+        _ = projects.ensureProject(forRoot: yardlet)
+        let open = task("Replace the harness picker icons", .claudeCode, in: yardlet, unread: true)
+        let child = task("Preview Markdown and CSV files", .claudeCode, in: yardlet, unread: true, parent: open)
+        let folded = task("Coordinate", .claudeCode, in: yardlet, unread: true)
+        let hidden = (1...2).map { task("Hidden step \($0)", .codex, in: yardlet, parent: folded) }
+        let plain = task("Align the sidebar dots", .codex, in: yardlet, unread: true)
+        let sessions = [open, child, folded] + hidden + [plain]
+        let foldedKey = SidebarProjection.familyKey(for: folded.id), openKey = SidebarProjection.familyKey(for: open.id)
+        let size = NSSize(width: SidebarWidth.minimum, height: 330)
+        let directory = try WindowlessRender.directory("sidebar-dots-qa")
+        defer { HoverRevealedActionsCapture.hoveredSidebarTaskIDs = [] }
+
+        func host(_ appearance: WindowlessRender.Appearance, hovering: [SessionRecord] = [],
+                  onNewNestedTask: ((SessionRecord) -> Void)?, onActivate: @escaping (WindowItem) -> Void = { _ in })
+            throws -> (WindowlessRender.Host<some View>, SidebarDisclosureStore) {
+            HoverRevealedActionsCapture.hoveredSidebarTaskIDs = Set(hovering.map(\.id))
+            let store = SidebarDisclosureStore(defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("FamilyCaret"))))
+            let view = sidebar(projects: projects, sessions: sessions, details: [:], collapsed: [foldedKey],
+                               selected: nil, onNewNestedTask: onNewNestedTask, disclosure: store, onActivate: onActivate)
+                .environment(\.colorScheme, appearance.colorScheme)
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .background(ParityTheme.sidebar)
+            let host = WindowlessRender.Host(view, size: size, appearance: appearance)
+            host.window.setFrameOrigin(NSPoint(x: 20_000, y: 20_000))
+            host.window.orderFrontRegardless()
+            host.settle(passes: 10)
+            return (host, store)
+        }
+        // What an assistive app reads each element as: a menu drawn borderless gives its name as its title.
+        func labels(in host: WindowlessRender.Host<some View>) -> [String] {
+            WindowlessRender.withAccessibilityTree {
+                var names: [String] = []
+                func visit(_ node: AnyObject) {
+                    for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                        names.append(WindowlessRender.name(of: child))
+                        visit(child)
+                    }
+                }
+                visit(host.hosting)
+                return names.filter { !$0.isEmpty }
+            }
+        }
+
+        for appearance in WindowlessRender.Appearance.allCases {
+            var activated: [WindowItem] = []
+            let (host, store) = try host(appearance, onNewNestedTask: { _ in }, onActivate: { activated.append($0) })
+            defer { host.close() }
+            let rows = try rowFrames([open.title, child.title, folded.title, plain.title], in: host)
+            let capture = try host.capture()
+            try WindowlessRender.writePNG(capture.bitmap,
+                                          to: directory.appending(path: "family-caret-rest-\(appearance.suffix).png"))
+            // Each row's dot ends in the same column, the folded row's too.
+            let ends = rows.map { inkEnd(in: capture, row: $0) }
+            XCTAssertEqual(Set(ends.map { $0.map { Int($0.rounded()) } }).count, 1, "Dots end at \(ends)")
+            XCTAssertFalse(ends.contains(nil), "Dots end at \(ends)")
+            guard appearance == .light else { continue }
+
+            // The caret, just after the title, shows the nested tasks and leaves the selection alone.
+            let titleWidth = (folded.title as NSString).size(withAttributes: [
+                .font: NSFont.systemFont(ofSize: ParityType.control.size, weight: .semibold)]).width
+            let titleStart = rows[2].minX + SidebarRowLeading<EmptyView>.titleLeading()
+            press(at: NSPoint(x: titleStart + titleWidth + 9, y: size.height - rows[2].midY), in: host)
+            XCTAssertFalse(store.isCollapsed(foldedKey), "The caret did not show the nested tasks")
+            XCTAssertEqual(activated, [], "The caret selected the row")
+            press(at: NSPoint(x: titleStart + titleWidth / 2, y: size.height - rows[2].midY), in: host)
+            XCTAssertEqual(activated, [.session(folded.id)])
+            // The row's accessibility action hides the open family's tasks.
+            XCTAssertTrue(try performAction(L10n.string("Hide nested sessions"), onRowTitled: open.title, in: host))
+            XCTAssertTrue(store.isCollapsed(openKey))
+        }
+
+        // Hovered, a row offers its menu and a nested task under it; Pin and Archive stay in the menu.
+        for appearance in WindowlessRender.Appearance.allCases {
+            var nested: [UUID] = []
+            let (host, _) = try host(appearance, hovering: [open, child, folded],
+                                     onNewNestedTask: { nested.append($0.id) })
+            defer { host.close() }
+            try WindowlessRender.writePNG(try host.capture().bitmap,
+                                          to: directory.appending(path: "family-caret-hover-\(appearance.suffix).png"))
+            let shown = labels(in: host)
+            XCTAssertEqual(shown.filter { $0 == L10n.string("Task options") }.count, 3, shown.description)
+            XCTAssertEqual(shown.filter { $0 == L10n.string("New nested task") }.count, 3, shown.description)
+            XCTAssertFalse(shown.contains(L10n.string("Pin")) || shown.contains(L10n.string("Archive")), shown.description)
+            guard appearance == .light else { continue }
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("New nested task")))
+            XCTAssertEqual(nested.count, 1)
+        }
+
+        // Where no nested task can start, a hovered row offers its menu alone.
+        let (host, _) = try host(.light, hovering: [plain], onNewNestedTask: nil)
+        defer { host.close() }
+        let shown = labels(in: host)
+        XCTAssertTrue(shown.contains(L10n.string("Task options")), shown.description)
+        XCTAssertFalse(shown.contains(L10n.string("New nested task")), shown.description)
+    }
+
+    /// Where the drawing in a row's middle ends, in points from the window's left: the last pixel
+    /// unlike the sidebar at the row's end. `row` is in the window's top-left space (`rowFrames`).
+    private func inkEnd(in capture: WindowlessRender.Capture, row: CGRect) -> CGFloat? {
+        let scale = capture.backingScaleFactor, bitmap = capture.bitmap
+        let y = Int(row.midY * scale)
+        guard let background = bitmap.colorAt(x: bitmap.pixelsWide - 2, y: y)?.usingColorSpace(.sRGB) else { return nil }
+        for x in stride(from: Int(row.maxX * scale) - 1, through: Int(row.minX * scale), by: -1) {
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            let difference = max(abs(color.redComponent - background.redComponent),
+                                 abs(color.greenComponent - background.greenComponent),
+                                 abs(color.blueComponent - background.blueComponent))
+            if difference > 0.15 { return CGFloat(x) / scale }
+        }
+        return nil
+    }
+
+    /// Performs the custom accessibility action `name` of the row titled `title`.
+    private func performAction(_ name: String, onRowTitled title: String,
+                               in host: WindowlessRender.Host<some View>) throws -> Bool {
+        try WindowlessRender.withAccessibilityTree {
+            func visit(_ node: AnyObject) -> NSAccessibilityCustomAction? {
+                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                    if ((child.accessibilityLabel?() ?? nil) ?? "").hasPrefix(title),
+                       let action = ((child.accessibilityCustomActions?() ?? nil) ?? []).first(where: { $0.name == name }) {
+                        return action
+                    }
+                    if let found = visit(child) { return found }
+                }
+                return nil
+            }
+            let action = try XCTUnwrap(visit(host.hosting), "No \(name) on \(title)")
+            if let handler = action.handler { return handler() }
+            guard let target = action.target as? NSObject, let selector = action.selector else { return false }
+            _ = target.perform(selector, with: action)
+            return true
+        }
     }
 
     // MARK: - Moving a task among the families

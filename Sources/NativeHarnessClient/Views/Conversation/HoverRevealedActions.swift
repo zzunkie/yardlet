@@ -163,5 +163,8 @@ struct ConversationMessageTime: View {
 @MainActor
 enum HoverRevealedActionsCapture {
     static var hidesActions = false
+    /// The sidebar rows a window-less render draws as hovered, where a test's pointer events do not
+    /// reach SwiftUI's hover.
+    static var hoveredSidebarTaskIDs: Set<UUID> = []
 }
 #endif
