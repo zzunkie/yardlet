@@ -1742,7 +1742,7 @@
 "reset time unavailable" = "reset time unavailable";
 "Alert:" = "Alert:";
 "%1$lld%% left on %2$@" = "%1$lld%% left on %2$@";
-"Harnesses in use" = "Harnesses in use";
+"In use" = "In use";
 "Updated just now" = "Updated just now";
 "Updated %@" = "Updated %@";
 "Couldn't refresh · updated %@" = "Couldn't refresh · updated %@";

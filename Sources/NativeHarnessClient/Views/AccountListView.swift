@@ -67,6 +67,7 @@ struct AccountList: View {
         let choices = choices
         VStack(alignment: .leading, spacing: 12) {
             header(choices: choices)
+            if mode == .manage { harnessFilterBar }
             if let remoteNote {
                 Text(remoteNote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -106,14 +107,6 @@ struct AccountList: View {
                 }
                 Spacer(minLength: 8)
             case .manage:
-                Picker(L10n.string("Harness"), selection: filter) {
-                    if harnessUsage != nil {
-                        Text(L10n.string("Harnesses in use")).tag(AccountHarnessScope.Filter.inUse)
-                    }
-                    Text(L10n.string("All harnesses")).tag(harnessUsage == nil ? .inUse : AccountHarnessScope.Filter.all)
-                    Divider()
-                    ForEach(filterHarnesses, id: \.self) { Text($0.displayName).tag(AccountHarnessScope.Filter.harness($0)) }
-                }.labelsHidden().fixedSize()
                 TextField(L10n.string("Search accounts"), text: $search).textFieldStyle(.roundedBorder)
             }
             Button { Task { await check(choices: choices, policy: .refresh) } } label: {
@@ -261,6 +254,25 @@ struct AccountList: View {
     }
 
     // MARK: Settings filter
+
+    private var harnessFilterBar: some View {
+        ControlRowLayout(spacing: ParitySpace.s4, rowSpacing: ParitySpace.s4) {
+            if harnessUsage != nil {
+                filterButton(L10n.string("In use"), for: .inUse)
+            }
+            filterButton(L10n.string("All"), for: harnessUsage == nil ? .inUse : .all)
+            ForEach(filterHarnesses, id: \.self) { harness in
+                filterButton(harness.displayName, for: .harness(harness))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.string("Harness"))
+    }
+
+    private func filterButton(_ title: String, for option: AccountHarnessScope.Filter) -> some View {
+        AccountHarnessButton(title: title, harnessIcon: option.harness, showsHarnessName: false,
+                             option: option, selection: filter)
+    }
 
     private var availableHarnesses: [HarnessKind] {
         let catalog = HarnessCatalog.builtIns.map(\.id)

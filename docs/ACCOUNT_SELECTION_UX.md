@@ -11,9 +11,9 @@ share an email or a provider.
   to show an existing sign-in.
 - The **Harnesses** section of Settings covers install state and executable settings. Whether an account is signed in
   does not decide whether a harness is installed. The account list can be narrowed with a harness filter and search. At
-  first only **Harnesses in use** show (harnesses that have tasks or saved accounts, that an agent ran a subagent on
-  with `run_agent` in the last 30 days, or that were chosen for new tasks, or all of them if there are none), and **All
-  harnesses** or a single harness is picked in the same filter. For the subagents, Yardlet keeps one preference,
+  first only harnesses **In use** show (harnesses that have tasks or saved accounts, that an agent ran a subagent on
+  with `run_agent` in the last 30 days, or that were chosen for new tasks, or all of them if there are none).
+  Below the search field, choose **All** or select a harness by its logo. For the subagents, Yardlet keeps one preference,
   `Yardlet.subagentHarnessUse`, with each harness's name and the time of its last subagent and nothing else; an entry
   older than 30 days is dropped when a subagent starts or Yardlet launches, and the preference goes once none is left.
   Yardlet's own evaluation judges are not counted.
@@ -39,9 +39,10 @@ share an email or a provider.
 - The account is chosen next to the project and harness in the new task composer. The picker shows the default
   connection and additional accounts together, and **Add another account** and **Manage accounts** open directly for
   that harness.
-- Adding an account keeps the harness context and leads into sign-in. The account name and folder choice are advanced
-  settings. An account added without a name is saved under its harness's name and never shows a number. Rows name an
-  account by the address it signed in to, with its organization after it ("jordan@example.com (Example Team)", or
+- Adding an account keeps the harness context and leads into sign-in. When no harness has been chosen, select it
+  by logo and name from the installed harnesses that support separate account folders. The account name and folder
+  choice are advanced settings. An account added without a name is saved under its harness's name and never shows a
+  number. Rows name an account by the address it signed in to, with its organization after it ("jordan@example.com (Example Team)", or
   "(Personal)" for the address's own), and its harness and plan on the line under it. A saved account and a default
   login keep the address and organization they last signed in to after a sign-out, an expired sign-in or a missing
   folder, and signing in again fills in that address; a Claude Code login Yardlet never read signed in takes them from
