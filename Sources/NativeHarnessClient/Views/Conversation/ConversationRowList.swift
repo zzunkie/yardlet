@@ -53,6 +53,7 @@ struct ConversationRowList: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let controller = context.coordinator
+        context.environment.taskSurfacePresence?.register(controller)
         scroller.controller = controller
         return controller.scrollView
     }
@@ -382,6 +383,7 @@ final class ConversationRowListController: NSObject {
     private var pendingPlace: Place?
     private var lastTargetToken: Int?
     private var hasStarted = false
+    private var isDismantled = false
     private var topLoading = TranscriptTopLoading()
     /// The view is moving for this controller, not for the reader.
     private var adjusting = 0
@@ -450,6 +452,7 @@ final class ConversationRowListController: NSObject {
     // MARK: - Updates
 
     func update(_ timeline: ConversationRowList, environment: EnvironmentValues) {
+        guard !isDismantled else { return }
         parent = timeline
         timeline.readingTracker.rowFrame = { [weak self] id in self?.contentFrame(ofRowID: id) }
         self.environment = environment
@@ -462,7 +465,7 @@ final class ConversationRowListController: NSObject {
             if ids != geometry.ids {
                 let kept = Set(ids)
                 for (id, hosting) in hostings where !kept.contains(id) {
-                    release(hosting)
+                    hosting.relinquish(holder: self)
                     DeferredHostingRelease.enqueue(hosting)
                     hostings[id] = nil
                     measuredContent[id] = nil
@@ -507,16 +510,23 @@ final class ConversationRowListController: NSObject {
     }
 
     func dismantle() {
+        guard !isDismantled else { return }
+        isDismantled = true
+        NotificationCenter.default.removeObserver(self)
+        for hosting in hostings.values {
+            hosting.relinquish(holder: self)
+            DeferredHostingRelease.enqueue(hosting)
+        }
+        // A list performing assistive reading can have every row mounted. Retain the cells until
+        // their individual removals run, even when SwiftUI is dismantling the outer hosting now.
         for cell in cells.values {
-            cell.detach()
-            cell.removeFromSuperview()
+            DeferredHostingRelease.enqueue {
+                cell.detach()
+                cell.removeFromSuperview()
+            }
         }
         cells = [:]
         freeCells = []
-        for hosting in hostings.values {
-            release(hosting)
-            DeferredHostingRelease.enqueue(hosting)
-        }
         pendingResizes.removeAll()
         hostings = [:]
         parent?.readingTracker.hide()
@@ -596,12 +606,6 @@ final class ConversationRowListController: NSObject {
 
     // MARK: - Rows
 
-    /// Lets go of a row's hosting, which the next view of its turn may take.
-    private func release(_ hosting: ConversationTurnHosting) {
-        hosting.onResize = {}
-        if hosting.holder === self { hosting.holder = nil }
-    }
-
     private func hosting(for id: String) -> ConversationTurnHosting {
         if let hosting = hostings[id] { return hosting }
         let hosting = parent?.renderState.hosting(for: id, holder: self) ?? ConversationTurnHosting(turnID: id)
@@ -652,6 +656,7 @@ final class ConversationRowListController: NSObject {
     /// end while following, or the row at the viewport's top, at the same point of it. With `scales`
     /// (a new width), that point is the same share of the row's height.
     private func change(scales: Bool = false, refresh: Bool = false, scrolling: Bool = false, _ body: () -> Void) {
+        guard !isDismantled else { return }
         adjusting += 1
         let clip = scrollView.contentView
         let before = clip.bounds.minY

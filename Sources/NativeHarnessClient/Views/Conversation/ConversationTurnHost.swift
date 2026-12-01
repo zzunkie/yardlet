@@ -23,11 +23,13 @@ struct ConversationTurnHost: NSViewRepresentable, Equatable {
         self.context = context
         self.handlers = handlers
         self.renderState = renderState
-        offers = ConversationTurnOffers(turn: turn, context: context, handlers: handlers)
+        offers = ConversationTurnOffers(turn: turn, context: context, handlers: handlers,
+                                       drawsLimitCard: renderState?.drawsLimitCard(for: turn) ?? turn.drawsLimitCard)
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.turn == rhs.turn && lhs.part == rhs.part && lhs.offers == rhs.offers && lhs.renderState === rhs.renderState
+        lhs.part == rhs.part && lhs.renderState === rhs.renderState && lhs.offers == rhs.offers
+            && lhs.turn.isUnchanged(from: rhs.turn)
     }
 
     final class Coordinator {
@@ -68,10 +70,13 @@ struct ConversationTurnHost: NSViewRepresentable, Equatable {
     }
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
-        coordinator.hosting?.onResize = {}
-        if coordinator.hosting?.holder === view { coordinator.hosting?.holder = nil }
+        guard let hosting = coordinator.hosting else { return }
+        hosting.relinquish(holder: view)
+        coordinator.hosting = nil
+        DeferredHostingRelease.enqueue(hosting)
         // The turn view is gone: its hosting is free for the next view of the turn.
-        if let content = coordinator.hosting?.controller.view, content.superview === view {
+        let content = hosting.controller.view
+        if content.superview === view {
             content.removeFromSuperview()
         }
     }
@@ -84,7 +89,7 @@ final class ConversationTurnHosting {
     let controller = NSHostingController(rootView: AnyView(EmptyView()))
     /// The text of the turn's streaming message since the turn was last drawn whole.
     private let streamedText = ConversationStreamedText()
-    private var shown: ConversationTurnHost?
+    fileprivate private(set) var shown: ConversationTurnHost?
     private let controls = ConversationTurnControls()
     private var shownLook: ConversationTurnLook?
     private var heights: [CGFloat: CGFloat] = [:]
@@ -95,6 +100,14 @@ final class ConversationTurnHosting {
     /// keeps a row's hosting while the row is out of the window. Another view of the conversation makes
     /// its own while it is held.
     weak var holder: AnyObject?
+    fileprivate weak var cache: ConversationRenderState?
+
+    func relinquish(holder: AnyObject) {
+        guard self.holder == nil || self.holder === holder else { return }
+        onResize = {}
+        self.holder = nil
+        cache?.dropIfOutsideRecent(self)
+    }
 
     init(turnID: String) {
         self.turnID = turnID
@@ -139,7 +152,8 @@ final class ConversationTurnHosting {
         clearHeights()
         streamedText.clear()
         controller.rootView = AnyView(
-            ConversationTurnView(turn: host.turn, part: host.part, context: host.context, handlers: host.handlers)
+            ConversationTurnView(turn: host.turn, part: host.part, context: host.context, handlers: host.handlers,
+                                 offers: host.offers)
                 .equatable()
                 .environment(\.conversationStreamedText, streamedText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -230,10 +244,12 @@ extension ConversationTurn {
         var restored = self
         let new: ConversationItem
         let old: ConversationItem
-        if let last = answers.last, let earlier = previous.answers.last, last != earlier {
+        if !answers.sharesStorage(with: previous.answers),
+           let last = answers.last, let earlier = previous.answers.last, last != earlier {
             (new, old) = (last, earlier)
             restored.answers[answers.count - 1] = earlier
-        } else if let last = work.last, let earlier = previous.work.last, last != earlier {
+        } else if !work.sharesStorage(with: previous.work),
+                  let last = work.last, let earlier = previous.work.last, last != earlier {
             (new, old) = (last, earlier)
             restored.work[work.count - 1] = earlier
         } else {
@@ -432,8 +448,20 @@ final class ConversationRenderState {
         }
         let hosting = ConversationTurnHosting(turnID: turnID)
         hosting.holder = holder
-        if hostings[turnID] == nil { hostings[turnID] = hosting }
+        if hostings[turnID] == nil {
+            hostings[turnID] = hosting
+            hosting.cache = self
+        }
         return hosting
+    }
+
+    /// The row's offers read a usage limit only when it has a card. On a height lookup for the same
+    /// turn, reuse the answer instead of looking through its items for the card again.
+    fileprivate func drawsLimitCard(for turn: ConversationTurn) -> Bool {
+        if let shown = hostings[turn.id]?.shown, turn.isUnchanged(from: shown.turn) {
+            return shown.offers.drawsLimitCard
+        }
+        return turn.drawsLimitCard
     }
 
     /// Reuse the row order’s array storage while it stays equal so list updates can compare it in constant time.
@@ -447,6 +475,12 @@ final class ConversationRenderState {
         let kept = Set(turnIDs)
         evict { id, _ in !kept.contains(id) }
         return keptIDs
+    }
+
+    fileprivate func dropIfOutsideRecent(_ hosting: ConversationTurnHosting) {
+        // Leaving the keep-alive cache could not evict a row while a list or stack held it.
+        guard Self.recent[ObjectIdentifier(self)] == nil, hostings[hosting.turnID] === hosting else { return }
+        hostings[hosting.turnID] = nil
     }
 
     private func releaseHostings() {

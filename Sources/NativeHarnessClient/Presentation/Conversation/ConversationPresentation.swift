@@ -113,14 +113,9 @@ struct ConversationTurn: Identifiable, Equatable, Sendable {
             && hasWorkDetails == earlier.hasWorkDetails && hasMoreItems == earlier.hasMoreItems
             && showsHeader == earlier.showsHeader && timing == earlier.timing && plan == earlier.plan
             && actions == earlier.actions
-            && Self.sharesStorage(prompt, earlier.prompt) && Self.sharesStorage(notices, earlier.notices)
-            && Self.sharesStorage(work, earlier.work) && Self.sharesStorage(answers, earlier.answers)
-            && Self.sharesStorage(requests, earlier.requests) && Self.sharesStorage(recordOrder, earlier.recordOrder)
-    }
-
-    private static func sharesStorage<Element>(_ lhs: [Element], _ rhs: [Element]) -> Bool {
-        lhs.count == rhs.count
-            && lhs.withUnsafeBufferPointer { left in rhs.withUnsafeBufferPointer { $0.baseAddress == left.baseAddress } }
+            && prompt.sharesStorage(with: earlier.prompt) && notices.sharesStorage(with: earlier.notices)
+            && work.sharesStorage(with: earlier.work) && answers.sharesStorage(with: earlier.answers)
+            && requests.sharesStorage(with: earlier.requests) && recordOrder.sharesStorage(with: earlier.recordOrder)
     }
 }
 

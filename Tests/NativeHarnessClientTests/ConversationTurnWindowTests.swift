@@ -76,13 +76,15 @@ final class ConversationTurnWindowTests: XCTestCase {
     /// counts, so a conversation shown again builds only the rows it draws. The rows read as the turn:
     /// every item once, grouped as the whole turn grouped it, the head named after the turn and the
     /// tail closing it, and the parts before the tail stay as they were while the turn streams on.
+    @MainActor
     func testALongTurnWhoseWorkShowsIsDrawnInRowsOfItsRuns() throws {
         func presentation(_ turn: JSONValue) -> ConversationPresentation {
             CodexConversationProjection.presentation(LongConversationFixture.codex(threadID: "thread-rows", turns: [turn]),
                                                      workspaceURL: URL(filePath: "/tmp/yardlet-rows"), historySelection: nil)
         }
+        let cache = ConversationTurnRowCache()
         func rows(_ presentation: ConversationPresentation) -> ConversationTurnRows {
-            ConversationTurnRows(turns: presentation, split: ConversationTurnRows.split)
+            cache.rows(of: presentation)
         }
         func calls(_ items: [ConversationItem]) -> Int { items.count { ConversationWorkSummary.category(of: $0) != nil } }
         let whole = presentation(LongConversationFixture.streamedCodexTurn(id: "turn-long", commands: 4, seconds: 100))
@@ -115,7 +117,9 @@ final class ConversationTurnWindowTests: XCTestCase {
             .presentation.turns
         XCTAssertGreaterThan(grown.count, drawn.count)
         XCTAssertEqual(grown.first?.work, drawn.first?.work)
-        XCTAssertEqual(Array(grown[1..<(drawn.count - 1)]), Array(drawn[1..<(drawn.count - 1)]))
+        for index in 1..<(drawn.count - 1) {
+            XCTAssertTrue(grown[index].isUnchanged(from: drawn[index]), "Earlier rows keep their rendering inputs")
+        }
 
         // A part saved as a place reads as its turn once the turn is drawn whole.
         XCTAssertEqual(ConversationAnchorResolver(presentation: whole, threadID: "thread-rows").anchor(for: drawn[2].id)?.turnID,
