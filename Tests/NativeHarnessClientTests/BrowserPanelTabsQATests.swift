@@ -1184,16 +1184,107 @@ final class BrowserPanelTabsQATests: XCTestCase {
         XCTAssertEqual(model.splits.selection, other, "a click selects the tab")
         XCTAssertEqual(moves, 1, "a click on a tab moved the window")
 
+        func tabFrames() -> [CGRect] { self.tabFrames(in: host) }
+
+        // The shown task's tab, by the middle of its title, past the middle of the other.
+        let shownTab = try XCTUnwrap(tabFrames().first { !$0.contains(CGPoint(x: otherTab.midX, y: y)) })
+        let titleStart = CGPoint(x: shownTab.midX - 20, y: y)
+        let order = model.splits.tabs
+        try drag(from: titleStart, by: otherTab.midX + (otherTab.midX > shownTab.midX ? 10 : -10) - titleStart.x)
+        XCTAssertEqual(moves, 1, "the shown tab's title moved the window")
+        XCTAssertEqual(model.splits.tabs, order.reversed(), "the shown tab moved by its title")
+
         // A tab that comes under the resting pointer, which AppKit tells nothing: past the last tab, where New Tab's
         // new tab opens, and the window stays while the pointer is on it.
-        let firstTabX = otherTab.minX - CGFloat(model.splits.tabs.firstIndex(of: other) ?? 0) * otherTab.width
-        let resting = CGPoint(x: firstTabX + otherTab.width * 2 + 40, y: y)
+        let last = try XCTUnwrap(tabFrames().last)
+        let resting = CGPoint(x: last.maxX + 40, y: y)
         XCTAssertTrue(try isMovable(at: resting), "past the last tab")
         model.splits.newTab()
-        host.settle(passes: 12, interval: 0.03)
-        XCTAssertEqual(model.splits.tabs.count, 3)
+        host.settle { model.splits.tabs.count == 3 && tabFrames().count == 3 && !host.window.isMovable }
+        XCTAssertTrue(tabFrames().contains { $0.contains(resting) }, "the new tab came under the pointer")
         XCTAssertFalse(host.window.isMovable, "on the new tab, which came under the resting pointer")
         XCTAssertTrue(try isMovable(at: CGPoint(x: resting.x, y: ParityTheme.windowTabBarHeight + 80)), "off the tabs")
+
+        // The next tab takes the place of a closed one under the resting pointer, as wide as it.
+        let middle = tabFrames()[1]
+        XCTAssertFalse(try isMovable(at: CGPoint(x: middle.midX, y: y)), "on the middle tab")
+        model.splits.closeTab(model.splits.tabs[1])
+        host.settle { model.splits.tabs.count == 2 && tabFrames().count == 2 }
+        XCTAssertEqual(tabFrames()[1].width, middle.width, "the next tab is as wide")
+        XCTAssertFalse(host.window.isMovable, "on the tab that took a closed tab's place under the resting pointer")
+        XCTAssertTrue(try isMovable(at: CGPoint(x: tabFrames()[1].maxX + 40, y: y)), "past the tabs")
+    }
+
+    /// The tabs in the window's tab bar where they show, from the window's top-left, left to right: what keeps the
+    /// window still (`WindowMoveExclusion`).
+    private func tabFrames<Content: View>(in host: WindowlessRender.Host<Content>) -> [CGRect] {
+        func exclusions(in view: NSView) -> [WindowMoveExclusionView] {
+            (view as? WindowMoveExclusionView).map { [$0] } ?? view.subviews.flatMap(exclusions)
+        }
+        return exclusions(in: host.hosting).compactMap { view in
+            let shown = view.convert(view.bounds.intersection(view.visibleRect), to: nil)
+            let frame = CGRect(x: shown.minX, y: host.window.frame.height - shown.maxY, width: shown.width,
+                               height: shown.height)
+            return shown.isEmpty || frame.maxY > ParityTheme.windowTabBarHeight ? nil : frame
+        }.sorted { $0.minX < $1.minX }
+    }
+
+    @MainActor
+    @Observable
+    final class TabBarItems {
+        var tabs: [WindowTab]
+        var selection: WindowItem
+
+        init(count: Int) {
+            let tabs = (0..<count).map { index in
+                WindowTab(id: .session(UUID()), title: "Task \(index + 1)", kind: .task(.codex), status: nil,
+                          hasUnreadUpdate: false)
+            }
+            self.tabs = tabs
+            selection = tabs[0].id
+        }
+    }
+
+    /// The window's tab bar alone, at the window's top.
+    private struct TabBarAlone: View {
+        let items: TabBarItems
+        let drag: WindowDragState
+
+        var body: some View {
+            WindowTabBar(tabs: TitleBarTabs(tabs: items.tabs, selection: items.selection,
+                                            onSelect: { items.selection = $0 }, onClose: { _ in },
+                                            onCloseOthers: { _ in }, onNewTab: {})) {
+                WindowTabTitle(title: "Shown")
+            }
+            .environment(\.windowDrag, drag)
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    /// In a tab bar too narrow for every tab's title the shown tab is wider than the others, so choosing another tab
+    /// brings another tab under a resting pointer as the widths change, which AppKit tells nothing. The window stays
+    /// while the pointer is on it.
+    func testATabThatComesUnderTheRestingPointerAsTheSelectionChangesKeepsTheWindowStill() throws {
+        let items = TabBarItems(count: 4)
+        let host = WindowlessRender.Host(TabBarAlone(items: items, drag: WindowDragState())
+                                            .ignoresSafeArea(.container, edges: .top),
+                                         size: NSSize(width: 360, height: 120), appearance: .light, titled: true)
+        orderIn(host)
+        defer { host.close() }
+        host.settle { tabFrames(in: host).count == 4 }
+        let before = tabFrames(in: host)
+        let shown = try XCTUnwrap(before.first)
+        XCTAssertGreaterThan(shown.width, before[1].width, "the shown tab is wider")
+        let resting = CGPoint(x: shown.maxX - 6, y: shown.midY)
+        XCTAssertFalse(try host.isMovable(withPointerAt: resting), "on the shown tab")
+
+        items.selection = items.tabs[3].id
+        host.settle { tabFrames(in: host).last.map { $0.width == shown.width } == true }
+        let after = tabFrames(in: host)
+        XCTAssertEqual(after.firstIndex { $0.contains(resting) }, 3, "the newly shown tab came under the pointer")
+        host.settle { !host.window.isMovable }
+        XCTAssertFalse(host.window.isMovable, "on the tab that came under the resting pointer")
+        XCTAssertTrue(try host.isMovable(withPointerAt: CGPoint(x: resting.x, y: 100)), "off the tab bar")
     }
 
     /// A Claude adapter that starts sessions and sends nothing.
