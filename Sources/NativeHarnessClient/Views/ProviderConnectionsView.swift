@@ -90,22 +90,24 @@ struct ProviderConnectionControl: View {
 }
 
 /// A harness or scope option in the account list and add-account flow.
-struct AccountHarnessButton: View {
+struct AccountHarnessButton<Selection: Equatable>: View {
     let title: String
-    let harness: HarnessKind?
-    var showsName = true
-    let isSelected: Bool
-    let action: () -> Void
+    let harnessIcon: HarnessKind?
+    var showsHarnessName = true
+    let option: Selection
+    @Binding var selection: Selection
     @State private var isHovering = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.control)
-        Button(action: action) {
+        let isSelected = option == selection
+        let showsTitle = harnessIcon == nil || showsHarnessName
+        Button { selection = option } label: {
             HStack(spacing: ParitySpace.s4) {
-                if let harness { HarnessIdentityIcon(harness: harness) }
-                if showsName { Text(title).font(.callout) }
+                if let harnessIcon { HarnessIdentityIcon(harness: harnessIcon) }
+                if showsTitle { Text(title).font(.callout) }
             }
-            .padding(.horizontal, showsName ? ParitySpace.s8 : ParitySpace.s4)
+            .padding(.horizontal, showsTitle ? ParitySpace.s8 : ParitySpace.s4)
             .frame(minWidth: 28, minHeight: 28)
             .background(isSelected ? ParityTheme.selectedFill : (isHovering ? ParityTheme.hoverFill : ParityTheme.subtleFill),
                         in: shape)
@@ -199,9 +201,8 @@ struct AddProviderConnectionView: View {
         }
         return ControlRowLayout(spacing: ParitySpace.s4, rowSpacing: ParitySpace.s8) {
             ForEach(available) { option in
-                AccountHarnessButton(title: option.displayName, harness: option.id, isSelected: harness == option.id) {
-                    harness = option.id
-                }
+                AccountHarnessButton(title: option.displayName, harnessIcon: option.id,
+                                     option: option.id, selection: $harness)
             }
         }
         .accessibilityElement(children: .contain)

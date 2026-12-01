@@ -270,10 +270,8 @@ struct AccountList: View {
     }
 
     private func filterButton(_ title: String, for option: AccountHarnessScope.Filter) -> some View {
-        AccountHarnessButton(title: title, harness: option.harness, showsName: option.harness == nil,
-                             isSelected: filter.wrappedValue == option) {
-            filter.wrappedValue = option
-        }
+        AccountHarnessButton(title: title, harnessIcon: option.harness, showsHarnessName: false,
+                             option: option, selection: filter)
     }
 
     private var availableHarnesses: [HarnessKind] {
