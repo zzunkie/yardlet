@@ -132,7 +132,7 @@ swift_build --product yardlet-mcp
 swift_build --product yardlet-lid-helper
 # The helper that shows and drives iOS simulators through Xcode's SimulatorKit, which it opens at run time.
 swift_build --product YardletSimulatorHost
-# The helper that starts agents so macOS asks for their privacy permissions in their own name (README "Permissions").
+# The helper that starts agents so macOS asks for their privacy permissions as Yardlet Agents (README "Permissions").
 swift_build --product YardletAgentHost
 if [[ -n "$CEF_DIR" ]]; then
     swift_build --product YardletCEFHelper

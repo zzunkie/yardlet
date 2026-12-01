@@ -1,7 +1,7 @@
 /* 手机通行密钥（WebAuthn 混合模式）的系统蓝牙权限提示 */
 "NSBluetoothAlwaysUsageDescription" = "Yardlet 内置浏览器需要使用蓝牙，以通过手机或平板上的通行密钥登录。";
 "NSBluetoothPeripheralUsageDescription" = "Yardlet 内置浏览器需要使用蓝牙，以通过手机或平板上的通行密钥登录。";
-/* Yardlet 终端中的程序及内置浏览器进程的隐私权限提示。代理以 Yardlet Agents 或自身名义请求 */
+/* Yardlet 终端中的程序及内置浏览器进程的隐私权限提示。代理以 Yardlet Agents 名义请求 */
 "NSAppleEventsUsageDescription" = "Yardlet 终端中的程序请求控制其他应用。";
 "NSMicrophoneUsageDescription" = "在您允许网站使用麦克风时，Yardlet 内置浏览器需要使用麦克风；或 Yardlet 终端中的程序请求使用麦克风。";
 "NSCameraUsageDescription" = "在您允许网站使用摄像头时，Yardlet 内置浏览器需要使用摄像头；或 Yardlet 终端中的程序请求使用摄像头。";

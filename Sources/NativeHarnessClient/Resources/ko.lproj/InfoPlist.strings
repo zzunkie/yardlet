@@ -1,7 +1,7 @@
 /* 휴대폰 패스키(WebAuthn 하이브리드)를 위한 시스템 블루투스 권한 창. */
 "NSBluetoothAlwaysUsageDescription" = "Yardlet 내장 브라우저가 휴대폰이나 태블릿의 패스키로 로그인할 때 블루투스를 사용합니다.";
 "NSBluetoothPeripheralUsageDescription" = "Yardlet 내장 브라우저가 휴대폰이나 태블릿의 패스키로 로그인할 때 블루투스를 사용합니다.";
-/* Yardlet 터미널의 프로그램과 내장 브라우저의 브라우저 호스트의 개인정보 권한 창. macOS는 이를 Yardlet의 요청으로 본다. 에이전트는 Yardlet Agents나 자기 이름으로 묻는다. */
+/* Yardlet 터미널의 프로그램과 내장 브라우저의 브라우저 호스트의 개인정보 권한 창. macOS는 이를 Yardlet의 요청으로 본다. 에이전트는 Yardlet Agents로 묻는다. */
 "NSAppleEventsUsageDescription" = "Yardlet 터미널의 프로그램이 다른 앱을 제어하려고 합니다.";
 "NSMicrophoneUsageDescription" = "Yardlet 내장 브라우저에서 사이트에 마이크를 허용했거나, Yardlet 터미널의 프로그램이 마이크를 사용하려고 합니다.";
 "NSCameraUsageDescription" = "Yardlet 내장 브라우저에서 사이트에 카메라를 허용했거나, Yardlet 터미널의 프로그램이 카메라를 사용하려고 합니다.";

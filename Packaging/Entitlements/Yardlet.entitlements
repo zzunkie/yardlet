@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <!-- macOS asks for a child process's privacy permissions on behalf of the app that launched it,
-         so programs in the terminal ask as Yardlet; agents ask as Yardlet Agents or in their own name
+         so programs in the terminal ask as Yardlet; agents ask as Yardlet Agents
          (AgentHost.entitlements). Under the hardened runtime, tccd denies without asking when that app
          lacks the service's entitlement ("Deny for missing Hardened Runtime Entitlement"). Each key
          pairs with a usage string in Info.plist. -->

@@ -2,7 +2,7 @@
 "NSBluetoothAlwaysUsageDescription" = "Yardlet's built-in browser uses Bluetooth to sign in with a passkey from your phone or tablet.";
 "NSBluetoothPeripheralUsageDescription" = "Yardlet's built-in browser uses Bluetooth to sign in with a passkey from your phone or tablet.";
 /* Privacy prompts for programs in Yardlet's terminal and for its built-in browser's browser host, which macOS
-   attributes to Yardlet. Agents ask as Yardlet Agents or in their own name (Packaging/AgentHost). */
+   attributes to Yardlet. Agents ask as Yardlet Agents (Packaging/AgentHost). */
 "NSAppleEventsUsageDescription" = "A program in Yardlet's terminal wants to control another app.";
 "NSMicrophoneUsageDescription" = "Yardlet's built-in browser, when you allow a site to use the microphone, or a program in Yardlet's terminal wants to use the microphone.";
 "NSCameraUsageDescription" = "Yardlet's built-in browser, when you allow a site to use the camera, or a program in Yardlet's terminal wants to use the camera.";
