@@ -219,6 +219,19 @@ enum LocalSessionUsageProjection {
     }
 }
 
+/// The account a login last reported signed in to, kept to name it after it signed out or its
+/// sign-in expired: the address and its organization, nothing that signs in.
+struct RememberedAccount: Codable, Equatable, Sendable {
+    let label: String
+    let organization: String?
+
+    init?(label: String?, organization: String?) {
+        guard let label = label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+        self.label = label
+        self.organization = organization
+    }
+}
+
 struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let harness: HarnessKind
@@ -242,6 +255,9 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
     let usageResets: AccountUsageResets?
     let canLogin: Bool
     let canLogout: Bool
+    /// For a login read as signed out, the account the harness's own config still names from its
+    /// last sign-in, if it keeps one there. Display only; older readings omit it.
+    let lastAccount: RememberedAccount?
 
     init(
         id: String,
@@ -259,7 +275,8 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
         usage: [AccountUsageMetric],
         usageResets: AccountUsageResets? = nil,
         canLogin: Bool,
-        canLogout: Bool
+        canLogout: Bool,
+        lastAccount: RememberedAccount? = nil
     ) {
         self.id = id
         self.harness = harness
@@ -277,6 +294,7 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
         self.usageResets = usageResets
         self.canLogin = canLogin
         self.canLogout = canLogout
+        self.lastAccount = lastAccount
     }
 
     /// The same reading with other usage rows, as when a session reported its limits between
@@ -286,7 +304,7 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
             accountLabel: accountLabel, accountOrganization: accountOrganization, accountPlan: accountPlan,
             loginExpiresAt: loginExpiresAt, usageProbeFailed: usageProbeFailed,
             detail: detail, credentialOwner: credentialOwner, checkedAt: checkedAt ?? self.checkedAt, usage: usage,
-            usageResets: usageResets, canLogin: canLogin, canLogout: canLogout)
+            usageResets: usageResets, canLogin: canLogin, canLogout: canLogout, lastAccount: lastAccount)
     }
 
     func expiryWarning(now: Date = Date(), calendar: Calendar = .current) -> String? {

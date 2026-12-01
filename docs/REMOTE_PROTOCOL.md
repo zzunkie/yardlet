@@ -2778,8 +2778,11 @@ leaves those sections out of a remote host's Settings. Phones may ignore the fla
   - `accounts`: `[RemoteAccount]`, reusing §15.17 / §15.32's `RemoteAccount` shape with optional
     fields for the Account Center row (`harness`, `connectionName`, `providerId`, `organization`,
     `plan`, `credentialOwner`, `readingStatus`, `checking`, `automaticAssignment`, `defaultSelected`,
-    and optional `detail`/`evidence` on each `RemoteAccount.Usage` window). Account home paths,
-    tokens, credentials and environment values never travel.
+    and optional `detail`/`evidence` on each `RemoteAccount.Usage` window). A row whose login names
+    no account now (signed out, expired, needing attention or not yet checked) also carries
+    `lastAccount` and `lastAccountOrganization`, the address and organization it last signed in to,
+    when the host remembers them. Account home paths, tokens, credentials and environment values
+    never travel.
   - `harnesses`: `[RemoteHarnessRuntime]`, one per built-in harness, with `harness`, `installed`,
     `label` (executable name, install source and version, never a filesystem path), optional
     `versionNote` and `versionVerified`, optional `checkingDefault`, and `choices` (`id` `"automatic"`

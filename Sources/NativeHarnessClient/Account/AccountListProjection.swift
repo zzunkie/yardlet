@@ -51,14 +51,14 @@ enum AccountListProjection {
         case let .newTask(harness):
             return store.choices(for: [harness])
         case let .switchTask(session), let .continueAfterLimit(session):
-            let labels = store.knownAccountLabels
+            let known = store.knownAccounts
             // An account whose tasks are moving away takes none; the task's own still shows.
             let accounts = store.connections(for: session.harness).filter {
                 $0 == session.connection || (!store.isMovingAway($0) && TaskAccountSwitch.allows($0, for: session))
             }
             return sortedByRemainingLimit(accounts.map {
                 AccountChoice(harness: $0.harness, connection: $0, snapshot: store.snapshots[$0.id],
-                              knownLabel: labels[$0.id])
+                              known: known[$0.id])
             })
         case .manage:
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)

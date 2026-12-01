@@ -123,6 +123,13 @@ import XCTest
         }
         try Data().write(to: signedOutHome.appending(path: ".signed-out"))
         try Data().write(to: brokenHome.appending(path: ".broken"))
+        // A folder whose sign-in expired before Yardlet ever read it still names its account in its config.
+        let expiredHome = try accountHome(in: root, email: "expired@example.test")
+        let expired = claude(expiredHome)
+        try first.save(expired)
+        try Data().write(to: expiredHome.appending(path: ".signed-out"))
+        try Data(#"{"oauthAccount":{"emailAddress":"expired@example.test","organizationName":"Example Team"},"userID":"x"}"#.utf8)
+            .write(to: expiredHome.appending(path: ".claude.json"))
         // A folder that disappeared is a binding that needs attention.
         try FileManager.default.removeItem(at: attentionHome)
 
@@ -134,6 +141,11 @@ import XCTest
         XCTAssertNil(out.accountLabel)
         XCTAssertTrue(out.usage.allSatisfy { $0.evidence != .exactQuota })
         XCTAssertEqual(relaunched.readingStatus[signedOut.id], .current)
+        let outChoice = relaunched.choice(for: .claudeCode, connection: signedOut)
+        XCTAssertEqual(outChoice.fullTitle, "out@example.test (Example Org)", "Signed out, it still reads as its account")
+        XCTAssertEqual(outChoice.signInEmail, "out@example.test", "And signs in to it again")
+        XCTAssertEqual(relaunched.choice(for: .claudeCode, connection: expired).fullTitle,
+            "expired@example.test (Example Team)", "With nothing remembered, the config names the account")
 
         let kept = try XCTUnwrap(relaunched.snapshots[broken.id])
         XCTAssertEqual(kept.accountLabel, "broken@example.test", "An unfinished check keeps the last reading")
@@ -155,6 +167,15 @@ import XCTest
         XCTAssertEqual(next.snapshots[signedOut.id]?.state, .signedOut, "The launch after shows the sign-out")
         XCTAssertEqual(next.snapshots[broken.id]?.accountLabel, "broken@example.test")
         XCTAssertNil(next.snapshots[attention.id], "Needing attention forgets the remembered reading")
+        XCTAssertEqual(next.choice(for: .claudeCode, connection: attention).fullTitle, "gone@example.test (Example Org)",
+            "But not the account it named")
+        // Checked again signed out, and after another launch, the accounts keep their names.
+        try FileManager.default.removeItem(at: expiredHome.appending(path: ".claude.json"))
+        await next.check(defaultsOf: [], savedOf: [.claudeCode], connectionIDs: [signedOut.id, expired.id], policy: .restart,
+                         runtimeSelections: try runtime(fakeClaude(in: root)))
+        let last = store(root)
+        XCTAssertEqual(last.knownAccounts[signedOut.id], RememberedAccount(label: "out@example.test", organization: "Example Org"))
+        XCTAssertEqual(last.choice(for: .claudeCode, connection: expired).fullTitle, "expired@example.test (Example Team)")
     }
 
     func testARememberedSignedOutDefaultStaysOutOfTheListUntilACheckSaysOtherwise() throws {
@@ -170,6 +191,34 @@ import XCTest
         let relaunched = store(root)
         XCTAssertEqual(relaunched.choices(for: [.claudeCode]).map(\.connection), [connection],
             "The default login the last check found signed out does not flash in as an unknown account")
+    }
+
+    func testAnEarlierCacheFileLoadsAndALoginThatNeedsAttentionKeepsOnlyAnAccount() throws {
+        let url = try directory().appending(path: "account-snapshots.json")
+        // A file written before organizations were kept with the last address.
+        try Data(#"""
+        {"version":1,"entries":{"a":{"harness":"claude-code","state":"signedOut","checkedAt":"2026-11-30T09:00:00Z",
+        "usage":[],"lastAccountLabel":"owner@example.test"}}}
+        """#.utf8).write(to: url)
+        var cache = AccountSnapshotCache(fileURL: url)
+        XCTAssertEqual(cache.entries["a"]?.knownAccount, RememberedAccount(label: "owner@example.test", organization: nil))
+
+        let attention = HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil,
+            state: .actionRequired, accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [],
+            canLogin: false, canLogout: false)
+        cache.remember(attention, key: "a")
+        XCTAssertEqual(cache.entries["a"]?.state, .actionRequired)
+        XCTAssertEqual(cache.entries["a"]?.knownAccount?.label, "owner@example.test")
+        cache.remember(signedIn(email: "b@example.test", checkedAt: Date(), usage: []), key: "b")
+        cache.forget("a")
+        cache.remember(HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil, state: .signedOut,
+            accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
+            canLogout: false), key: "c")
+        XCTAssertNotNil(cache.entries["c"])
+        cache.remember(attention, key: "c")
+        XCTAssertNil(cache.entries["c"], "Needing attention with no account to name remembers nothing")
+        StateFileWriter.shared.flush()
+        XCTAssertEqual(Set(AccountSnapshotCache(fileURL: url).entries.keys), ["b"])
     }
 
     func testFreshnessWording() {

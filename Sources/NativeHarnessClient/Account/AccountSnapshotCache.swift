@@ -11,7 +11,8 @@ struct AccountSnapshotCache {
     struct Entry: Codable, Equatable, Sendable {
         let harness: HarnessKind
         let providerID: String?
-        /// `signedIn` or `signedOut`: the answers a completed check gives about the login.
+        /// `signedIn` or `signedOut`: the answers a completed check gives about the login. An entry
+        /// kept only for the account it last named reads `actionRequired` and shows no reading.
         let state: AccountAuthState
         let accountLabel: String?
         let accountOrganization: String?
@@ -20,14 +21,29 @@ struct AccountSnapshotCache {
         let checkedAt: Date
         let usage: [AccountUsageMetric]
         let usageResets: AccountUsageResets?
-        /// After a sign-out, the address the login last reported signed in, so a saved account still
-        /// reads as its account while it waits for its sign-in again.
+        /// After a sign-out, an expired sign-in or a login that needs attention, the address the login
+        /// last reported signed in and its organization, so the account still reads as itself (two
+        /// organizations of one address apart) while it waits for its sign-in again.
         var lastAccountLabel: String?
+        var lastAccountOrganization: String?
 
-        /// A check that completed is remembered; one that needs attention, found no runtime or
-        /// could not finish has nothing to remember.
+        var lastAccount: RememberedAccount? {
+            get { RememberedAccount(label: lastAccountLabel, organization: lastAccountOrganization) }
+            set {
+                lastAccountLabel = newValue?.label
+                lastAccountOrganization = newValue?.organization
+            }
+        }
+
+        /// The account this entry names: the one it read signed in, else the one it last did.
+        var knownAccount: RememberedAccount? {
+            state == .signedIn ? RememberedAccount(label: accountLabel, organization: accountOrganization) : lastAccount
+        }
+
+        /// A check that completed is remembered, and a login that needs attention for the account
+        /// it named; one that found no runtime or could not finish has nothing to remember.
         init?(_ snapshot: HarnessAccountSnapshot) {
-            guard snapshot.state == .signedIn || snapshot.state == .signedOut else { return nil }
+            guard [.signedIn, .signedOut, .actionRequired].contains(snapshot.state) else { return nil }
             harness = snapshot.harness
             providerID = snapshot.providerID
             state = snapshot.state
@@ -36,6 +52,7 @@ struct AccountSnapshotCache {
             accountPlan = snapshot.state == .signedIn ? snapshot.accountPlan : nil
             loginExpiresAt = snapshot.state == .signedIn ? snapshot.loginExpiresAt : nil
             lastAccountLabel = nil
+            lastAccountOrganization = nil
             checkedAt = snapshot.checkedAt
             usage = snapshot.state == .signedIn ? snapshot.usage.filter { $0.evidence != .localSession } : []
             // A use reads the account again first, so the reset it takes needs no remembered ID.
@@ -57,7 +74,8 @@ struct AccountSnapshotCache {
                     : ProviderSignIn.neededHere(harness),
                 credentialOwner: HarnessCatalog.descriptor(for: harness)
                     .map { L10n.format("%@ credential store", $0.displayName) } ?? "",
-                checkedAt: checkedAt, usage: usage, usageResets: usageResets, canLogin: false, canLogout: false
+                checkedAt: checkedAt, usage: usage, usageResets: usageResets, canLogin: false, canLogout: false,
+                lastAccount: lastAccount
             )
         }
     }
@@ -87,8 +105,14 @@ struct AccountSnapshotCache {
 
     mutating func remember(_ snapshot: HarnessAccountSnapshot, key: String) {
         guard var entry = Entry(snapshot) else { return }
-        if entry.state == .signedOut, let previous = entries[key] {
-            entry.lastAccountLabel = previous.accountLabel ?? previous.lastAccountLabel
+        if entry.state != .signedIn {
+            // What the harness's own config names now, else what the last reading named.
+            entry.lastAccount = snapshot.lastAccount ?? entries[key]?.knownAccount
+            // A login that needs attention is remembered only for its account.
+            if entry.state == .actionRequired, entry.lastAccount == nil {
+                forget(key)
+                return
+            }
         }
         guard entries[key] != entry else { return }
         entries[key] = entry

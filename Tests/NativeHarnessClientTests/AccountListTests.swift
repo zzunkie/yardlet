@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import NativeHarnessClient
+import YardletRemote
 
 /// The one account list in each of its modes: which accounts it shows, in what order, which row is
 /// marked, what choosing or connecting a row does, and what it checks.
@@ -248,6 +249,25 @@ import XCTest
         XCTAssertEqual(ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
             .choice(for: harness, connection: numbered).title, "owner@example.test", "And after the next launch")
         XCTAssertEqual(store.connections(for: harness).first { $0.id == "numbered" }?.name, "Claude Code account 6")
+        // One address's two organizations still read apart signed out, and each signs in to its own address again.
+        store.publish(HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: .signedOut,
+            accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
+            canLogout: false), for: korean)
+        XCTAssertEqual(store.choice(for: harness, connection: numbered).fullTitle,
+            "owner@example.test (\(L10n.string("Personal")))")
+        XCTAssertEqual(store.choice(for: harness, connection: korean).fullTitle, "owner@example.test (Example Team)")
+        XCTAssertEqual(store.choice(for: harness, connection: korean).signInEmail, "owner@example.test")
+
+        // The default login, signed out or expired, names the account it last signed in to as well.
+        store.publishDefaults([reading("default@example.test", organization: "Example Team")])
+        store.publishDefaults([HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil,
+            state: .signedOut, accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [],
+            canLogin: true, canLogout: false)])
+        let native = ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
+            .choice(for: harness, connection: nil)
+        XCTAssertEqual(native.fullTitle, "default@example.test (Example Team)")
+        XCTAssertEqual(native.signInEmail, "default@example.test")
+        XCTAssertEqual(native.status, L10n.string("Not signed in"))
 
         // A folder found by its login is saved under its address, and reads with its organization as well.
         let found = try save("found", "owner@example.test")
@@ -266,6 +286,49 @@ import XCTest
         XCTAssertEqual(folders.map { $0?.count }, [8, 8])
         XCTAssertNotEqual(folders[0], folders[1])
         XCTAssertEqual(folders[0], made[0].homePath.map { String(URL(filePath: $0).deletingLastPathComponent().lastPathComponent.prefix(8)) })
+    }
+
+    func testARemoteMacNamesTheAccountALoginLastSignedInTo() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "remote-names-\(UUID().uuidString)")
+        roots.append(root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let host = ProviderConnectionStore(fileURL: root.appending(path: "connections.json"),
+                                           snapshotCacheURL: root.appending(path: "account-snapshots.json"))
+        let harness = HarnessKind.claudeCode
+        func reading(_ state: AccountAuthState, _ email: String? = nil, organization: String? = nil) -> HarnessAccountSnapshot {
+            HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: state,
+                accountLabel: email, accountOrganization: organization, detail: "", credentialOwner: "",
+                checkedAt: Date(), usage: [], canLogin: state != .signedIn, canLogout: state == .signedIn)
+        }
+        var saved: [ProviderConnection] = []
+        for (id, organization, after) in [("out", "Example Team", AccountAuthState.signedOut),
+                                          ("gone", "owner@example.test's Organization", .actionRequired),
+                                          ("in", "Other Team", .signedIn)] {
+            let connection = ProviderConnection(id: id, name: harness.displayName, harness: harness, providerID: nil,
+                homePath: root.appending(path: id).path, credentialSelector: nil)
+            try host.save(connection)
+            host.publish(reading(.signedIn, "owner@example.test", organization: organization), for: connection)
+            host.publish(after == .signedIn ? reading(.signedIn, "owner@example.test", organization: organization)
+                : reading(after), for: connection)
+            saved.append(connection)
+        }
+        host.publishDefaults([reading(.signedIn, "default@example.test", organization: "Example Team")])
+        host.publishDefaults([reading(.signedOut)])
+
+        let sent = AppModelRemoteBridge.allHostAccountChoices(for: harness, in: host)
+            .map { AppModelRemoteBridge.remoteHostAccount($0, store: host) }
+        XCTAssertNil(sent.first { $0.id == "in" }?.lastAccount, "A login that names its account sends no other")
+        let client = ProviderConnectionStore()
+        client.applyRemoteAccounts(try JSONDecoder().decode([RemoteAccount].self, from: JSONEncoder().encode(sent)),
+                                   picksNewTaskAccount: false)
+        let titles = Dictionary(uniqueKeysWithValues: AppModelRemoteBridge.allHostAccountChoices(for: harness, in: client)
+            .map { ($0.id, $0.fullTitle) })
+        XCTAssertEqual(titles["out"], "owner@example.test (Example Team)")
+        XCTAssertEqual(titles["gone"], "owner@example.test (\(L10n.string("Personal")))")
+        XCTAssertEqual(titles["in"], "owner@example.test (Other Team)")
+        XCTAssertEqual(titles[AccountChoice.nativeID(for: harness)], "default@example.test (Example Team)")
+        XCTAssertEqual(MenuBarMenuProjection.accountNames(choices: host.choices(for: [harness], includingMoving: true))["out"],
+                       "owner@example.test (Example Team)", "Its earlier requests stay with its account")
     }
 
     func testSettingsSignsASignedInAccountInAgainAndShowsItWhileItsLoginExpires() throws {
