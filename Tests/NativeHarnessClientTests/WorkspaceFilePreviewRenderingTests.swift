@@ -36,12 +36,13 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
     }
 
     private func render(_ file: URL, in root: URL, name: String, minimumInk: Double = 0.01,
+                        openInBrowser: (@MainActor (URL) -> Void)? = nil,
                         check: (WorkspaceFilesState) throws -> Void) throws {
         let directory = try WindowlessRender.directory("file-preview-qa")
         for appearance in WindowlessRender.Appearance.allCases {
             let state = WorkspaceFilesState()
             let host = WindowlessRender.Host(
-                FilesPane(workspaceURL: root, state: state, onClose: {})
+                FilesPane(workspaceURL: root, state: state, onClose: {}, openInBrowser: openInBrowser)
                     .environment(\.colorScheme, appearance.colorScheme),
                 size: NSSize(width: 620, height: 420), appearance: appearance)
             defer { host.close() }
@@ -106,6 +107,42 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
             XCTAssertTrue(document.isPartial)
             XCTAssertFalse(state.canEdit)
         }
+    }
+
+    /// An HTML file of this Mac also opens as a page in the task's browser panel, from the header and the
+    /// file list's menu; another file, a task without a browser panel, or a host's file does not.
+    func testAnHTMLFileOpensInTheBrowserPanel() throws {
+        let root = try folder()
+        let page = root.appending(path: "site/index.html")
+        try FileManager.default.createDirectory(at: page.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let items = (1...30).map { "      <li>Item \($0)</li>" }.joined(separator: "\n")
+        try Data("<!doctype html>\n<html>\n  <body>\n    <ul>\n\(items)\n    </ul>\n  </body>\n</html>\n".utf8).write(to: page)
+        try Data(Self.sample.utf8).write(to: root.appending(path: "Preview.swift"))
+        var opened: [URL] = []
+        let local = WorkspaceFilesState()
+        let pane = FilesPane(workspaceURL: root, state: local, onClose: {}, openInBrowser: { opened.append($0) })
+        XCTAssertEqual(pane.webPage("site/index.html")?.path(percentEncoded: false),
+                       page.standardizedFileURL.path(percentEncoded: false))
+        XCTAssertEqual(pane.webPage("site/index.html")?.isFileURL, true)
+        XCTAssertNil(pane.webPage("Preview.swift"))
+        XCTAssertNil(pane.webPage("site"))
+        let remote = WorkspaceFilesState(provider: HostFiles())
+        XCTAssertNil(FilesPane(workspaceURL: root, state: remote, onClose: {}).webPage("site/index.html"))
+
+        try render(page, in: root, name: "html-browser-button", openInBrowser: { opened.append($0) }) { state in
+            XCTAssertNotNil(state.document)
+        }
+        XCTAssertTrue(opened.isEmpty)
+    }
+
+    private struct HostFiles: WorkspaceFiles {
+        let isLocal = false
+        func index(in workspace: URL) async throws -> WorkspaceFileIndex { throw WorkspaceFileError.notAFile }
+        func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
+            throw WorkspaceFileError.notAFile
+        }
+        func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
+                  in workspace: URL) async throws -> WorkspaceFileDocument { throw WorkspaceFileError.notWritable }
     }
 
     /// What a person's click on a conversation's file link shows: a file outside the task's folder,

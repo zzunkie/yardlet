@@ -30,6 +30,7 @@ struct TranscriptProseText: NSViewRepresentable {
         view.openURL = environment.openURL
         view.linkPlaces = environment.conversationLinkPlaces
         view.opensLocalFiles = environment.transcriptOpensLocalFiles
+        view.workspaceURL = environment.transcriptWorkspaceURL
         view.pauseFollowing = environment.pauseTranscriptFollowing
         view.terminalRun = environment.transcriptTerminalRun
         view.textView.copyDetails = copyDetails
@@ -71,6 +72,8 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
     var linkPlaces = ConversationLinkPlaces()
     /// The text's file links are on this Mac (`transcriptOpensLocalFiles`).
     var opensLocalFiles = true
+    /// The folder the conversation's relative file links read from.
+    var workspaceURL: URL?
     var pauseFollowing: () -> Void = {}
     /// A shell code block's "Run in terminal", where the conversation has a terminal.
     var terminalRun = TranscriptTerminalRun() {
@@ -1164,12 +1167,14 @@ enum TranscriptProseMenu {
         }
         if let link {
             let places = container.linkPlaces
+            let workspace = container.workspaceURL
             for (index, group) in ConversationLinkMenu.items(for: link.url, opensLocalFiles: container.opensLocalFiles,
-                                                             places: places).enumerated() {
+                                                             places: places, workspace: workspace).enumerated() {
                 if index > 0 { items.append(.separator()) }
                 for linkItem in group {
                     items.append(item(ConversationLinkMenu.title(linkItem, for: link.url)) { [weak container] in
-                        ConversationLinkMenu.perform(linkItem, url: link.url, text: link.text, places: places) { url in
+                        ConversationLinkMenu.perform(linkItem, url: link.url, text: link.text, places: places,
+                                                     workspace: workspace) { url in
                             container?.open(url)
                         }
                     })

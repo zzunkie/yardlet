@@ -356,6 +356,22 @@ final class BrowserPanelTabsTests: XCTestCase {
         await model.shutdown()
     }
 
+    /// A local HTML file a person opens from the conversation or the files panel loads in a new, shown tab at its
+    /// `file:` address, which the URL policy lets the engine open.
+    func testALocalPageOpensInANewShownTab() throws {
+        let client = makeClient()
+        let state = TaskWorkspaceStore(browserClient: { client }).state(for: UUID())
+        let page = URL(filePath: "/tmp/site/index.html")
+        XCTAssertTrue(state.openBrowserPage(page))
+        let key = try XCTUnwrap(Navigation.browserKeys(in: state.panels).last)
+        XCTAssertEqual(state.panels.trailingSurfaceID, id(key))
+        _ = try XCTUnwrap(try state.openBrowserEngineTab(key, viewport: .offscreenDefault))
+        XCTAssertTrue(BrowserURLPolicy.isAllowed(page.absoluteString))
+        XCTAssertTrue(connection.sent.contains { command in
+            if case .open(_, "file:///tmp/site/index.html", _, _) = command { return true } else { return false }
+        })
+    }
+
     func testTabsLostWithTheHostStayAsTabsAndComeBackTogether() throws {
         let client = makeClient()
         let task = UUID()

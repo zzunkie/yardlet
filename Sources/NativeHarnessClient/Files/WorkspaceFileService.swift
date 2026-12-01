@@ -43,6 +43,20 @@ struct WorkspaceFileLocation: Equatable, Sendable {
         return URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
     }
 
+    /// The page a link to a local HTML file names, as a browser loads it: the file's URL without the line
+    /// a source link points at (`#L12`, `:12`). A relative link reads from `workspace`; nil for any other file,
+    /// a folder, or a relative link with no folder to read it from.
+    static func webPage(_ url: URL, in workspace: URL?) -> URL? {
+        guard url.isFileURL || url.scheme == nil, let workspace = workspace ?? (url.scheme == nil ? nil : URL(filePath: "/")),
+              let path = try? target(of: url, in: workspace).path,
+              webPageExtensions.contains(URL(filePath: path).pathExtension.lowercased()) else { return nil }
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue { return nil }
+        return URL(filePath: path).standardizedFileURL
+    }
+
+    static let webPageExtensions: Set<String> = ["html", "htm", "xhtml"]
+
     /// The absolute path a local file link names, and the line and column it points at.
     private static func target(of url: URL, in workspace: URL) throws -> (path: String, line: Int?, column: Int?) {
         let directory = URL(filePath: workspace.path(percentEncoded: false), directoryHint: .isDirectory)

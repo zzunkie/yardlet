@@ -4,6 +4,8 @@ struct FilesPane: View {
     let workspaceURL: URL
     @Bindable var state: WorkspaceFilesState
     let onClose: () -> Void
+    /// Opens a page in the task's browser panel; nil where the task has none.
+    var openInBrowser: (@MainActor (URL) -> Void)?
     @FocusState private var isSearchFocused: Bool
     @State private var confirmsDiscard = false
     /// The tasks that edited or read the open file.
@@ -26,6 +28,9 @@ struct FilesPane: View {
                         .disabled(state.isSaving)
                     ParityIconButton(systemName: "arrow.uturn.backward", help: L10n.string("Discard changes")) { confirmsDiscard = true }
                         .disabled(state.isSaving)
+                }
+                if let page = state.preferences.selectedPath.flatMap(webPage), let openInBrowser {
+                    ParityIconButton(systemName: "globe", help: L10n.string("Open in the browser panel")) { openInBrowser(page) }
                 }
                 if state.preferences.selectedPath != nil || state.fileError != nil {
                     ParityIconButton(systemName: "folder", help: L10n.string("Files"), action: showPicker)
@@ -148,6 +153,9 @@ struct FilesPane: View {
     private func fileMenu(_ path: String) -> some View {
         let url = fileURL(path)
         if state.isLocal {
+            if let page = webPage(path), let openInBrowser {
+                Button(L10n.string("Open in the browser panel")) { openInBrowser(page) }
+            }
             if !FileElsewhereButtons.runs(url) {
                 Button(L10n.string("Open in its app")) { FileMenuActions.open(url) }
             }
@@ -161,6 +169,11 @@ struct FilesPane: View {
     /// A path the panel holds: relative to the task's folder, or absolute for a file outside it.
     private func fileURL(_ path: String) -> URL {
         WorkspaceFileLocation.url(for: path, in: workspaceURL)
+    }
+
+    /// The page an HTML file of this Mac is, for the task's browser panel; nil for another file or a host's.
+    func webPage(_ path: String) -> URL? {
+        state.isLocal ? WorkspaceFileLocation.webPage(fileURL(path), in: workspaceURL) : nil
     }
 
     /// The folder a listed file is in, relative to the workspace; nil for a file at its top.

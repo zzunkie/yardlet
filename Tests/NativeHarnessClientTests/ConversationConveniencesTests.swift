@@ -200,6 +200,46 @@ final class ConversationConveniencesTests: XCTestCase {
                        "codex://threads/thread_1")
     }
 
+    /// A link to an HTML file of this Mac also opens as a page in the task's browser panel, read from where a
+    /// click reads it and without the line a source link points at; its own app already is the default browser.
+    func testAnHTMLFileLinkOffersTheBrowserPanel() throws {
+        let workspace = FileManager.default.temporaryDirectory.appending(path: "html-link-\(UUID())")
+        try FileManager.default.createDirectory(at: workspace.appending(path: "site"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let page = workspace.appending(path: "site/index.html").standardizedFileURL
+        try Data("<p>Hello</p>".utf8).write(to: page)
+        var opened: [URL] = []
+        var places = ConversationLinkPlaces()
+        places.browserPanel = { opened.append($0) }
+        let relative = URL(string: "site/index.html#L12")!
+        XCTAssertEqual(ConversationLinkMenu.items(for: relative, opensLocalFiles: true, places: places, workspace: workspace),
+                       [[.open, .openInBrowserPanel, .openInItsApp, .revealInFinder], [.copyPath]])
+        XCTAssertEqual(ConversationLinkMenu.title(.openInBrowserPanel, for: relative), L10n.string("Open in the browser panel"))
+        ConversationLinkMenu.perform(.openInBrowserPanel, url: relative, text: nil, places: places, workspace: workspace) { _ in
+            XCTFail("Opened as a file")
+        }
+        ConversationLinkMenu.perform(.openInBrowserPanel, url: URL(filePath: page.path(percentEncoded: false) + ":3"),
+                                     text: nil, places: places) { _ in XCTFail("Opened as a file") }
+        XCTAssertEqual(opened, [page, page])
+        XCTAssertNil(opened.first?.fragment)
+        XCTAssertEqual(ConversationLinkMenu.items(for: page, opensLocalFiles: true, places: places)[0],
+                       [.open, .openInBrowserPanel, .openInItsApp, .revealInFinder])
+        // Not without a browser panel, for another file, a relative link with no folder, or another computer's file.
+        XCTAssertEqual(ConversationLinkMenu.items(for: page, opensLocalFiles: true, places: ConversationLinkPlaces())[0],
+                       [.open, .openInItsApp, .revealInFinder])
+        XCTAssertFalse(ConversationLinkMenu.items(for: URL(string: "Sources/Parser.swift")!, opensLocalFiles: true,
+                                                  places: places, workspace: workspace).joined().contains(.openInBrowserPanel))
+        XCTAssertFalse(ConversationLinkMenu.items(for: relative, opensLocalFiles: true, places: places)
+            .joined().contains(.openInBrowserPanel))
+        XCTAssertEqual(ConversationLinkMenu.items(for: relative, opensLocalFiles: false, places: places, workspace: workspace),
+                       [[.copyPath]])
+        let remote = RemoteConversationFileLink.url("site/index.html")!
+        XCTAssertEqual(ConversationLinkMenu.items(for: remote, opensLocalFiles: true, places: places, workspace: workspace),
+                       [[.copyPath]])
+        ConversationLinkMenu.perform(.openInBrowserPanel, url: remote, text: nil, places: places, workspace: workspace) { _ in }
+        XCTAssertEqual(opened.count, 2)
+    }
+
     func testATableCopiesAsMarkdownAndAsAnHTMLTable() throws {
         let document = TranscriptMarkdownDocument(Self.message)
         guard case let .table(headers, rows, alignments)? = document.blocks.last else { return XCTFail("No table") }
