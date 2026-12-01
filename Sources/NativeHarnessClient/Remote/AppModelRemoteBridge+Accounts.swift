@@ -251,20 +251,20 @@ extension AppModelRemoteBridge {
     }
 
     static func allHostAccountChoices(for harness: HarnessKind, in store: ProviderConnectionStore) -> [AccountChoice] {
-        let labels = store.knownAccountLabels
+        let known = store.knownAccounts
         let defaultKey = AccountChoice.nativeID(for: harness)
         let native = AccountChoice(
             harness: harness,
             connection: nil,
             snapshot: store.defaultSnapshots[harness],
-            knownLabel: labels[defaultKey]
+            known: known[defaultKey]
         )
         let saved = store.connections.filter { $0.harness == harness }.map { connection in
             AccountChoice(
                 harness: harness,
                 connection: connection,
                 snapshot: store.snapshots[connection.id],
-                knownLabel: labels[connection.id]
+                known: known[connection.id]
             )
         }
         return [native] + saved

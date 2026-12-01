@@ -495,6 +495,10 @@ actor HarnessAccountBroker {
                 detail: L10n.string("Claude Code did not report plan limits for this login."),
                 resetsAt: nil, evidence: .notExposed)]
         }
+        // A signed-out or expired login whose config still names its last account keeps that name
+        // for display and for signing in to it again; the config holds no credential.
+        let lastAccount = descriptor.id == .claudeCode && state == .signedOut
+            ? claudeConfigIdentity().flatMap { RememberedAccount(label: $0.email, organization: $0.organization) } : nil
         let accountLabel: String? = switch (descriptor.id, state) {
         case (.kiroCLI, .signedIn): Self.kiroAccountEmail(from: result.output)
         case (.cursorAgent, .signedIn): Self.cursorAccountEmail(from: result.output)
@@ -520,7 +524,8 @@ actor HarnessAccountBroker {
             canLogin: descriptor.id == .openCode
                 ? true
                 : supportsLogin(descriptor.id) && state != .signedIn,
-            canLogout: canLogout
+            canLogout: canLogout,
+            lastAccount: lastAccount
         )
     }
 

@@ -42,8 +42,11 @@ share an email or a provider.
 - Adding an account keeps the harness context and leads into sign-in. The account name and folder choice are advanced
   settings. An account added without a name is saved under its harness's name and never shows a number. Rows name an
   account by the address it signed in to, with its organization after it ("jordan@example.com (Example Team)", or
-  "(Personal)" for the address's own), and its harness and plan on the line under it; a saved account's folder keeps
-  that address after a sign-out. Until an account says which account it is, it reads as its harness and its folder.
+  "(Personal)" for the address's own), and its harness and plan on the line under it. A saved account and a default
+  login keep the address and organization they last signed in to after a sign-out, an expired sign-in or a missing
+  folder, and signing in again fills in that address; a Claude Code login Yardlet never read signed in takes them from
+  its `.claude.json`, which holds no credential. Until an account says which account it is, it reads as its harness
+  and its folder.
   A name the person gave stays, and earlier versions' numbered names ("Claude Code account 6") read as the address.
   Messages that name a saved account (removing it, moving its tasks, a task's menu) use the same words, with the
   folder when two folders of one account would read the same. Pi picks the provider first. Sign-in for each provider

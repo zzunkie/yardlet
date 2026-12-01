@@ -6,8 +6,26 @@ struct AccountChoice: Identifiable, Equatable {
     let harness: HarnessKind
     let connection: ProviderConnection?
     let snapshot: HarnessAccountSnapshot?
-    /// The account this choice reported when it was last checked, until it reports again.
+    /// The account this choice reported when it was last checked, until it reports again, and after
+    /// it signed out or its sign-in expired.
     var knownLabel: String? = nil
+    /// The organization of `knownLabel`'s account, when it reported one.
+    var knownOrganization: String? = nil
+
+    init(harness: HarnessKind, connection: ProviderConnection?, snapshot: HarnessAccountSnapshot?,
+         knownLabel: String? = nil, knownOrganization: String? = nil) {
+        self.harness = harness
+        self.connection = connection
+        self.snapshot = snapshot
+        self.knownLabel = knownLabel
+        self.knownOrganization = knownOrganization
+    }
+
+    init(harness: HarnessKind, connection: ProviderConnection?, snapshot: HarnessAccountSnapshot?,
+         known: RememberedAccount?) {
+        self.init(harness: harness, connection: connection, snapshot: snapshot,
+                  knownLabel: known?.label, knownOrganization: known?.organization)
+    }
 
     var id: String { connection?.id ?? Self.nativeID(for: harness) }
     static func nativeID(for harness: HarnessKind) -> String { "native:\(harness.rawValue)" }
@@ -15,12 +33,15 @@ struct AccountChoice: Identifiable, Equatable {
     /// account it uses. The binding it selects stays the harness connection. While the
     /// account is checked again, the one it last reported stands in.
     var title: String {
-        if let label = snapshot?.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
-            return label
-        }
-        // A signed-out default login may sign in to any account; a saved account's folder keeps its own.
-        return (snapshot?.state == .signedOut && connection == nil ? nil : knownLabel) ?? identity.displayLabel
+        reportedLabel ?? knownLabel ?? identity.displayLabel
     }
+    private var reportedLabel: String? {
+        guard let label = snapshot?.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty
+        else { return nil }
+        return label
+    }
+    /// The address a sign-in again fills in: the one the login reports, else the one it last did.
+    var signInEmail: String? { reportedLabel ?? knownLabel }
     /// The title with its organization after it ("jordan@example.test (Personal)"), where one string names
     /// the account: a message, a tooltip, the composer's account control.
     var fullTitle: String {
@@ -29,7 +50,10 @@ struct AccountChoice: Identifiable, Equatable {
     /// The organization beside the address in an account row: a team's name, or "Personal" for
     /// the address's own (`AccountIdentityProjection.organizationTitle`).
     var organizationTitle: String? {
-        AccountIdentityProjection.organizationTitle(snapshot?.accountOrganization, of: snapshot?.accountLabel)
+        guard reportedLabel == nil, let knownLabel else {
+            return AccountIdentityProjection.organizationTitle(snapshot?.accountOrganization, of: snapshot?.accountLabel)
+        }
+        return AccountIdentityProjection.organizationTitle(knownOrganization, of: knownLabel)
     }
     /// How a composer's account control names the account a new task starts on: the account,
     /// or what keeps it from being chosen, or that it is still being checked. A name read from a
@@ -97,7 +121,7 @@ struct AccountChoice: Identifiable, Equatable {
 enum AccountChoiceProjection {
     static func choices(harnesses: [HarnessKind], connections: [ProviderConnection],
                         defaults: [HarnessKind: HarnessAccountSnapshot], snapshots: [String: HarnessAccountSnapshot],
-                        knownLabels: [String: String] = [:]) -> [AccountChoice] {
+                        knownAccounts: [String: RememberedAccount] = [:]) -> [AccountChoice] {
         harnesses.flatMap { harness in
             let stored = connections.filter { $0.harness == harness }
             // A default login the runtime reports as signed out is not an account to choose once
@@ -107,9 +131,9 @@ enum AccountChoiceProjection {
             let native = defaults[harness]?.state != .signedOut
                 || stored.allSatisfy { snapshots[$0.id].map { $0.state != .signedIn } ?? false }
                 ? [AccountChoice(harness: harness, connection: nil, snapshot: defaults[harness],
-                                 knownLabel: knownLabels[AccountChoice.nativeID(for: harness)])] : []
+                                 known: knownAccounts[AccountChoice.nativeID(for: harness)])] : []
             return native + stored.map {
-                AccountChoice(harness: harness, connection: $0, snapshot: snapshots[$0.id], knownLabel: knownLabels[$0.id])
+                AccountChoice(harness: harness, connection: $0, snapshot: snapshots[$0.id], known: knownAccounts[$0.id])
             }
         }
     }

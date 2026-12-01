@@ -502,9 +502,8 @@ struct ConnectionCenterContent: View {
             connectChoice = choice
             addingAccount = true
         } else {
-            // A saved account's folder signs in to the account it last reported, filled in where the sign-in takes one.
-            startAccountLogin(choice.harness, choice.connection,
-                              email: choice.connection == nil ? nil : choice.snapshot?.accountLabel ?? choice.knownLabel)
+            // A login signs in to the account it last reported, filled in where the sign-in takes one.
+            startAccountLogin(choice.harness, choice.connection, email: choice.signInEmail)
         }
     }
 

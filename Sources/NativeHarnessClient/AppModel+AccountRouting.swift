@@ -165,7 +165,7 @@ extension AppModel {
         let id = connection?.id ?? AccountChoice.nativeID(for: harness)
         return AccountChoice(harness: harness, connection: connection,
                              snapshot: connection.map { connections.snapshots[$0.id] } ?? connections.defaultSnapshots[harness],
-                             knownLabel: connections.knownAccountLabels[id])
+                             known: connections.knownAccounts[id])
     }
 
     /// The account an agent named, by its id or name, if a task on `harness` may start on it.

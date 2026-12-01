@@ -290,19 +290,13 @@ final class ProviderConnectionStore {
     private(set) var readingStatus: [String: AccountReadingStatus] = [:]
     /// Accounts this store is checking now, keyed like `AccountChoice.id`.
     private(set) var checkingKeys: Set<String> = []
-    private var remoteKnownLabels: [String: String] = [:]
-    /// The account each choice last reported signed in, from the remembered readings, so a choice
-    /// names its account while it is being checked again, and a saved account after it signed out.
-    /// Display only: it binds nothing.
-    var knownAccountLabels: [String: String] {
-        if isRemoteStore { return remoteKnownLabels }
-        return cache.entries.compactMap { key, entry -> (String, String)? in
-            // A saved account's folder keeps its account through a sign-out; a default login may sign in to any.
-            let reported = entry.state == .signedIn ? entry.accountLabel
-                : key.hasPrefix("native:") ? nil : entry.lastAccountLabel
-            guard let label = reported?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
-            return (key, label)
-        }.reduce(into: [:]) { $0[$1.0] = $1.1 }
+    private var remoteKnownAccounts: [String: RememberedAccount] = [:]
+    /// The account each choice last reported signed in, with its organization, from the remembered
+    /// readings, so a choice names its account while it is being checked again and after it signed
+    /// out or its sign-in expired, and signs in to it again. Display only: it binds nothing.
+    var knownAccounts: [String: RememberedAccount] {
+        if isRemoteStore { return remoteKnownAccounts }
+        return cache.entries.compactMapValues(\.knownAccount)
     }
     /// The person's own answers to which accounts automatic assignment may use,
     /// by `AccountChoice.id`. An account without one follows `isInAutomaticAssignmentByDefault`.
@@ -432,17 +426,19 @@ final class ProviderConnectionStore {
 
     static let snapshotCacheFileName = "account-snapshots.json"
 
-    /// Shows each saved and default account's last completed reading until a check replaces it.
+    /// Shows each saved and default account's last completed reading until a check replaces it. An
+    /// entry kept only for the account it named has no reading to show.
     private func restoreRememberedReadings() {
         guard !readFailed else { return }
         for connection in connections {
-            guard let entry = cache.entries[connection.id], entry.harness == connection.harness else { continue }
+            guard let entry = cache.entries[connection.id], entry.harness == connection.harness,
+                  entry.state != .actionRequired else { continue }
             snapshots[connection.id] = entry.snapshot(id: connection.id)
             readingStatus[connection.id] = .remembered
         }
         for harness in HarnessCatalog.builtIns.map(\.id) {
             let key = AccountSnapshotCache.defaultKey(for: harness)
-            guard let entry = cache.entries[key], entry.harness == harness else { continue }
+            guard let entry = cache.entries[key], entry.harness == harness, entry.state != .actionRequired else { continue }
             defaultSnapshots[harness] = entry.snapshot(
                 id: harness == .pi ? "pi:\(entry.providerID ?? "openai-codex")" : harness.rawValue)
             readingStatus[key] = .remembered
@@ -452,8 +448,8 @@ final class ProviderConnectionStore {
 
     /// Applies a check's answer to the reading shown under `key` and returns what to show.
     /// Signed in or out is shown and remembered; needing attention is shown and the remembered
-    /// reading forgotten. A check that could not finish keeps the last signed-in reading on screen,
-    /// marked as not checked; a missing runtime is shown as it is.
+    /// reading forgotten, all but the account it named. A check that could not finish keeps the
+    /// last signed-in reading on screen, marked as not checked; a missing runtime is shown as it is.
     private func accept(_ snapshot: HarnessAccountSnapshot, key: String,
                         current: HarnessAccountSnapshot?) -> HarnessAccountSnapshot {
         let shown: HarnessAccountSnapshot
@@ -479,7 +475,8 @@ final class ProviderConnectionStore {
                 shown = snapshot
             }
         case .actionRequired:
-            cache.forget(key)
+            // Its reading is forgotten; the account it named is kept to name it.
+            cache.remember(snapshot, key: key)
             readingStatus[key] = .current
             shown = snapshot
         case .unavailable:
@@ -1004,7 +1001,7 @@ final class ProviderConnectionStore {
     func choices(for harnesses: [HarnessKind], includingMoving: Bool = false) -> [AccountChoice] {
         AccountChoiceProjection.choices(harnesses: harnesses,
             connections: includingMoving ? connections : connections.filter { !isMovingAway($0) },
-            defaults: defaultSnapshots, snapshots: snapshots, knownLabels: knownAccountLabels)
+            defaults: defaultSnapshots, snapshots: snapshots, knownAccounts: knownAccounts)
     }
 
     /// The account a conversation from another app comes in under unless the person picks
@@ -1040,7 +1037,7 @@ final class ProviderConnectionStore {
         var assignment: [String: Bool] = [:]
         var selectedByHarness: [HarnessKind: String] = [:]
         var concreteChosenHarnesses: Set<HarnessKind> = []
-        var knownLabels: [String: String] = [:]
+        var knownAccounts: [String: RememberedAccount] = [:]
 
         for remote in remoteAccounts {
             guard let harnessRaw = remote.harness,
@@ -1076,7 +1073,7 @@ final class ProviderConnectionStore {
                 )
             } else {
                 snapshot = nil
-                if !remote.name.isEmpty { knownLabels[remote.id] = remote.name }
+                knownAccounts[remote.id] = RememberedAccount(label: remote.name, organization: remote.organization)
             }
             if isDefault {
                 if let snapshot { defaultsByHarness[harness] = snapshot }
@@ -1107,7 +1104,7 @@ final class ProviderConnectionStore {
             assignment[remote.id] = remote.automaticAssignment ?? isDefault
         }
 
-        remoteKnownLabels = knownLabels
+        remoteKnownAccounts = knownAccounts
         connections = savedConnections
         defaultSnapshots = defaultsByHarness
         snapshots = savedSnapshots
@@ -1306,7 +1303,7 @@ final class ProviderConnectionStore {
         let saved = connection.map { connection in connections.first { $0.id == connection.id } ?? connection }
         return AccountChoice(harness: harness, connection: saved,
             snapshot: saved.map { snapshots[$0.id] } ?? defaultSnapshots[harness],
-            knownLabel: knownAccountLabels[saved?.id ?? AccountChoice.nativeID(for: harness)])
+            known: knownAccounts[saved?.id ?? AccountChoice.nativeID(for: harness)])
     }
 
     /// Checks the one account `choice` names.

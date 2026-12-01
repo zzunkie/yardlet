@@ -248,6 +248,25 @@ import XCTest
         XCTAssertEqual(ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
             .choice(for: harness, connection: numbered).title, "owner@example.test", "And after the next launch")
         XCTAssertEqual(store.connections(for: harness).first { $0.id == "numbered" }?.name, "Claude Code account 6")
+        // One address's two organizations still read apart signed out, and each signs in to its own address again.
+        store.publish(HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: .signedOut,
+            accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
+            canLogout: false), for: korean)
+        XCTAssertEqual(store.choice(for: harness, connection: numbered).fullTitle,
+            "owner@example.test (\(L10n.string("Personal")))")
+        XCTAssertEqual(store.choice(for: harness, connection: korean).fullTitle, "owner@example.test (Example Team)")
+        XCTAssertEqual(store.choice(for: harness, connection: korean).signInEmail, "owner@example.test")
+
+        // The default login, signed out or expired, names the account it last signed in to as well.
+        store.publishDefaults([reading("default@example.test", organization: "Example Team")])
+        store.publishDefaults([HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil,
+            state: .signedOut, accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [],
+            canLogin: true, canLogout: false)])
+        let native = ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
+            .choice(for: harness, connection: nil)
+        XCTAssertEqual(native.fullTitle, "default@example.test (Example Team)")
+        XCTAssertEqual(native.signInEmail, "default@example.test")
+        XCTAssertEqual(native.status, L10n.string("Not signed in"))
 
         // A folder found by its login is saved under its address, and reads with its organization as well.
         let found = try save("found", "owner@example.test")
