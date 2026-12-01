@@ -22,7 +22,8 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         }
         try await render("single-sidebar-hidden", model: model, in: directory, size: NSSize(width: 1180, height: 640),
                          hidesSidebar: true) { _ in }
-        // Narrow: the header part folds its buttons rather than run under Back and Forward.
+        // The window's narrowest with the sidebar: the header part still has room for its buttons beside Back and
+        // Forward, so nothing folds or runs under them (a split pane's header is where they fold).
         try await render("single-narrow", model: model, in: directory, size: NSSize(width: 760, height: 640)) { _ in }
 
         model.splits.openInOwnTab(sessions[2].id, before: nil)
@@ -47,6 +48,106 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
             splitModel.splits.focusPane(left.id)
         }
         try await render("split-left-focused", model: splitModel, in: directory, size: NSSize(width: 1280, height: 640)) { _ in }
+    }
+
+    /// Back, then Forward, from the title bar's buttons: each goes where the window's history says and turns the
+    /// other on or off.
+    func testBackThenForwardFromTheTitleBar() async throws {
+        let (model, sessions) = try makeModel()
+        model.splits.activate(.session(sessions[0].id))
+        model.splits.activate(.session(sessions[1].id))
+        let host = makeHost(model, size: NSSize(width: 1180, height: 640))
+        defer { host.close() }
+        host.settle(passes: 12)
+        XCTAssertEqual(isEnabled(L10n.string("Forward"), in: host.hosting), false)
+
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Back")))
+        await host.settle(until: { model.splits.selection == .session(sessions[0].id) })
+        await host.settle(until: { isEnabled(L10n.string("Forward"), in: host.hosting) == true })
+
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Forward")))
+        await host.settle(until: { model.splits.selection == .session(sessions[1].id) })
+        await host.settle(until: { isEnabled(L10n.string("Forward"), in: host.hosting) == false })
+        XCTAssertEqual(isEnabled(L10n.string("Back"), in: host.hosting), true)
+    }
+
+    /// Back and Forward in the top-left pane's header are the window's, not the pane's: pressing them while the
+    /// other pane has the focus leaves the focus there (`PanePressMonitor` and the pane's tap leave them out).
+    func testPressingBackOrForwardInAnUnfocusedPaneLeavesTheFocusWhereItWas() async throws {
+        let (model, sessions) = try makeModel()
+        model.splits.activate(.session(sessions[2].id))
+        model.splits.activate(.session(sessions[0].id))
+        model.splits.split(.right, placing: sessions[1].id)
+        let split = try XCTUnwrap(model.splits.activeSplit)
+        let right = try XCTUnwrap(split.panes.first { $0.sessionID == sessions[1].id }).id
+        XCTAssertEqual(split.focusedPaneID, right, "The new pane has the focus")
+        let host = makeHost(model, size: NSSize(width: 1280, height: 640))
+        defer { host.close() }
+        // Real presses go through the app's event dispatch, which reaches only a window that is ordered in:
+        // far off every screen and fully transparent.
+        host.window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        host.window.orderFrontRegardless()
+        host.settle(passes: 12)
+
+        func press(_ label: String) throws {
+            let frame = try XCTUnwrap(accessibilityFrame(label, in: host.hosting), label)
+            let point = host.window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: host.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0)))
+            }
+        }
+        // Forward has nowhere to go: the press does nothing at all.
+        try press(L10n.string("Forward"))
+        host.settle(passes: 6)
+        XCTAssertEqual(model.splits.activeSplit?.focusedPaneID, right, "A press on Forward focused the pane under it")
+
+        try press(L10n.string("Back"))
+        await host.settle(until: { model.splits.selection == .session(sessions[2].id) })
+        host.settle(passes: 4)
+        XCTAssertEqual(model.splits.split(containing: sessions[1].id)?.focusedPaneID, right,
+                       "A press on Back focused the pane under it before going back")
+        model.splits.goForward()
+        XCTAssertEqual(model.splits.activeSplit?.focusedPaneID, right, "Forward comes back to the pane that had the focus")
+    }
+
+    /// Mail, the calendar and personal agents keep no task history and show no Back or Forward.
+    func testScreensOtherThanTasksShowNoBackOrForward() async throws {
+        let (model, sessions) = try makeModel()
+        model.splits.activate(.session(sessions[0].id))
+        model.splits.activate(.session(sessions[1].id))
+        model.mailbox.setEnabled(true)
+        model.calendar.setEnabled(true)
+        let host = makeHost(model, size: NSSize(width: 1180, height: 640))
+        defer { host.close() }
+        host.settle(passes: 12)
+        for section in ["Mail", "Calendar", "Personal agents"] {
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string(section)), section)
+            await host.settle(until: { accessibilityFrame(L10n.string("Back"), in: host.hosting) == nil })
+            XCTAssertNil(accessibilityFrame(L10n.string("Forward"), in: host.hosting), section)
+        }
+    }
+
+    private func makeHost(_ model: AppModel, size: NSSize,
+                          appearance: WindowlessRender.Appearance = .light) -> WindowlessRender.Host<AnyView> {
+        WindowlessRender.Host(AnyView(MainWindow(model: model).frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, appearance.colorScheme)), size: size, appearance: appearance,
+            alpha: 0)
+    }
+
+    private func accessibilityFrame(_ label: String, in root: NSView) -> NSRect? {
+        WindowlessRender.withAccessibilityTree {
+            func visit(_ node: AnyObject) -> NSRect? {
+                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                    if (child.accessibilityLabel?() ?? nil) == label { return child.accessibilityFrame?() }
+                    if let found = visit(child) { return found }
+                }
+                return nil
+            }
+            return visit(root)
+        }
     }
 
     private func assertButtons(in host: WindowlessRender.Host<AnyView>, backEnabled: Bool, forwardEnabled: Bool,

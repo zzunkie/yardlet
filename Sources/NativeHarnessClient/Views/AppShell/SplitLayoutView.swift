@@ -257,6 +257,9 @@ private struct PaneDropDelegate: DropDelegate {
 /// popover over the window is the sheet's or the popover's, not the pane's behind it.
 struct PanePressMonitor: NSViewRepresentable {
     let isActive: Bool
+    /// The window's chrome at the pane's top-left corner (the sidebar part, Back and Forward), whose presses
+    /// are not the pane's.
+    var excludedTopLeading: CGSize = .zero
     let onPress: () -> Void
 
     func makeNSView(context: Context) -> PanePressMonitorView {
@@ -267,6 +270,7 @@ struct PanePressMonitor: NSViewRepresentable {
 
     func updateNSView(_ view: PanePressMonitorView, context: Context) {
         view.onPress = onPress
+        view.excludedTopLeading = excludedTopLeading
         view.isActive = isActive
     }
 
@@ -277,6 +281,7 @@ struct PanePressMonitor: NSViewRepresentable {
 
 final class PanePressMonitorView: NSView {
     var onPress: () -> Void = {}
+    var excludedTopLeading: CGSize = .zero
     var isActive = false {
         didSet { if isActive != oldValue { updateMonitor() } }
     }
@@ -309,6 +314,9 @@ final class PanePressMonitorView: NSView {
     /// The press is in this pane, in its own window with no sheet over it.
     private func contains(_ event: NSEvent) -> Bool {
         guard let window, window.attachedSheet == nil, event.window === window else { return false }
-        return bounds.contains(convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        let excluded = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - excludedTopLeading.height,
+                              width: excludedTopLeading.width, height: excludedTopLeading.height)
+        return bounds.contains(point) && !excluded.contains(point)
     }
 }

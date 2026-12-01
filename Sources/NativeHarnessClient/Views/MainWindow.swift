@@ -863,6 +863,8 @@ struct MainWindow: View {
         let history = isWindowTopLeft ? titleBarHistory : nil
         let chromeWidth = (leadsWindow ? TitleBarSidebarPart.collapsedWidth + 1 : 0)
             + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth : 0)
+        // That chrome is the window's, not the pane's: a press there leaves the pane's focus as it is.
+        let chrome = CGSize(width: chromeWidth, height: chromeWidth > 0 ? ParityTheme.titleBarHeight : 0)
         return Group {
             if let session {
                 // The pane's header heads its task's area, where a side panel beside the conversation
@@ -900,7 +902,7 @@ struct MainWindow: View {
                         Color.clear.frame(width: chromeWidth)
                         ParityTheme.paneWash
                     }
-                    .frame(height: chromeWidth > 0 ? ParityTheme.titleBarHeight : 0)
+                    .frame(height: chrome.height)
                     ParityTheme.paneWash
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -908,10 +910,12 @@ struct MainWindow: View {
         }
         // A press on what AppKit draws in the pane (its composer's or conversation's text, a terminal, a browser
         // page) never reaches the tap below.
-        .background { PanePressMonitor(isActive: !isFocused) { focusPane(pane) } }
+        .background { PanePressMonitor(isActive: !isFocused, excludedTopLeading: chrome) { focusPane(pane) } }
         .contentShape(Rectangle())
         // A simultaneous tap keeps the pane's own controls working while a click also claims focus.
-        .simultaneousGesture(TapGesture().onEnded { focusPane(pane) })
+        .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+            if !CGRect(origin: .zero, size: chrome).contains(tap.location) { focusPane(pane) }
+        })
         .modifier(PaneDropTarget(paneID: pane.id, sessionID: pane.sessionID) { dropped, direction in
             placeDroppedTask(dropped, beside: pane.id, direction: direction)
         })

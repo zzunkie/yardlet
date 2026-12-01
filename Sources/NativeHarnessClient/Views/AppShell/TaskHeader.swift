@@ -405,22 +405,35 @@ struct SplitPaneHeader<Identity: View, Controls: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            if windowLead != nil || history != nil {
+                windowChrome
+            }
+            header
+        }
+        .frame(height: isAtWindowTop ? ParityTheme.titleBarHeight : Self.height)
+    }
+
+    /// The window's chrome ahead of the header part: the sidebar part and Back and Forward. It keeps its tone
+    /// whichever pane has the focus (the unfocused pane's wash leaves it out), so while the pane is unfocused
+    /// hairlines along its side and bottom part it from the washed pane; while focused a short hairline sets
+    /// Back and Forward apart from the title, as on the tab bar.
+    private var windowChrome: some View {
+        HStack(spacing: 0) {
             if let windowLead {
                 windowLead
                 Rectangle().fill(ParityTheme.separator).frame(width: 1)
             }
             if let history {
-                // The window's chrome, as the sidebar part is: it keeps its tone whichever pane has the focus,
-                // and a full-height line parts it from the pane's header.
                 TitleBarHistoryNavigation(history: history)
                     .padding(.trailing, ParitySpace.s8)
                     .frame(maxHeight: .infinity)
                     .background(ParityTheme.canvas)
-                Rectangle().fill(ParityTheme.separator).frame(width: 1)
+                Rectangle().fill(ParityTheme.separator).frame(width: 1, height: isFocused ? 16 : nil)
             }
-            header
         }
-        .frame(height: isAtWindowTop ? ParityTheme.titleBarHeight : Self.height)
+        .overlay(alignment: .bottom) {
+            if !isFocused { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
+        }
     }
 
     private var header: some View {
