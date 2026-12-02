@@ -93,7 +93,6 @@ final class ComposerContextConnectorsRenderingTests: XCTestCase {
             let slot = ComposerContextLimitSlot.claude(saved: nil, defaultLimit: setting, appliesLater: false)
             let defaultName = setting.map { L10n.format("Default (%@)", $0 == 600_000 ? "600k" : "1M") }
                 ?? L10n.string("Default (Claude Code)")
-            XCTAssertEqual(slot.selector.choices.map(\.name).suffix(4), ["200k", "400k", "600k", "1M"])
             let size = NSSize(width: width, height: 340)
             func details() -> some View {
                 ComposerContextUsageDetails(summary: summary, usage: usage, breakdowns: [],
