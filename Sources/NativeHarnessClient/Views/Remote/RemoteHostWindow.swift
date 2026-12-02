@@ -1191,11 +1191,11 @@ struct RemoteHostFooter: View {
     /// The host's usage as the local account menu lists this Mac's: today's count, which opens Settings › Usage, then
     /// a line per account with its limits, which opens Settings › Harness Accounts.
     @ViewBuilder private var usageSection: some View {
-        let items = model.hostUsageMenuItems
+        let items = usageItems
         if !items.isEmpty {
             Section(L10n.string("Usage")) {
                 ForEach(items) { item in
-                    Button { model.openSettings(for: item.destination) } label: {
+                    Button { open(item.destination) } label: {
                         if let harness = item.harness, let mark = MenuBarItemMarks.harness(harness) {
                             Label { usageLabel(item) } icon: { Image(nsImage: mark) }
                         } else {
@@ -1205,6 +1205,27 @@ struct RemoteHostFooter: View {
                     .help(item.help ?? "")
                 }
             }
+        }
+    }
+
+    /// The Usage section of the local account menu (`SidebarAccountMenu.make`) for the host: today's count, then a line
+    /// per account with a reading, or one Usage item. Adding an account is the host's, so the section leaves it out.
+    var usageItems: [SidebarAccountMenu.Item] {
+        SidebarAccountMenu.make(settingsSections: model.hostSettingsSections, usage: model.remoteConnections.usageLines(),
+                                usageToday: model.hostUsageToday).items.filter {
+            switch $0.destination {
+            case .usage, .accountUsage, .settingsSection(.usage): true
+            default: false
+            }
+        }
+    }
+
+    /// Opens the host's Settings on what a Usage line names: Settings › Usage for today's count, Settings › Harness
+    /// Accounts for an account.
+    private func open(_ destination: SidebarAccountMenu.Destination) {
+        switch destination {
+        case let .settingsSection(section): model.openSettings(section: section.rawValue)
+        default: model.openSettings(section: SettingsSection.accounts.rawValue)
         }
     }
 

@@ -78,29 +78,6 @@ extension RemoteHostModel {
         return RemoteHostSettingsProjection.availableSections(hostSettings, offersAccounts: offersHostAccounts)
     }
 
-    /// The footer menu's Usage section for the host, as the local account menu lists this Mac's
-    /// (`SidebarAccountMenu.make`): today's count, then a line per account with a reading, or one Usage item. Adding an
-    /// account is the host's, so the section leaves it out.
-    var hostUsageMenuItems: [SidebarAccountMenu.Item] {
-        SidebarAccountMenu.make(settingsSections: hostSettingsSections, usage: remoteConnections.usageLines(),
-                                usageToday: hostUsageToday).items.filter {
-            switch $0.destination {
-            case .usage, .accountUsage, .settingsSection(.usage): true
-            default: false
-            }
-        }
-    }
-
-    /// Opens the host's Settings on what a Usage line names: Settings › Usage for today's count, Settings › Harness
-    /// Accounts for an account.
-    func openSettings(for destination: SidebarAccountMenu.Destination) {
-        switch destination {
-        case let .settingsSection(section): openSettings(section: section.rawValue)
-        case .usage, .accountUsage, .addAccount: openSettings(section: SettingsSection.accounts.rawValue)
-        default: openSettings()
-        }
-    }
-
     /// Reads the host's Settings values and watches for changes while the sheet is open.
     func readHostSettings(watching: Bool = true) async {
         guard offersHostSettings, isConnected else { return }

@@ -2093,7 +2093,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         model.followHostSummary()
         try await waitUntil { model.hostSettings?.usage != nil && model.hostAccountsState != nil }
         XCTAssertEqual(model.hostUsageToday, host.tokenUsage.todayLine)
-        let usageItems = model.hostUsageMenuItems
+        let usageItems = RemoteHostFooter(model: model, directory: hosts).usageItems
         XCTAssertEqual(usageItems.first?.destination, .settingsSection(.usage), "Today's count first, as the local menu's")
         XCTAssertEqual(usageItems.dropFirst().map(\.title), host.connections.usageLines().map(\.line))
         XCTAssertFalse(usageItems.contains { $0.destination == .addAccount }, "Adding an account is the host's")
