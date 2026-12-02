@@ -64,6 +64,7 @@ struct ConversationWidget: Equatable, Sendable {
         return false
     }
 
-    /// Longer than Yardlet's answer, however a harness wraps it.
-    private static let longestAnswer = 4_096
+    /// Longer than Yardlet's answer (`WidgetToolCatalog.longestResult`), however a harness wraps or escapes it: JSON
+    /// escaping at most doubles a character's bytes.
+    static let longestAnswer = 4 * WidgetToolCatalog.longestResult
 }

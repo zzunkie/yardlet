@@ -23,10 +23,12 @@ package enum WidgetToolCatalog {
     package static let result = "\(resultSignature), drawn from this call's widget_code. They see it and you do not, "
         + "so say in words what matters."
 
-    /// At most this many of a view's script errors are told, each cut to `maximumErrorLength` characters, so the
-    /// answer stays short enough for the conversation to know it as Yardlet's (`ConversationWidget`).
+    /// At most this many of a view's script errors are told, each cut to `maximumErrorBytes` of UTF-8, so the answer
+    /// stays within `longestResult` in any script and the conversation knows it as Yardlet's (`ConversationWidget`).
     package static let maximumErrors = 5
-    package static let maximumErrorLength = 500
+    package static let maximumErrorBytes = 500
+    /// The most UTF-8 an answer's text holds, whatever the page reported.
+    package static let longestResult = 4_096
 
     /// The answer once the app tried to draw the view off screen: what it found, or a line saying it could not.
     package static func result(rendered render: WidgetRender?) -> AgentToolResult {
@@ -46,9 +48,7 @@ package enum WidgetToolCatalog {
         if render.errors.isEmpty {
             lines.append("Its scripts raised no errors.")
         } else {
-            let shown = render.errors.prefix(maximumErrors).map { error in
-                "- " + (error.count > maximumErrorLength ? String(error.prefix(maximumErrorLength)) + "…" : error)
-            }
+            let shown = render.errors.prefix(maximumErrors).map { "- " + cut($0, toBytes: maximumErrorBytes) }
             let count = max(render.errorCount, render.errors.count)
             lines.append("Its page reported \(count) error\(count == 1 ? "" : "s")"
                 + (count > shown.count ? ", the first \(shown.count):" : ":"))
@@ -60,6 +60,21 @@ package enum WidgetToolCatalog {
             content.append(.image(data: jpeg.base64EncodedString(), mimeType: "image/jpeg"))
         }
         return AgentToolResult(content: content)
+    }
+
+    /// `text` within `bytes` of UTF-8, cut at a character and marked with "…" when cut.
+    static func cut(_ text: String, toBytes bytes: Int) -> String {
+        guard text.utf8.count > bytes else { return text }
+        let ellipsis = "…"
+        var kept = ""
+        var used = ellipsis.utf8.count
+        for character in text {
+            let size = character.utf8.count
+            guard used + size <= bytes else { break }
+            kept.append(character)
+            used += size
+        }
+        return kept + ellipsis
     }
 
     package static func definition(named name: String) -> AgentToolDefinition? {

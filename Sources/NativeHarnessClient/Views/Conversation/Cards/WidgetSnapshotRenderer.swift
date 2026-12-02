@@ -19,7 +19,11 @@ final class WidgetSnapshotRenderer: NSObject {
     static let timeLimit: Duration = .seconds(3)
     /// How long the page's height must stay put after it loaded before it is pictured.
     static let quietPeriod: Duration = .milliseconds(250)
-    static let maximumImageBytes = 250_000
+    nonisolated static let maximumImageBytes = 250_000
+    /// The tallest height a page may report, so a made-up one cannot overflow; far past what is ever shown.
+    static let maximumReportedHeight: Double = 1_000_000
+    /// How much of one error is kept, before the answer cuts it (`WidgetToolCatalog.maximumErrorBytes`).
+    static let maximumErrorCharacters = 2_000
 
     private static let handlerName = "yardletWidgetSnapshot"
     private static let errorType = "yardlet-widget-error"
@@ -38,13 +42,30 @@ final class WidgetSnapshotRenderer: NSObject {
     private var settling: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
     private var ready: CheckedContinuation<Bool, Never>?
+    /// The snapshot in flight, which a cancel or the page's process ending answers at once.
+    private var snapshot: SnapshotOnce?
 
     init(timeLimit: Duration = WidgetSnapshotRenderer.timeLimit) {
         self.timeLimit = timeLimit
     }
 
-    /// The view `code` draws, in the dark or light appearance; nil when it did not load or tell its height in time.
-    func render(_ code: String, isDark: Bool) async -> WidgetRender? {
+    /// The theme the conversation is drawn in now: Settings › Appearance › Theme, or the system's when it follows the
+    /// system, and the canvas of the chosen colors.
+    static func appAppearance(in defaults: UserDefaults = .yardlet) -> (isDark: Bool, background: NSColor) {
+        let isDark: Bool = switch defaults.string(forKey: YardletPreferenceKeys.appearance)
+            .flatMap(YardletAppearancePreference.init(rawValue:)) {
+        case .dark?: true
+        case .light?: false
+        case .system?, nil: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        }
+        let mode: ThemeMode = isDark ? .dark : .light
+        let background = MacColorTheme.current(in: defaults)[mode].background?.nsColor ?? ThemeSurface.canvas.native(in: mode)
+        return (isDark, background)
+    }
+
+    /// The view `code` draws, in the dark or light appearance, on `background` (the conversation's canvas when nil);
+    /// nil when it did not load or tell its height in time, or the drawing was cancelled.
+    func render(_ code: String, isDark: Bool, background: NSColor? = nil) async -> WidgetRender? {
         guard webView == nil else { return nil }
         let start = ContinuousClock.now
         let html = await Task.detached(priority: .userInitiated) {
@@ -58,7 +79,10 @@ final class WidgetSnapshotRenderer: NSObject {
             let shown = CGFloat(min(max(height.rounded(.up), 24), Double(Self.maximumHeight)))
             setSize(NSSize(width: Self.width, height: shown))
             let remaining = timeLimit - (ContinuousClock.now - start)
-            let jpeg = await picture(of: webView, height: shown, isDark: isDark, within: max(remaining, .milliseconds(500)))
+            let canvas = background ?? ThemeSurface.canvas.native(in: isDark ? .dark : .light)
+            let jpeg = await picture(of: webView, height: shown, background: canvas,
+                                     within: max(remaining, .milliseconds(500)))
+            guard !Task.isCancelled else { return nil }
             return WidgetRender(width: Int(Self.width), height: Int(height.rounded(.up)),
                                 maximumHeight: Int(Self.maximumHeight), isDark: isDark, errors: errors,
                                 errorCount: errorCount, jpeg: jpeg)
@@ -152,13 +176,13 @@ final class WidgetSnapshotRenderer: NSObject {
         switch type {
         case "height":
             guard let reported = message["height"] as? Double, reported.isFinite, reported >= 0 else { return }
-            height = reported
+            height = min(reported, Self.maximumReportedHeight)
             settleIfReady()
         case Self.errorType:
             guard let error = message["message"] as? String else { return }
             errorCount += 1
             if errors.count < WidgetToolCatalog.maximumErrors {
-                errors.append(String(error.prefix(WidgetToolCatalog.maximumErrorLength)))
+                errors.append(String(error.prefix(Self.maximumErrorCharacters)))
             }
         default:
             break
@@ -172,11 +196,12 @@ final class WidgetSnapshotRenderer: NSObject {
         webView?.frame = NSRect(origin: .zero, size: size)
     }
 
-    /// A JPEG of the page at its shown height on the conversation's background, under `maximumImageBytes`; nil when
-    /// the page could not be pictured in `limit`. The snapshot waits for the page to be drawn at its new size; a
-    /// window never on screen runs no animation frames to wait on.
-    private func picture(of webView: WKWebView, height: CGFloat, isDark: Bool, within limit: Duration) async -> Data? {
+    /// A JPEG of the page at its shown height over `background`, under `maximumImageBytes`; nil when the page could
+    /// not be pictured in `limit` or the drawing ended first. The snapshot waits for the page to be drawn at its new
+    /// size; a window never on screen runs no animation frames to wait on. The JPEG is made off the main actor.
+    private func picture(of webView: WKWebView, height: CGFloat, background: NSColor, within limit: Duration) async -> Data? {
         let once = SnapshotOnce()
+        snapshot = once
         let image: NSImage? = await withCheckedContinuation { continuation in
             once.continuation = continuation
             once.timer = Task { @MainActor in
@@ -190,31 +215,38 @@ final class WidgetSnapshotRenderer: NSObject {
                 MainActor.assumeIsolated { once.finish(image) }
             }
         }
-        guard let image else { return nil }
-        let background = ThemeSurface.canvas.native(in: isDark ? .dark : .light)
-        return Self.jpeg(image, size: NSSize(width: Self.width, height: height), background: background)
+        if snapshot === once { snapshot = nil }
+        var rect = NSRect(x: 0, y: 0, width: Self.width, height: height)
+        guard !Task.isCancelled, let image, let source = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+              let color = background.usingColorSpace(.sRGB)?.cgColor else { return nil }
+        let size = CGSize(width: Self.width, height: height)
+        return await Task.detached(priority: .userInitiated) {
+            Self.jpeg(source, size: size, background: color)
+        }.value
     }
 
     /// `image`, `size` points, drawn over `background` as a JPEG, at the most detail that fits in `maximumImageBytes`.
-    static func jpeg(_ image: NSImage, size: NSSize, background: NSColor) -> Data? {
-        var rect = NSRect(origin: .zero, size: size)
-        guard let source = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
-              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    nonisolated static func jpeg(_ image: CGImage, size: CGSize, background: CGColor) -> Data? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         for (scale, quality) in [(2.0, 0.7), (1.5, 0.6), (1.0, 0.6), (1.0, 0.4)] {
             let width = Int((size.width * scale).rounded()), height = Int((size.height * scale).rounded())
             guard width > 0, height > 0,
                   let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                           space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
             let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-            context.setFillColor(background.usingColorSpace(.sRGB)?.cgColor ?? background.cgColor)
+            context.setFillColor(background)
             context.fill(bounds)
             context.interpolationQuality = .high
-            context.draw(source, in: bounds)
+            context.draw(image, in: bounds)
+            let data = NSMutableData()
             guard let drawn = context.makeImage(),
-                  let data = NSBitmapImageRep(cgImage: drawn).representation(using: .jpeg,
-                                                                             properties: [.compressionFactor: quality])
-            else { return nil }
-            if data.count <= maximumImageBytes { return data }
+                  let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
+                return nil
+            }
+            CGImageDestinationAddImage(destination, drawn,
+                                       [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            if data.length <= maximumImageBytes { return data as Data }
         }
         return nil
     }
@@ -222,6 +254,8 @@ final class WidgetSnapshotRenderer: NSObject {
     // MARK: Teardown
 
     private func dismantle() {
+        snapshot?.finish(nil)
+        snapshot = nil
         settling?.cancel()
         settling = nil
         deadline?.cancel()
@@ -255,7 +289,7 @@ final class WidgetSnapshotRenderer: NSObject {
         try { return JSON.stringify(value); } catch (error) { return String(value); }
       };
       const send = (text) => {
-        const message = { type: "\(errorType)", message: String(text).slice(0, \(WidgetToolCatalog.maximumErrorLength)) };
+        const message = { type: "\(errorType)", message: String(text).slice(0, \(maximumErrorCharacters)) };
         if (port) { port.postMessage(message); } else if (pending.length < 50) { pending.push(message); }
       };
       addEventListener("message", (event) => {

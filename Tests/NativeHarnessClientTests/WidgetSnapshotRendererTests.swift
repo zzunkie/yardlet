@@ -61,8 +61,8 @@ final class WidgetSnapshotRendererTests: XCTestCase {
         XCTAssertTrue(text.contains("drawChart"), text)
     }
 
-    /// A page whose height never stays put is pictured as it is at the limit.
-    func testAPageThatKeepsGrowingIsPicturedAtTheLimit() async throws {
+    /// A page that keeps changing is pictured, at the latest as it is at the limit.
+    func testAPageThatKeepsChangingIsPictured() async throws {
         let code = """
         <div id="bar" style="height:100px;background:#3b82f6"></div>
         <script>
@@ -70,10 +70,62 @@ final class WidgetSnapshotRendererTests: XCTestCase {
         setInterval(() => { height = 100 + (height + 7) % 60; document.getElementById("bar").style.height = height + "px"; }, 50);
         </script>
         """
-        let drawn = await WidgetSnapshotRenderer(timeLimit: .milliseconds(800)).render(code, isDark: false)
+        let drawn = await WidgetSnapshotRenderer(timeLimit: .milliseconds(1_500)).render(code, isDark: false)
         let render = try XCTUnwrap(drawn)
         XCTAssertGreaterThanOrEqual(render.height, 100)
         XCTAssertNotNil(render.jpeg)
+    }
+
+    /// A page taller than the conversation shows is pictured at the shown height and said to be clipped; a page that
+    /// reports a made-up height cannot overflow it.
+    func testATallPageIsClippedAndAMadeUpHeightIsBounded() async throws {
+        let tall = await WidgetSnapshotRenderer().render("<div style=\"height:1500px;background:#3b82f6\"></div>",
+                                                         isDark: false)
+        let render = try XCTUnwrap(tall)
+        XCTAssertEqual(render.height, 1_500)
+        let bitmap = try XCTUnwrap(render.jpeg.flatMap(NSBitmapImageRep.init(data:)))
+        XCTAssertEqual(CGFloat(bitmap.pixelsWide) / CGFloat(bitmap.pixelsHigh),
+                       WidgetSnapshotRenderer.width / WidgetSnapshotRenderer.maximumHeight, accuracy: 0.02)
+        XCTAssertTrue(WidgetToolCatalog.result(rendered: render).text.contains("taller than the 1200 pt"))
+
+        // The page rewrites what its bridge posts, as any script in it could.
+        let forged = """
+        <p>Forged</p>
+        <script>
+        const post = MessagePort.prototype.postMessage;
+        MessagePort.prototype.postMessage = function (message, ...rest) {
+          if (message && message.type === "height") { message = { type: "height", height: 1e20 }; }
+          return post.call(this, message, ...rest);
+        };
+        </script>
+        """
+        let drawn = await WidgetSnapshotRenderer().render(forged, isDark: false)
+        let bounded = try XCTUnwrap(drawn)
+        XCTAssertEqual(bounded.height, Int(WidgetSnapshotRenderer.maximumReportedHeight))
+    }
+
+    /// A load the view's policy blocks is told as an error.
+    func testABlockedLoadIsTold() async throws {
+        let drawn = await WidgetSnapshotRenderer().render(
+            "<p>Logo</p><img src=\"https://example.com/logo.png\" alt=\"\">", isDark: false)
+        let render = try XCTUnwrap(drawn)
+        XCTAssertTrue(render.errors.contains { $0.contains("Blocked by the view's policy (img-src)")
+            && $0.contains("example.com") }, "\(render.errors)")
+    }
+
+    /// A cancelled drawing ends at once and leaves nothing.
+    func testACancelledDrawingEndsAtOnceAndLeavesNothing() async throws {
+        let renderer = WidgetSnapshotRenderer(timeLimit: .seconds(60))
+        let drawing = Task { await renderer.render("<p>Busy</p><script>while (true) {}</script>", isDark: false) }
+        try await waitUntil { renderer.webView != nil }
+        weak var webView = renderer.webView
+        let start = ContinuousClock.now
+        drawing.cancel()
+        let render = await drawing.value
+        XCTAssertNil(render)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(10), "Cancelling does not wait for the limit")
+        XCTAssertNil(renderer.webView)
+        try await waitUntil(message: "The web view is released") { webView == nil }
     }
 
     /// A page that hangs ends at the limit, with the web view and its window gone, and the answer falls back

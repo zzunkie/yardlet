@@ -474,7 +474,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                 return .failure("show_widget must be called directly (not inside run_yardlet_script) so its view "
                     + "appears in the conversation.", .invalidArguments, retry: .withChanges)
             }
-            return await showWidget(call.arguments)
+            // Errors a page printed can hold what it was given, as a terminal's output can.
+            return await hidingCredentials(showWidget(call.arguments))
         }
         if SessionToolCatalog.definition(named: call.tool) != nil || SettingsToolCatalog.definition(named: call.tool) != nil,
            let sessions {

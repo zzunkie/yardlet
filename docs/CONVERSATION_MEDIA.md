@@ -165,14 +165,15 @@ search, so it adds little to a turn's prompt.
   the page stays transparent over the conversation. A whole document keeps its own head and gets none of it; a Codex
   visualization keeps the skill's kit, or the plain fallback without one.
 - **What the model sees.** On the Mac, before answering, Yardlet draws the view once off screen as the conversation
-  draws it (`WidgetSnapshotRenderer`): the same page, theme, policy, sandbox and two documents, in the app's current
-  appearance, at the conversation's column width (704 pt) in a window that is never ordered on screen. Once the page
+  draws it (`WidgetSnapshotRenderer`): the same page, theme, policy, sandbox and two documents, in the theme Settings ›
+  Appearance chooses (the system's when it follows the system) and on its canvas color, at the conversation's column width (704 pt) in a window that is never ordered on screen. Once the page
   has loaded and its height has stayed put for 250 ms (or at the 3-second limit, as it is then), Yardlet pictures it at
-  its shown height (at most 1,200 pt) as a JPEG of at most 250 KB on the conversation's background. The answer keeps
+  its shown height (at most 1,200 pt) as a JPEG of at most 250 KB, encoded off the main thread. The answer keeps
   Yardlet's words first and adds the size, the theme, whether the view is taller than the conversation shows, and the
   first five errors the page reported (uncaught exceptions, unhandled rejections, `console.error` and loads the policy
-  blocked, each cut to 500 characters), with the picture as an image item. The web view, its window and its message
-  handler go as soon as the drawing ends, however it ends. A view that does not load or tell its height in time gets
+  blocked, each cut to 500 bytes of UTF-8, so the answer stays under 4 KB in any script), with the picture as an image item. The web view, its window and its message
+  handler go as soon as the drawing ends, however it ends, and a cancelled call ends at once. A height the page reports
+  is bounded before it is used. A view that does not load or tell its height in time gets
   the words alone with a line saying no preview was drawn, and the call still succeeds; arguments that cannot be drawn
   (empty, over 1 MB) are refused before anything is drawn. The conversation draws the view, not the picture, which is
   for the model. Other platforms answer with the words alone.
