@@ -27,6 +27,11 @@ extension RemoteHostModel {
             await self?.readTaskSettings(taskID, prepare: !hasChoices, modelsOnly: true)
         }
         actions.openChanges = openChanges
+        // The Connectors card's switches act on the task as its composer's menu does (§15.33).
+        actions.connectors = ComposerConnectorEnvironment(setOn: { [weak self] id, isOn in
+            Task { _ = await self?.actOnComposer(taskID, action: "connector", itemID: id.uuidString, value: isOn ? "on" : "off") }
+        })
+        actions.refreshConnectors = { [weak self] in _ = await self?.readComposerState(taskID) }
         actions.compact = railCompact(taskID)
         actions.openURL = { [weak self] url in
             guard let self, !url.isFileURL else { return }

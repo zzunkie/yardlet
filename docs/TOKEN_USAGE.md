@@ -118,4 +118,7 @@ response one read of its own bytes and one publication).
 A window on another Mac carries every range grouped every way, and its Settings page is built again for any change of a
 setting or the vault while it watches. The Mac keeps those rows until the counts, the projects or what a row shows of a
 task change, so a task's status changing all through a turn reads nothing again (`RemoteBridgeTests`). When the rows are
-read, they share one list of tasks and look at each folder once, however many sessions ran there.
+read, they share one list of tasks and look at each folder once, however many sessions ran there. That window also shows the host's
+usage outside its Settings sheet, as this Mac's window shows its own: the Home band, the account menu's Usage lines and
+⌘K's Usage and Harness Accounts. It follows the host's Settings and accounts while it is open, reading the Settings
+again at most every 30 seconds after the host says they changed, never on a timer.

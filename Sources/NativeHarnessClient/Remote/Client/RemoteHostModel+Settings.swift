@@ -16,8 +16,88 @@ extension RemoteHostModel {
         instructionsSaveTask = nil
         showsSettings = false
         requestedSettingsSection = nil
-        if offersHostSettings, isConnected {
+        // A window still showing the host's usage keeps following its Settings.
+        if offersHostSettings, isConnected, hostSummaryFollowers == 0 {
             requestInOrder(.hostSettings(watching: false))
+        }
+    }
+
+    /// How long a change the host reports waits before the usage it changed is read again, while only the sidebar's
+    /// footer and the home follow it: a running turn changes the count often, and these show it at a glance.
+    static let hostSummaryReadDelay: Duration = .seconds(30)
+
+    /// A window that shows the host's usage and accounts outside the Settings sheet starts following them: read once
+    /// now, then again as the host says they changed (`hostSettingsChanged`, `hostAccountsChanged`), never on a timer.
+    func followHostSummary() {
+        hostSummaryFollowers += 1
+        guard hostSummaryFollowers == 1 else { return }
+        Task {
+            await watchHostAccounts()
+            await readHostSettings(watching: true)
+        }
+    }
+
+    /// The last such window closed: the host stops sending changes nobody shows.
+    func unfollowHostSummary() {
+        guard hostSummaryFollowers > 0 else { return }
+        hostSummaryFollowers -= 1
+        guard hostSummaryFollowers == 0 else { return }
+        hostSummaryRead?.cancel()
+        hostSummaryRead = nil
+        unwatchHostAccounts()
+        if offersHostSettings, isConnected, !showsSettings {
+            requestInOrder(.hostSettings(watching: false))
+        }
+    }
+
+    /// Reads the host's Settings once a change has waited `hostSummaryReadDelay`, the changes meanwhile with it.
+    func readHostSummaryLater() {
+        guard hostSummaryRead == nil else { return }
+        hostSummaryRead = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.hostSummaryReadDelay)
+            guard let self, !Task.isCancelled else { return }
+            hostSummaryRead = nil
+            await readHostSettings(watching: true)
+        }
+    }
+
+    /// The host's usage as Settings › Usage draws it, while the host counts it; nil before it is read or while it
+    /// does not count.
+    var hostUsageOverview: TokenUsageOverview? {
+        hostSettings?.usage.map { RemoteHostSettingsProjection.tokenUsageOverview($0) }
+    }
+
+    /// Today's tokens on the host, as the local footer's Usage heading names this Mac's (`TokenUsageCenter.todayLine`).
+    var hostUsageToday: String? {
+        hostUsageOverview?.days.last.map { TokenUsageFormat.today($0.amount) }
+    }
+
+    /// The Settings sections the host's sheet offers (`RemoteHostSettingsProjection.availableSections`).
+    var hostSettingsSections: [SettingsSection] {
+        guard offersHostSettings else { return [] }
+        return RemoteHostSettingsProjection.availableSections(hostSettings, offersAccounts: offersHostAccounts)
+    }
+
+    /// The footer menu's Usage section for the host, as the local account menu lists this Mac's
+    /// (`SidebarAccountMenu.make`): today's count, then a line per account with a reading, or one Usage item. Adding an
+    /// account is the host's, so the section leaves it out.
+    var hostUsageMenuItems: [SidebarAccountMenu.Item] {
+        SidebarAccountMenu.make(settingsSections: hostSettingsSections, usage: remoteConnections.usageLines(),
+                                usageToday: hostUsageToday).items.filter {
+            switch $0.destination {
+            case .usage, .accountUsage, .settingsSection(.usage): true
+            default: false
+            }
+        }
+    }
+
+    /// Opens the host's Settings on what a Usage line names: Settings › Usage for today's count, Settings › Harness
+    /// Accounts for an account.
+    func openSettings(for destination: SidebarAccountMenu.Destination) {
+        switch destination {
+        case let .settingsSection(section): openSettings(section: section.rawValue)
+        case .usage, .accountUsage, .addAccount: openSettings(section: SettingsSection.accounts.rawValue)
+        default: openSettings()
         }
     }
 

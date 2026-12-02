@@ -2042,6 +2042,154 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
+    /// The host's usage and accounts outside its Settings sheet, as the local window shows this Mac's: the footer's Usage
+    /// lines and ⌘K's Usage and Harness Accounts, read while the window is open; the home's usage band; the new task's
+    /// accounts with their limits. Back and Forward in the title bar for one tab and ahead of the tabs for two, and a tab
+    /// dragged along the tab bar, as the local window's.
+    func testHostUsageAccountsHistoryAndTabsDrawAsTheLocalOnesDo() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "remote-usage-render-\(UUID().uuidString)")
+        let project = folder.appending(path: "yardlet")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteUsageRender")))
+        let runtimes = RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false)
+        runtimes.select(URL(filePath: "/usr/bin/true"), for: .codex)
+        runtimes.select(URL(filePath: "/usr/bin/true"), for: .claudeCode)
+        let parser = SessionRecord(harness: .claudeCode, workspaceURL: project, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+                                   title: "Tidy the parser", status: .completed, providerSessionID: "claude-parser",
+                                   completionState: .completed)
+        let guide = SessionRecord(harness: .codex, workspaceURL: project, runtimeExecutableURL: URL(filePath: "/tmp/codex"),
+                                  title: "Write the migration guide", status: .completed,
+                                  updatedAt: Date().addingTimeInterval(-60), providerSessionID: "codex-guide",
+                                  completionState: .completed)
+        let host = AppModel(store: SessionStore(sessions: [parser, guide], repository: InMemorySessionRepository()),
+                            runtimeSelections: runtimes, preferences: defaults, restoresIndexOnLaunch: false)
+        host.projects.ensureProject(forRoot: project)
+        ShowcaseFixture.Accounts.add(to: host.connections, selections: runtimes)
+        let today = Calendar.current.startOfDay(for: Date())
+        let amount = TokenUsageAmount(freshInput: 420_000, cacheWrite: 40_000, cacheRead: 180_000, output: 64_000, requests: 18,
+                                      kindCost: [.freshInput: 1.2, .cacheRead: 0.8, .output: 1.85])
+        let days = (0..<14).reversed().compactMap { offset -> TokenUsageDay? in
+            Calendar.current.date(byAdding: .day, value: -offset, to: today).map {
+                TokenUsageDay(start: $0, amount: offset % 3 == 1 ? TokenUsageAmount() : amount)
+            }
+        }
+        host.tokenUsage = TokenUsageCenter(directory: folder.appending(path: "usage"),
+                                           summary: TokenUsageSummary(days: days, groups: [:], updatedAt: Date()))
+
+        let stack = try await LoopbackStack(name: "Mac Studio", bridge: AppModelRemoteBridge(model: host))
+        defer { stack.stop() }
+        let ticket = await stack.server.openPairing()
+        let link = try XCTUnwrap(RemoteSecurePairingURL(macKey: stack.identity.noise.publicKey, secret: ticket.secret,
+                                                        name: "Mac Studio", hosts: ["127.0.0.1:\(stack.port)"]).url)
+        let hosts = RemoteHostDirectory(store: RemoteHostStore(fileURL: nil), keys: RemoteMemoryClientKeys(),
+                                        hello: RemoteHandshakeHello(name: "MacBook Air", platform: "macos", appVersion: "test"))
+        let paired = try await hosts.pair(link: link.absoluteString)
+        let model = try XCTUnwrap(hosts.model(for: paired.id))
+        defer { hosts.close(paired.id) }
+        try await waitUntil { model.hasSnapshot && model.offersHostSettings && model.offersHostAccounts }
+
+        // The window follows the host's usage and accounts: read once, then as the host says they changed.
+        model.followHostSummary()
+        try await waitUntil { model.hostSettings?.usage != nil && model.hostAccountsState != nil }
+        XCTAssertEqual(model.hostUsageToday, host.tokenUsage.todayLine)
+        let usageItems = model.hostUsageMenuItems
+        XCTAssertEqual(usageItems.first?.destination, .settingsSection(.usage), "Today's count first, as the local menu's")
+        XCTAssertEqual(usageItems.dropFirst().map(\.title), host.connections.usageLines().map(\.line))
+        XCTAssertFalse(usageItems.contains { $0.destination == .addAccount }, "Adding an account is the host's")
+        let palette = RemoteCommandPalette(model: model, commands: YardletTaskCommandSet(), showsRail: false)
+        XCTAssertTrue(palette.items.contains { $0.id == "settings-usage" && $0.title == SettingsSection.usage.title })
+        XCTAssertTrue(palette.items.contains { $0.id == "settings-accounts" && $0.title == SettingsSection.accounts.title })
+        model.unfollowHostSummary()
+
+        let size = NSSize(width: 1280, height: 820)
+        let todayLine = try XCTUnwrap(host.tokenUsage.todayLine)
+        // The home's projects with the host's usage over them, as the local home draws this Mac's.
+        let homeView = UserDefaults.yardlet.object(forKey: NewTaskHomeView.key)
+        UserDefaults.yardlet.set(NewTaskHomeView.projects.rawValue, forKey: NewTaskHomeView.key)
+        defer { UserDefaults.yardlet.set(homeView, forKey: NewTaskHomeView.key) }
+        model.select(.newTask)
+        try await render("remote-home-usage-band", size: size, titled: true, title: model.name,
+                         ready: { elements in elements.contains { $0.label.contains(todayLine) || $0.value == todayLine } }) {
+            RemoteHostView(model: model, directory: hosts)
+        } check: { elements in
+            XCTAssertTrue(elements.contains { $0.label == L10n.string("Back") }, "Back in the title bar")
+        }
+
+        // The new task's accounts, each with its limits, as the host's own new-task list reads them.
+        let options = await model.response(to: .newTaskOptions(projectID: RemoteTaskProjection.chatsProjectID,
+            harness: HarnessKind.claudeCode.rawValue, settings: [:], accountID: nil, composer: true))
+        let accounts = try XCTUnwrap(options.accounts)
+        XCTAssertTrue(accounts.contains { !$0.usage.isEmpty && $0.checkedAt != nil }, accounts.description)
+        try await render("remote-new-task-accounts", size: NSSize(width: 650, height: 460), titled: false) {
+            RemoteNewTaskAccountList(accounts: accounts, harness: .claudeCode,
+                                     selectedID: accounts.first { $0.current == true }?.id,
+                                     onChoose: { _ in }, onRefresh: {}, onManage: {})
+                .background(ParityTheme.canvas)
+        } check: { elements in
+            XCTAssertTrue(elements.contains { $0.label == L10n.string("Refresh usage") })
+        }
+
+        // Back and Forward step through what the window showed, passing over a task the host no longer lists.
+        let history = RemoteHostShell()
+        let gone = UUID()
+        history.noteVisit(.session(gone), from: .session(parser.id))
+        history.noteVisit(.session(guide.id), from: .session(gone))
+        XCTAssertEqual(history.goBack(from: .session(guide.id), isVisitable: { $0 != .session(gone) }), .session(parser.id))
+        history.noteVisit(.session(parser.id), from: .session(guide.id))
+        XCTAssertEqual(history.backItems, [], "Showing what Back chose is no new visit")
+        XCTAssertEqual(history.forwardItems, [.session(guide.id)])
+        XCTAssertEqual(history.goForward(from: .session(parser.id), isVisitable: { _ in true }), .session(guide.id))
+        history.noteVisit(.session(guide.id), from: .session(parser.id))
+        history.noteVisit(.home, from: .session(guide.id))
+        XCTAssertEqual(history.forwardItems, [], "A new visit ends the forward list")
+
+        // One tab: Back and Forward in the title bar. Two: ahead of the tabs, and a tab dragged along the bar moves there.
+        model.select(.task(parser.id.uuidString))
+        try await waitUntil { model.conversations[parser.id.uuidString]?.isLoaded == true }
+        let single = RemoteHostShell()
+        single.noteVisit(.session(parser.id), from: .session(guide.id))
+        try await render("remote-history-single-tab", size: size, titled: true, title: model.name) {
+            RemoteHostView(model: model, directory: hosts, shell: single)
+        } check: { elements in
+            XCTAssertTrue(elements.contains { $0.label == L10n.string("Back") })
+            XCTAssertTrue(elements.contains { $0.label == L10n.string("Forward") })
+        }
+        let tabbed = RemoteHostShell()
+        tabbed.tabs = [.session(parser.id), .session(guide.id)]
+        tabbed.noteVisit(.session(parser.id), from: .session(guide.id))
+        try await render("remote-history-tabs", size: size, titled: true, title: model.name) {
+            RemoteHostView(model: model, directory: hosts, shell: tabbed)
+        } check: { elements in
+            XCTAssertTrue(elements.contains { $0.label == L10n.string("Back") })
+            XCTAssertTrue(elements.contains { $0.label == L10n.string("New Tab") })
+        }
+        let drag = WindowDragState()
+        let hosting = NSHostingView(rootView: RemoteHostView(model: model, directory: hosts, shell: tabbed, windowDrag: drag))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        try await waitUntil {
+            Self.turnRunLoop(hosting)
+            return drag.geometry.windowTabs?.tabs.count == 2
+        }
+        let strip = try XCTUnwrap(drag.geometry.windowTabs)
+        let subject = WindowDragSubject.windowTab(.session(guide.id))
+        let start = CGPoint(x: strip.tabs[1].midX, y: strip.tabs[1].midY)
+        let before = CGPoint(x: strip.tabs[0].minX + 2, y: strip.tabs[0].midY)
+        drag.move(subject, preview: WindowDragPreview(title: guide.title), from: start, to: before)
+        XCTAssertEqual(drag.target, .windowTabs(index: 0))
+        drag.end(subject, at: before)
+        XCTAssertEqual(tabbed.tabs, [.session(guide.id), .session(parser.id)], "The dragged tab moves before the first")
+        XCTAssertEqual(model.selection, .task(guide.id.uuidString), "The dragged tab shows")
+        await host.shutdown()
+    }
+
     func testDockBadgeAndMenuBarItemsDrawFromTheSameHost() async throws {
         let now = Date(timeIntervalSince1970: 1_792_158_000)
         let folder = URL(filePath: "/tmp/remote-attention-render/yardlet", directoryHint: .isDirectory)

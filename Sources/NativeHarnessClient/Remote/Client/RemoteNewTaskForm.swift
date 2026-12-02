@@ -286,6 +286,18 @@ extension RemoteHostModel {
         activity.pullRequest = { mirror.pullRequests[$0] }
         activity.placeName = { names[$0.id] ?? L10n.string("Chats") }
         activity.onMarkRead = { [weak self] ids in for id in ids { self?.send(.markRead(taskID: id.uuidString)) } }
+        // The host's accounts nearly out of their limits and its usage, as the local home reads this Mac's
+        // (`RemoteHostModel.followHostSummary` keeps them current while the window is open).
+        activity.notices = { [weak self] in
+            NewTaskHomeListsProjection.usageNotices(
+                choices: self?.remoteConnections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)) ?? [])
+        }
+        if offersHostSettings, hostSettings?.usage != nil {
+            activity.usage = { [weak self] in
+                self?.hostUsageOverview ?? TokenUsageOverview(days: [], limits: [], updatedAt: Date())
+            }
+            activity.onOpenUsage = { [weak self] in self?.openSettings(section: SettingsSection.usage.rawValue) }
+        }
         return activity
     }
 }

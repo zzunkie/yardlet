@@ -270,9 +270,9 @@ extension AppModelRemoteBridge {
         return [native] + saved
     }
 
-    static func remoteHostAccount(_ choice: AccountChoice, store: ProviderConnectionStore) -> RemoteAccount {
-        let snapshot = choice.snapshot
-        let usage: [RemoteAccount.Usage] = (snapshot?.usage ?? [])
+    /// An account's limit windows as another device draws them, without the daily counts Yardlet keeps beside them.
+    static func remoteUsage(_ snapshot: HarnessAccountSnapshot?) -> [RemoteAccount.Usage] {
+        (snapshot?.usage ?? [])
             .filter { !$0.id.hasPrefix(HarnessAccountBroker.dailyUsageIDPrefix) }
             .map { metric in
                 let window = AccountLimitWindow(metric: metric)
@@ -284,6 +284,21 @@ extension AppModelRemoteBridge {
                     evidence: metric.evidence.rawValue
                 )
             }
+    }
+
+    /// The reading an account row draws on another device beside its name: its limits, whether it is signed in, when
+    /// it was read and its organization (§15.32, §15.37).
+    static func addReading(of choice: AccountChoice, to account: inout RemoteAccount) {
+        let snapshot = choice.snapshot
+        account.usage = remoteUsage(snapshot)
+        account.state = snapshot.flatMap { RemoteAccount.State(rawValue: $0.state.rawValue) }
+        account.checkedAt = snapshot.map { RemoteJSON.milliseconds($0.checkedAt) }
+        account.organization = snapshot?.accountOrganization
+    }
+
+    static func remoteHostAccount(_ choice: AccountChoice, store: ProviderConnectionStore) -> RemoteAccount {
+        let snapshot = choice.snapshot
+        let usage = remoteUsage(snapshot)
         let isSelectedForNewTasks = AccountListProjection.isSelected(choice, mode: .manage, store: store)
         let isDefaultSelected = store.selection[choice.harness] == choice.connection?.id
         let canChoose = AccountListProjection.canChoose(choice, mode: .manage) && !(choice.connection.map(store.isMovingAway) ?? false)

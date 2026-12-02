@@ -18,6 +18,7 @@ struct RemoteNewTaskView: View {
     /// The project, harness, account and settings chosen, as the host answers them, and the start (`RemoteNewTaskForm`).
     @State private var form: RemoteNewTaskForm
     @State private var showsAccounts = false
+    @State private var isRefreshingAccounts = false
     @State private var showsCommands = false
     @State private var showsTypedCommands = false
     @State private var commandSearch = ""
@@ -98,7 +99,13 @@ struct RemoteNewTaskView: View {
                     .modifier(DeskHeaderPlacement(width: viewport.size.width))
             }
             ScrollView {
-                homeLists(viewport: viewport, columns: columns)
+                // The host's usage over its projects, as the local home's band stands over this Mac's.
+                VStack(alignment: .leading, spacing: 22) {
+                    if let usage = activity.usage {
+                        TokenUsageHomeBand(overview: usage, columns: columns, onOpen: activity.onOpenUsage)
+                    }
+                    homeLists(viewport: viewport, columns: columns)
+                }
                     .frame(maxWidth: columns > 1 ? NewTaskHomeLayout.gridWidth : NewTaskHomeLayout.composerWidth)
                     .padding(.horizontal, NewTaskHomeLayout.inset)
                     .padding(.top, showsViewSwitch ? 4 : 28)
@@ -118,6 +125,10 @@ struct RemoteNewTaskView: View {
     /// The title naming the project the new task starts in, which is its menu, and the composer.
     private var newTask: some View {
         VStack(spacing: 0) {
+            // What is wrong now on the host: an account nearly out of its limit, unless the usage band shows the limits.
+            let activity = activity
+            NewTaskHomeNoticeLine(accounts: activity.notices, showsUsage: activity.usage == nil || showsDesk, conditions: [])
+                .padding(.bottom, 10)
             NewTaskHeroTitle(
                 kind: form.heroKind,
                 onClearProject: isChat ? nil : { form.projectID = RemoteTaskProjection.chatsProjectID }
@@ -279,24 +290,31 @@ struct RemoteNewTaskView: View {
                 Task { await form.readOptions() }
             }
                 .fixedSize(horizontal: true, vertical: false)
-                .popover(isPresented: $showsAccounts) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(accounts, id: \.id) { account in
-                            Button {
-                                form.chooseAccount(account.id)
-                                showsAccounts = false
-                            } label: {
-                                VStack(alignment: .leading) {
-                                    Text(account.name)
-                                    if let detail = account.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.plain).padding(6)
-                            .disabled(account.available != true)
-                        }
-                    }.padding(8).frame(width: 300)
-                }
+                .popover(isPresented: $showsAccounts) { accountList(accounts) }
         }
+    }
+
+    /// The host's accounts for the new task, each with its limits (`RemoteNewTaskAccountList`).
+    private func accountList(_ accounts: [RemoteAccount]) -> some View {
+        RemoteNewTaskAccountList(
+            accounts: accounts, harness: HarnessKind(rawValue: form.harnessID ?? HarnessKind.claudeCode.rawValue),
+            selectedID: form.accountID ?? accounts.first { $0.current == true }?.id, isRefreshing: isRefreshingAccounts,
+            onChoose: { id in
+                form.chooseAccount(id)
+                showsAccounts = false
+            },
+            onRefresh: { Task { await refreshAccounts() } },
+            onManage: model.offersHostSettings && model.offersHostAccounts ? {
+                showsAccounts = false
+                model.openSettings(section: SettingsSection.accounts.rawValue)
+            } : nil)
+    }
+
+    /// Reads the accounts' limits again through the host's new-task choices, as the local list's Refresh checks them.
+    private func refreshAccounts() async {
+        isRefreshingAccounts = true
+        defer { isRefreshingAccounts = false }
+        await form.readOptions()
     }
 
     private var commandRows: [ProviderComposerCommand] {
@@ -356,5 +374,55 @@ struct RemoteNewTaskView: View {
             guard let png = ComposerExternalInput.pngData(data, type: type), let url = RemoteAttachments.write(png) else { return }
             draft.attachments.append(.localImage(url))
         }
+    }
+}
+
+/// The host's accounts for a new task as the local new-task list draws this Mac's (`AccountList`): the harness and
+/// Refresh over the rows, each row (`AccountRow`) with its limits, when they reset and how current they are, and Manage
+/// accounts under them, which opens the host's Settings › Harness Accounts.
+struct RemoteNewTaskAccountList: View {
+    let accounts: [RemoteAccount]
+    let harness: HarnessKind
+    let selectedID: String?
+    var isRefreshing = false
+    let onChoose: (String) -> Void
+    let onRefresh: () -> Void
+    var onManage: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                HarnessIdentityLabel(harness: harness)
+                Spacer(minLength: 8)
+                Button(action: onRefresh) { Image(systemName: "arrow.clockwise") }
+                    .help(L10n.string("Refresh usage")).accessibilityLabel(L10n.string("Refresh usage"))
+                    .disabled(isRefreshing)
+            }
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(accounts, id: \.id) { account in row(account) }
+                }
+            }
+            .frame(maxHeight: 330)
+            .fixedSize(horizontal: false, vertical: true)
+            if let onManage {
+                Divider()
+                Button(L10n.string("Manage accounts"), action: onManage).font(.callout)
+            }
+        }
+        .padding(16)
+        .frame(width: 610)
+    }
+
+    private func row(_ account: RemoteAccount) -> some View {
+        let choice = RemoteTaskAccounts.choice(account, harness: harness)
+        let canChoose = account.available == true && account.state != .unavailable
+        return AccountRow(
+            choice: choice, accountLine: account.detail, selected: account.id == selectedID, canChoose: canChoose,
+            freshness: account.checkedAt.map {
+                AccountFreshness(checkedAt: Date(timeIntervalSince1970: Double($0) / 1000), status: nil, isChecking: isRefreshing)
+            },
+            usage: account.usage.isEmpty ? nil : AccountGroupProjection.groups(from: [choice]).first,
+            onSelect: { if canChoose { onChoose(account.id) } })
     }
 }

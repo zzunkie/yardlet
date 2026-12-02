@@ -33,7 +33,7 @@ enum ConversationLinkKind: Equatable {
 
 /// Where the menu of a link to another task opens it besides where a click does: a new tab, a pane beside
 /// the task in a split view, or the side panel, as a sidebar row's menu opens a task.
-enum TaskLinkPlace: Equatable {
+enum TaskLinkPlace: Equatable, CaseIterable {
     case newTab
     case splitView
     case sidePanel
@@ -46,13 +46,17 @@ enum TaskLinkPlace: Equatable {
 /// the conversation's texts that read them alone, as the sidebar's row actions do.
 struct ConversationLinkPlaces: Equatable {
     var task: (@MainActor (TaskLink, URL, TaskLinkPlace) -> Void)?
+    /// The places `task` opens a task in, in the menu's order: all of them in this Mac's window, a new tab alone in
+    /// another Mac's, which has no split view or side chat.
+    var taskPlaces: [TaskLinkPlace] = TaskLinkPlace.allCases
     var browserPanel: (@MainActor (URL) -> Void)?
     /// Opens a file of the computer the conversation ran on, read from there first: another Mac's task
     /// (docs/REMOTE_PROTOCOL.md §15.22). Nil where the files are this Mac's, or where they cannot be read.
     var fileElsewhere: (@MainActor (URL) -> Void)?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        (lhs.task == nil) == (rhs.task == nil) && (lhs.browserPanel == nil) == (rhs.browserPanel == nil)
+        (lhs.task == nil) == (rhs.task == nil) && lhs.taskPlaces == rhs.taskPlaces
+            && (lhs.browserPanel == nil) == (rhs.browserPanel == nil)
             && (lhs.fileElsewhere == nil) == (rhs.fileElsewhere == nil)
     }
 }
@@ -95,7 +99,13 @@ enum ConversationLinkMenu {
     static func items(for url: URL, opensLocalFiles: Bool, places: ConversationLinkPlaces, workspace: URL? = nil) -> [[Item]] {
         switch ConversationLinkKind(url) {
         case .task:
-            let beside: [Item] = places.task == nil ? [] : [.openInNewTab, .openInSplitView, .openInSidePanel]
+            let beside: [Item] = places.task == nil ? [] : places.taskPlaces.map {
+                switch $0 {
+                case .newTab: .openInNewTab
+                case .splitView: .openInSplitView
+                case .sidePanel: .openInSidePanel
+                }
+            }
             return [[.open] + beside, [.copyLink]]
         case .web:
             return [(places.browserPanel == nil ? [] : [.open]) + [.openInDefaultBrowser], [.copyLink]]

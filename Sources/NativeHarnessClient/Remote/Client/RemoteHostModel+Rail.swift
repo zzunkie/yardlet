@@ -150,7 +150,9 @@ enum RemoteRailProjection {
     }
 
     static func content(session: SessionRecord, projectName: String, options: ComposerSessionOptions?,
-                        outputs: [RemoteOutput], hostName: String?, facts: RemoteRailFacts?) -> SessionRailContent {
+                        outputs: [RemoteOutput], hostName: String?, facts: RemoteRailFacts?,
+                        connectors: ComposerConnectorList? = nil,
+                        suggestions: [ConversationTaskSuggestion] = []) -> SessionRailContent {
         var options = options ?? ComposerSessionOptions(harnessName: session.harness.displayName,
             input: HarnessComposerInputPolicy(harness: session.harness), submission: .providerInput)
         if let facts { applyContext(facts, to: &options) }
@@ -193,7 +195,7 @@ enum RemoteRailProjection {
         var content = SessionRailContent.make(session: session, projectName: projectName,
             instructionSources: TaskInstructionSources(origin: facts?.instructionOrigin == "provider" ? .provider : .detected,
                                                        paths: facts?.instructionPaths ?? []),
-            git: git, options: options, connectors: nil, account: account, entries: entries,
+            git: git, options: options, connectors: connectors, account: account, entries: entries,
             codexPlan: plan, pullRequest: pullRequest, pullRequestState: facts.flatMap(pullRequestState),
             autoFix: facts?.autoFixOn.map { PullRequestAutoFixRecord(choice: $0 ? .on : .off) },
             backgroundTerminals: (facts?.terminals ?? []).map {
@@ -207,6 +209,8 @@ enum RemoteRailProjection {
         content.environment.folderName = facts?.folderName ?? projectName
         content.environment.additionalRoots = facts?.additionalRoots ?? []
         content.outputs = outputRows(outputs)
+        // The host's suggested tasks still open, as the task's chips read them (§15.9).
+        content.suggestions = suggestions
         if let facts, !facts.agents.isEmpty {
             content.agents = SessionRailAgents(agents: facts.agents.compactMap(agent))
         }
