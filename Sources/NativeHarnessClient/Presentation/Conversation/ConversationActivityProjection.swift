@@ -31,9 +31,9 @@ enum ConversationActivityProjection {
                 isBackground: activity.isBackground == true, model: subtask.model
             ))
         }
-        if let diff = activity.diff {
+        if activity.diff != nil {
             return .fileChange(ConversationFileChange(
-                rows: [ConversationFileChangeProjection.row(for: diff, phase: phase, workspaceURL: nil)],
+                rows: activity.diffs.map { ConversationFileChangeProjection.row(for: $0, phase: phase, workspaceURL: nil) },
                 handoffs: [],
                 errorMessage: phase == .failed ? activity.output : nil,
                 isApproved: isApproved,

@@ -303,6 +303,8 @@ struct ACPEventProjector: Sendable {
         let title = update["title"]?.stringValue ?? fallback?.title ?? L10n.string("Tool call")
         let kind = update["kind"]?.stringValue ?? fallback?.kind ?? "other"
         let content = contentProjection(update["content"])
+        // The files a call changes travel together: an update that names any replaces them all.
+        let diffs = content.diffs.isEmpty ? fallback?.diffs ?? [] : content.diffs
         return HarnessActivity(
             id: id,
             kind: kind,
@@ -310,7 +312,32 @@ struct ACPEventProjector: Sendable {
             detail: detail(from: update) ?? fallback?.detail,
             input: inputText(from: update) ?? fallback?.input,
             output: content.output ?? outputText(from: update["rawOutput"]) ?? fallback?.output,
-            diff: content.diff ?? fallback?.diff
+            diff: diffs.first,
+            additionalDiffs: diffs.count > 1 ? Array(diffs.dropFirst()) : nil
+        )
+    }
+
+    /// The change a `session/request_permission` tool call would make, from its diff content: the
+    /// replacements in one file, or a new file's contents. A request that changes several files
+    /// keeps the request's own summary, since the card previews one file.
+    func permissionPreview(from toolCall: JSONValue) -> PermissionRequestPreview? {
+        let diffs = contentProjection(toolCall["content"]).diffs
+        guard diffs.count == 1, let diff = diffs.first else { return nil }
+        let replacements = diff.replacements
+        if replacements.count == 1, diff.oldText == nil, let content = diff.newText {
+            return .write(path: diff.path, content: PermissionPreviewText(bounding: content))
+        }
+        let edits = replacements.prefix(PermissionRequestPreview.editLimit).map { edit in
+            PermissionEditPreview(
+                oldText: PermissionPreviewText(bounding: edit.oldText ?? ""),
+                newText: PermissionPreviewText(bounding: edit.newText ?? ""),
+                replacesAll: false
+            )
+        }
+        return .edits(
+            path: diff.path,
+            edits: Array(edits),
+            omittedEditCount: max(0, replacements.count - PermissionRequestPreview.editLimit)
         )
     }
 
@@ -331,24 +358,27 @@ struct ACPEventProjector: Sendable {
     }
 
     /// ACP tool content is a list that mixes text, terminal output, and file changes. Yardlet
-    /// keeps the file change as a diff and joins the readable blocks as the tool output.
+    /// keeps every file change, one diff for each file in the order the files first appear, and
+    /// joins the readable blocks as the tool output. A provider that changes one file in several
+    /// places (Antigravity's `edit_file` with several hunks) sends a diff for each place; they
+    /// become that file's edits, in the order sent.
     private func contentProjection(
         _ content: JSONValue?
-    ) -> (output: String?, diff: HarnessActivityDiff?) {
-        guard let items = content?.arrayValue else { return (nil, nil) }
+    ) -> (output: String?, diffs: [HarnessActivityDiff]) {
+        guard let items = content?.arrayValue else { return (nil, []) }
         var chunks: [String] = []
-        var diff: HarnessActivityDiff?
+        var paths: [String] = []
+        var editsByPath: [String: [HarnessActivityDiff.Edit]] = [:]
         for item in items {
             switch item["type"]?.stringValue {
             case "diff":
                 guard let path = item["path"]?.stringValue else { continue }
-                if diff == nil {
-                    diff = HarnessActivityDiff(
-                        path: path,
-                        oldText: item["oldText"]?.stringValue,
-                        newText: item["newText"]?.stringValue
-                    )
-                }
+                let edit = HarnessActivityDiff.Edit(
+                    oldText: item["oldText"]?.stringValue,
+                    newText: item["newText"]?.stringValue
+                )
+                if editsByPath[path] == nil { paths.append(path) }
+                editsByPath[path, default: []].append(edit)
             default:
                 // A terminal block only carries an identifier until the client hosts the
                 // terminal, so it contributes nothing unless the provider inlined output.
@@ -359,8 +389,17 @@ struct ACPEventProjector: Sendable {
                 }
             }
         }
+        let diffs = paths.compactMap { path -> HarnessActivityDiff? in
+            guard let edits = editsByPath[path], let first = edits.first else { return nil }
+            return HarnessActivityDiff(
+                path: path,
+                oldText: first.oldText,
+                newText: first.newText,
+                edits: edits.count > 1 ? edits : nil
+            )
+        }
         let output = chunks.joined(separator: "\n")
-        return (output.isEmpty ? nil : output, diff)
+        return (output.isEmpty ? nil : output, diffs)
     }
 
     private func inputText(from update: JSONValue) -> String? {

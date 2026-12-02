@@ -37,9 +37,13 @@ enum ConversationFileChangeProjection {
         let kind: CodexFileChangeCardProjection.Kind
         let counts: CodexFileChangeCardProjection.LineCounts?
         let availability: CodexFileChangeCardProjection.PreviewAvailability
-        let size = (diff.oldText?.utf8.count ?? 0) + (diff.newText?.utf8.count ?? 0)
+        let size = textSize(of: diff)
         let withinLimit = size <= CodexFileChangeCardProjection.fileByteLimit
         switch (diff.oldText, diff.newText) {
+        case _ where diff.edits != nil:
+            kind = .update
+            availability = withinLimit ? .available : .tooLarge
+            counts = withinLimit ? editLineCounts(diff.replacements) : nil
         case let (old?, new?):
             kind = .update
             availability = withinLimit ? .available : .tooLarge
@@ -85,10 +89,14 @@ enum ConversationFileChangeProjection {
     /// Computes the preview lines for a deferred non-hunk file change on demand (when a card expands
     /// or a remote client asks for its `itemDetail`).
     static func preview(for diff: HarnessActivityDiff) -> CodexFileChangeCardProjection.Preview {
-        let size = (diff.oldText?.utf8.count ?? 0) + (diff.newText?.utf8.count ?? 0)
-        guard size <= CodexFileChangeCardProjection.fileByteLimit else { return .empty }
+        guard textSize(of: diff) <= CodexFileChangeCardProjection.fileByteLimit else { return .empty }
         let lines: PermissionRequestPreviewProjection.Diff?
         switch (diff.oldText, diff.newText) {
+        case _ where diff.edits != nil:
+            lines = PermissionRequestPreviewProjection.diff(edits: diff.replacements.map { edit in
+                PermissionEditPreview(oldText: whole(edit.oldText ?? ""), newText: whole(edit.newText ?? ""),
+                                      replacesAll: false)
+            })
         case let (old?, new?):
             lines = PermissionRequestPreviewProjection.diff(
                 edits: [PermissionEditPreview(oldText: whole(old), newText: whole(new), replacesAll: false)]
@@ -106,6 +114,24 @@ enum ConversationFileChangeProjection {
         return CodexFileChangeCardProjection.Preview(
             lines: lines.lines, hiddenLineCount: lines.hiddenLineCount, firstChangedLine: nil
         )
+    }
+
+    /// The bytes of the text a change replaces and its replacements, which bound what a card previews.
+    private static func textSize(of diff: HarnessActivityDiff) -> Int {
+        diff.replacements.reduce(0) { $0 + ($1.oldText?.utf8.count ?? 0) + ($1.newText?.utf8.count ?? 0) }
+    }
+
+    /// The line counts of several replacements in one file, added together.
+    private static func editLineCounts(_ edits: [HarnessActivityDiff.Edit]) -> CodexFileChangeCardProjection.LineCounts? {
+        var additions = 0
+        var deletions = 0
+        for edit in edits {
+            guard let counts = updateLineCounts(old: edit.oldText ?? "", new: edit.newText ?? "") else { continue }
+            additions += counts.additions
+            deletions += counts.deletions
+        }
+        return additions == 0 && deletions == 0 ? nil
+            : CodexFileChangeCardProjection.LineCounts(additions: additions, deletions: deletions)
     }
 
     /// Fast `+n −m` line counts for an un-hunked text replacement without allocating preview lines
@@ -229,21 +255,28 @@ enum ConversationFileChangeProjection {
             guard case let .user(text, _) = entry.content, entry.joinsRunningTurn != true else { return false }
             return harness != .claudeCode || ClaudeBashMessage.parse(text) == nil
         }) else { return nil }
-        let text = entries[start...].compactMap { entry -> String? in
-            guard case let .activity(activity, .completed) = entry.content, activity.subtask == nil,
-                  let diff = activity.diff else { return nil }
-            if harness == .claudeCode, hunkChange(for: diff) == nil, diff.oldText != nil { return nil }
-            return unifiedDiff(for: diff, workspaceURL: workspaceURL)
+        let text = entries[start...].flatMap { entry -> [String] in
+            guard case let .activity(activity, .completed) = entry.content, activity.subtask == nil else { return [] }
+            return activity.diffs.compactMap { diff in
+                if harness == .claudeCode, hunkChange(for: diff) == nil, diff.oldText != nil { return nil }
+                return unifiedDiff(for: diff, workspaceURL: workspaceURL)
+            }
         }.joined()
         return CodexLastTurnDiff(turnID: entries[start].id.uuidString, text: text, isRunning: isRunning)
     }
 
     /// One change as a git-style unified diff, with `diff --git` headers, for the review panel.
-    /// Old and new contents without hunks are diffed into hunks numbered from the top of the file.
+    /// Old and new contents without hunks are diffed into hunks numbered from the top of the file;
+    /// several replacements in one file, each from the top of its own text.
     static func unifiedDiff(for diff: HarnessActivityDiff, workspaceURL: URL?) -> String? {
         let change: JSONValue
         if let hunks = hunkChange(for: diff) {
             change = hunks
+        } else if let edits = diff.edits {
+            let body = edits.flatMap { hunks(old: lines($0.oldText ?? ""), new: lines($0.newText ?? "")) }
+            guard !body.isEmpty else { return nil }
+            change = .object(["path": .string(diff.path), "kind": .object(["type": .string("update")]),
+                              "diff": .string(body.joined(separator: "\n") + "\n")])
         } else {
             switch (diff.oldText, diff.newText) {
             case let (old?, new?):

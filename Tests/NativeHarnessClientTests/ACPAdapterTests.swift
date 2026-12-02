@@ -579,6 +579,36 @@ final class ACPAdapterTests: XCTestCase {
         XCTAssertEqual(requestedTitles, ["Run command", "yardlet: list tasks",
                                          "Gmail · work@example.test: send message", "Run mcp_server"])
 
+        // An edit with several hunks asks with a diff for each; the card previews every one of them.
+        await transport.emit(.object([
+            "jsonrpc": .string("2.0"), "id": .string("permission-rpc-edit"),
+            "method": .string("session/request_permission"),
+            "params": .object([
+                "sessionId": .string(handle.providerSessionID),
+                "toolCall": .object([
+                    "toolCallId": .string("tool-edit"), "title": .string("Edit a.swift"), "kind": .string("edit"),
+                    "content": .array([
+                        .object(["type": .string("diff"), "path": .string("a.swift"),
+                                 "oldText": .string("one()"), "newText": .string("uno()")]),
+                        .object(["type": .string("diff"), "path": .string("a.swift"),
+                                 "oldText": .string("two()"), "newText": .string("dos()")])
+                    ])
+                ]),
+                "options": .array([
+                    .object(["optionId": .string("allow-once"), "name": .string("Allow once"), "kind": .string("allow_once")])
+                ])
+            ])
+        ]))
+        try await waitUntil { await requestTitles().count == 5 }
+        let editRequest = await recorder.payloads.compactMap {
+            if case let .permissionRequested(request) = $0, request.title == "Edit a.swift" { request } else { nil }
+        }.first
+        func text(_ value: String) -> PermissionPreviewText { PermissionPreviewText(text: value, omittedLineCount: 0) }
+        XCTAssertEqual(editRequest?.preview, .edits(path: "a.swift", edits: [
+            PermissionEditPreview(oldText: text("one()"), newText: text("uno()"), replacesAll: false),
+            PermissionEditPreview(oldText: text("two()"), newText: text("dos()"), replacesAll: false)
+        ], omittedEditCount: 0))
+
         await transport.completePrompt()
         try await waitUntil { await recorder.payloads.contains(.turnCompleted) }
         let payloads = await recorder.payloads

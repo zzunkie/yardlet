@@ -1103,7 +1103,8 @@ actor ACPAdapter:
                         ?? L10n.string("Approve tool call"),
                     detail: toolCall["kind"]?.stringValue,
                     command: toolCall["rawInput"]?["command"]?.stringValue,
-                    actions: actions
+                    actions: actions,
+                    preview: projector.permissionPreview(from: toolCall)
                 )
             ),
             for: localSessionID,

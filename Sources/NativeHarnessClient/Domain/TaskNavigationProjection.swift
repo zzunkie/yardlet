@@ -171,7 +171,7 @@ enum TaskNavigationProjection {
                 activity.detail ?? "",
                 activity.input ?? "",
                 activity.output ?? "",
-                activity.diff?.path ?? "",
+                activity.diffs.map(\.path).joined(separator: " "),
                 state.rawValue
             ].joined(separator: " ")
         case let .permission(request, state):

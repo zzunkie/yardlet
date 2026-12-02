@@ -460,6 +460,8 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
                 diff: Self.activityDiff(
                     from: toolCall.extensionValues["yardlet.compat.activityDiff"]
                 ),
+                additionalDiffs: toolCall.extensionValues["yardlet.compat.activityAdditionalDiffs"]?.arrayValue?
+                    .compactMap(Self.activityDiff(from:)),
                 isBackground: toolCall.extensionValues["yardlet.compat.activityBackground"]?.boolValue,
                 subtask: HarnessSubtaskReference(json: toolCall.extensionValues["yardlet.compat.activitySubtask"]),
                 answeredQuestions: PermissionStructureCoding.answeredQuestions(
@@ -684,7 +686,10 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
             path: path,
             oldText: value?["oldText"]?.stringValue,
             newText: value?["newText"]?.stringValue,
-            unified: value?["unified"]?.stringValue
+            unified: value?["unified"]?.stringValue,
+            edits: value?["edits"].flatMap {
+                try? HarnessProtocolPayloadCodec().decode([HarnessActivityDiff.Edit].self, from: $0)
+            }
         )
     }
 

@@ -253,17 +253,33 @@ struct HarnessActivityDiff: Codable, Equatable, Sendable {
     let oldText: String?
     let newText: String?
     let unified: String?
+    /// Every replacement the call makes in this file, in the order it applies them, when it makes
+    /// more than one (an ACP edit with several hunks); `oldText` and `newText` then hold the first.
+    /// Optional so older transcript caches still decode.
+    var edits: [Edit]? = nil
+
+    struct Edit: Codable, Equatable, Sendable {
+        let oldText: String?
+        let newText: String?
+    }
 
     init(
         path: String,
         oldText: String? = nil,
         newText: String? = nil,
-        unified: String? = nil
+        unified: String? = nil,
+        edits: [Edit]? = nil
     ) {
         self.path = path
         self.oldText = oldText
         self.newText = newText
         self.unified = unified
+        self.edits = edits
+    }
+
+    /// The text replacements in this file: each of `edits`, or the one `oldText` and `newText` make.
+    var replacements: [Edit] {
+        edits ?? [Edit(oldText: oldText, newText: newText)]
     }
 }
 
@@ -280,6 +296,9 @@ struct HarnessActivity: Codable, Equatable, Sendable {
     /// The provider's tool result text.
     var output: String? = nil
     var diff: HarnessActivityDiff? = nil
+    /// The changes the call makes to further files, after the one in `diff`. Optional so older
+    /// transcript caches still decode.
+    var additionalDiffs: [HarnessActivityDiff]? = nil
     /// The provider explicitly kept this activity running after the foreground turn. Optional
     /// so older transcript caches still decode; only `true` survives a turn's completion.
     var isBackground: Bool? = nil
@@ -301,6 +320,7 @@ struct HarnessActivity: Codable, Equatable, Sendable {
         input: String? = nil,
         output: String? = nil,
         diff: HarnessActivityDiff? = nil,
+        additionalDiffs: [HarnessActivityDiff]? = nil,
         isBackground: Bool? = nil,
         subtask: HarnessSubtaskReference? = nil,
         answeredQuestions: HarnessAnsweredQuestions? = nil,
@@ -314,10 +334,16 @@ struct HarnessActivity: Codable, Equatable, Sendable {
         self.input = input
         self.output = output
         self.diff = diff
+        self.additionalDiffs = additionalDiffs
         self.isBackground = isBackground
         self.subtask = subtask
         self.answeredQuestions = answeredQuestions
         self.images = images
+    }
+
+    /// Every file the call changes, one change for each.
+    var diffs: [HarnessActivityDiff] {
+        (diff.map { [$0] } ?? []) + (additionalDiffs ?? [])
     }
 
     /// True when the card has nothing but the legacy slot to show.
