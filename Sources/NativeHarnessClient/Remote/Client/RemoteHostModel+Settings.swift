@@ -7,6 +7,9 @@ extension RemoteHostModel {
         guard offersHostSettings else { return }
         requestedSettingsSection = section
         showsSettings = true
+        // The sheet reads the Settings now, which a read waiting for the footer's usage would only repeat.
+        hostSummaryRead?.cancel()
+        hostSummaryRead = nil
         Task { await readHostSettings(watching: true) }
     }
 
@@ -31,23 +34,35 @@ extension RemoteHostModel {
     func followHostSummary() {
         hostSummaryFollowers += 1
         guard hostSummaryFollowers == 1 else { return }
-        Task {
-            await watchHostAccounts()
+        // The accounts' watch is counted here, so the unfollow that pairs with it always finds it, however far the
+        // reads below got.
+        watchingHostAccountsCount += 1
+        hostSummaryFollowTask = Task { [weak self] in
+            await self?.loadHostAccounts()
+            guard let self, !Task.isCancelled, hostSummaryFollowers > 0 else { return }
             await readHostSettings(watching: true)
         }
     }
 
-    /// The last such window closed: the host stops sending changes nobody shows.
+    /// The last such window closed: the host stops sending changes nobody shows, and a read still on its way is not
+    /// followed by another that would watch again.
     func unfollowHostSummary() {
         guard hostSummaryFollowers > 0 else { return }
         hostSummaryFollowers -= 1
         guard hostSummaryFollowers == 0 else { return }
-        hostSummaryRead?.cancel()
-        hostSummaryRead = nil
+        cancelHostSummaryReads()
         unwatchHostAccounts()
         if offersHostSettings, isConnected, !showsSettings {
             requestInOrder(.hostSettings(watching: false))
         }
+    }
+
+    /// Ends the reads the footer's and home's following started, which the connection ending ends too.
+    func cancelHostSummaryReads() {
+        hostSummaryFollowTask?.cancel()
+        hostSummaryFollowTask = nil
+        hostSummaryRead?.cancel()
+        hostSummaryRead = nil
     }
 
     /// Reads the host's Settings once a change has waited `hostSummaryReadDelay`, the changes meanwhile with it.
@@ -55,7 +70,7 @@ extension RemoteHostModel {
         guard hostSummaryRead == nil else { return }
         hostSummaryRead = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.hostSummaryReadDelay)
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, hostSummaryFollowers > 0 else { return }
             hostSummaryRead = nil
             await readHostSettings(watching: true)
         }

@@ -86,7 +86,7 @@ struct RemoteTaskAccounts: View {
         // Presentation only: no provider connection, account home or credentials are constructed here.
         let snapshot = HarnessAccountSnapshot(id: account.id, harness: harness, providerID: nil,
             state: account.state.flatMap { AccountAuthState(rawValue: $0.rawValue) } ?? .unknown,
-            accountLabel: account.name, detail: account.detail ?? "", credentialOwner: "", checkedAt: account.checkedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? .distantPast,
+            accountLabel: account.name, accountOrganization: account.organization, detail: account.detail ?? "", credentialOwner: "", checkedAt: account.checkedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? .distantPast,
             usage: usage, canLogin: false, canLogout: false)
         return AccountChoice(harness: harness, connection: nil, snapshot: snapshot)
     }

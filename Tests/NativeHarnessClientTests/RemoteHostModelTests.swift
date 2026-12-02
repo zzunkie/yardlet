@@ -15,6 +15,33 @@ import XCTest
 /// the change, and what a window showed shown again when it reopens.
 @MainActor
 final class RemoteHostModelTests: XCTestCase {
+    /// The windows that show the host's usage follow its accounts once among them, and the last to close ends that,
+    /// also before its first read has run: the read is cancelled and the accounts' watch is not left counted.
+    func testFollowingTheHostsSummaryEndsWhereItStarted() {
+        let host = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                   clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        host.followHostSummary()
+        host.followHostSummary()
+        XCTAssertEqual(host.watchingHostAccountsCount, 1)
+        let firstRead = host.hostSummaryFollowTask
+        host.unfollowHostSummary()
+        XCTAssertEqual(host.watchingHostAccountsCount, 1, "Another window still follows")
+        XCTAssertFalse(firstRead?.isCancelled ?? true)
+        host.unfollowHostSummary()
+        XCTAssertEqual(host.watchingHostAccountsCount, 0)
+        XCTAssertTrue(firstRead?.isCancelled ?? false, "The read on its way is cancelled")
+        XCTAssertNil(host.hostSummaryFollowTask)
+        host.unfollowHostSummary()
+        XCTAssertEqual(host.watchingHostAccountsCount, 0, "An unfollow without a follow changes nothing")
+        // The connection ending cancels the reads as well.
+        host.followHostSummary()
+        let read = host.hostSummaryFollowTask
+        host.stop()
+        XCTAssertTrue(read?.isCancelled ?? false)
+        host.unfollowHostSummary()
+        XCTAssertEqual(host.watchingHostAccountsCount, 0)
+    }
+
     func testRemoteFileCardLinksStayTaskRelative() throws {
         let url = try XCTUnwrap(RemoteConversationFileLink.url("Sources/A file.swift"))
         XCTAssertFalse(url.isFileURL)

@@ -331,8 +331,12 @@ struct RemoteHostView: View {
         .environment(\.windowDrag, windowDrag)
         .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
         // The footer's usage and accounts and the home's usage band follow the host while the window is open.
-        .onAppear { model.followHostSummary() }
-        .onDisappear { model.unfollowHostSummary() }
+        // By the host, so a window that comes to show another host leaves the last one's following too.
+        .task(id: model.id) { [model] in
+            model.followHostSummary()
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3_600)) }
+            model.unfollowHostSummary()
+        }
         .background(RemoteDraftAutosave(draft: shownDraft, drafts: drafts))
         .onAppear { drafts.restore(from: model.cacheFolder) }
         .onChange(of: model.selection) { _, _ in drafts.save() }
@@ -1192,19 +1196,25 @@ struct RemoteHostFooter: View {
     /// a line per account with its limits, which opens Settings › Harness Accounts.
     @ViewBuilder private var usageSection: some View {
         let items = usageItems
-        if !items.isEmpty {
-            Section(L10n.string("Usage")) {
-                ForEach(items) { item in
-                    Button { open(item.destination) } label: {
-                        if let harness = item.harness, let mark = MenuBarItemMarks.harness(harness) {
-                            Label { usageLabel(item) } icon: { Image(nsImage: mark) }
-                        } else {
-                            Label { usageLabel(item) } icon: { Image(systemName: item.systemName ?? "chart.bar.xaxis") }
-                        }
-                    }
-                    .help(item.help ?? "")
+        // The heading stands over account lines; without them the Usage item names itself, as in the local menu.
+        if items.contains(where: { if case .accountUsage = $0.destination { true } else { false } }) {
+            Section(L10n.string("Usage")) { usageButtons(items) }
+        } else if !items.isEmpty {
+            Divider()
+            usageButtons(items)
+        }
+    }
+
+    private func usageButtons(_ items: [SidebarAccountMenu.Item]) -> some View {
+        ForEach(items) { item in
+            Button { open(item.destination) } label: {
+                if let harness = item.harness, let mark = MenuBarItemMarks.harness(harness) {
+                    Label { usageLabel(item) } icon: { Image(nsImage: mark) }
+                } else {
+                    Label { usageLabel(item) } icon: { Image(systemName: item.systemName ?? "chart.bar.xaxis") }
                 }
             }
+            .help(item.help ?? "")
         }
     }
 

@@ -111,6 +111,8 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored var hostSummaryFollowers = 0
     /// A coalesced read of the host's Settings after it said they changed while only those windows follow them.
     @ObservationIgnored var hostSummaryRead: Task<Void, Never>?
+    /// The first read when a window starts following them, which its unfollowing cancels.
+    @ObservationIgnored var hostSummaryFollowTask: Task<Void, Never>?
     private(set) var taskActions = false
     private(set) var composerExtensions = false
     private(set) var taskControls = false
@@ -238,6 +240,7 @@ final class RemoteHostModel: Identifiable {
         reader = nil
         snapshotRetry?.cancel()
         snapshotRetry = nil
+        cancelHostSummaryReads()
         stopDiscovery?()
         stopDiscovery = nil
         cache?.close()
@@ -675,7 +678,7 @@ final class RemoteHostModel: Identifiable {
     /// Opens a web page in a new tab of the host's browser and shows it in the task's panel, as the local link menu's
     /// "Open in the browser panel" opens one in the task's own browser.
     func openInHostBrowser(_ url: URL, taskID: String) {
-        guard offersBrowser, browser.canControlTabs else { return }
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), offersBrowser, browser.canControlTabs else { return }
         browser.show(taskID: taskID)
         browser.openAddress(url.absoluteString, inNewTab: true)
     }

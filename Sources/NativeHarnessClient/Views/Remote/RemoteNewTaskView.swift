@@ -314,6 +314,11 @@ struct RemoteNewTaskView: View {
     private func refreshAccounts() async {
         isRefreshingAccounts = true
         defer { isRefreshingAccounts = false }
+        // The host checks the harness's accounts again first (it keeps a minute between checks); the choices then
+        // carry the new readings.
+        if model.offersHostAccounts, let harness = form.harnessID {
+            await model.loadHostAccounts(refreshHarnesses: [harness])
+        }
         await form.readOptions()
     }
 
@@ -400,7 +405,14 @@ struct RemoteNewTaskAccountList: View {
             }
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(accounts, id: \.id) { account in row(account) }
+                    ForEach(accounts, id: \.id) { account in
+                        // Automatic is the local list's own row, not an account's.
+                        if account.id == AppModelRemoteBridge.automaticAccountID {
+                            AutomaticAccountRow(selected: account.id == selectedID, onSelect: { onChoose(account.id) })
+                        } else {
+                            row(account)
+                        }
+                    }
                 }
             }
             .frame(maxHeight: 330)

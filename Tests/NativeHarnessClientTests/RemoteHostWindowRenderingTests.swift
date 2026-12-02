@@ -2121,13 +2121,22 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             harness: HarnessKind.claudeCode.rawValue, settings: [:], accountID: nil, composer: true))
         let accounts = try XCTUnwrap(options.accounts)
         XCTAssertTrue(accounts.contains { !$0.usage.isEmpty && $0.checkedAt != nil }, accounts.description)
-        try await render("remote-new-task-accounts", size: NSSize(width: 650, height: 460), titled: false) {
-            RemoteNewTaskAccountList(accounts: accounts, harness: .claudeCode,
-                                     selectedID: accounts.first { $0.current == true }?.id,
+        // Automatic, where the host offers it, is the local list's own row; an account names its organization.
+        var listed = accounts
+        listed[0].organization = "Acme"
+        XCTAssertEqual(RemoteTaskAccounts.choice(listed[0], harness: .claudeCode).snapshot?.accountOrganization, "Acme")
+        listed.insert(RemoteAccount(id: AppModelRemoteBridge.automaticAccountID, name: L10n.string("Automatic"),
+                                    current: true, available: true), at: 0)
+        try await render("remote-new-task-accounts", size: NSSize(width: 650, height: 520), titled: false) {
+            RemoteNewTaskAccountList(accounts: listed, harness: .claudeCode,
+                                     selectedID: AppModelRemoteBridge.automaticAccountID,
                                      onChoose: { _ in }, onRefresh: {}, onManage: {})
                 .background(ParityTheme.canvas)
         } check: { elements in
             XCTAssertTrue(elements.contains { $0.label == L10n.string("Refresh usage") })
+            XCTAssertTrue(elements.contains { $0.label.contains(L10n.string("Each new task starts on the account with the most room left in its limits")) },
+                          elements.description)
+            XCTAssertFalse(elements.contains { $0.label.contains(L10n.string("Status not verified")) }, elements.description)
         }
 
         // Back and Forward step through what the window showed, passing over a task the host no longer lists.
