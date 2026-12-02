@@ -131,6 +131,10 @@ final class MacAgentToolService: NativeSurfaceResource {
         Self.preparation = .made
         connectors = ConnectorCenter(environment: connectorEnvironment, saved: saved?.connectors)
         broker.connectors = connectors
+        broker.renderWidget = { code in
+            let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return await WidgetSnapshotRenderer().render(code, isDark: isDark)
+        }
         connectors.onToolsChanged = { [weak broker = self.broker, weak connectors] in
             if let connectors {
                 let services = connectors.agentConnectors.filter { $0.status == .connected }.map { record in

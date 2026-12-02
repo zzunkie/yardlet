@@ -57,17 +57,19 @@ enum ConversationActivityProjection {
         let connector = ConnectorToolLabels.shared.label(forHarnessTool: activity.kind)
             ?? ConnectorToolLabels.shared.label(forHarnessTool: activity.title,
                                                 allowsBareServerPrefix: allowsBarePrefix)
+        let widget = phase == .completed && connector == nil ? ConversationWidget.of(activity) : nil
         return .tool(ConversationTool(
             kind: .activity(activity.kind), name: activity.title, input: activity.input,
             output: activity.output, isBackground: activity.isBackground == true, isApproved: isApproved,
-            detail: legacyDetail(activity), images: activity.images ?? [],
+            // A view's line draws the view itself; the picture Yardlet answered with is for the model.
+            detail: legacyDetail(activity), images: widget == nil ? activity.images ?? [] : [],
             connector: connector?.label,
             view: phase == .completed ? connector.flatMap { connector in
                 ConversationConnectorView.of(tool: connector.name, label: connector.label,
                                              arguments: MCPAppArguments.parse(activity.input),
                                              harnessResult: ConversationConnectorView.textResult(activity.output))
             } : nil,
-            widget: phase == .completed && connector == nil ? ConversationWidget.of(activity) : nil
+            widget: widget
         ))
     }
 
