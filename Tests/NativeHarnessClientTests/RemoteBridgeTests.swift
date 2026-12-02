@@ -750,9 +750,13 @@ final class RemoteBridgeTests: XCTestCase {
         runtimes.select(URL(filePath: "/usr/bin/true"), for: .claudeCode)
         let connections = ProviderConnectionStore()
         connections.usesFixtureSnapshots = true
+        let checkedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let resetsAt = checkedAt.addingTimeInterval(3_600)
         connections.publishDefaults([HarnessAccountSnapshot(id: HarnessKind.claudeCode.rawValue, harness: .claudeCode,
             providerID: nil, state: .signedIn, accountLabel: "Current connection", detail: "", credentialOwner: "Claude Code",
-            checkedAt: Date(), usage: [], canLogin: false, canLogout: false)])
+            checkedAt: checkedAt, usage: [AccountUsageMetric(id: "five-hour", label: "5-hour limit", usedFraction: 0.42,
+                detail: "", resetsAt: resetsAt, evidence: .exactQuota)],
+            canLogin: false, canLogout: false)])
         let model = AppModel(store: SessionStore(sessions: [], repository: InMemorySessionRepository()),
             runtimeSelections: runtimes, connections: connections, modelCatalogs: catalogs, restoresIndexOnLaunch: false)
         model.composerDrafts.home.harness = .claudeCode
@@ -768,6 +772,12 @@ final class RemoteBridgeTests: XCTestCase {
         let localAccount = try XCTUnwrap(connections.choices(for: [.claudeCode]).first)
         XCTAssertEqual(reply.accounts?.first { $0.current == true }?.name, ProviderConnectionDisplay(choice: localAccount).title)
         XCTAssertEqual(reply.accounts?.first { $0.current == true }?.name, "Current connection")
+        // Each row carries what the picker's limit bars draw, as the host's own new-task list reads it.
+        let current = try XCTUnwrap(reply.accounts?.first { $0.current == true })
+        XCTAssertEqual(current.usage, [RemoteAccount.Usage(label: "5-hour limit", usedPercent: 42,
+            resetsAt: RemoteJSON.milliseconds(resetsAt), detail: "", evidence: UsageEvidenceKind.exactQuota.rawValue)])
+        XCTAssertEqual(current.state, .signedIn)
+        XCTAssertEqual(current.checkedAt, RemoteJSON.milliseconds(checkedAt))
         let remoteOptions = RemoteTaskSettingsProjection.options(reply.settings, task: RemoteTask(id: "", title: "",
             harness: "claude-code", harnessName: "Claude Code", projectId: nil, attention: .idle, lastActivityAt: 0))
         XCTAssertEqual(remoteOptions.model?.menu.title, localOptions.model?.menu.title)

@@ -7,6 +7,9 @@ extension RemoteHostModel {
         guard offersHostSettings else { return }
         requestedSettingsSection = section
         showsSettings = true
+        // The sheet reads the Settings now, which a read waiting for the footer's usage would only repeat.
+        hostSummaryRead?.cancel()
+        hostSummaryRead = nil
         Task { await readHostSettings(watching: true) }
     }
 
@@ -16,9 +19,78 @@ extension RemoteHostModel {
         instructionsSaveTask = nil
         showsSettings = false
         requestedSettingsSection = nil
-        if offersHostSettings, isConnected {
+        // A window still showing the host's usage keeps following its Settings.
+        if offersHostSettings, isConnected, hostSummaryFollowers == 0 {
             requestInOrder(.hostSettings(watching: false))
         }
+    }
+
+    /// How long a change the host reports waits before the usage it changed is read again, while only the sidebar's
+    /// footer and the home follow it: a running turn changes the count often, and these show it at a glance.
+    static let hostSummaryReadDelay: Duration = .seconds(30)
+
+    /// A window that shows the host's usage and accounts outside the Settings sheet starts following them: read once
+    /// now, then again as the host says they changed (`hostSettingsChanged`, `hostAccountsChanged`), never on a timer.
+    func followHostSummary() {
+        hostSummaryFollowers += 1
+        guard hostSummaryFollowers == 1 else { return }
+        // The accounts' watch is counted here, so the unfollow that pairs with it always finds it, however far the
+        // reads below got.
+        watchingHostAccountsCount += 1
+        hostSummaryFollowTask = Task { [weak self] in
+            await self?.loadHostAccounts()
+            guard let self, !Task.isCancelled, hostSummaryFollowers > 0 else { return }
+            await readHostSettings(watching: true)
+        }
+    }
+
+    /// The last such window closed: the host stops sending changes nobody shows, and a read still on its way is not
+    /// followed by another that would watch again.
+    func unfollowHostSummary() {
+        guard hostSummaryFollowers > 0 else { return }
+        hostSummaryFollowers -= 1
+        guard hostSummaryFollowers == 0 else { return }
+        cancelHostSummaryReads()
+        unwatchHostAccounts()
+        if offersHostSettings, isConnected, !showsSettings {
+            requestInOrder(.hostSettings(watching: false))
+        }
+    }
+
+    /// Ends the reads the footer's and home's following started, which the connection ending ends too.
+    func cancelHostSummaryReads() {
+        hostSummaryFollowTask?.cancel()
+        hostSummaryFollowTask = nil
+        hostSummaryRead?.cancel()
+        hostSummaryRead = nil
+    }
+
+    /// Reads the host's Settings once a change has waited `hostSummaryReadDelay`, the changes meanwhile with it.
+    func readHostSummaryLater() {
+        guard hostSummaryRead == nil else { return }
+        hostSummaryRead = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.hostSummaryReadDelay)
+            guard let self, !Task.isCancelled, hostSummaryFollowers > 0 else { return }
+            hostSummaryRead = nil
+            await readHostSettings(watching: true)
+        }
+    }
+
+    /// The host's usage as Settings › Usage draws it, while the host counts it; nil before it is read or while it
+    /// does not count.
+    var hostUsageOverview: TokenUsageOverview? {
+        hostSettings?.usage.map { RemoteHostSettingsProjection.tokenUsageOverview($0) }
+    }
+
+    /// Today's tokens on the host, as the local footer's Usage heading names this Mac's (`TokenUsageCenter.todayLine`).
+    var hostUsageToday: String? {
+        hostUsageOverview?.days.last.map { TokenUsageFormat.today($0.amount) }
+    }
+
+    /// The Settings sections the host's sheet offers (`RemoteHostSettingsProjection.availableSections`).
+    var hostSettingsSections: [SettingsSection] {
+        guard offersHostSettings else { return [] }
+        return RemoteHostSettingsProjection.availableSections(hostSettings, offersAccounts: offersHostAccounts)
     }
 
     /// Reads the host's Settings values and watches for changes while the sheet is open.

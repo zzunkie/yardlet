@@ -280,11 +280,16 @@ enum RemoteTurnProjection {
     /// (`RemoteSuggestionState`).
     private static func taskSuggestion(_ item: RemoteItem) -> ConversationItem {
         let title = item.title ?? ""
-        let suggestion = ConversationTaskSuggestion(id: item.suggestionId ?? item.id, title: item.title, tldr: item.detail,
-                                                    prompt: title, startsInNewWorktree: false)
+        let suggestion = suggestion(item)
         let activity = HarnessActivity(id: item.id, kind: "taskSuggestion", title: title, detail: item.detail)
         return ConversationItem(id: item.id, kind: .taskSuggestion(suggestion), phase: phase(item.status),
                                 source: source(item, .activity(activity, state: activityState(item.status))))
+    }
+
+    /// A suggested task's item as its chip and the session rail's row name it.
+    static func suggestion(_ item: RemoteItem) -> ConversationTaskSuggestion {
+        ConversationTaskSuggestion(id: item.suggestionId ?? item.id, title: item.title, tldr: item.detail,
+                                   prompt: item.title ?? "", startsInNewWorktree: false)
     }
 
     private static func plan(_ item: RemoteItem) -> ConversationPlan {

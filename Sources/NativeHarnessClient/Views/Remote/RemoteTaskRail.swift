@@ -16,6 +16,9 @@ struct RemoteTaskRail: View {
     let outputs: [RemoteOutput]
     var hostName: String? = nil
     var facts: RemoteRailFacts? = nil
+    /// The task's connectors as its composer's menu lists them (§15.33), and its suggested tasks still open (§15.9).
+    var connectors: ComposerConnectorList? = nil
+    var suggestions: [ConversationTaskSuggestion] = []
     var hostActions = SessionRailActions()
     let preferences: SessionRailPreferenceStore
     @Binding var folds: SessionRailFolds
@@ -36,7 +39,8 @@ struct RemoteTaskRail: View {
 
     var content: SessionRailContent {
         RemoteRailProjection.content(session: session, projectName: projectName, options: options,
-                                     outputs: outputs, hostName: hostName, facts: facts)
+                                     outputs: outputs, hostName: hostName, facts: facts, connectors: connectors,
+                                     suggestions: suggestions)
     }
 
     private var actions: SessionRailActions {

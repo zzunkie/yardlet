@@ -210,14 +210,17 @@ struct RemoteHostView: View {
     /// Where the keyboard was before Settings or the palette took it, given back when the sheet closes.
     @State private var sheetFocusBookmark: WindowFocusBookmark?
     @State private var pendingCommand: CommandPaletteItem?
+    /// A drag of the window's tabs (`WindowDragState`).
+    @State private var windowDrag: WindowDragState
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts = RemoteComposerDrafts(),
-         shell: RemoteHostShell = RemoteHostShell()) {
+         shell: RemoteHostShell = RemoteHostShell(), windowDrag: WindowDragState = WindowDragState()) {
         self.model = model
         self.directory = directory
         _drafts = State(initialValue: drafts)
         _shell = State(initialValue: shell)
+        _windowDrag = State(initialValue: windowDrag)
     }
 
     var body: some View {
@@ -245,7 +248,7 @@ struct RemoteHostView: View {
                     WindowTabBar(tabs: tabs, windowLead: shell.isSidebarVisible ? nil : AnyView(TitleBarSidebarPart(
                         isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                         onToggleSidebar: toggleSidebar, onNewTask: showNewTask,
-                        height: ParityTheme.windowTabBarHeight))) {
+                        height: ParityTheme.windowTabBarHeight)), history: titleBarHistory) {
                         WindowTabTitle(title: shownTaskID.flatMap { model.task($0.uuidString)?.title }
                                        ?? L10n.string("New task"))
                     }
@@ -317,7 +320,22 @@ struct RemoteHostView: View {
         .focusedSceneValue(\.yardletCommandPalettePresented, model.showsSettings ? nil : $isPresentingCommandPalette)
         .onChange(of: windowSelection) { old, new in
             shell.follow(new, from: old)
+            shell.noteVisit(new, from: old)
             holdSidebarOrder()
+        }
+        // The mouse's back and forward buttons, as in the local window, while no sheet is up.
+        .background(MouseNavigationMonitor(goBack: hasPresentedSheet ? nil : goBack,
+                                           goForward: hasPresentedSheet ? nil : goForward))
+        // A window tab dragged along the tab bar, and the label that follows it, as in the local window.
+        .overlay { WindowDragPreviewLayer(drag: windowDrag) }
+        .environment(\.windowDrag, windowDrag)
+        .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
+        // The footer's usage and accounts and the home's usage band follow the host while the window is open.
+        // By the host, so a window that comes to show another host leaves the last one's following too.
+        .task(id: model.id) { [model] in
+            model.followHostSummary()
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3_600)) }
+            model.unfollowHostSummary()
         }
         .background(RemoteDraftAutosave(draft: shownDraft, drafts: drafts))
         .onAppear { drafts.restore(from: model.cacheFolder) }
@@ -401,7 +419,7 @@ struct RemoteHostView: View {
             section: activeSection,
             isHomeSelected: activeSection == .tasks && model.selection == .newTask,
             onSelectSection: model.offersHostCalendar || model.offersHostMail ? { selectSection($0) } : nil,
-            onActivate: activate,
+            onActivate: activateRow,
             onNewTaskInProject: { folder in showNewTaskInProject(mirror.projectIDs[folder.standardizedFileURL]) },
             projects: shell.projects,
             onEditProject: { _ in },
@@ -571,7 +589,75 @@ struct RemoteHostView: View {
     private var titleBar: RemoteTitleBarContext {
         RemoteTitleBarContext(isSidebarVisible: shell.isSidebarVisible, toggleSidebar: toggleSidebar, newTask: showNewTask,
                               banner: AnyView(RemoteConnectionBanner(model: model, directory: directory)),
-                              tabs: tabStrip)
+                              tabs: tabStrip, history: titleBarHistory,
+                              openInNewTab: { openInNewTab($0, before: nil) })
+    }
+
+    // MARK: History
+
+    /// Back and Forward in the window's top row while the host's tasks show (`TitleBarHistoryNavigation`), as in the
+    /// local window; the mail and calendar keep no task history and show none.
+    private var titleBarHistory: TitleBarHistory? {
+        guard !showsMail, !showsCalendar else { return nil }
+        return TitleBarHistory(goBack: goBack, goForward: goForward)
+    }
+
+    /// Whether Back or Forward can show `item`: a task the host still lists, or the home while the host offers it.
+    private func isVisitable(_ item: WindowItem) -> Bool {
+        switch item {
+        case let .session(id): model.task(id.uuidString) != nil
+        case .home: model.newTask != nil
+        case .split: false
+        }
+    }
+
+    /// View › Back, ⌘[ and the mouse's back button. The scheduled tasks list, which stands in for what the window
+    /// shows, closes first.
+    private var goBack: (() -> Void)? {
+        guard !showsMail, !showsCalendar else { return nil }
+        let closesSchedules = model.showsSchedules
+        guard closesSchedules || shell.canGoBack(from: windowSelection, isVisitable: isVisitable) else { return nil }
+        return {
+            if closesSchedules {
+                model.showsSchedules = false
+                // The list closes alone over a task or the home it was opened from; a schedule it showed goes back.
+                switch model.selection {
+                case .task, .newTask: return
+                case .none, .schedule: break
+                }
+            }
+            if let item = shell.goBack(from: windowSelection, isVisitable: isVisitable) {
+                activate(item)
+            } else {
+                showNewTask()
+            }
+        }
+    }
+
+    private var goForward: (() -> Void)? {
+        guard !showsMail, !showsCalendar, shell.canGoForward(from: windowSelection, isVisitable: isVisitable) else { return nil }
+        return {
+            model.showsSchedules = false
+            if let item = shell.goForward(from: windowSelection, isVisitable: isVisitable) { activate(item) }
+        }
+    }
+
+    /// Settings or the command palette is up, which the mouse's buttons leave alone.
+    private var hasPresentedSheet: Bool { model.showsSettings || isPresentingCommandPalette }
+
+    // MARK: Dragging
+
+    /// A tab dragged along the tab bar moves there and shows, as in the local window (`MainWindow.performWindowDrop`).
+    /// Another task dropped on the bar opens in a tab of its own; the host's window has no split view to drop beside.
+    private func performWindowDrop(_ subject: WindowDragSubject, on target: WindowDropTarget) {
+        guard case let .windowTabs(index) = target else { return }
+        let before = windowDrag.geometry.windowTabs?.id(before: index) as? WindowItem
+        if case let .windowTab(item) = subject {
+            shell.moveTab(item, before: before)
+            activate(item)
+        } else if let task = subject.task, model.task(task.uuidString) != nil {
+            openInNewTab(.session(task), before: before)
+        }
     }
 
     /// The window's top row: the tab bar's once there are two tabs or more, otherwise the title bar's.
@@ -674,6 +760,19 @@ struct RemoteHostView: View {
         case .home: showNewTask()
         case .split: break
         }
+    }
+
+    /// A sidebar row chosen: shown in the window, or with ⌘ held on the click in a new tab, as the local window's row
+    /// opens and a browser opens a link.
+    private func activateRow(_ item: WindowItem) {
+        if RemoteHostView.isCommandClick(NSApp.currentEvent) { return openInNewTab(item, before: nil) }
+        activate(item)
+    }
+
+    /// A click with ⌘ held, which opens a task or link in a new tab.
+    static func isCommandClick(_ event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        return event.modifierFlags.contains(.command) && [.leftMouseDown, .leftMouseUp].contains(event.type)
     }
 
     func showHome() { showNewTask() }
@@ -787,6 +886,8 @@ struct RemoteHostView: View {
         commands.markUnread = { id in model.send(.taskAction(taskID: id.uuidString, action: .init(.markUnread))) }
         commands.showArchivedTasks = model.taskActions ? { showArchivedTasks() } : nil
         if model.newTask != nil { commands.newTask = { showNewTask() } }
+        commands.goBack = goBack
+        commands.goForward = goForward
         return commands
     }
 }
@@ -851,6 +952,63 @@ final class RemoteHostShell {
         guard !tabs.isEmpty, !tabs.contains(shown), let index = tabs.firstIndex(of: old) else { return }
         tabs[index] = shown
     }
+
+    /// Moves a tab before `before`, or after the last, as a tab dragged along the tab bar lands (`WindowDragState`).
+    func moveTab(_ item: WindowItem, before: WindowItem?) {
+        guard item != before, let from = tabs.firstIndex(of: item) else { return }
+        tabs.remove(at: from)
+        tabs.insert(item, at: before.flatMap { tabs.firstIndex(of: $0) } ?? tabs.endIndex)
+    }
+
+    // MARK: History
+
+    /// What the window showed before and after what it shows, most recent last, for Back and Forward, as the local
+    /// window keeps its own (`SplitStore.goBack`): the order things were shown in, for as long as the window is open.
+    private(set) var backItems: [WindowItem] = []
+    private(set) var forwardItems: [WindowItem] = []
+    /// The item Back or Forward is showing, which is no new visit.
+    @ObservationIgnored private var stepping: WindowItem?
+
+    /// The window showed `new` after `old`: a visit, unless Back or Forward showed it. The forward list ends, as a
+    /// browser's does.
+    func noteVisit(_ new: WindowItem, from old: WindowItem) {
+        defer { stepping = nil }
+        guard new != old, new != stepping else { return }
+        backItems.append(old)
+        if backItems.count > SplitStore.historyLimit { backItems.removeFirst() }
+        forwardItems.removeAll()
+    }
+
+    func canGoBack(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> Bool {
+        backItems.contains { $0 != shown && isVisitable($0) }
+    }
+
+    func canGoForward(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> Bool {
+        forwardItems.contains { $0 != shown && isVisitable($0) }
+    }
+
+    /// What Back shows from `shown`, passing over what is gone (a task deleted or archived on the host); `shown` goes
+    /// on the forward list.
+    func goBack(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
+        step(from: shown, taking: \.backItems, keeping: \.forwardItems, isVisitable: isVisitable)
+    }
+
+    /// What Forward shows from `shown`, undoing a Back.
+    func goForward(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
+        step(from: shown, taking: \.forwardItems, keeping: \.backItems, isVisitable: isVisitable)
+    }
+
+    private func step(from shown: WindowItem, taking list: ReferenceWritableKeyPath<RemoteHostShell, [WindowItem]>,
+                      keeping other: ReferenceWritableKeyPath<RemoteHostShell, [WindowItem]>,
+                      isVisitable: (WindowItem) -> Bool) -> WindowItem? {
+        while let item = self[keyPath: list].popLast() {
+            guard item != shown, isVisitable(item) else { continue }
+            self[keyPath: other].append(shown)
+            stepping = item
+            return item
+        }
+        return nil
+    }
 }
 
 /// What a detail's title bar row needs from the window: the sidebar part it starts with while the sidebar is hidden,
@@ -862,6 +1020,10 @@ struct RemoteTitleBarContext {
     var banner: AnyView
     /// The window's tabs, once there are two or more; their bar then stands over the detail's row.
     var tabs: TitleBarTabs?
+    /// Back and Forward, at the row's start while there is no tab bar to hold them.
+    var history: TitleBarHistory? = nil
+    /// Opens a host's task in a new tab of the window, for a conversation's link (⌘-click or its menu).
+    var openInNewTab: (WindowItem) -> Void = { _ in }
 
     /// The detail's row: the window's title bar, or a step down under the tab bar.
     var rowHeight: CGFloat { tabs == nil ? ParityTheme.titleBarHeight : ParityTheme.areaHeaderHeight }
@@ -880,6 +1042,11 @@ struct RemoteTitleBar<Content: View>: View {
                 TitleBarSidebarPart(isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                                     onToggleSidebar: context.toggleSidebar, onNewTask: context.newTask)
                 Rectangle().fill(ParityTheme.separator).frame(width: 1)
+            }
+            // Outside the header's part, as the local title bar keeps them; under the tab bar they lead the tabs instead.
+            if let history = context.history, context.tabs == nil {
+                TitleBarHistoryNavigation(history: history)
+                    .frame(maxHeight: .infinity)
             }
             HStack(spacing: 8) {
                 content
@@ -1025,6 +1192,58 @@ struct RemoteHostFooter: View {
         }
     }
 
+    /// The host's usage as the local account menu lists this Mac's: today's count, which opens Settings › Usage, then
+    /// a line per account with its limits, which opens Settings › Harness Accounts.
+    @ViewBuilder private var usageSection: some View {
+        let items = usageItems
+        // The heading stands over account lines; without them the Usage item names itself, as in the local menu.
+        if items.contains(where: { if case .accountUsage = $0.destination { true } else { false } }) {
+            Section(L10n.string("Usage")) { usageButtons(items) }
+        } else if !items.isEmpty {
+            Divider()
+            usageButtons(items)
+        }
+    }
+
+    private func usageButtons(_ items: [SidebarAccountMenu.Item]) -> some View {
+        ForEach(items) { item in
+            Button { open(item.destination) } label: {
+                if let harness = item.harness, let mark = MenuBarItemMarks.harness(harness) {
+                    Label { usageLabel(item) } icon: { Image(nsImage: mark) }
+                } else {
+                    Label { usageLabel(item) } icon: { Image(systemName: item.systemName ?? "chart.bar.xaxis") }
+                }
+            }
+            .help(item.help ?? "")
+        }
+    }
+
+    /// The Usage section of the local account menu (`SidebarAccountMenu.make`) for the host: today's count, then a line
+    /// per account with a reading, or one Usage item. Adding an account is the host's, so the section leaves it out.
+    var usageItems: [SidebarAccountMenu.Item] {
+        SidebarAccountMenu.make(settingsSections: model.hostSettingsSections, usage: model.remoteConnections.usageLines(),
+                                usageToday: model.hostUsageToday).items.filter {
+            switch $0.destination {
+            case .usage, .accountUsage, .settingsSection(.usage): true
+            default: false
+            }
+        }
+    }
+
+    /// Opens the host's Settings on what a Usage line names: Settings › Usage for today's count, Settings › Harness
+    /// Accounts for an account.
+    private func open(_ destination: SidebarAccountMenu.Destination) {
+        switch destination {
+        case let .settingsSection(section): model.openSettings(section: section.rawValue)
+        default: model.openSettings(section: SettingsSection.accounts.rawValue)
+        }
+    }
+
+    @ViewBuilder private func usageLabel(_ item: SidebarAccountMenu.Item) -> some View {
+        Text(item.title)
+        if let subtitle = item.subtitle { Text(subtitle) }
+    }
+
     private var hostMenu: some View {
         Menu {
             if !model.isConnected {
@@ -1032,6 +1251,10 @@ struct RemoteHostFooter: View {
             }
             if model.offersHostSettings {
                 Button(L10n.string("Settings…")) { model.openSettings() }
+                if model.offersHostAccounts {
+                    Button(SettingsSection.accounts.title) { model.openSettings(section: SettingsSection.accounts.rawValue) }
+                }
+                usageSection
             }
             Button(L10n.string("Connect to Mac…")) { openWindow(id: RemoteConnectWindow.sceneID) }
             Button(L10n.string("Archived tasks")) {
@@ -1194,12 +1417,41 @@ struct RemoteTaskView: View {
         // The host's files: named here, and opened once read from the host where it serves them.
         .environment(\.transcriptOpensLocalFiles, false)
         .environment(\.openTaskFileChanges, fileChangesAction)
-        .transformEnvironment(\.conversationLinkPlaces) { $0.fileElsewhere = fileElsewhere }
+        // A link to another of the host's tasks opens in a new tab from its menu; the window has no split view or side
+        // chat. A web page opens in the host's browser panel where the host takes new tabs.
+        .transformEnvironment(\.conversationLinkPlaces) { [taskPlace, browserPanel, fileElsewhere] places in
+            places.fileElsewhere = fileElsewhere
+            places.task = taskPlace
+            places.taskPlaces = [.newTab]
+            places.browserPanel = browserPanel
+        }
         .environment(\.openURL, OpenURLAction(handler: openLink))
         .quickLookPreview($preview)
         // What the task made, read again as it settles.
         .task(id: outputsMoment) {
             if model.offersTaskFiles { model.files.loadOutputs(conversation.taskID) }
+        }
+    }
+
+    /// Where a link's menu opens another of the host's tasks: a new tab of the window, the only place it offers.
+    private var taskPlace: @MainActor (TaskLink, URL, TaskLinkPlace) -> Void {
+        { [model, titleBar] link, _, place in
+            guard place == .newTab, let id = Self.taskID(of: link), model.task(id.uuidString) != nil else { return }
+            titleBar.openInNewTab(.session(id))
+        }
+    }
+
+    /// The host's browser panel for a web page, where the host opens new tabs (§15.25).
+    private var browserPanel: (@MainActor (URL) -> Void)? {
+        guard model.offersBrowser, model.browser.canControlTabs else { return nil }
+        return { [model, taskID = conversation.taskID] url in model.openInHostBrowser(url, taskID: taskID) }
+    }
+
+    /// The host's task a link names.
+    static func taskID(of link: TaskLink) -> UUID? {
+        switch link {
+        case let .task(id), let .conversation(id): id
+        default: nil
         }
     }
 
@@ -1222,6 +1474,8 @@ struct RemoteTaskView: View {
             RemoteTaskRail(
                 session: session, projectName: projectName, options: settingsOptions, outputs: outputs,
                 hostName: model.name, facts: model.taskRailFacts[conversation.taskID],
+                connectors: model.composerStates[conversation.taskID]?.connectorList,
+                suggestions: conversation.openSuggestions,
                 hostActions: model.railActions(conversation.taskID, openChanges: { openSidePanel(TaskSurface.diff.rawValue) },
                     draftFix: { text in
                         let typed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1621,7 +1875,12 @@ struct RemoteTaskView: View {
             return .handled
         case let .task(.task(id)), let .task(.conversation(id)):
             guard model.task(id.uuidString) != nil else { return .discarded }
-            model.select(.task(id.uuidString))
+            // ⌘-click opens it in a new tab, as the local window's link and sidebar row do.
+            if RemoteHostView.isCommandClick(NSApp.currentEvent) {
+                titleBar.openInNewTab(.session(id))
+            } else {
+                model.select(.task(id.uuidString))
+            }
             return .handled
         case .task, .place:
             return .discarded

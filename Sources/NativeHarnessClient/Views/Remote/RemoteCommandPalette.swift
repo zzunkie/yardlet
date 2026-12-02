@@ -62,6 +62,14 @@ struct RemoteCommandPalette {
             items.append(CommandPaletteItem(
                 id: "settings", title: L10n.string("Settings"), subtitle: L10n.format("Change %@'s settings.", model.name),
                 systemName: "gearshape.2", shortcut: MacShortcut.settings.binding, action: { [model] in model.openSettings() }))
+            // The host's Settings sections the local palette finds for this Mac's: its usage and its harness accounts.
+            let sections = model.hostSettingsSections
+            for section in [SettingsSection.usage, .accounts] where sections.contains(section) {
+                items.append(CommandPaletteItem(
+                    id: "settings-\(section.rawValue)", title: section.title,
+                    subtitle: L10n.format("Change %@'s settings.", model.name), systemName: section.systemName,
+                    action: { [model] in model.openSettings(section: section.rawValue) }))
+            }
         }
         if let session = shownSession { items += taskItems(session) }
         return items

@@ -26,6 +26,8 @@ final class RemoteConversationModel {
     /// Each suggested task's item, which says what became of it (§15.9), by suggestion ID: the chips read
     /// it as they draw.
     private(set) var suggestions: [String: RemoteItem] = [:]
+    /// The suggested tasks in the order the conversation made them, each once, for the session rail.
+    private(set) var suggestionOrder: [String] = []
 
     @ObservationIgnored private(set) var cursor: String?
     @ObservationIgnored private var items = RemoteConversationItems()
@@ -111,6 +113,14 @@ final class RemoteConversationModel {
         items.latest(within: limits)
     }
 
+    /// The suggested tasks nobody has started, sent here or dismissed yet, as the session rail lists them.
+    var openSuggestions: [ConversationTaskSuggestion] {
+        suggestionOrder.compactMap { id in
+            guard let item = suggestions[id], RemoteSuggestionState.resolution(item) == nil else { return nil }
+            return RemoteTurnProjection.suggestion(item)
+        }
+    }
+
 
     /// A run as it was last projected: its turn, and its suggested tasks' items.
     private struct Projected {
@@ -127,6 +137,7 @@ final class RemoteConversationModel {
         var seen: Set<String> = []
         var pending: Set<String> = []
         var suggestions: [String: RemoteItem] = [:]
+        var suggestionOrder: [String] = []
         for run in items.runs {
             let key = ObjectIdentifier(run)
             let entry: Projected
@@ -139,7 +150,10 @@ final class RemoteConversationModel {
                 projectedTurnCount += 1
             }
             kept[key] = entry
-            for item in entry.suggestions { if let id = item.suggestionId { suggestions[id] = item } }
+            for item in entry.suggestions {
+                guard let id = item.suggestionId else { continue }
+                if suggestions.updateValue(item, forKey: id) == nil { suggestionOrder.append(id) }
+            }
             var turn = entry.turn
             // A turn the host sent in two places mid-change still draws once each.
             if !seen.insert(turn.id).inserted {
@@ -160,6 +174,7 @@ final class RemoteConversationModel {
         if let limit, limit.options?.isEmpty == false { next.limitCardEntryID = RemoteTurnProjection.uuid(limit.id) }
         presentation = next
         if suggestions != self.suggestions { self.suggestions = suggestions }
+        if suggestionOrder != self.suggestionOrder { self.suggestionOrder = suggestionOrder }
         let waiting = items.runs.last?.items.filter { $0.queued == true } ?? []
         if waiting != queued { queued = waiting }
     }

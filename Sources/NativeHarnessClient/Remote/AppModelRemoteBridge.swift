@@ -1145,9 +1145,12 @@ final class AppModelRemoteBridge: RemoteBridge {
             // Model preparation can suspend; read account labels again so a completed host check is reflected.
             let currentAccounts = model.connections.choices(for: [harness])
             result.accounts = currentAccounts.map { choice in
-                RemoteAccount(id: choice.id, name: ProviderConnectionDisplay(choice: choice).title, detail: choice.subtitle,
+                var account = RemoteAccount(id: choice.id, name: ProviderConnectionDisplay(choice: choice).title, detail: choice.subtitle,
                               current: (accountID.map { $0 == choice.id } ?? (choice.connection == connection)) ? true : nil,
                               available: choice.canSelect ? true : nil)
+                // The picker draws each account's limits as the local new-task menu does (`AccountRow`).
+                Self.addReading(of: choice, to: &account)
+                return account
             }
             if model.connections.offersAutomaticNewTaskAccount(for: harness) {
                 result.accounts?.insert(RemoteAccount(id: "automatic", name: L10n.string("Automatic"),

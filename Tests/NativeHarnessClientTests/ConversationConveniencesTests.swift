@@ -173,6 +173,16 @@ final class ConversationConveniencesTests: XCTestCase {
                           "conversation://\(Self.otherTask.uuidString)#section"] {
             XCTAssertEqual(ConversationLinkKind(URL(string: malformed)!), .place, malformed)
         }
+        // A task link offers the places the window has: all of them in this Mac's window, a new tab alone in another
+        // Mac's, which has no split view or side chat.
+        let task = TaskLink.url(Self.otherTask)
+        var places = ConversationLinkPlaces(task: { _, _, _ in })
+        XCTAssertEqual(ConversationLinkMenu.items(for: task, opensLocalFiles: true, places: places),
+                       [[.open, .openInNewTab, .openInSplitView, .openInSidePanel], [.copyLink]])
+        places.taskPlaces = [.newTab]
+        XCTAssertEqual(ConversationLinkMenu.items(for: task, opensLocalFiles: false, places: places),
+                       [[.open, .openInNewTab], [.copyLink]])
+        XCTAssertNotEqual(places, ConversationLinkPlaces(task: { _, _, _ in }), "A window with other places draws its menus again")
         // A heading's anchor names nothing outside the message, so its menu offers nothing of its own.
         let heading = URL(string: "#usage")!
         XCTAssertEqual(ConversationLinkKind(heading), .place)
