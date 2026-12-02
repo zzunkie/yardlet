@@ -211,6 +211,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     var pendingDownloadApprovals: [String: PendingReadApproval] = [:]
     /// The app, which answers the simulator tools. Nil, as in tests and on other platforms, offers none.
     weak var simulators: (any SimulatorToolHandling)?
+    /// Draws a `show_widget` view off screen as the conversation draws it, for the model to see (`WidgetRender`); nil
+    /// when it could not. Nil, as in tests and on other platforms, answers with words alone.
+    var renderWidget: (@MainActor (_ code: String) async -> WidgetRender?)?
     /// The vault for agents. A task with the browser tools also gets `browser_fill_credential` while
     /// it offers the tool (on, with an item); nil, as in tests, offers none.
     var vault: VaultCenter? {
@@ -471,7 +474,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                 return .failure("show_widget must be called directly (not inside run_yardlet_script) so its view "
                     + "appears in the conversation.", .invalidArguments, retry: .withChanges)
             }
-            return Self.showWidget(call.arguments)
+            // Errors a page printed can hold what it was given, as a terminal's output can.
+            return await hidingCredentials(showWidget(call.arguments))
         }
         if SessionToolCatalog.definition(named: call.tool) != nil || SettingsToolCatalog.definition(named: call.tool) != nil,
            let sessions {
@@ -742,9 +746,10 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         suggestions != nil && connectorScopes[sessionID]?.harness != .codex
     }
 
-    /// `show_widget` answers at once: the conversation draws the view from the call (docs/CONVERSATION_MEDIA.md,
-    /// "Views from other harnesses"), and nothing is kept.
-    private static func showWidget(_ arguments: ToolJSON) -> AgentToolResult {
+    /// `show_widget`: the conversation draws the view from the call (docs/CONVERSATION_MEDIA.md, "Views from other
+    /// harnesses"), and nothing is kept. Where the app can draw it off screen, the answer carries what that found;
+    /// arguments that cannot be drawn are refused before anything is drawn.
+    private func showWidget(_ arguments: ToolJSON) async -> AgentToolResult {
         let code = arguments[WidgetToolCatalog.widgetCode]?.stringValue ?? ""
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure("widget_code is empty.", .invalidArguments, retry: .withChanges)
@@ -753,7 +758,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             return .failure("widget_code is \(code.utf8.count) bytes; the limit is 1 MB. Draw less, or load a library "
                 + "from a CDN instead of inlining it.", .invalidArguments, retry: .withChanges)
         }
-        return .text(WidgetToolCatalog.result)
+        guard let renderWidget else { return .text(WidgetToolCatalog.result) }
+        return WidgetToolCatalog.result(rendered: await renderWidget(code))
     }
 
     /// A call to a tool the task does not have, such as one its harness listed before a connector went off,

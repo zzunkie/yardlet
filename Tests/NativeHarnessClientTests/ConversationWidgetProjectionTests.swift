@@ -93,3 +93,40 @@ final class ConversationWidgetProjectionTests: XCTestCase {
         XCTAssertEqual(ConversationWidget.of(yardletOutput), expected)
     }
 }
+
+extension ConversationWidgetProjectionTests {
+    /// The answer once the app drew the view off screen (its size, errors and picture) is still Yardlet's to the
+    /// conversation, which draws the view and not the picture, which is for the model.
+    func testARenderedAnswerStillDrawsTheView() throws {
+        let html = "<div>Architecture diagram</div>"
+        let input = String(decoding: try JSONSerialization.data(withJSONObject: ["title": "Diagram", "widget_code": html]),
+                           as: UTF8.self)
+        // The longest answer: errors in a script of three-byte characters, each longer than is kept.
+        let errors = (0..<8).map { "ReferenceError: \($0) " + String(repeating: "차트", count: 1_000) }
+        let answer = WidgetToolCatalog.result(rendered: WidgetRender(
+            width: 704, height: 1_500, maximumHeight: 1_200, isDark: true, errors: errors, errorCount: errors.count,
+            jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9])))
+        let picture = try XCTUnwrap(InlineImageInput.url(mimeType: "image/jpeg", base64: Data([0xFF, 0xD8, 0xFF, 0xD9]).base64EncodedString()))
+        XCTAssertLessThanOrEqual(answer.text.utf8.count, WidgetToolCatalog.longestResult)
+        XCTAssertTrue(answer.text.contains("…"), "A cut error says it was cut")
+        let escaped = String(decoding: try JSONEncoder().encode(answer.text), as: UTF8.self)
+            .replacingOccurrences(of: "차", with: "\\ucc28").replacingOccurrences(of: "트", with: "\\ud2b8")
+        XCTAssertNotNil(ConversationWidget.of(HarnessActivity(id: "escaped", kind: "show_widget", title: "show_widget",
+                                                              input: input, output: escaped)),
+                        "An answer a harness passes on escaped is still Yardlet's")
+        let activity = HarnessActivity(id: "call-rendered", kind: "mcp__yardlet__show_widget", title: "show_widget",
+                                       input: input, output: answer.text,
+                                       images: [TranscriptImageAttachment(url: picture, name: nil)])
+        guard case let .tool(tool) = ConversationActivityProjection.kind(activity, harness: .claudeCode, phase: .completed,
+                                                                          isApproved: false) else {
+            return XCTFail("A show_widget call is a tool line")
+        }
+        XCTAssertEqual(tool.widget, ConversationWidget(title: "Diagram", code: html), answer.text)
+        XCTAssertTrue(tool.images.isEmpty, "The line draws the view, not the model's picture of it")
+        XCTAssertNil(ConversationWidget.of(HarnessActivity(id: "fallback", kind: "show_widget", title: "show_widget",
+                                                           input: input, output: "Widget rendered.")))
+        XCTAssertNotNil(ConversationWidget.of(HarnessActivity(
+            id: "fallback", kind: "show_widget", title: "show_widget", input: input,
+            output: WidgetToolCatalog.result(rendered: nil).text)))
+    }
+}

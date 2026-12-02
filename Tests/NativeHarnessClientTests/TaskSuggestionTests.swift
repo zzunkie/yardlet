@@ -133,6 +133,33 @@ final class TaskSuggestionTests: XCTestCase {
                                                       arguments: .object(["title": .string("Chart"),
                                                                           "widget_code": .string(" ")])))
         XCTAssertTrue(empty.isError)
+        // Where the app draws the view off screen, the answer carries what it found; arguments that cannot be
+        // drawn are refused before anything is drawn.
+        var drawn: [String] = []
+        broker.renderWidget = { code in
+            drawn.append(code)
+            return WidgetRender(width: 704, height: 120, maximumHeight: 1_200, isDark: false, jpeg: Data([0xFF, 0xD8]))
+        }
+        let pictured = await broker.handle(AgentToolCall(token: token, session: task.uuidString, tool: "show_widget",
+                                                         arguments: .object(["title": .string("Chart"),
+                                                                             "widget_code": .string("<p>chart</p>")])))
+        XCTAssertFalse(pictured.isError, pictured.text)
+        XCTAssertTrue(pictured.text.contains(WidgetToolCatalog.resultSignature), pictured.text)
+        XCTAssertTrue(pictured.content.contains(.image(data: Data([0xFF, 0xD8]).base64EncodedString(), mimeType: "image/jpeg")))
+        for code in [" ", String(repeating: "x", count: WidgetToolCatalog.maximumCodeLength + 1)] {
+            let refused = await broker.handle(AgentToolCall(token: token, session: task.uuidString, tool: "show_widget",
+                                                            arguments: .object(["title": .string("Chart"),
+                                                                                "widget_code": .string(code)])))
+            XCTAssertTrue(refused.isError, refused.text)
+        }
+        XCTAssertEqual(drawn, ["<p>chart</p>"])
+        broker.renderWidget = { _ in nil }
+        let unpictured = await broker.handle(AgentToolCall(token: token, session: task.uuidString, tool: "show_widget",
+                                                           arguments: .object(["title": .string("Chart"),
+                                                                               "widget_code": .string("<p>chart</p>")])))
+        XCTAssertFalse(unpictured.isError, unpictured.text)
+        XCTAssertTrue(unpictured.text.hasPrefix(WidgetToolCatalog.result), unpictured.text)
+        broker.renderWidget = nil
         let codexTask = UUID()
         let codexLaunch = try XCTUnwrap(broker.agentToolServer(for: codexTask, workspaceRoots: [],
                                                                connectorScope: ConnectorTaskScope(harness: .codex)))

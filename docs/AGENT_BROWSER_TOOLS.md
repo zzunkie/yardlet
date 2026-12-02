@@ -312,7 +312,7 @@ tool search), and goes into Claude Code's `--allowedTools`.
 
 | Tool | Arguments | Behavior |
 |---|---|---|
-| `show_widget` | `title`, `widget_code` (both required) | An error when `widget_code` is empty or over 1 MB. Otherwise it answers at once, "Shown to the person in Yardlet's conversation, drawn from this call's widget_code. They see it and you do not, so say in words what matters." It saves nothing: the conversation draws the view from the call's arguments, which the harness keeps (docs/CONVERSATION_MEDIA.md, "Views from other harnesses") |
+| `show_widget` | `title`, `widget_code` (both required) | An error when `widget_code` is empty or over 1 MB. Otherwise, on the Mac, it draws the view once off screen (within about 3 seconds) and answers with Yardlet's words ("Shown to the person in Yardlet's conversation, drawn from this call's widget_code."), the drawn size and theme, the page's first script errors and a JPEG of the view; where it cannot draw it, or on other platforms, it answers "… They see it and you do not, so say in words what matters." It saves nothing: the conversation draws the view from the call's arguments, which the harness keeps (docs/CONVERSATION_MEDIA.md, "Views from other harnesses") |
 
 - The view is recognized by the words only Yardlet's answer has, so the Claude app's own `show_widget` in a
   conversation imported from it stays a tool line. A connector tool named `show_widget` is left out of the list.
