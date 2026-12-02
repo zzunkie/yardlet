@@ -55,13 +55,13 @@ final class ClaudeChromeIntegrationTests: XCTestCase {
     func testAContextLimitGoesInTheEnvironmentFromTheTaskOrElseFromSettings() async throws {
         let variable = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
         XCTAssertNil(ClaudeProcessTransport.environment(base: [:], overrides: [:])[variable])
-        XCTAssertEqual(ClaudeProcessTransport.environment(base: [:], overrides: [:], contextLimit: 200_000)[variable],
-                       "200000")
+        XCTAssertEqual(ClaudeProcessTransport.environment(base: [:], overrides: [:], contextLimit: 1_000_000)[variable],
+                       "1000000")
         XCTAssertEqual(ClaudeProcessTransport.environment(base: [variable: "500000"], overrides: [:])[variable], "500000",
                        "One the person set outside Yardlet stays for a task that chose nothing")
 
         let cases: [(setting: UInt64?, saved: String?, launched: UInt64?)] = [
-            (nil, "400000", 400_000), (nil, "600000", 600_000), (nil, "123", nil), (nil, "default", nil), (nil, nil, nil),
+            (nil, "400000", 400_000), (nil, "1000000", 1_000_000), (nil, "123", nil), (nil, "default", nil), (nil, nil, nil),
             (600_000, nil, 600_000), (600_000, "default", 600_000), (600_000, "200000", 200_000), (600_000, "123", 600_000)
         ]
         for (setting, saved, launched) in cases {
@@ -85,9 +85,10 @@ final class ClaudeChromeIntegrationTests: XCTestCase {
         let context = YardletSettingsContext(defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ContextLimit"))))
         XCTAssertEqual(YardletSetting.claudeContextLimit.value(in: context), ClaudeLaunchOption.defaultContextLimit)
         XCTAssertNil(ClaudeContextLimitPreference.tokens(in: context.defaults))
-        XCTAssertEqual(YardletSetting.claudeContextLimit.choices.map(\.value), ["default", "200000", "400000", "600000"])
-        _ = await YardletSetting.claudeContextLimit.set("600000", in: context)
-        XCTAssertEqual(ClaudeContextLimitPreference.tokens(in: context.defaults), 600_000)
+        XCTAssertEqual(YardletSetting.claudeContextLimit.choices.map(\.value), ["default", "200000", "400000", "600000", "1000000"])
+        XCTAssertEqual(YardletSetting.claudeContextLimit.choices.last?.title, "1M")
+        _ = await YardletSetting.claudeContextLimit.set("1000000", in: context)
+        XCTAssertEqual(ClaudeContextLimitPreference.tokens(in: context.defaults), 1_000_000)
         _ = await YardletSetting.claudeContextLimit.set(ClaudeLaunchOption.defaultContextLimit, in: context)
         XCTAssertNil(ClaudeContextLimitPreference.tokens(in: context.defaults))
     }

@@ -175,7 +175,7 @@ read nothing in it, whatever mode the files inside have.
   Default. If saving fails, the provider choice goes back to the previous mode. Forks and the pass-through of
   new-conversation options follow the stored value as is. The Codex service tier is an optional field in the same
   selection JSON. The provider ID, account, scope, native history and drafts are not moved or changed.
-- **Claude context limit per task:** a limit chosen in the context window (200k, 400k or 600k) is stored as
+- **Claude context limit per task:** a limit chosen in the context window (200k, 400k, 600k or 1M) is stored as
   `contextLimit` (tokens) in the task's provider options, and Default removes the key. A task without the key takes
   Settings › General › "Context limit for Claude Code tasks" (`YardletClaudeContextLimit` in Yardlet's preferences),
   read each time its CLI starts and never copied into the task; its shipped value, Claude Code's default, sets nothing.
