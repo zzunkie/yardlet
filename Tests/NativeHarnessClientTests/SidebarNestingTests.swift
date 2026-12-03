@@ -435,7 +435,7 @@ final class SidebarNestingRenderingTests: XCTestCase {
         }
     }
 
-    func testCollapsedParentTaskExposesExpandChevronButton() throws {
+    func testCollapsedParentTaskOffersShowingNestedTasksAsAnAction() throws {
         let alpha = URL(filePath: "/tmp/sidebar-qa/family-alpha", directoryHint: .isDirectory)
         let projects = ProjectStore()
         _ = projects.ensureProject(forRoot: alpha)
@@ -475,11 +475,29 @@ final class SidebarNestingRenderingTests: XCTestCase {
             size: size, appearance: .light)
         defer { host.close() }
         host.settle(passes: 8)
-        let elements = host.accessibilityElements()
-        XCTAssertTrue(elements.contains { $0.role == "AXButton" && $0.label == L10n.string("Show nested sessions") },
-                      "Collapsed parent row keeps an inline expand button visible without hover: \(elements.map(\.description).joined(separator: "\n"))")
+        // The caret after the title is drawn inside the row's button, so the row itself offers showing
+        // the nested tasks as an accessibility action.
+        let show = try WindowlessRender.withAccessibilityTree { () throws -> NSAccessibilityCustomAction in
+            func visit(_ node: AnyObject) -> NSAccessibilityCustomAction? {
+                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                    if ((child.accessibilityLabel?() ?? nil) ?? "").hasPrefix(parent.title),
+                       let action = ((child.accessibilityCustomActions?() ?? nil) ?? [])
+                        .first(where: { $0.name == L10n.string("Show nested sessions") }) {
+                        return action
+                    }
+                    if let found = visit(child) { return found }
+                }
+                return nil
+            }
+            return try XCTUnwrap(visit(host.hosting), "The collapsed parent row offers no action to show its nested tasks")
+        }
+        if let handler = show.handler {
+            XCTAssertTrue(handler())
+        } else if let target = show.target as? NSObject, let selector = show.selector {
+            _ = target.perform(selector, with: show)
+        }
+        XCTAssertFalse(disclosure.isCollapsed(familyKey), "The row's action did not show the nested tasks")
 
-        disclosure.expand(familyKey)
         let expandedLayout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [],
                                                       isFiltering: false, disclosure: disclosure.disclosure,
                                                       selection: .session(parent.id))
