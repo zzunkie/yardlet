@@ -185,3 +185,69 @@ enum CodexUsageReader {
         return requests
     }
 }
+
+/// Antigravity CLI's conversation logs (`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript.jsonl`):
+/// each `PLANNER_RESPONSE` line, one model request with its `input_tokens` (new input, which leaves out the
+/// cache), `cache_read_tokens` and `output_tokens`. The log names neither its conversation nor its folder; the
+/// conversation is its folder's name. `transcript_full.jsonl` beside it and the `chunks` under it hold the same
+/// requests again, so they are not read.
+enum AntigravityUsageReader {
+    private static let responseKey = Array(#""PLANNER_RESPONSE""#.utf8)
+    private static let logTail = [".system_generated", "logs", "transcript.jsonl"]
+    /// The thinking levels `agy` appends to a model id (`gemini-4-neon-high`, `claude-opus-5-5-xhigh`).
+    private static let levels: Set<Substring> = ["minimal", "low", "medium", "high", "xhigh", "max"]
+
+    /// The log of a conversation's folder under `brain`.
+    static func transcript(in conversation: URL) -> URL {
+        logTail.reduce(conversation) { $0.appending(path: $1) }
+    }
+
+    /// The `brain` folder a log is in and its conversation, for a conversation's own log only.
+    static func conversation(of path: String) -> (root: String, id: String)? {
+        let url = URL(filePath: path)
+        let parts = url.pathComponents
+        guard parts.count > logTail.count + 1, Array(parts.suffix(logTail.count)) == logTail else { return nil }
+        let folder = url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let id = folder.lastPathComponent
+        guard !id.isEmpty, !id.hasPrefix(".") else { return nil }
+        return (folder.deletingLastPathComponent().path(percentEncoded: false), id)
+    }
+
+    static func samePath(_ a: String, _ b: String) -> Bool {
+        func trimmed(_ path: String) -> Substring {
+            var path = Substring(path)
+            while path.count > 1, path.last == "/" || path.last == "\\" { path = path.dropLast() }
+            return path
+        }
+        return trimmed(a) == trimmed(b)
+    }
+
+    static func requests(in lines: [Data], conversation: String) -> [TokenUsageRequest] {
+        lines.compactMap { line in
+            // Most lines are steps, tool output and messages; only a response carries tokens.
+            guard TokenUsageLines.contains(line, responseKey), let object = TokenUsageLines.object(line) else { return nil }
+            return request(object, conversation: conversation)
+        }
+    }
+
+    static func request(_ object: [String: Any], conversation: String) -> TokenUsageRequest? {
+        guard object["type"] as? String == "PLANNER_RESPONSE", let model = object["model"] as? String,
+              let stamp = object["created_at"] as? String, let date = TokenUsageLines.date(stamp) else { return nil }
+        let input = TokenUsageLines.int(object["input_tokens"])
+        let read = TokenUsageLines.int(object["cache_read_tokens"])
+        let output = TokenUsageLines.int(object["output_tokens"])
+        guard input + read + output > 0 else { return nil }
+        // A log written again from its start repeats its steps; a step and its time count it once.
+        let step = (object["step_index"] as? NSNumber)?.stringValue ?? ""
+        return TokenUsageRequest(
+            harness: .antigravityCLI, date: date, model: modelID(model), session: conversation, folder: "",
+            freshInput: input, cacheRead: read, output: output,
+            messageID: step.isEmpty ? nil : "agy:\(conversation):\(step):\(stamp)")
+    }
+
+    /// The model without the thinking level `agy` appends: `gemini-4-neon-high` → `gemini-4-neon`.
+    static func modelID(_ id: String) -> String {
+        guard let dash = id.lastIndex(of: "-"), levels.contains(id[id.index(after: dash)...]) else { return id }
+        return String(id[..<dash])
+    }
+}

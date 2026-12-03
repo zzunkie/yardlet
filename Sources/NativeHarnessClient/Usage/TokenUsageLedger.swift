@@ -1,20 +1,23 @@
 import Foundation
 
-/// Counts the tokens the harnesses' own transcripts on this Mac record (Claude Code's and Codex's),
+/// Counts the tokens the harnesses' own transcripts on this Mac record (Claude Code's, Codex's and
+/// Antigravity CLI's),
 /// reading each file only past where it last stopped, and keeps the counts by day for a year in
 /// `TokenUsageStore`, those of a turn a schedule's run started also by the schedule. It hands the app a
 /// summary of the last 30 days after each read that counted something. Nothing is sent anywhere;
 /// deleting its folder removes all it kept.
 actor TokenUsageLedger {
-    /// The folders whose transcripts are read: Claude Code's `projects` and Codex's `sessions`, one
-    /// entry per folder however many account folders link to it.
+    /// The folders whose transcripts are read: Claude Code's `projects`, Codex's `sessions` and
+    /// Antigravity CLI's `brain`, one entry per folder however many account folders link to it.
     struct Roots: Equatable, Sendable {
         var claude: [URL] = []
         var codex: [URL] = []
+        var antigravity: [URL] = []
 
-        init(claude: [URL] = [], codex: [URL] = []) {
+        init(claude: [URL] = [], codex: [URL] = [], antigravity: [URL] = []) {
             self.claude = Self.unique(claude)
             self.codex = Self.unique(codex)
+            self.antigravity = Self.unique(antigravity)
         }
 
         /// Each folder once, by its real path: the one the file system lists files and reports changes under
@@ -29,7 +32,7 @@ actor TokenUsageLedger {
                 .map { URL(filePath: $0, directoryHint: .isDirectory) } ?? url.standardizedFileURL
         }
 
-        var all: [URL] { claude + codex }
+        var all: [URL] { claude + codex + antigravity }
 
         func harness(of path: String) -> HarnessKind? {
             guard path.hasSuffix(".jsonl") else { return nil }
@@ -38,6 +41,10 @@ actor TokenUsageLedger {
             }
             if codex.contains(where: { PathRules.current.isStrictlyInside(path, folder: $0.path(percentEncoded: false)) }),
                (path as NSString).lastPathComponent.hasPrefix("rollout-") { return .codex }
+            if let conversation = AntigravityUsageReader.conversation(of: path),
+               antigravity.contains(where: { AntigravityUsageReader.samePath($0.path(percentEncoded: false), conversation.root) }) {
+                return .antigravityCLI
+            }
             return nil
         }
     }
@@ -45,10 +52,13 @@ actor TokenUsageLedger {
     /// Whose account each provider session ran on, as the app knows it when the session's requests are
     /// read: Yardlet's tasks by their provider session, anything else on its harness's default login. And
     /// the turns schedules' runs started in each session, whose requests count for those schedules too.
+    /// And the folder of each session Yardlet runs, for a transcript that does not name its own
+    /// (Antigravity CLI's).
     struct Attribution: Equatable, Sendable {
         var accounts: [String: String] = [:]
         var defaults: [HarnessKind: String] = [:]
         var scheduledTurns: [String: [ScheduledTurn]] = [:]
+        var folders: [String: String] = [:]
 
         func account(_ harness: HarnessKind, session: String) -> String {
             accounts[session] ?? defaults[harness] ?? ""
@@ -59,7 +69,7 @@ actor TokenUsageLedger {
     typealias Resolve = @Sendable (Set<String>) async -> Attribution
 
     /// The harnesses whose transcripts are read; another harness's tasks are counted nowhere.
-    static let harnesses: Set<HarnessKind> = [.claudeCode, .codex]
+    static let harnesses: Set<HarnessKind> = [.claudeCode, .codex, .antigravityCLI]
 
     /// A year of days is kept; the responses counted in the last two weeks are remembered so a copy in
     /// a forked conversation adds nothing.
@@ -71,7 +81,7 @@ actor TokenUsageLedger {
     private let resolve: Resolve
     /// Each session's account and scheduled turns as last asked: asked again after ten minutes, as a task can
     /// move, and once a schedule's run starts or ends a turn (`scheduledTurnsChanged`).
-    private var known: [String: (account: String, turns: [ScheduledTurn], asked: Date, generation: Int)] = [:]
+    private var known: [String: (account: String, turns: [ScheduledTurn], folder: String, asked: Date, generation: Int)] = [:]
     private var defaults: [HarnessKind: String] = [:]
     /// Moves on each time a schedule's run starts or ends a turn.
     private var turnsGeneration = 0
@@ -173,13 +183,25 @@ actor TokenUsageLedger {
         let oldest = now().addingTimeInterval(-Double(Self.keptDays) * 86_400)
         var found: [(url: URL, harness: HarnessKind, modified: Date)] = []
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
-        for root in roots.all {
+        for root in roots.claude + roots.codex {
             guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys) else { continue }
             for case let url as URL in enumerator {
                 guard let harness = roots.harness(of: url.path),
                       let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
                       let modified = values.contentModificationDate, modified >= oldest else { continue }
                 found.append((url, harness, modified))
+            }
+        }
+        // Antigravity's `brain` holds a folder of steps, messages and files for each conversation; only each
+        // one's log is looked at.
+        for root in roots.antigravity {
+            let conversations = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            for conversation in conversations {
+                let url = AntigravityUsageReader.transcript(in: conversation)
+                guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                      let modified = values.contentModificationDate, modified >= oldest,
+                      roots.harness(of: url.path) == .antigravityCLI else { continue }
+                found.append((url, .antigravityCLI, modified))
             }
         }
         // Oldest first, so a forked conversation's copy comes after the original it copies.
@@ -213,8 +235,13 @@ actor TokenUsageLedger {
         if !unknown.isEmpty {
             let answer = await resolve(unknown)
             defaults = answer.defaults
+            // An Antigravity conversation Yardlet did not start is known by the folder `agy` last continued it in.
+            let unnamed = Set(batch.requests.filter { $0.folder.isEmpty }.map(\.session)).intersection(unknown)
+                .filter { answer.folders[$0] == nil }
+            let lastFolders = unnamed.isEmpty ? [:] : antigravityLastFolders()
             for session in unknown {
-                known[session] = (answer.accounts[session] ?? "", answer.scheduledTurns[session] ?? [], asked, generation)
+                known[session] = (answer.accounts[session] ?? "", answer.scheduledTurns[session] ?? [],
+                                  answer.folders[session] ?? lastFolders[session] ?? "", asked, generation)
             }
         }
         // The store may have closed while the app answered.
@@ -230,6 +257,17 @@ actor TokenUsageLedger {
             return false
         }
         return !batch.rows.isEmpty
+    }
+
+    /// `cache/last_conversations.json` of each Antigravity folder: the folder each conversation was last continued in.
+    private func antigravityLastFolders() -> [String: String] {
+        var folders: [String: String] = [:]
+        for root in roots.antigravity {
+            for (id, url) in AntigravityConversationStore(root: root.deletingLastPathComponent()).lastConversationFolders() {
+                folders[id] = url.path
+            }
+        }
+        return folders
     }
 
     private func read(_ path: String, harness: HarnessKind, into batch: inout Batch) {
@@ -254,10 +292,13 @@ actor TokenUsageLedger {
                 pending.append(chunk)
                 let (lines, consumed) = TokenUsageLines.complete(pending)
                 guard consumed > 0 else { continue }
-                let requests = harness == .codex
-                    ? CodexUsageReader.requests(in: lines, carry: &carry)
-                    : ClaudeUsageReader.requests(in: lines)
-                batch.requests += requests
+                switch harness {
+                case .codex: batch.requests += CodexUsageReader.requests(in: lines, carry: &carry)
+                case .antigravityCLI:
+                    batch.requests += AntigravityUsageReader.requests(
+                        in: lines, conversation: AntigravityUsageReader.conversation(of: path)?.id ?? "")
+                default: batch.requests += ClaudeUsageReader.requests(in: lines)
+                }
                 state.offset += UInt64(consumed)
                 pending.removeFirst(consumed)
             }
@@ -293,6 +334,7 @@ actor TokenUsageLedger {
         let session = known[request.session]
         let named = session?.account ?? ""
         let account = named.isEmpty ? defaults[request.harness] ?? "" : named
+        if request.folder.isEmpty { request.folder = session?.folder ?? "" }
         var amount = TokenUsageAmount(freshInput: request.freshInput, cacheWrite: request.cacheWrite + request.longCacheWrite,
                                       cacheRead: request.cacheRead, output: request.output, requests: requests)
         if let rates = TokenUsagePrices.rates(model: request.model, prompt: request.prompt, fast: request.fast,

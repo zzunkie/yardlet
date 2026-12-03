@@ -1,6 +1,6 @@
 # Token usage
 
-Yardlet counts the tokens Claude Code and Codex record in their own transcripts on this Mac and shows them
+Yardlet counts the tokens Claude Code, Codex and Antigravity CLI record in their own transcripts on this Mac and shows them
 with each account's plan limits: on Home's Projects view over the projects, in Settings › Usage, and on one line under Usage in
 the menu bar menu and the sidebar's account menu. Scheduled tasks says what each schedule's runs used. Nothing is sent
 anywhere and no model is asked anything.
@@ -29,7 +29,7 @@ anywhere and no model is asked anything.
 - **Scheduled tasks:** a schedule's details say, under Usage, what the turns its runs started used in the last 7 days:
   "42.1M tokens in the last 7 days · $14.44 API equivalent" (see Schedules under How it counts). The line is not there
   while counting is off, nor in another Mac's window. Nor is it while nothing is counted for a schedule whose runs go to
-  a harness other than Claude Code and Codex (by the continued task's harness, for a schedule that continues one): its
+  a harness other than Claude Code, Codex and Antigravity CLI (by the continued task's harness, for a schedule that continues one): its
   transcripts are not read, so "0 tokens" would not be true.
 
 ## Turning it on and off
@@ -37,7 +37,7 @@ anywhere and no model is asked anything.
 - Settings › Usage › **Count token usage**, on by default. It is also in the settings the agents' settings tools
   list (`token_usage`).
 - Turning it off stops reading and watching, and deletes `~/.yardlet/usage/` with every count in it. The transcripts
-  stay as they are; they belong to Claude Code and Codex. The limits stay in Settings › Usage and the menus, as they
+  stay as they are; they belong to their harnesses. The limits stay in Settings › Usage and the menus, as they
   come from the account checks Yardlet makes anyway. Turning it on reads the transcripts again.
 
 ## What is read
@@ -48,6 +48,13 @@ anywhere and no model is asked anything.
 - Codex: `sessions/**/rollout-*.jsonl` of `~/.codex` and of saved account folders. Each `token_count` event's running
   totals, counted as the difference from the one before; the model from `turn_context`, the folder from the first
   `session_meta`.
+- Antigravity CLI: `brain/<conversation>/.system_generated/logs/transcript.jsonl` of `~/.gemini/antigravity-cli`,
+  where every account's conversations are kept. Each `PLANNER_RESPONSE` line's `input_tokens` (new input, without the
+  cache), `cache_read_tokens` and `output_tokens`, with `created_at` and the model, whose thinking level
+  (`gemini-4-neon-high`) is dropped. The log records no cache writes. `transcript_full.jsonl` beside it and the
+  `chunks` under it repeat the same responses and are not read. The log names neither its conversation, which is its
+  folder's name, nor its folder: a task's folder is the one Yardlet opened it in, and a conversation Yardlet did not
+  start goes by the folder `agy` last continued it in (`cache/last_conversations.json`), else by none.
 - Each file is read only past where it last stopped, from a file-system watch (FSEvents, two seconds' latency, so a
   streaming turn's writes come as one read). A line still being written waits for the next read. A file replaced or
   cut short is read again from its start. The first read takes every transcript modified within a year, once, at a low
@@ -59,6 +66,8 @@ anywhere and no model is asked anything.
   and an output that grows to its final count. Each `message.id` counts once, with its largest output; a later line
   adds only the output not counted yet. A forked or branched conversation copies earlier responses into a new file;
   those ids were counted, so the copy adds nothing. The ids of the last 14 days are kept for this.
+- **Antigravity's responses** count once by conversation, step and time, so a log written again from its start adds
+  nothing.
 - **Codex's replayed history.** A subagent's rollout first replays its parent's history up to
   `subagent_history_start_ordinal`; its counts are not counted, and a repeated total (a count that only refreshed
   the limits) adds nothing.
@@ -90,6 +99,9 @@ The API-equivalent cost uses the providers' public prices, copied into Yardlet w
 - OpenAI, <https://developers.openai.com/api/docs/pricing>, 2026-11-18: the GPT-6 family, including GPT-6.2 Astra and
   GPT-6.2 Sol, at the Standard tier, with long-context prices over 272K input tokens; a cache write at the 30-minute
   write price. Codex's Fast and Ultrafast premiums are not included in this estimate.
+- Google, <https://aistudio.google.com/docs/pricing>, `2026-12-03`: Gemini 4 Carbon, Neon, Hydrogen and Argon at the paid
+  tier's Standard prices (input, cache reads and output, which includes thinking). A Claude model Antigravity runs is
+  priced at Anthropic's table.
 
 A model missing from the table is counted in tokens only and named "No price" by model. A subscription does not pay
 these dollars, as the page says under the numbers; it pays in plan limits.

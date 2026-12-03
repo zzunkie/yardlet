@@ -169,6 +169,82 @@ final class TokenUsageLedgerTests: XCTestCase {
         await ledger.stop()
     }
 
+    /// Antigravity CLI's conversation logs: each `PLANNER_RESPONSE` once, from the conversation's own
+    /// `transcript.jsonl` only (not `transcript_full.jsonl` or its chunks, which repeat it), with the thinking
+    /// level dropped from the model, Google's prices, and the folder the app or `agy` names for the conversation.
+    func testAntigravityCountsEachResponseOfAConversationsOwnLog() async throws {
+        let brain = root.appending(path: "gemini/antigravity-cli/brain", directoryHint: .isDirectory)
+        func response(_ step: Int, model: String, input: Int64, read: Int64, output: Int64,
+                      minutesAgo: Double = 5) throws -> String {
+            try line(["step_index": step, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                      "created_at": Date().addingTimeInterval(-minutesAgo * 60).formatted(Date.ISO8601FormatStyle()),
+                      "model": model, "input_tokens": input, "cache_read_tokens": read, "output_tokens": output,
+                      "content": "ok"])
+        }
+        func logs(_ conversation: String) -> URL {
+            brain.appending(path: "\(conversation)/.system_generated/logs", directoryHint: .isDirectory)
+        }
+        let started = logs("conv-yardlet").appending(path: "transcript.jsonl")
+        let text = try line(["step_index": 0, "source": "USER", "type": "USER_INPUT", "status": "DONE",
+                             "created_at": "2026-12-03T04:53:17Z", "content": "go"])
+            + response(1, model: "gemini-4-neon-high", input: 20_000, read: 100_000, output: 1_000)
+            + response(2, model: "gemini-4-neon-xhigh", input: 2_000, read: 120_000, output: 500)
+        try write(text, to: started)
+        // The same requests again, in the files that repeat the log.
+        try write(text, to: logs("conv-yardlet").appending(path: "transcript_full.jsonl"))
+        try write(text, to: logs("conv-yardlet").appending(path: "chunks/transcript/00000000.jsonl"))
+        let other = logs("conv-other").appending(path: "transcript.jsonl")
+        try write(try response(1, model: "claude-opus-5-5-high", input: 4_000, read: 50_000, output: 300)
+                  + response(2, model: "gemini-4-hydrogen-tiered-high", input: 1_000, read: 0, output: 100), to: other)
+        try write(try line(["/work/elsewhere": "conv-other"]),
+                  to: brain.deletingLastPathComponent().appending(path: "cache/last_conversations.json"))
+
+        let ledger = TokenUsageLedger(
+            directory: root.appending(path: "usage"), roots: TokenUsageLedger.Roots(antigravity: [brain]),
+            resolve: { _ in
+                TokenUsageLedger.Attribution(accounts: ["conv-yardlet": "jordan@example.com"],
+                                             defaults: [.antigravityCLI: "default"],
+                                             folders: ["conv-yardlet": "/work/app"])
+            })
+        let box = try await start(ledger)
+        var counted = box.counted
+        XCTAssertEqual(counted.requests, 4)
+        XCTAssertEqual(counted.freshInput, 27_000)
+        XCTAssertEqual(counted.cacheRead, 270_000)
+        XCTAssertEqual(counted.output, 1_900)
+        let models = box.summaries.last?.groups[.month]?[.model] ?? [:]
+        XCTAssertEqual(Set(models.keys.map(\.value)), ["gemini-4-neon", "claude-opus-5-5", "gemini-4-hydrogen-tiered"])
+        // Neon at Google's prices: $3 input, $0.15 cache reads, $15 output per million.
+        let neon = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .antigravityCLI, value: "gemini-4-neon")]?.cost)
+        XCTAssertEqual(neon, (22_000 * 3 + 220_000 * 0.15 + 1_500 * 15) / 1e6, accuracy: 1e-9)
+        XCTAssertNil(models[TokenUsageSummary.Key(harness: .antigravityCLI, value: "gemini-4-hydrogen-tiered")]?.cost)
+        let folders = box.summaries.last?.groups[.month]?[.project] ?? [:]
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/app")]?.requests, 2)
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/elsewhere")]?.requests, 2)
+        let accounts = box.summaries.last?.groups[.month]?[.account] ?? [:]
+        XCTAssertEqual(accounts[TokenUsageSummary.Key(harness: .antigravityCLI, value: "jordan@example.com")]?.requests, 2)
+        XCTAssertEqual(accounts[TokenUsageSummary.Key(harness: .antigravityCLI, value: "default")]?.requests, 2)
+
+        // A new response is read past where the log stopped; the repeating files add nothing.
+        let next = try response(3, model: "gemini-4-carbon-high", input: 1_000, read: 130_000, output: 200, minutesAgo: 1)
+        let before = await ledger.bytesRead
+        try write(next, to: started, appending: true)
+        try write(next, to: logs("conv-yardlet").appending(path: "transcript_full.jsonl"), appending: true)
+        await ledger.changed([started.path, logs("conv-yardlet").appending(path: "transcript_full.jsonl").path])
+        try await waitUntil { box.counted.requests == 5 }
+        let after = await ledger.bytesRead
+        XCTAssertEqual(after - before, UInt64(next.utf8.count))
+        // The log written again from its start counts nothing twice.
+        try FileManager.default.removeItem(at: started)
+        try write(text + next, to: started)
+        await ledger.changed([started.path])
+        try await Task.sleep(for: .milliseconds(100))
+        counted = box.counted
+        XCTAssertEqual(counted.requests, 5)
+        XCTAssertEqual(counted.output, 2_100)
+        await ledger.stop()
+    }
+
     /// What the app answers about the sessions a read counted, and how often it was asked.
     @MainActor final class Answers {
         var attribution: TokenUsageLedger.Attribution
