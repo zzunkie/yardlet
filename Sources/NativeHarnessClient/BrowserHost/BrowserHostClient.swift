@@ -325,15 +325,16 @@ final class BrowserHostClient {
         agentUsedTabs[session].flatMap { tabs[$0] }
     }
 
-    /// The person is using `tab`: a panel shows it on screen, the agent does not hold it (`BrowserTab.isAgentHolding`), and its
-    /// page has their keyboard (the panel's view is the first responder of the key window) or their last click, key,
-    /// scroll or drag in it came within `personUseWindow`. Nil otherwise: a person who only watches a tab the agent
-    /// holds, its page focused or not, leaves it to the agent.
+    /// The person is using `tab`: a panel shows it on screen or a remote device watches it, the agent does not hold it
+    /// (`BrowserTab.isAgentHolding`), and its page has their keyboard (the panel's view is the first responder of the key
+    /// window) or their last click, key, scroll or drag in it, here or from the device, came within `personUseWindow`.
+    /// Nil otherwise: a person who only watches a tab the agent holds, its page focused or not, leaves it to the agent.
     func personUse(of tab: BrowserTab, now: ContinuousClock.Instant = .now) -> BrowserPersonUse? {
-        guard tabs[tab.id] === tab, tab.visiblePanelCount > 0, !tab.isAgentHolding else { return nil }
+        guard tabs[tab.id] === tab, tab.visiblePanelCount > 0 || tab.isRemotelyWatched, !tab.isAgentHolding else { return nil }
+        let hasKeyboard = tab.visiblePanelCount > 0 && tab.hasPanelKeyboard
         let recent = tab.lastPersonUse.map { now - $0 < personUseWindow } ?? false
-        guard tab.hasPanelKeyboard || recent else { return nil }
-        return BrowserPersonUse(hasKeyboard: tab.hasPanelKeyboard,
+        guard hasKeyboard || recent else { return nil }
+        return BrowserPersonUse(hasKeyboard: hasKeyboard,
                                 secondsSinceInput: tab.lastPersonUse.map { Int(max(0, (now - $0).components.seconds)) })
     }
 
@@ -351,13 +352,16 @@ final class BrowserHostClient {
         return personWait(of: tab) == nil
     }
 
-    /// Whether the agent holds the tab may have changed: its panel hears when it did.
+    /// Whether the agent holds the tab may have changed: its panel and the tab's agent observers hear when it did, and
+    /// a phone's size asked for while it held the tab applies once it lets go.
     fileprivate func holdChanged(_ tab: BrowserTab) {
         let held = isHeldByAgent(tab)
         guard held != tab.isAgentHolding else { return }
         tab.isAgentHolding = held
         if held { tab.heldSince = .now }
         tab.onHoldChange?()
+        tab.tellAgentObservers()
+        if !held { tab.sizeForRemoteAfterHold() }
     }
 
     /// The session's tab the person is using in its panel, if any.
@@ -706,6 +710,7 @@ final class BrowserHostClient {
         updateVisibility(of: tab, now: .now)
         openIfPending(tab)
         tab.onAgentActivity?()
+        tab.tellAgentObservers()
         if let session = tab.session {
             onAgentActivity?(session, tab.id)
             if agentUsedTabs[session] != tab.id {
@@ -1660,6 +1665,8 @@ final class BrowserTab {
     private var heldForRemote: BrowserViewportEmulation?
     /// The phone's size asked for last and not yet applied (`.some(nil)`: no phone's), which the queued change takes.
     private var remoteSize: BrowserViewportEmulation??
+    /// The phone's size asked for while the agent held the tab (`.some(nil)`: no phone's), applied once it lets go.
+    private var remoteSizeAfterHold: BrowserViewportEmulation??
     /// The last change of the emulation, which the next waits for (`inEmulationOrder`).
     private var emulationChanges: Task<Void, Never>?
     private(set) var emulationRevision: UInt64 = 0
@@ -1736,6 +1743,11 @@ final class BrowserTab {
     fileprivate var heldSince: ContinuousClock.Instant?
     /// Called when `isAgentHolding` changes, for the panel that shows the tab.
     var onHoldChange: (() -> Void)?
+    /// Called when the agent acts on the tab or its hold changes, for those that follow the tab besides its panel (a
+    /// remote device's list, `addAgentObserver`).
+    private var agentObservers: [UUID: () -> Void] = [:]
+    /// How long after the agent's last action on the tab its panel shows the Agent mark (`isAgentDriving`). Tests shorten it.
+    static var agentDrivingWindow: Duration = .seconds(4)
     /// When the last agent turn that used the tab ended, on the clock `hiddenSince` uses.
     private var agentTurnEndedAt: SuspendingClock.Instant?
     /// The panel the handlers here are set by: the last panel in a window to show the tab. The same task's views can
@@ -2094,7 +2106,16 @@ final class BrowserTab {
     /// emulation it had before, unless the person or the agent set another since, and the agent's own goes if its turn
     /// ended meanwhile, as it would have. The change runs in order with every other (`inEmulationOrder`) and reads the
     /// size asked for when its turn comes: sizes asked for while earlier changes run make one change, the latest.
+    /// While the agent holds the tab, its page keeps the size the agent works at: the size asked for waits until the hold
+    /// lifts (`sizeForRemoteAfterHold`).
     func sizeForRemote(_ emulation: BrowserViewportEmulation?) {
+        if isAgentHolding {
+            // The latest size asked for is the one that waits: a change still queued from before takes none.
+            remoteSizeAfterHold = .some(emulation)
+            remoteSize = nil
+            return
+        }
+        remoteSizeAfterHold = nil
         let queued = remoteSize != nil
         remoteSize = .some(emulation)
         guard !queued else { return }
@@ -2108,6 +2129,11 @@ final class BrowserTab {
             }
             guard let self, let asked = self.remoteSize else { return }
             self.remoteSize = nil
+            // The agent began to hold the tab while earlier changes ran: the size waits for the hold to lift.
+            if self.isAgentHolding {
+                if self.remoteSizeAfterHold == nil { self.remoteSizeAfterHold = .some(asked) }
+                return
+            }
             self.heldForRemote = asked
             if let asked {
                 if self.emulation?.owner != .remote { self.emulationBeforeRemote = .some(self.emulation) }
@@ -2119,6 +2145,12 @@ final class BrowserTab {
                 try? await self.applyEmulation(before?.owner == .agent && !self.isInAgentTurn ? nil : before)
             }
         }
+    }
+
+    /// The agent let the tab go: the phone's size asked for while it held the tab applies now.
+    fileprivate func sizeForRemoteAfterHold() {
+        guard case let .some(asked) = remoteSizeAfterHold else { return }
+        sizeForRemote(asked)
     }
 
     /// Waits for any queued viewport emulation change (including a remote device's resize) to finish applying.
@@ -2136,6 +2168,33 @@ final class BrowserTab {
         typedNavigation = true
     }
 
+    /// The agent acted on the tab within `agentDrivingWindow`: its panel shows the Agent mark.
+    func isAgentDriving(now: ContinuousClock.Instant = .now) -> Bool {
+        agentDrivingRemaining(now: now) != nil
+    }
+
+    /// How long the Agent mark still shows, or nil when it does not.
+    func agentDrivingRemaining(now: ContinuousClock.Instant = .now) -> Duration? {
+        guard let last = lastAgentActivity else { return nil }
+        let left = Self.agentDrivingWindow - (now - last)
+        return left > .zero ? left : nil
+    }
+
+    /// Follows the agent's actions on the tab and changes of its hold (`isAgentHolding`) besides the panel's handlers.
+    func addAgentObserver(_ observer: @escaping () -> Void) -> UUID {
+        let token = UUID()
+        agentObservers[token] = observer
+        return token
+    }
+
+    func removeAgentObserver(_ token: UUID) {
+        agentObservers[token] = nil
+    }
+
+    fileprivate func tellAgentObservers() {
+        for observer in agentObservers.values { observer() }
+    }
+
     /// The agent's input came after the person's last (or the person has not used the page): what the page does
     /// now follows the agent.
     var isDrivenByAgent: Bool {
@@ -2149,11 +2208,11 @@ final class BrowserTab {
         isInAgentTurn = false
     }
 
-    /// The person takes the tab from the agent with its panel's Take control: their input reaches the page again, and
-    /// the agent's tools say the person is using it until they leave it alone for `personUseWindow` and the agent acts
-    /// on it again.
-    func takeControl() {
-        notePersonInput()
+    /// The person takes the tab from the agent with its panel's Take control, or a remote device's (`remote`): their
+    /// input reaches the page again, and the agent's tools say the person is using it until they leave it alone for
+    /// `personUseWindow` and the agent acts on it again.
+    func takeControl(remote: Bool = false) {
+        notePersonInput(remote: remote)
     }
 
     /// The person's answer to the page's request to open another app.

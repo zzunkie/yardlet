@@ -732,6 +732,9 @@ public actor RemoteFixtureBridge: RemoteBridge {
         guard taskID == ID.handoff, [RemoteFixtureTabs.signInTab, RemoteFixtureTabs.docsTab].contains(tabID) else {
             return RemoteError(.notFound)
         }
+        if tabID == RemoteFixtureTabs.docsTab, browser.isAgentHoldingDocs, input.kind != .navigate {
+            return RemoteError(.notAllowed, "The agent is using this tab; take control first")
+        }
         if let copied = browser.copy(input, on: tabID) {
             if input.key == "Meta+x" { browserChanged(picture: true, list: false) }
             handler?(.tabCopied(taskID: taskID, tabID: tabID, text: copied, permit: permit.id))
@@ -760,6 +763,18 @@ public actor RemoteFixtureBridge: RemoteBridge {
             self.askPermissionAgain(after: prompt)
         }
         return .success(asked)
+    }
+
+    public func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
+        guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
+        guard taskID == ID.handoff, [RemoteFixtureTabs.signInTab, RemoteFixtureTabs.docsTab].contains(tabID) else {
+            return RemoteError(.notFound)
+        }
+        if tabID == RemoteFixtureTabs.docsTab, browser.isAgentHoldingDocs {
+            browser.agentHolds = false
+            browserChanged()
+        }
+        return nil
     }
 
     private func askPermissionAgain(after prompt: Int) {

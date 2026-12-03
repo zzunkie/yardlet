@@ -635,7 +635,8 @@ swift run --build-system native yardlet-remote-fixture --secure-port 47700 --sin
     also empties it); in the password field it sends nothing. Thirty seconds after an answer the page signs out and the
     handoff comes back. Its other tab, a static page, has a camera and microphone permission prompt numbered past 2^53
     (`permission`, `waiting` `permission`); `answerTabPermission` takes it while that tab is watched, and thirty seconds
-    later the page asks again under the next number. Both pages lay out at a watch's `viewport`, and the list can be
+    later the page asks again under the next number. While no prompt is up there, the agent holds that tab
+    (`agentDriving`, `agentHolding`): it refuses input but `navigate` until `takeTabControl`. Both pages lay out at a watch's `viewport`, and the list can be
     followed alone (`tabLists`).
 
 ## 10. Revisions
@@ -1864,7 +1865,9 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   at least 1 that goes up each time a text field takes focus, from another text field too, or a tap lands in the field
   that has focus, so a phone raises a keyboard its person put away; a tap counts once it has settled, about a quarter
   second, with the field still focused), `permission` (the site's permission prompt up on the tab, also while `waiting` names a more pressing
-  wait; below). Not a command. Errors: `notFound` (no such task, or no such tab of it), `unavailable` (no browser
+  wait; below), `agentDriving` (the agent acted on the tab within the last 4 seconds, as the Mac's panel shows its Agent
+  mark), `agentHolding` (the agent holds the tab in its turn, below; absent from an older Mac, which never refuses input
+  for it). Not a command. Errors: `notFound` (no such task, or no such tab of it), `unavailable` (no browser
   engine).
 - `{"event": "tabFrame", "seq": 51, "taskId": "4C1F…", "tabId": "9B21…", "frame": 3, "image": "<base64>",
   "mediaType": "image/jpeg", "width": 1080, "height": 675, "viewportWidth": 1280, "viewportHeight": 800}`: the watched
@@ -1882,8 +1885,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   task no longer watched: frame numbers are the connection's, and an acknowledgement of another number changes nothing.
   Not a command.
 - `{"event": "browserTabsChanged", "seq": 52, "taskId": "4C1F…", "tabs": [ … ]}`: the watched task's list changed (a tab
-  opened or closed, a page, title, loading, wait or handoff, the password field's focus), the whole list, batched like
-  `tasksChanged`. A watched tab that is no longer listed sends no more frames: watch another (the `active` one).
+  opened or closed, a page, title, loading, wait or handoff, the password field's focus, the agent's mark or hold; not
+  each of the agent's actions), the whole list, batched like `tasksChanged`. A watched tab that is no longer listed sends no more frames: watch another (the `active` one).
 - ```json
   {"id": "41", "type": "tabInput", "taskId": "4C1F…", "tabId": "9B21…", "input": {"kind": "click", "x": 412.5, "y": 236}}
   ```
@@ -1916,7 +1919,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   after the page moved, even away and back to the same address. Not a command. Errors: `badRequest` (a field missing,
   out of range or not the kind's, an unknown key or one past its bytes), `tooLarge` (text), `notFound` (the tab closed),
   `notAllowed` (not the watched tab, or its watch ended; a passkey or site sign-in window, one whose tab Chromium does
-  not name, or a page's dialog is up, which the person answers on the Mac; a key or button that is not taken; a `file:`
+  not name, or a page's dialog is up, which the person answers on the Mac; the agent holds the tab, below, for any
+  input but `navigate` and `Meta+c`; a key or button that is not taken; a `file:`
   page outside the task's files, in the page or any of its frames; the page or one of its frames moved while the input
   went), `rateLimited`, `unavailable` (the page did not answer, or a password field could not be protected, below).
 - A site's permission prompt, as the Mac's panel shows it in its permission bar, is listed on its tab while it is up:
@@ -1953,6 +1957,27 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   The audit log (§4.4) records each answer with the answer, the device, the task and the result, and for one taken
   the prompt's `origin` and `permissions`; nothing else of the page. A refusal is recorded at most once a minute per
   device, task and result.
+- **The tab the agent holds:** while the agent's turn works in a tab, after the person's last input there, and the
+  tab waits on nothing from the person, the Mac holds it for the agent, as its own panel does (`agentHolding`;
+  [BROWSER_HOST](BROWSER_HOST.md) section 3, "The tab the agent holds"). Watching it does not take it from the agent.
+  Its page takes none of a device's `tabInput` but `navigate` (the toolbar's Back, Forward and Reload) and `Meta+c`
+  (a copy of the selection, which leaves the hold): the rest is `notAllowed`. Back, Forward, Reload, an address
+  (`openTab` with the tab, §15.30) and a close pass as the Mac panel's toolbar does, and like any other input of the
+  person's they end the hold. A watch's `viewport` waits too: the page keeps the size the agent works at, and the
+  phone's size, or the end of it when the watch ends, applies once the hold lifts.
+
+  ```json
+  {"id": "43", "type": "takeTabControl", "taskId": "4C1F…", "tabId": "9B21…"}
+  ```
+
+  The person takes the watched tab from the agent, as the Mac panel's Take control, `{"re": "43", "ok": true}`. The page
+  takes the device's input again, the input counts as the person's from that device (as `tabInput`'s), and the agent's
+  tools say the person is using the tab; the agent holds it again once the person has left it alone for 30 seconds and
+  the agent acts on it, or at its next turn. A tab the agent does not hold is left as it is. Only a host that sends
+  `agentHolding` answers it, so a client offers Take control only while the tab has it. It reaches only the tab the
+  connection watches, in the order of the connection's input and under its watch, as `answerTabPermission`. Not a
+  command. Errors: `badRequest` (`taskId` or `tabId` missing), `notFound` (no such task or tab), `notAllowed` (not
+  the watched task or tab, or its watch ended), `rateLimited`.
 - `{"event": "tabCopied", "seq": 53, "taskId": "4C1F…", "tabId": "9B21…", "text": "sk-proj-…"}`: text the watched
   tab's page copied because of this connection's own input, for the device's clipboard (hosts advertising `tabCopy`):
   the device's `Meta+c` or `Meta+x` on the page's selection, or the page's own copy (a Copy button's
@@ -1973,7 +1998,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   of the tab's size runs make one change, the latest), over a size the person or the agent set; a size they set during
   the watch holds until the next size is asked, and when theirs goes the tab takes the watch's again. After the last
   such watch the tab takes the size and emulation it had before: the person's from the panel, the agent's while its
-  turn goes on, else its own. The tab the Mac's panel shows does not change. Input counts as the person's in that tab, as the panel's does: the memory saver
+  turn goes on, else its own. While the agent holds the tab (above), these changes of its size wait until the hold
+  lifts. The tab the Mac's panel shows does not change. Input counts as the person's in that tab, as the panel's does: the memory saver
   keeps a page they typed in, and a character typed into a password field, as text or as a key, first marks the page as
   one that holds a secret, so the agent's scripts and pictures stay off it while the password manager is on, as for one
   typed in the panel; when the page cannot be marked, nothing is typed. Which field has the keyboard is read from the
@@ -2047,6 +2073,10 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
     requests").
   - From a host advertising `tabCopy`, put each `tabCopied`'s `text` on the phone's own clipboard, as a copy made there,
     and send a Copy (or Cut) on the page's selection as `key` `Meta+c` (`Meta+x`).
+  - While the watched tab has `agentDriving`, show the Mac panel's Agent mark (sparkles, "Agent") with the tab. While it
+    has `agentHolding`, lay a soft accent edge over the picture and a pill "The agent is using this tab" with Take
+    control (`takeTabControl`), keep taps, drags, scrolling and typing from the page there, put the keyboard away, and
+    answer a kept tap with a brief highlight of the pill; Back, Forward and Reload stay.
 
 ### 15.26 Review
 

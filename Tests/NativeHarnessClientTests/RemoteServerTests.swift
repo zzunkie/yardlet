@@ -1842,6 +1842,9 @@ final class RemoteServerTests: XCTestCase {
                            on: phone)
         let answered = try await phone.response("3").error?.code
         XCTAssertEqual(answered, .notAllowed, "nor answers a site's permission prompt")
+        await harness.send(#"{"id":"4","type":"takeTabControl","taskId":"A","tabId":"T3"}"#, on: phone)
+        let taken = try await phone.response("4").error?.code
+        XCTAssertEqual(taken, .notAllowed, "nor takes a tab from the agent")
         let inputs = await harness.bridge.tabInputs
         XCTAssertTrue(inputs.isEmpty)
     }

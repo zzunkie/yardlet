@@ -43,7 +43,15 @@ struct RemoteBrowserPanel: View {
             onClose: {
                 if let tabID = browser.tabID { browser.closeTab(tabID) }
                 else { browser.hide() }
-            }) { EmptyView() }
+            }) {
+                if browser.watchedTab?.agentDriving == true {
+                    Label(L10n.string("Agent"), systemImage: "sparkles")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .help(L10n.string("The agent is using this browser"))
+                        .accessibilityLabel(L10n.string("The agent is using this browser"))
+                }
+            }
             .environment(\.workSurfaceNavigation, navigation ?? browser.surfaceNavigation)
     }
 
@@ -143,6 +151,11 @@ struct RemoteBrowserPanel: View {
             ZStack {
                 RemoteBrowserPage(browser: browser, hostName: model.name)
                 if browser.frame == nil { ProgressView().controlSize(.small) }
+                // The page keeps this window's input out while the agent holds the tab (`RemoteBrowserModel.input`).
+                if browser.isAgentHolding {
+                    BrowserAgentHoldOverlay(heldPresses: browser.heldPresses) { browser.takeControl() }
+                        .disabled(!model.isConnected)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -234,6 +247,7 @@ private struct RemoteBrowserPage: NSViewRepresentable {
         view.hostName = hostName
         view.show(browser.frame)
         view.passwordField = browser.watchedTab?.passwordField == true
+        view.isInputHeld = browser.isAgentHolding
     }
 
     static func dismantleNSView(_ view: RemoteBrowserPageView, coordinator: ()) {
@@ -255,6 +269,16 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         didSet { if browser !== oldValue { reportPanelSize() } }
     }
     var hostName = ""
+    /// The agent holds the watched tab (`RemoteBrowserModel.isAgentHolding`): a key goes neither to the input method nor
+    /// to the page, and text being composed goes, as in the host's own panel.
+    var isInputHeld = false {
+        didSet {
+            guard isInputHeld, !oldValue, hasMarkedText() else { return }
+            inputContext?.discardMarkedText()
+            setComposing(NSAttributedString())
+        }
+    }
+
     var passwordField = false {
         didSet { if passwordField != oldValue { updateSecureInput() } }
     }
@@ -478,6 +502,10 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
             return
         }
         if event.modifierFlags.contains(.command) { super.keyDown(with: event); return }
+        if isInputHeld {
+            browser?.noteHeldKey()
+            return
+        }
         if inputContext?.handleEvent(event) != true { interpretKeyEvents([event]) }
     }
 

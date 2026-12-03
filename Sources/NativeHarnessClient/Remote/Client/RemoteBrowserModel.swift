@@ -44,8 +44,16 @@ final class RemoteBrowserModel {
 
     /// The task whose browser the panel shows; nil while the panel is closed.
     private(set) var taskID: String?
-    private(set) var tabs: [RemoteBrowserTab] = []
-    private(set) var tabID: String?
+    private(set) var tabs: [RemoteBrowserTab] = [] {
+        didSet { holdMayHaveEnded() }
+    }
+    private(set) var tabID: String? {
+        didSet { holdMayHaveEnded() }
+    }
+    /// Counts the presses and keys the agent's hold kept from the page, for the hold's pill to answer them.
+    private(set) var heldPresses = 0
+    /// The tab this window took control of, whose hold shows no more until the host's list says it ended.
+    private var takenTabID: String?
     private(set) var frame: Frame?
     /// The host answered the watch: the list is the host's.
     private(set) var isListed = false
@@ -89,6 +97,41 @@ final class RemoteBrowserModel {
 
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
 
+    /// The agent holds the watched tab on the host (`agentHolding`): its page takes none of this window's input until
+    /// the person takes control, as on the host's own panel.
+    var isAgentHolding: Bool { watchedTab?.agentHolding == true && takenTabID != tabID }
+
+    private func holdMayHaveEnded() {
+        guard watchedTab?.agentHolding != true else { return }
+        takenTabID = nil
+        if heldPresses != 0 { heldPresses = 0 }
+    }
+
+    /// The hold's Take control: the host gives the page back to the person, and its list says the hold ended.
+    func takeControl() {
+        guard let taskID, let tabID, isAgentHolding else { return }
+        takenTabID = tabID
+        // A wheel the hold kept out does not follow the page back.
+        dropScroll()
+        send(.takeTabControl(taskID: taskID, tabID: tabID)) { [weak self] response in
+            guard let self, !response.ok else { return }
+            if self.takenTabID == tabID { self.takenTabID = nil }
+            guard self.taskID == taskID else { return }
+            self.refusal = Self.refusal(response.error, host: self.hostName)
+        }
+    }
+
+    /// A key the hold kept from the page before it reached the input method.
+    func noteHeldKey() {
+        if isAgentHolding { heldPresses &+= 1 }
+    }
+
+    /// The person's own input to the page, which a tab the agent holds keeps out (§15.25): all but Back, Forward and
+    /// Reload, and ⌘C.
+    static func isPageInput(_ input: RemoteTabInput) -> Bool {
+        input.kind != .navigate && !(input.kind == .key && input.key == "Meta+c")
+    }
+
     /// The watched tab's permission prompt for the panel's bar, while the host takes its answer from here and it was not
     /// answered already.
     var shownPermission: RemoteTabPermission? {
@@ -128,6 +171,8 @@ final class RemoteBrowserModel {
     /// Watches the task's tab again after a new connection: what the panel showed, or its host's front tab; with the
     /// panel on none, the list of the task the window shows.
     func rewatch() {
+        // A Take control whose answer the old connection lost: the host's list says again whether the agent holds it.
+        takenTabID = nil
         if taskID != nil { watch(tabID) } else { followList(ending: nil) }
     }
 
@@ -331,15 +376,23 @@ final class RemoteBrowserModel {
 
     func input(_ input: RemoteTabInput) {
         guard let taskID, let tabID else { return }
+        if isAgentHolding, Self.isPageInput(input) {
+            dropScroll()
+            if [.click, .key, .text].contains(input.kind) || input.action == "down" { heldPresses &+= 1 }
+            return
+        }
         if input.kind != .scroll { flushScroll() }
         send(.tabInput(taskID: taskID, tabID: tabID, input: input)) { [weak self] response in
             guard let self, !response.ok else { return }
+            // The agent took the tab as the input went: its hold says so.
+            if response.error?.code == .notAllowed, self.isAgentHolding { return }
             self.refusal = Self.refusal(response.error, host: self.hostName)
         }
     }
 
     /// A wheel's movement, sent at most ten times a second, the deltas between added up.
     func scroll(x: Double, y: Double, deltaX: Double, deltaY: Double) {
+        guard !isAgentHolding else { return }
         let pending = scroll
         scroll = (x, y, (pending?.deltaX ?? 0) + deltaX, (pending?.deltaY ?? 0) + deltaY)
         guard scrollFlush == nil else { return }
@@ -348,6 +401,12 @@ final class RemoteBrowserModel {
             self?.scrollFlush = nil
             self?.flushScroll()
         }
+    }
+
+    private func dropScroll() {
+        scroll = nil
+        scrollFlush?.cancel()
+        scrollFlush = nil
     }
 
     private func flushScroll() {

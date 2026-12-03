@@ -299,6 +299,14 @@ final class TabTyping {
         }
     }
 
+    /// The keyboard goes down and what the field holds goes without reaching the page: the agent holds it now.
+    func discard() {
+        raiseTask?.cancel()
+        guard let field else { return }
+        field.clear()
+        if field.isFirstResponder { field.resignFirstResponder() }
+    }
+
     /// What was typed goes to the page, and the keyboard goes down. Only while the field has the keyboard: what it holds
     /// otherwise was not meant for the page's field now.
     func endTyping() {

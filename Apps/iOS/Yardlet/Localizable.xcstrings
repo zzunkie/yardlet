@@ -6414,6 +6414,16 @@
         }
       }
     },
+    "Take Control": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "직접 조작하기"
+          }
+        }
+      }
+    },
     "Take Photo": {
       "localizations": {
         "ko": {
@@ -6496,6 +6506,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "에이전트가 이 탭을 맡겼습니다"
+          }
+        }
+      }
+    },
+    "The agent is using this tab": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 이 탭을 쓰고 있습니다"
           }
         }
       }
@@ -7596,6 +7616,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "설치된 글꼴 사용"
+          }
+        }
+      }
+    },
+    "Use this page yourself. The agent is told you are using it.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 페이지를 직접 사용합니다. 에이전트에게 사용자가 쓰고 있다고 알립니다."
           }
         }
       }

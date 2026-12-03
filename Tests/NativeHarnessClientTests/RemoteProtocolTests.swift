@@ -141,6 +141,7 @@ final class RemoteProtocolTests: XCTestCase {
             .openTab(taskID: "T1", tabID: "K", address: "https://example.com"),
             .closeTab(taskID: "T1", tabID: "K"),
             .answerTabPermission(taskID: "T1", tabID: "K", prompt: (1 << 62) | 7, answer: .allow),
+            .takeTabControl(taskID: "T1", tabID: "K"),
             .hostSettings(watching: true),
             .hostSettings(watching: false),
             .setHostSetting(setting: "follow_up_behavior", value: "steer", confirmed: true),
@@ -429,6 +430,14 @@ final class RemoteProtocolTests: XCTestCase {
         let older = try JSONDecoder().decode(RemoteBrowserTab.self, from: Data(#"{"tabId": "9B21…", "passwordField": true}"#.utf8))
         XCTAssertNil(older.editableField)
         XCTAssertNil(older.editableFocusCount)
+        // The agent's mark and hold: absent from an older Mac, and from a tab the agent neither drives nor holds.
+        XCTAssertNil(older.agentDriving)
+        XCTAssertNil(older.agentHolding)
+        let held = String(decoding: try JSONEncoder().encode(RemoteBrowserTab(tabId: "K", agentDriving: true, agentHolding: true)),
+                          as: UTF8.self)
+        XCTAssertTrue(held.contains(#""agentHolding":true"#) && held.contains(#""agentDriving":true"#), held)
+        let free = String(decoding: try JSONEncoder().encode(RemoteBrowserTab(tabId: "K")), as: UTF8.self)
+        XCTAssertFalse(free.contains("agent"), free)
     }
 
     /// §15.25 "What a phone needs": the keyboard comes up when a text field takes focus, again when the count goes up,

@@ -1249,7 +1249,7 @@ final class BrowserHostPaneController {
         isAgentDriving = true
         agentIndicatorTask?.cancel()
         agentIndicatorTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: BrowserTab.agentDrivingWindow)
             guard !Task.isCancelled else { return }
             self?.isAgentDriving = false
         }

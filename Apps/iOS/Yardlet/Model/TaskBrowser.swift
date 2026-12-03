@@ -69,9 +69,17 @@ final class TaskBrowser {
 
     /// The task whose browser the tab screen shows; nil while it is not on screen.
     private(set) var taskID: String?
-    private(set) var tabs: [RemoteBrowserTab] = []
-    private(set) var tabID: String?
+    private(set) var tabs: [RemoteBrowserTab] = [] {
+        didSet { holdMayHaveEnded() }
+    }
+    private(set) var tabID: String? {
+        didSet { holdMayHaveEnded() }
+    }
     private(set) var picture: Picture?
+    /// Counts the taps and typing the agent's hold kept from the page, for the hold's pill to answer them.
+    private(set) var heldPresses = 0
+    /// The tab the phone took control of, whose hold shows no more until the Mac's list says it ended.
+    private var takenTabID: String?
     /// The Mac answered the watch, so `tabs` is its list.
     private(set) var isListed = false
     /// The Mac has no browser to show now.
@@ -103,6 +111,30 @@ final class TaskBrowser {
     nonisolated static let scrollInterval: Duration = .milliseconds(100)
 
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
+
+    /// The agent holds the watched tab on the Mac (`agentHolding`, §15.25): the page takes none of the phone's input
+    /// until the person takes control, as on the Mac's own panel.
+    var isAgentHolding: Bool { watchedTab?.agentHolding == true && takenTabID != tabID }
+
+    private func holdMayHaveEnded() {
+        guard watchedTab?.agentHolding != true else { return }
+        takenTabID = nil
+        if heldPresses != 0 { heldPresses = 0 }
+    }
+
+    /// The hold's Take control: the Mac gives the page back to the person, and its list says the hold ended.
+    func takeControl() {
+        guard let taskID, let tabID, isAgentHolding else { return }
+        takenTabID = tabID
+        // A finger's movement the hold kept out does not follow the page back.
+        dropScroll()
+        let sent = send(.takeTabControl(taskID: taskID, tabID: tabID)) { [weak self] response in
+            guard let self, !response.ok else { return }
+            if self.takenTabID == tabID { self.takenTabID = nil }
+            self.refuse(taskID, .refused(response.error))
+        }
+        if !sent { takenTabID = nil }
+    }
 
     /// The watched tab's permission prompt for its bar, while the Mac takes its answer from here and it was not answered
     /// from here already.
@@ -192,8 +224,10 @@ final class TaskBrowser {
         scrollFlush = nil
         pendingScroll = nil
         resize?.cancel()
-        // An answer that may not have reached the Mac: the next list says whether the prompt is still up.
+        // An answer that may not have reached the Mac: the next list says whether the prompt is still up, and whether
+        // the agent still holds the tab.
         answeredPrompt = nil
+        takenTabID = nil
     }
 
     func select(_ tabID: String) {
@@ -341,18 +375,27 @@ final class TaskBrowser {
     /// One input to the watched tab; a long text goes in parts the Mac takes. A scroll waiting to go goes first.
     func input(_ input: RemoteTabInput) {
         guard let taskID, let tabID else { return }
+        // While the agent holds the tab, only Back, Forward, Reload and Copy reach it, as on the Mac's panel.
+        if isAgentHolding, input.kind != .navigate, !(input.kind == .key && input.key == "Meta+c") {
+            dropScroll()
+            if [.click, .key, .text].contains(input.kind) || input.action == "down" { heldPresses &+= 1 }
+            return
+        }
         if input.kind != .scroll { flushScroll() }
         let parts = input.kind == .text ? Self.textParts(input.text ?? "").map(RemoteTabInput.text) : [input]
         for part in parts {
             send(.tabInput(taskID: taskID, tabID: tabID, input: part)) { [weak self] response in
-                guard !response.ok else { return }
-                self?.refuse(taskID, .refused(response.error))
+                guard let self, !response.ok else { return }
+                // The agent took the tab as the input went: its hold says so.
+                if response.error?.code == .notAllowed, self.isAgentHolding { return }
+                self.refuse(taskID, .refused(response.error))
             }
         }
     }
 
     /// A finger's movement on the page, sent at most ten times a second with the movements between added up.
     func scroll(x: Double, y: Double, deltaX: Double, deltaY: Double) {
+        guard !isAgentHolding else { return }
         let pending = pendingScroll
         pendingScroll = (x, y, (pending?.deltaX ?? 0) + deltaX, (pending?.deltaY ?? 0) + deltaY)
         guard scrollFlush == nil else { return }
@@ -362,6 +405,12 @@ final class TaskBrowser {
             self.scrollFlush = nil
             self.flushScroll()
         }
+    }
+
+    private func dropScroll() {
+        pendingScroll = nil
+        scrollFlush?.cancel()
+        scrollFlush = nil
     }
 
     private func flushScroll() {

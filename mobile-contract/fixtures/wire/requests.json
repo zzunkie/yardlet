@@ -570,6 +570,16 @@
     },
     {
       "json": {
+        "id": "takeTabControl",
+        "tabId": "tab-1",
+        "taskId": "0F1E0001-0000-4000-8000-000000000001",
+        "type": "takeTabControl"
+      },
+      "name": "takeTabControl",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
         "action": "read",
         "id": "subtask",
         "itemId": "item-subagent",

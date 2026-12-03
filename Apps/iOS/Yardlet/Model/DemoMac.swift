@@ -209,6 +209,10 @@ final class DemoBridge: RemoteBridge {
         await fixture.answerTabPermission(taskID: taskID, tabID: tabID, prompt: prompt, answer: answer, permit: permit)
     }
 
+    func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
+        await fixture.takeTabControl(taskID: taskID, tabID: tabID, permit: permit)
+    }
+
     // MARK: - The Mac's words
 
     static func local(_ setting: RemoteSetting) -> RemoteSetting {

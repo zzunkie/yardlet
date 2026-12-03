@@ -2060,6 +2060,102 @@ final class RemoteBridgeTests: XCTestCase {
     /// window whose tab is not known is up (Back included); a `file:` page outside the task's files, shown or driven; and
     /// opening another app on this Mac from a remote click without asking here. A phone's size draws the tab as a phone
     /// while it watches, and the tab takes back the size it had before, the agent's while its turn goes on.
+    /// A tab the agent holds (docs/REMOTE_PROTOCOL.md §15.25, `agentHolding`): the list says so, a remote device's page
+    /// input is refused while Back and ⌘C pass as on the panel, a phone's size waits so the agent's page keeps its
+    /// layout, and the device's Take control gives the page back, as the panel's does.
+    func testATabTheAgentHoldsKeepsARemoteDevicesInputAndSizeUntilItTakesControl() async throws {
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-bridge-hold", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Publish the notes")
+        let model = try Self.model(sessions: [task], transcripts: [:])
+        let connection = AnsweringHostConnection()
+        connection.copiedText = "notes"
+        let client = BrowserHostClient(idleGrace: .seconds(60), agentVisibleWindow: .milliseconds(20)) { connection }
+        let bridge = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(
+            client: { client }, usesMacEditingCommands: true, marksTypedSecrets: { true }))
+        let signals = SignalRecorder()
+        bridge.setChangeHandler { signals.record($0) }
+        let tab = try client.openTab(forSession: task.id, url: "https://github.com/acme/web", viewport: .offscreenDefault)
+        connection.eventHandler?(.address(tab: tab.id, url: "https://github.com/acme/web"))
+        let taskID = task.id.uuidString, tabID = tab.key.uuidString
+        let permit = RemoteTabPermit()
+        func input(_ input: RemoteTabInput) async -> RemoteError? {
+            await bridge.tabInput(taskID: taskID, tabID: tabID, input: input, permit: permit)
+        }
+        await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
+        let free = try await bridge.browserTabs(taskID: taskID).get()
+        XCTAssertNil(free.first?.agentHolding)
+        XCTAssertNil(free.first?.agentDriving)
+
+        client.noteAgentActivity(on: tab)
+        XCTAssertTrue(tab.isAgentHolding)
+        try await waitUntil { signals.changes.contains { if case .browserTabs(taskID) = $0 { true } else { false } } }
+        let held = try await bridge.browserTabs(taskID: taskID).get()
+        XCTAssertEqual(held.first?.agentHolding, true)
+        XCTAssertEqual(held.first?.agentDriving, true)
+
+        // The page's input stays out and leaves the tab to the agent; ⌘C copies without taking it.
+        for refused in [RemoteTabInput.click(x: 5, y: 5), RemoteTabInput(kind: .mouse, x: 5, y: 5, action: "down"),
+                        RemoteTabInput(kind: .scroll, x: 5, y: 5, deltaY: 40), .text("x"), .key("Enter"), .key("Meta+x")] {
+            let refusal = await input(refused)
+            XCTAssertEqual(refusal?.code, .notAllowed, "\(refused)")
+        }
+        XCTAssertFalse(connection.calls.contains { $0.method.hasPrefix("Input.") }, "nothing reached the page")
+        let copied = await input(.key("Meta+c"))
+        XCTAssertNil(copied)
+        XCTAssertTrue(tab.isAgentHolding, "a copy leaves the hold")
+
+        // A phone's size waits while the agent holds the tab.
+        await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID,
+                                                    viewport: RemoteTabViewport(width: 390, height: 844, mobile: true))])
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(tab.emulation, "the agent's page keeps its layout")
+        XCTAssertFalse(connection.calls.contains { $0.method == "Emulation.setDeviceMetricsOverride" })
+
+        // Take control: the hold lifts, the list says so, the phone's size applies and input reaches the page.
+        XCTAssertEqual(tab.visiblePanelCount, 0, "no panel shows the tab here")
+        XCTAssertNil(client.personUse(of: tab), "watching alone does not make the tab the person's")
+        let taken = await bridge.takeTabControl(taskID: taskID, tabID: tabID, permit: permit)
+        XCTAssertNil(taken)
+        XCTAssertFalse(tab.isAgentHolding)
+        XCTAssertTrue(tab.isDrivenByRemote)
+        XCTAssertNotNil(client.personUse(of: tab), "the agent's tools hear the person took the tab from the device")
+        let released = try await bridge.browserTabs(taskID: taskID).get()
+        XCTAssertNil(released.first?.agentHolding)
+        try await waitUntilAsync { tab.emulation?.owner == .remote && tab.emulation?.width == 390 }
+        let clicked = await input(.click(x: 5, y: 5))
+        XCTAssertNil(clicked)
+        XCTAssertTrue(connection.calls.contains { $0.method == "Input.dispatchMouseEvent" })
+        let again = await bridge.takeTabControl(taskID: taskID, tabID: tabID, permit: permit)
+        XCTAssertNil(again, "a tab the agent does not hold is left as it is")
+        await bridge.setWatchedTabs([])
+    }
+
+    /// The Agent mark of a tab the agent drove before a device watched it ends after what is left of its window, and the
+    /// list says so without another action of the agent's.
+    func testTheAgentMarkOfATabAlreadyDrivenEndsOnTimeForAWatcher() async throws {
+        let window = BrowserTab.agentDrivingWindow
+        BrowserTab.agentDrivingWindow = .milliseconds(400)
+        defer { BrowserTab.agentDrivingWindow = window }
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-bridge-mark", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Publish the notes")
+        let model = try Self.model(sessions: [task], transcripts: [:])
+        let connection = AnsweringHostConnection()
+        let client = BrowserHostClient(idleGrace: .seconds(60), agentVisibleWindow: .milliseconds(20)) { connection }
+        let bridge = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(client: { client }))
+        let signals = SignalRecorder()
+        bridge.setChangeHandler { signals.record($0) }
+        let tab = try client.openTab(forSession: task.id, url: "https://github.com/acme/web", viewport: .offscreenDefault)
+        let taskID = task.id.uuidString
+        client.noteAgentActivity(on: tab)
+        await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tab.key.uuidString)])
+        let driven = try await bridge.browserTabs(taskID: taskID).get()
+        XCTAssertEqual(driven.first?.agentDriving, true)
+        try await waitUntil { signals.changes.contains { if case .browserTabs(taskID) = $0 { true } else { false } } }
+        let ended = try await bridge.browserTabs(taskID: taskID).get()
+        XCTAssertNil(ended.first?.agentDriving)
+        await bridge.setWatchedTabs([])
+    }
+
     func testARemoteDeviceDrivesOnlyWhatThePanelWouldAndSizesTheTabAsAPhone() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-tab-files-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
