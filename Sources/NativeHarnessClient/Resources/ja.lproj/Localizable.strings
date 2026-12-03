@@ -4416,6 +4416,7 @@
 "No table data" = "表データがありません";
 "Column %d" = "列 %d";
 "Copy cell" = "セルをコピー";
+"Front matter" = "フロントマター";
 "Table preview is limited" = "表の一部を表示しています";
 "Table preview stopped at a malformed row" = "形式が正しくない行の手前まで表示しています";
 "File source" = "ソース";

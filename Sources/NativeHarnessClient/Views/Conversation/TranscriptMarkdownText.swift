@@ -214,6 +214,10 @@ struct TranscriptMarkdownBlockView: View {
     let fullSource: String
     let dialect: TranscriptMarkdownDialect
     let path: [Int]
+    /// When the block is some items of a longer list, as a file's preview lays out a long list: the first item's
+    /// place in the whole list, and how many items it has, whose widest number the numbers' column keeps.
+    var listItemOffset = 0
+    var listItemCount: Int? = nil
 
     var body: some View {
         switch block {
@@ -294,6 +298,9 @@ struct TranscriptMarkdownBlockView: View {
                     Group {
                         if let checked = item.checked {
                             Image(systemName: checked ? "checkmark.square" : "square")
+                        } else if let start, let count = listItemCount {
+                            Text(verbatim: "\(start - listItemOffset + count - 1).").hidden()
+                                .overlay(alignment: .trailing) { Text(verbatim: "\(start + offset).") }
                         } else {
                             Text(start.map { "\($0 + offset)." } ?? "•")
                         }
@@ -302,7 +309,7 @@ struct TranscriptMarkdownBlockView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .gridColumnAlignment(.trailing)
-                    children(item.blocks, path: path + [offset])
+                    children(item.blocks, path: path + [listItemOffset + offset])
                 }
             }
         }
@@ -327,7 +334,7 @@ struct TranscriptInlineMarkdownText: View, Equatable {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.text == rhs.text && lhs.font == rhs.font && lhs.findKey == rhs.findKey
-            && lhs.placesFindAnchor == rhs.placesFindAnchor
+            && lhs.placesFindAnchor == rhs.placesFindAnchor && lhs.lineSpacing == rhs.lineSpacing
     }
     @Environment(\.transcriptWorkspaceURL) private var workspaceURL
     @Environment(\.conversationFindSlot) private var findSlot
@@ -338,6 +345,8 @@ struct TranscriptInlineMarkdownText: View, Equatable {
     var findKey: ConversationFindSegmentKey? = nil
     /// A table cell scrolls inside its table, so the table places the scroll target instead.
     var placesFindAnchor = true
+    /// Between lines, before the interface scale.
+    var lineSpacing = ParityTheme.proseLineSpacing
 
     var body: some View {
         var attributed = text.resolved(relativeTo: workspaceURL)
@@ -349,7 +358,7 @@ struct TranscriptInlineMarkdownText: View, Equatable {
         }
         return Text(attributed)
             .font(font)
-            .lineSpacing(ParityTheme.proseLineSpacing * interfaceScale)
+            .lineSpacing(lineSpacing * interfaceScale)
             .tint(ParityTheme.accentText)
             .fixedSize(horizontal: false, vertical: true)
             .conversationFindAnchor(placesFindAnchor ? fraction : nil)

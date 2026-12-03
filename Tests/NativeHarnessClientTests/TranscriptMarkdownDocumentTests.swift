@@ -28,6 +28,110 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         ])
     }
 
+    func testEmphasisBesidePunctuationClosesAndOpensNextToCJKWords() throws {
+        func styled(_ source: String) throws -> (text: String, strong: [String], struck: [String], code: [String]) {
+            guard case let .paragraph(content)? = TranscriptMarkdownDocument(source).blocks.first else {
+                throw XCTSkip("Expected a paragraph for \(source)")
+            }
+            let text = content.attributed
+            func runs(_ intent: InlinePresentationIntent) -> [String] {
+                text.runs.filter { $0.inlinePresentationIntent?.contains(intent) == true }
+                    .map { String(text[$0.range].characters) }
+            }
+            return (content.plainText, runs(.stronglyEmphasized), runs(.strikethrough), runs(.code))
+        }
+
+        let tools = try styled("**직접 도구 호출(Direct Tool Calling)**과 **코드 모드(Code Mode)**다.")
+        XCTAssertEqual(tools.text, "직접 도구 호출(Direct Tool Calling)과 코드 모드(Code Mode)다.")
+        XCTAssertEqual(tools.strong, ["직접 도구 호출(Direct Tool Calling)", "코드 모드(Code Mode)"])
+        let quote = try styled("앞말**\"인용\"**을 보고 **100%**가 됐고 ~~「취소」~~는 *（主）*です。")
+        XCTAssertEqual(quote.text, "앞말\"인용\"을 보고 100%가 됐고 「취소」는 （主）です。")
+        XCTAssertEqual(quote.strong, ["\"인용\"", "100%"])
+        XCTAssertEqual(quote.struck, ["「취소」"])
+
+        // Code, addresses and words without CJK characters read as CommonMark reads them.
+        let code = try styled("`**코드안(안변함)**과` foo_bar_baz https://example.com/**a)**b <https://example.com/**x)**가>")
+        XCTAssertEqual(code.code, ["**코드안(안변함)**과"])
+        XCTAssertEqual(code.text, "**코드안(안변함)**과 foo_bar_baz https://example.com/**a)**b https://example.com/**x)**가")
+        XCTAssertTrue(code.strong.isEmpty)
+        XCTAssertEqual(TranscriptMarkdownDocument("```\n**값(x)**과\n```\n\n    **값(x)**과").blocks,
+                       [.code(language: nil, text: "**값(x)**과"), .code(language: nil, text: "**값(x)**과")])
+
+        // Nothing put in to read the emphasis remains in what is shown, copied or found.
+        for source in ["**직접 도구 호출(Direct Tool Calling)**과", "- **항목(A)**은\n\n| **열(B)**은 |\n| --- |\n| **값(C)**이 |",
+                       "> **인용(D)**을"] {
+            let text = TranscriptMarkdownDocument(source).blocks.map { "\($0)" }.joined()
+            XCTAssertFalse(text.unicodeScalars.contains(TranscriptCJKEmphasis.mark), source)
+            XCTAssertFalse(text.unicodeScalars.contains("\u{200B}"), source)
+            XCTAssertFalse(text.contains("**"), source)
+        }
+        // A source that holds the mark itself keeps it.
+        XCTAssertEqual(try styled("a\u{2E19}b").text, "a\u{2E19}b")
+    }
+
+    func testEmphasisMarksNeverReachCodeAddressesOrPictures() throws {
+        let mark = TranscriptCJKEmphasis.mark
+        // Fences and indented code inside quotes and lists keep their code as written.
+        let fenced = "```markdown\n- ```\n> ```\n**값(x)**과\n```\n\n**코드 모드(Code Mode)**다."
+        let blocks = TranscriptMarkdownDocument(fenced).blocks
+        XCTAssertEqual(blocks.first, .code(language: "markdown", text: "- ```\n> ```\n**값(x)**과"))
+        guard case let .paragraph(after)? = blocks.last else { return XCTFail("Expected the paragraph after the fence") }
+        XCTAssertEqual(after.plainText, "코드 모드(Code Mode)다.")
+        XCTAssertEqual(TranscriptMarkdownDocument(">     **값(x)**과").blocks, [.blockQuote([.code(language: nil, text: "**값(x)**과")])])
+        XCTAssertEqual(TranscriptMarkdownDocument("-     **값(x)**과").blocks,
+                       [.unorderedList([TranscriptMarkdownListItem(blocks: [.code(language: nil, text: "**값(x)**과")])])])
+        // An unmatched fence in indented code opens nothing.
+        let indented = TranscriptMarkdownDocument("    ```\n    code\n\n**코드 모드(Code Mode)**다.").blocks
+        guard case let .paragraph(text)? = indented.last else { return XCTFail("Expected a paragraph") }
+        XCTAssertEqual(text.plainText, "코드 모드(Code Mode)다.")
+
+        // Link destinations, from a reference or over two lines, and a picture's source, title and link.
+        let links = TranscriptMarkdownDocument("""
+            [참조][ref]와 [두 줄](
+            /docs/**b(c)**가.md) 그리고 [제목](/t/**d(e)**가.md "제목 (괄호)")
+
+            [![**그림(A)**을](/img/**a(b)**가.png "**제목(T)**은")](/to/**l(m)**이)
+
+            [ref]: /docs/**foo(bar)**가.md
+            """).blocks
+        guard case let .paragraph(linked)? = links.first, case let .pictures(pictures)? = links.last else {
+            return XCTFail("Expected links and a picture")
+        }
+        let urls = linked.attributed.runs.compactMap(\.link).map { $0.absoluteString.removingPercentEncoding ?? "" }
+        XCTAssertEqual(urls, ["/docs/**foo(bar)**가.md", "/docs/**b(c)**가.md", "/t/**d(e)**가.md"])
+        XCTAssertEqual(pictures, [TranscriptMarkdownPicture(source: "/img/**a(b)**가.png", alt: "그림(A)을",
+                                                             title: "**제목(T)**은", link: "/to/**l(m)**이")])
+        for block in blocks + indented + links {
+            XCTAssertFalse("\(block)".unicodeScalars.contains(mark), "\(block)")
+        }
+    }
+
+    func testInlineHTMLAndAutolinksKeepTheirParagraphsEmphasisAndScanInLinearTime() throws {
+        for source in ["<https://example.com> 은 **직접(Direct)**과 다르다.", "<b>참고</b>: **코드 모드(Code Mode)**다."] {
+            guard case let .paragraph(text)? = TranscriptMarkdownDocument(source).blocks.first else {
+                return XCTFail("Expected a paragraph for \(source)")
+            }
+            XCTAssertFalse(text.plainText.contains("**"), source)
+        }
+        // A block-level tag still starts an HTML block, kept as written.
+        guard case let .paragraph(html)? = TranscriptMarkdownDocument("<div>\n**값(x)**과\n</div>").blocks.first else {
+            return XCTFail("Expected the HTML block as text")
+        }
+        XCTAssertEqual(html.plainText, "<div>\n**값(x)**과\n</div>")
+
+        // A line of unclosed tags is read once: four times the tags take about four times as long, not sixteen.
+        // A ratio, not a time, as CI's debug build is slower than a Mac.
+        func seconds(_ count: Int) -> TimeInterval {
+            let line = String(repeating: "<a ", count: count) + "**값(x)**과"
+            let start = Date()
+            _ = TranscriptCJKEmphasis.prepare(line)
+            return Date().timeIntervalSince(start)
+        }
+        _ = seconds(1_000)
+        let short = seconds(8_000), long = seconds(32_000)
+        XCTAssertLessThan(long / max(short, 0.000_1), 9, "\(short) s, then \(long) s")
+    }
+
     func testProjectsHeadingsListsQuotesCodeAndDividersAsBlocks() {
         let document = TranscriptMarkdownDocument("""
             ## Result

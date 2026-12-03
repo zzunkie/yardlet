@@ -14,14 +14,15 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
         self.init(markup: Document(parsing: value, options: [.disableSmartOpts]))
     }
 
-    init(markup: any Markup) {
-        attributed = TranscriptAutolink.apply(to: Self.render([markup]))
+    /// - Parameter removingEmphasisMarks: whether the source was read with `TranscriptCJKEmphasis`'s marks in it.
+    init(markup: any Markup, removingEmphasisMarks: Bool = false) {
+        attributed = TranscriptAutolink.apply(to: Self.render([markup], removingEmphasisMarks: removingEmphasisMarks))
     }
 
     /// Some of a paragraph's inline children, as `init(markup:)` reads the whole paragraph; white space and
     /// line breaks at either end, where a picture stood, are left out.
-    init(inlines: [any Markup]) {
-        var rendered = Self.render(inlines)
+    init(inlines: [any Markup], removingEmphasisMarks: Bool = false) {
+        var rendered = Self.render(inlines, removingEmphasisMarks: removingEmphasisMarks)
         while let first = rendered.characters.first, first.isWhitespace {
             rendered.removeSubrange(rendered.startIndex..<rendered.characters.index(after: rendered.startIndex))
         }
@@ -35,7 +36,8 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
     /// links, without the marks that start a heading, quote or list item. A line that is no words to
     /// Markdown, a fence or a rule, stays as written.
     init(line: String) {
-        let content = Self(markup: Document(parsing: line, options: [.disableSmartOpts]))
+        let (marked, isMarked) = TranscriptCJKEmphasis.prepare(line)
+        let content = Self(markup: Document(parsing: marked, options: [.disableSmartOpts]), removingEmphasisMarks: isMarked)
         self = content.attributed.characters.isEmpty ? Self(plainText: line) : content
     }
 
@@ -66,8 +68,8 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
     /// stretches each style or link covers, and the attributed string is made once from them: making
     /// one for every piece of text and joining them, level by level, took several times as long, and a
     /// long answer has thousands of pieces.
-    private static func render(_ markups: [any Markup]) -> AttributedString {
-        var builder = InlineBuilder()
+    private static func render(_ markups: [any Markup], removingEmphasisMarks: Bool) -> AttributedString {
+        var builder = InlineBuilder(removesMarks: removingEmphasisMarks)
         for markup in markups { builder.add(markup, style: InlineBuilder.Style(), depth: 0) }
         return builder.attributedString()
     }
@@ -79,6 +81,7 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
             var link: URL?? = nil
         }
 
+        let removesMarks: Bool
         private var text = ""
         /// The stretches of `text` one after another, in Unicode scalars, each with its style.
         private var stretches: [(length: Int, style: Style)] = []
@@ -117,12 +120,17 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
             }
             // A link covers all of its words; the outermost one wins, as it was set last.
             if style.link == nil, let link = markup as? Link, let destination = link.destination {
-                inner.link = .some(Self.url(destination))
+                inner.link = .some(Self.url(removesMarks ? TranscriptCJKEmphasis.removingMarks(destination) : destination))
             }
             for child in markup.children { add(child, style: inner, depth: depth + 1) }
         }
 
+        init(removesMarks: Bool) {
+            self.removesMarks = removesMarks
+        }
+
         private mutating func append(_ piece: String, _ style: Style) {
+            let piece = removesMarks ? TranscriptCJKEmphasis.removingMarks(piece) : piece
             let length = piece.unicodeScalars.count
             guard length > 0 else { return }
             text += piece

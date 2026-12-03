@@ -73,6 +73,122 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
         }
     }
 
+    func testKoreanPostReadsAsADocumentInBothAppearances() async throws {
+        let root = try fixtureDirectory()
+        let rows = (1...40).map { "| 도구 \($0) | \($0 * 3)ms | 정상 |" }.joined(separator: "\n")
+        try """
+            ---
+            title: "MCP 도구를 부르는 두 가지 방법"
+            slug: direct-tools-vs-code-mode
+            date: 2026-12-01
+            keywords: [MCP, 코드 모드, 에이전트]
+            publication_metadata_reference: 2026-12 기술 블로그 연재 3편
+            description: 에이전트가 도구를 부르는 방식에 따라 토큰과 지연이 어떻게 달라지는지 비교합니다.
+            ---
+
+            # MCP 도구를 부르는 두 가지 방법
+
+            에이전트가 외부 도구를 쓰는 방식은 크게 **직접 도구 호출(Direct Tool Calling)**과 **코드 모드(Code Mode)**다. 둘은 같은 일을 하지만 **"결과를 어디서 거르는가"**가 다르다.
+
+            ## 직접 도구 호출
+
+            모델이 도구를 하나 부를 때마다 결과 전체가 대화에 들어온다. 결과가 커지면 **토큰의 90%**가 도구 결과로 채워진다.
+
+            - 도구 정의가 모두 프롬프트에 실린다
+            - 중간 결과도 모델이 직접 읽는다
+            - 호출 수만큼 왕복이 생긴다
+
+            > 작은 작업에서는 이 방식이 가장 단순하고 빠르다.
+
+            ## 코드 모드
+
+            모델은 도구를 부르는 코드를 쓰고, 실행 환경이 그 코드를 돌린다.
+
+            ```ts
+            const rows = await sheets.read({ id: "budget" });
+            return rows.filter(row => row.total > 1000).length;
+            ```
+
+            ### 측정 결과
+
+            | 방식 | 토큰 | 지연 |
+            | --- | ---: | ---: |
+            | 직접 호출 | 48,200 | 9.1초 |
+            | 코드 모드 | 6,400 | 4.3초 |
+
+            ---
+
+            1. 도구가 적으면 직접 호출로 시작한다.
+            2. 결과가 크면 코드 모드를 검토한다.
+
+            ### 도구별 지연
+
+            | 도구 | 지연 | 상태 |
+            | --- | --- | --- |
+            \(rows)
+            """.write(to: root.appending(path: "post.md"), atomically: true, encoding: .utf8)
+
+        let output = try WindowlessRender.directory("structured-files-qa")
+        let defaults = try temporaryDefaults()
+        for appearance in WindowlessRender.Appearance.allCases {
+            for (width, height) in [(900, 1_300), (390, 700)] {
+                let state = WorkspaceFilesState(viewDefaults: defaults)
+                let host = WindowlessRender.Host(FilesPane(workspaceURL: root, state: state, onClose: {})
+                    .environment(\.colorScheme, appearance.colorScheme),
+                    size: NSSize(width: width, height: height), appearance: appearance)
+                defer { host.close() }
+                state.open(.init(relativePath: "post.md"), in: root)
+                await host.settle(until: { host.accessibilityElements().contains { $0.description.contains("코드 모드(Code Mode)다.") } })
+                let texts = host.accessibilityElements().map(\.description).joined(separator: "\n")
+                XCTAssertTrue(texts.contains("direct-tools-vs-code-mode"), "The front matter is listed")
+                XCTAssertTrue(texts.contains("MCP, 코드 모드, 에이전트"))
+                XCTAssertFalse(texts.contains("**"), "Emphasis next to Korean words is read")
+                XCTAssertFalse(texts.contains("\u{200B}") || texts.unicodeScalars.contains(TranscriptCJKEmphasis.mark))
+                let bitmap = try host.capture().bitmap
+                XCTAssertTrue(WindowlessRender.drawsContent(bitmap, step: 4))
+                try WindowlessRender.writePNG(bitmap, to: output.appending(path: "post-\(width)-\(appearance.suffix).png"))
+            }
+        }
+    }
+
+    func testAnEmbeddedTablePassesTheWheelOnWhereItCannotScroll() throws {
+        final class Document: NSView {
+            var received = 0
+            override func scrollWheel(with event: NSEvent) { received += 1 }
+        }
+        func wheel(_ deltaY: Int32) throws -> NSEvent {
+            let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                              wheel1: deltaY, wheel2: 0, wheel3: 0))
+            return try XCTUnwrap(NSEvent(cgEvent: event))
+        }
+        let outer = Document(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        let scroll = WorkspaceEmbeddedScrollView(frame: outer.bounds)
+        outer.addSubview(scroll)
+        let content = FlippedTestView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        scroll.documentView = content
+        try scroll.scrollWheel(with: wheel(-20))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 2, "A short table scrolls the document both ways")
+
+        content.frame.size.height = 2_000
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 500))
+        try scroll.scrollWheel(with: wheel(-20))
+        XCTAssertEqual(outer.received, 2, "A table in the middle of its rows scrolls itself")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 3, "At its top, a turn upward scrolls the document")
+
+        // Under a pinned header, the top is where the first row shows below it, not where it hides behind it.
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentView.contentInsets = NSEdgeInsets(top: 28, left: 0, bottom: 0, right: 0)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 3, "The first row behind the header scrolls into view")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: -28))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 4, "With the first row in view, a turn upward scrolls the document")
+    }
+
     func testSwitchingToPreviewKeepsNativeEditorAndUndo() async throws {
         let root = try fixtureDirectory()
         let defaults = try temporaryDefaults()
@@ -123,9 +239,9 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
                                          size: NSSize(width: 390, height: 300))
         defer { host.close() }
 
-        let multibyte = String(repeating: String(repeating: "가", count: 100) + "\n", count: 450)
-        let table = "| Name | Count |\n| --- | --- |\n" + String(repeating: "| sample | 123 |\n", count: 220)
-        for (name, source) in [("multibyte.md", multibyte), ("table.md", table)] {
+        let multibyte = String(repeating: String(repeating: "가", count: 100) + "\n", count: 3_600)
+        let paragraph = String(repeating: "word ", count: 24_000)
+        for (name, source) in [("multibyte.md", multibyte), ("paragraph.md", paragraph)] {
             try source.write(to: root.appending(path: name), atomically: true, encoding: .utf8)
             state.open(.init(relativePath: name), in: root)
             await host.settle(until: {
@@ -234,8 +350,8 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
             """
         let images = RemoteMarkdownImages(state: WorkspaceFilesState(), workspace: workspace, folder: folder)
         let host = WindowlessRender.Host(
-            WorkspaceMarkdownPreview(markdown: TranscriptMarkdownDocument(source), source: source,
-                                     documentFolder: nil, remoteImages: images),
+            WorkspaceMarkdownPreview(markdown: try XCTUnwrap(WorkspaceMarkdownFile(source)), source: source,
+                                     revision: UUID(), documentFolder: nil, remoteImages: images),
             size: NSSize(width: 320, height: 210), appearance: .light)
         defer { host.close() }
         let label = L10n.string("Load image")
@@ -262,4 +378,8 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
         if let match = view as? T { return match }
         return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
     }
+}
+
+private final class FlippedTestView: NSView {
+    override var isFlipped: Bool { true }
 }
