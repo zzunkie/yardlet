@@ -86,7 +86,7 @@ struct WorkspaceMarkdownPreview: View {
             TranscriptMarkdownBlockView(block: block, fullSource: source, dialect: .standard, path: [index],
                                         listItemOffset: offset, listItemCount: count)
         case let .table(table, _):
-            WorkspaceTablePreview(preview: table, revision: revision)
+            WorkspaceTablePreview(preview: table, revision: revision, isEmbedded: true)
                 .frame(height: min(CGFloat(table.rows.count + 1) * 25 + 4, 440) * scale)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay { RoundedRectangle(cornerRadius: 6).stroke(ParityTheme.separator) }
@@ -138,14 +138,13 @@ struct WorkspaceFrontMatterView: View {
                             .font(.system(size: 12 * scale, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
-                            .frame(maxWidth: 150 * scale, alignment: .leading)
-                            .fixedSize(horizontal: fields[index].key.count <= 16, vertical: false)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: keyWidth, alignment: .leading)
                         Text(verbatim: text(fields[index].value))
                             .font(.system(size: 13 * scale))
                             .lineSpacing(3 * scale)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .layoutPriority(1)
                     }
                     .padding(.vertical, 7 * scale)
                 }
@@ -160,6 +159,13 @@ struct WorkspaceFrontMatterView: View {
         Rectangle().fill(ParityTheme.separator).frame(height: 1)
     }
 
+    /// The keys' column: as wide as the longest key, at most 150 pt, past which a key wraps.
+    private var keyWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: 12 * scale, weight: .medium)
+        let widest = fields.map { ($0.key as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return min(ceil(widest) + 1, 150 * scale)
+    }
+
     private func text(_ value: WorkspaceFrontMatter.Value) -> String {
         switch value {
         case let .text(text): text
@@ -172,6 +178,8 @@ struct WorkspaceFrontMatterView: View {
 struct WorkspaceTablePreview: NSViewRepresentable {
     let preview: DelimitedFilePreview
     let revision: UUID
+    /// In a document that scrolls: the wheel scrolls the document where the table can go no further.
+    var isEmbedded = false
     @Environment(\.yardletInterfaceScale) private var scale
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -191,7 +199,8 @@ struct WorkspaceTablePreview: NSViewRepresentable {
         table.menu = menu
         context.coordinator.table = table
 
-        let scroll = NSScrollView()
+        let scroll = isEmbedded ? WorkspaceEmbeddedScrollView() : NSScrollView()
+        if isEmbedded { scroll.verticalScrollElasticity = .none }
         scroll.documentView = table
         scroll.hasHorizontalScroller = true
         scroll.hasVerticalScroller = true
@@ -288,6 +297,24 @@ struct WorkspaceTablePreview: NSViewRepresentable {
             let value = preview.cell(row: order?[table.clickedRow] ?? table.clickedRow, column: column)
             menu.addItem(ActionMenuItem(L10n.string("Copy cell"), action: { TranscriptClipboard.copy(value) }))
         }
+    }
+}
+
+/// A scroll view within a scrolling document: a vertical turn of the wheel that it cannot follow, at its top or
+/// bottom or with nothing to scroll, goes on to the document around it.
+final class WorkspaceEmbeddedScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        let deltaY = event.scrollingDeltaY
+        if abs(deltaY) > abs(event.scrollingDeltaX), let document = documentView {
+            let visible = contentView.documentVisibleRect
+            let atTop = visible.minY <= document.bounds.minY + 0.5
+            let atBottom = visible.maxY >= document.bounds.maxY - 0.5
+            if deltaY > 0 ? atTop : atBottom {
+                nextResponder?.scrollWheel(with: event)
+                return
+            }
+        }
+        super.scrollWheel(with: event)
     }
 }
 

@@ -217,6 +217,7 @@ enum WorkspaceFrontMatter {
     }
 
     private static func value(inline: String, children: [Substring]) -> Value {
+        let inline = withoutComment(inline)
         var children = children
         while let last = children.last, last.allSatisfy({ $0 == " " || $0 == "\t" }) { children.removeLast() }
         let indent = children.filter { !$0.allSatisfy { $0 == " " || $0 == "\t" } }
@@ -228,7 +229,7 @@ enum WorkspaceFrontMatter {
             return .text(lines.split(separator: "", omittingEmptySubsequences: false)
                 .map { $0.joined(separator: " ") }.joined(separator: "\n"))
         }
-        if inline.isEmpty || inline.hasPrefix("#"), !lines.isEmpty {
+        if inline.isEmpty, !lines.isEmpty {
             if lines.allSatisfy({ $0.isEmpty || $0.hasPrefix("- ") || $0 == "-" || $0.first == " " }), lines.first?.hasPrefix("-") == true {
                 var items: [String] = []
                 for line in lines where !line.isEmpty {
@@ -250,14 +251,38 @@ enum WorkspaceFrontMatter {
         return .text(scalar(joined))
     }
 
+    /// `text` without a comment: a `#` after white space, outside quotes.
+    private static func withoutComment(_ text: String) -> String {
+        var quote: Character?
+        var escaped = false
+        var previous: Character = " "
+        for index in text.indices {
+            let character = text[index]
+            defer { previous = character }
+            if let open = quote {
+                if escaped { escaped = false } else if open == "\"", character == "\\" { escaped = true } else if character == open {
+                    quote = nil
+                }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == "#", previous == " " || previous == "\t" {
+                return String(text[..<index]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return text
+    }
+
     /// The items of a flow list, split at commas outside quotes.
     private static func flowItems(_ text: String) -> [String] {
         var items: [String] = []
         var current = ""
         var quote: Character?
+        var escaped = false
         for character in text {
             if let open = quote {
-                if character == open { quote = nil }
+                if escaped { escaped = false } else if open == "\"", character == "\\" { escaped = true } else if character == open {
+                    quote = nil
+                }
             } else if character == "\"" || character == "'" {
                 quote = character
             } else if character == "," {
@@ -296,7 +321,6 @@ enum WorkspaceFrontMatter {
             }
             return result
         }
-        if let comment = text.range(of: " #") { return String(text[..<comment.lowerBound]).trimmingCharacters(in: .whitespaces) }
         return text
     }
 }

@@ -69,6 +69,62 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         XCTAssertEqual(try styled("a\u{2E19}b").text, "a\u{2E19}b")
     }
 
+    func testEmphasisMarksNeverReachCodeAddressesOrPictures() throws {
+        let mark = TranscriptCJKEmphasis.mark
+        // Fences and indented code inside quotes and lists keep their code as written.
+        let fenced = "```markdown\n- ```\n> ```\n**값(x)**과\n```\n\n**코드 모드(Code Mode)**다."
+        let blocks = TranscriptMarkdownDocument(fenced).blocks
+        XCTAssertEqual(blocks.first, .code(language: "markdown", text: "- ```\n> ```\n**값(x)**과"))
+        guard case let .paragraph(after)? = blocks.last else { return XCTFail("Expected the paragraph after the fence") }
+        XCTAssertEqual(after.plainText, "코드 모드(Code Mode)다.")
+        XCTAssertEqual(TranscriptMarkdownDocument(">     **값(x)**과").blocks, [.blockQuote([.code(language: nil, text: "**값(x)**과")])])
+        XCTAssertEqual(TranscriptMarkdownDocument("-     **값(x)**과").blocks,
+                       [.unorderedList([TranscriptMarkdownListItem(blocks: [.code(language: nil, text: "**값(x)**과")])])])
+        // An unmatched fence in indented code opens nothing.
+        let indented = TranscriptMarkdownDocument("    ```\n    code\n\n**코드 모드(Code Mode)**다.").blocks
+        guard case let .paragraph(text)? = indented.last else { return XCTFail("Expected a paragraph") }
+        XCTAssertEqual(text.plainText, "코드 모드(Code Mode)다.")
+
+        // Link destinations, from a reference or over two lines, and a picture's source, title and link.
+        let links = TranscriptMarkdownDocument("""
+            [참조][ref]와 [두 줄](
+            /docs/**b(c)**가.md) 그리고 [제목](/t/**d(e)**가.md "제목 (괄호)")
+
+            [![**그림(A)**을](/img/**a(b)**가.png "**제목(T)**은")](/to/**l(m)**이)
+
+            [ref]: /docs/**foo(bar)**가.md
+            """).blocks
+        guard case let .paragraph(linked)? = links.first, case let .pictures(pictures)? = links.last else {
+            return XCTFail("Expected links and a picture")
+        }
+        let urls = linked.attributed.runs.compactMap(\.link).map { $0.absoluteString.removingPercentEncoding ?? "" }
+        XCTAssertEqual(urls, ["/docs/**foo(bar)**가.md", "/docs/**b(c)**가.md", "/t/**d(e)**가.md"])
+        XCTAssertEqual(pictures, [TranscriptMarkdownPicture(source: "/img/**a(b)**가.png", alt: "그림(A)을",
+                                                             title: "**제목(T)**은", link: "/to/**l(m)**이")])
+        for block in blocks + indented + links {
+            XCTAssertFalse("\(block)".unicodeScalars.contains(mark), "\(block)")
+        }
+    }
+
+    func testInlineHTMLAndAutolinksKeepTheirParagraphsEmphasisAndScanInLinearTime() throws {
+        for source in ["<https://example.com> 은 **직접(Direct)**과 다르다.", "<b>참고</b>: **코드 모드(Code Mode)**다."] {
+            guard case let .paragraph(text)? = TranscriptMarkdownDocument(source).blocks.first else {
+                return XCTFail("Expected a paragraph for \(source)")
+            }
+            XCTAssertFalse(text.plainText.contains("**"), source)
+        }
+        // A block-level tag still starts an HTML block, kept as written.
+        guard case let .paragraph(html)? = TranscriptMarkdownDocument("<div>\n**값(x)**과\n</div>").blocks.first else {
+            return XCTFail("Expected the HTML block as text")
+        }
+        XCTAssertEqual(html.plainText, "<div>\n**값(x)**과\n</div>")
+
+        let line = String(repeating: "<a ", count: 60_000) + "**값(x)**과"
+        let start = Date()
+        _ = TranscriptCJKEmphasis.prepare(line)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1, "A line of unclosed tags is read once")
+    }
+
     func testProjectsHeadingsListsQuotesCodeAndDividersAsBlocks() {
         let document = TranscriptMarkdownDocument("""
             ## Result

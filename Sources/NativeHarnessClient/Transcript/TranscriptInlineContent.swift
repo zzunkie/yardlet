@@ -120,7 +120,7 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
             }
             // A link covers all of its words; the outermost one wins, as it was set last.
             if style.link == nil, let link = markup as? Link, let destination = link.destination {
-                inner.link = .some(Self.url(destination))
+                inner.link = .some(Self.url(removesMarks ? TranscriptCJKEmphasis.removingMarks(destination) : destination))
             }
             for child in markup.children { add(child, style: inner, depth: depth + 1) }
         }

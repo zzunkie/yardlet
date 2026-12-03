@@ -23,33 +23,38 @@ enum TranscriptCJKEmphasis {
               !source.unicodeScalars.contains(mark) else { return (source, false) }
         var output = String.UnicodeScalarView()
         var inserted = false
-        var fence: (mark: Unicode.Scalar, length: Int)?
+        var fence: Fence?
         var inHTML = false
-        var previousBlank = true
-        var previousIndentedCode = false
+        var previous = (isBlank: true, isIndentedCode: false, quotes: 0)
         for line in lines(source) {
             let scalars = Array(source.unicodeScalars[line.text])
-            let isBlank = scalars.allSatisfy { $0 == " " || $0 == "\t" }
+            let start = LineStart(scalars)
+            let isBlank = scalars[start.content...].allSatisfy { $0 == " " || $0 == "\t" }
+            // A new list item or quote starts its content afresh, as a blank line does.
+            let startsBlock = previous.isBlank || start.hasListMarker || start.quotes > previous.quotes
             var verbatim = false
+            var isIndentedCode = false
             if let open = fence {
                 verbatim = true
-                if let run = Self.fence(in: scalars), run.mark == open.mark, run.length >= open.length, run.isBare {
+                if start.quotes == open.quotes, !start.hasListMarker, start.indentAfterQuotes <= open.offset + 3,
+                   let run = Self.fence(in: scalars[start.content...]), run.mark == open.mark, run.length >= open.length,
+                   run.isBare {
                     fence = nil
                 }
-            } else if let run = Self.fence(in: scalars) {
-                verbatim = true
-                fence = (run.mark, run.length)
             } else if inHTML {
                 verbatim = !isBlank
                 inHTML = !isBlank
-            } else if !isBlank, indent(of: scalars) >= 4, previousBlank || previousIndentedCode {
+            } else if !isBlank, start.indent >= 4, startsBlock || previous.isIndentedCode {
                 verbatim = true
-            } else if startsHTML(scalars) {
+                isIndentedCode = true
+            } else if start.indent < 4, let run = Self.fence(in: scalars[start.content...]) {
+                verbatim = true
+                fence = Fence(mark: run.mark, length: run.length, quotes: start.quotes, offset: start.indentAfterQuotes)
+            } else if start.indent < 4, startsHTML(scalars[start.content...], afterBlank: previous.isBlank) {
                 verbatim = true
                 inHTML = true
             }
-            previousIndentedCode = verbatim && fence == nil && !inHTML && !isBlank && indent(of: scalars) >= 4
-            previousBlank = isBlank
+            previous = (isBlank, isIndentedCode, start.quotes)
             if verbatim {
                 output.append(contentsOf: scalars)
             } else {
@@ -90,7 +95,67 @@ enum TranscriptCJKEmphasis {
         return result
     }
 
-    private static func indent(of line: [Unicode.Scalar]) -> Int {
+    private struct Fence {
+        let mark: Unicode.Scalar
+        let length: Int
+        /// The quotes it is in, and how far after them it starts.
+        let quotes: Int
+        let offset: Int
+    }
+
+    /// Where a line's own content starts: after the marks of the quotes and list items that start on it.
+    private struct LineStart {
+        var quotes = 0
+        var hasListMarker = false
+        /// The columns of white space before the content after the quotes' marks, list markers included.
+        var indentAfterQuotes = 0
+        /// Where the content starts, and the columns of white space before it.
+        var content = 0
+        var indent = 0
+
+        init(_ line: [Unicode.Scalar]) {
+            var index = 0
+            var afterQuotes = 0
+            for _ in 0..<16 {
+                let spaces = TranscriptCJKEmphasis.indent(of: line[index...])
+                guard spaces < 4 else { break }
+                let mark = index + line[index...].prefix { $0 == " " || $0 == "\t" }.count
+                guard mark < line.count else { break }
+                if line[mark] == ">" {
+                    quotes += 1
+                    index = mark + 1
+                    if index < line.count, line[index] == " " { index += 1 }
+                    afterQuotes = index
+                    continue
+                }
+                guard let end = Self.listMarkerEnd(line, at: mark) else { break }
+                hasListMarker = true
+                let after = TranscriptCJKEmphasis.indent(of: line[end...])
+                // Five spaces or more after a marker: one belongs to it, and the content is indented code.
+                index = after >= 5 ? end + 1 : end + line[end...].prefix { $0 == " " || $0 == "\t" }.count
+            }
+            content = index
+            indent = TranscriptCJKEmphasis.indent(of: line[index...])
+            indentAfterQuotes = index - afterQuotes + indent
+        }
+
+        /// The end of a list item's marker at `index`: `-`, `+`, `*`, or up to nine digits and `.` or `)`, then
+        /// white space or the line's end.
+        private static func listMarkerEnd(_ line: [Unicode.Scalar], at index: Int) -> Int? {
+            var end = index
+            if line[index] == "-" || line[index] == "+" || line[index] == "*" {
+                end = index + 1
+            } else {
+                while end < line.count, end - index < 9, ("0"..."9").contains(line[end]) { end += 1 }
+                guard end > index, end < line.count, line[end] == "." || line[end] == ")" else { return nil }
+                end += 1
+            }
+            guard end == line.count || line[end] == " " || line[end] == "\t" else { return nil }
+            return end
+        }
+    }
+
+    fileprivate static func indent(of line: ArraySlice<Unicode.Scalar>) -> Int {
         var columns = 0
         for scalar in line {
             if scalar == " " { columns += 1 } else if scalar == "\t" { columns += 4 - columns % 4 } else { break }
@@ -98,40 +163,47 @@ enum TranscriptCJKEmphasis {
         return columns
     }
 
-    /// A fence after the marks of the quotes and list items it is in, if the line is one.
-    private static func fence(in line: [Unicode.Scalar]) -> (mark: Unicode.Scalar, length: Int, isBare: Bool)? {
-        var index = 0
-        var containers = 0
-        while index < line.count, containers < 16 {
-            let scalar = line[index]
-            if scalar == " " || scalar == "\t" || scalar == ">" { index += 1; continue }
-            // A list item's marker before the fence: `-`, `+`, `*`, or digits and `.` or `)`, then a space.
-            var end = index
-            if scalar == "-" || scalar == "+" || scalar == "*" {
-                end = index + 1
-            } else {
-                while end < line.count, end - index < 9, line[end].properties.numericType == .decimal, line[end].isASCII { end += 1 }
-                if end > index, end < line.count, line[end] == "." || line[end] == ")" { end += 1 } else { end = index }
-            }
-            guard end > index, end < line.count, line[end] == " " || line[end] == "\t" else { break }
-            index = end
-            containers += 1
-        }
-        guard index < line.count, line[index] == "`" || line[index] == "~" else { return nil }
-        let mark = line[index]
-        let length = line[index...].prefix { $0 == mark }.count
+    /// The fence a line's content is, if it is one.
+    private static func fence(in content: ArraySlice<Unicode.Scalar>) -> (mark: Unicode.Scalar, length: Int, isBare: Bool)? {
+        guard let start = content.firstIndex(where: { $0 != " " && $0 != "\t" }),
+              content[start] == "`" || content[start] == "~" else { return nil }
+        let mark = content[start]
+        let length = content[start...].prefix { $0 == mark }.count
         guard length >= 3 else { return nil }
-        let rest = line[(index + length)...]
+        let rest = content[(start + length)...]
         // A backtick fence's info string has no backtick.
         if mark == "`", rest.contains("`") { return nil }
         return (mark, length, rest.allSatisfy { $0 == " " || $0 == "\t" })
     }
 
-    private static func startsHTML(_ line: [Unicode.Scalar]) -> Bool {
-        guard indent(of: line) < 4, let start = line.firstIndex(where: { $0 != " " && $0 != "\t" }),
-              line[start] == "<", start + 1 < line.count else { return false }
-        let next = line[start + 1]
-        return next == "/" || next == "!" || next == "?" || (next.isASCII && next.properties.isAlphabetic)
+    private static let rawTags: Set<String> = ["script", "pre", "style", "textarea"]
+    private static let blockTags: Set<String> = [
+        "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup",
+        "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "frame",
+        "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe", "legend", "li", "link",
+        "main", "menu", "menuitem", "nav", "noframes", "ol", "optgroup", "option", "p", "param", "search", "section",
+        "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr", "track", "ul"
+    ]
+
+    /// Whether a line's content starts an HTML block, as CommonMark starts one. A tag within a paragraph's words,
+    /// or an autolink, is inline and `markText` passes over it.
+    private static func startsHTML(_ content: ArraySlice<Unicode.Scalar>, afterBlank: Bool) -> Bool {
+        guard let start = content.firstIndex(where: { $0 != " " && $0 != "\t" }), content[start] == "<" else { return false }
+        let text = String(String.UnicodeScalarView(content[start...]))
+        if text.hasPrefix("<!--") || text.hasPrefix("<?") || text.hasPrefix("<![CDATA[") { return true }
+        if text.hasPrefix("<!"), text.dropFirst(2).first?.isLetter == true { return true }
+        let isClosing = text.hasPrefix("</")
+        let afterName = text.dropFirst(isClosing ? 2 : 1)
+        let name = afterName.prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        guard let first = name.first, first.isLetter else { return false }
+        let next = afterName.dropFirst(name.count).first
+        let lower = name.lowercased()
+        if !isClosing, rawTags.contains(lower), next == nil || next == " " || next == "\t" || next == ">" { return true }
+        if blockTags.contains(lower), next == nil || next == " " || next == "\t" || next == ">" || next == "/" { return true }
+        // Any other tag starts a block only alone on its line, after a blank line.
+        guard afterBlank, next == nil || next == " " || next == "\t" || next == ">" || next == "/",
+              let close = text.firstIndex(of: ">") else { return false }
+        return text[text.index(after: close)...].allSatisfy { $0 == " " || $0 == "\t" }
     }
 
     // MARK: - Inline text
@@ -140,6 +212,9 @@ enum TranscriptCJKEmphasis {
     private static func markText(_ line: [Unicode.Scalar], into output: inout String.UnicodeScalarView) -> Bool {
         var inserted = false
         var index = 0
+        // The next `>` from where it was last looked for, or `Int.max` when there is none: each part of the line is
+        // searched once.
+        var angleClose = -1
         func copy(to end: Int) {
             output.append(contentsOf: line[index..<min(end, line.count)])
             index = min(end, line.count)
@@ -162,10 +237,13 @@ enum TranscriptCJKEmphasis {
                 copy(to: end)
             case "<":
                 // An autolink or HTML tag, to its end.
-                if index + 1 < line.count, line[index + 1] == "/" || line[index + 1] == "!" || line[index + 1] == "?"
-                    || (line[index + 1].isASCII && line[index + 1].properties.isAlphabetic),
-                   let close = line[index...].firstIndex(of: ">") {
-                    copy(to: close + 1)
+                let isTag = index + 1 < line.count && (line[index + 1] == "/" || line[index + 1] == "!"
+                    || line[index + 1] == "?" || (line[index + 1].isASCII && line[index + 1].properties.isAlphabetic))
+                if isTag, angleClose != Int.max, angleClose < index {
+                    angleClose = line[index...].firstIndex(of: ">") ?? Int.max
+                }
+                if isTag, angleClose != Int.max {
+                    copy(to: angleClose + 1)
                 } else {
                     copy(to: index + 1)
                 }

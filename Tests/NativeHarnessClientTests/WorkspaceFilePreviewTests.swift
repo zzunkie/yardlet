@@ -130,6 +130,15 @@ final class WorkspaceFilePreviewTests: XCTestCase {
         XCTAssertEqual(heading.plainText, "Heading")
         XCTAssertEqual(file.frontMatter.count, 7)
 
+        let commented = try XCTUnwrap(WorkspaceFrontMatter.split(
+            "\u{FEFF}---\ntitle: \"Hello\" # comment\nkeywords: [a, \"b \\\" c, d\"] # comment\nnote: plain # comment\n---\nBody"))
+        XCTAssertEqual(commented.fields, [
+            .init(key: "title", value: .text("Hello")),
+            .init(key: "keywords", value: .list(["a", "b \" c, d"])),
+            .init(key: "note", value: .text("plain"))
+        ])
+        XCTAssertEqual(commented.body, "Body")
+
         for document in ["---\n\nA paragraph after a rule.\n\n---\nMore", "---\n- a\n- b\n---", "---\ntitle: open", "text\n---\nkey: v\n---"] {
             XCTAssertNil(WorkspaceFrontMatter.split(document), document)
         }

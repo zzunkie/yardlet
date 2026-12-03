@@ -82,6 +82,7 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
             slug: direct-tools-vs-code-mode
             date: 2026-12-01
             keywords: [MCP, 코드 모드, 에이전트]
+            publication_metadata_reference: 2026-12 기술 블로그 연재 3편
             description: 에이전트가 도구를 부르는 방식에 따라 토큰과 지연이 어떻게 달라지는지 비교합니다.
             ---
 
@@ -148,6 +149,34 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
                 try WindowlessRender.writePNG(bitmap, to: output.appending(path: "post-\(width)-\(appearance.suffix).png"))
             }
         }
+    }
+
+    func testAnEmbeddedTablePassesTheWheelOnWhereItCannotScroll() throws {
+        final class Document: NSView {
+            var received = 0
+            override func scrollWheel(with event: NSEvent) { received += 1 }
+        }
+        func wheel(_ deltaY: Int32) throws -> NSEvent {
+            let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                              wheel1: deltaY, wheel2: 0, wheel3: 0))
+            return try XCTUnwrap(NSEvent(cgEvent: event))
+        }
+        let outer = Document(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        let scroll = WorkspaceEmbeddedScrollView(frame: outer.bounds)
+        outer.addSubview(scroll)
+        let content = FlippedTestView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        scroll.documentView = content
+        try scroll.scrollWheel(with: wheel(-20))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 2, "A short table scrolls the document both ways")
+
+        content.frame.size.height = 2_000
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 500))
+        try scroll.scrollWheel(with: wheel(-20))
+        XCTAssertEqual(outer.received, 2, "A table in the middle of its rows scrolls itself")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 3, "At its top, a turn upward scrolls the document")
     }
 
     func testSwitchingToPreviewKeepsNativeEditorAndUndo() async throws {
@@ -339,4 +368,8 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
         if let match = view as? T { return match }
         return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
     }
+}
+
+private final class FlippedTestView: NSView {
+    override var isFlipped: Bool { true }
 }

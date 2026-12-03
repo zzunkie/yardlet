@@ -51,7 +51,7 @@ enum TranscriptTableAlignment: Equatable, Sendable {
 /// (`[![alt](source)](link)`), as both apps draw an image an answer names.
 struct TranscriptMarkdownPicture: Equatable, Sendable {
     /// The source as written: a path, a `file:` or `data:` address, or a web address.
-    let source: String
+    var source: String
     var alt: String
     var title: String? = nil
     /// The link around the picture, if any.
@@ -246,11 +246,12 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
             case let quote as BlockQuote:
                 return .blockQuote(quote.children.flatMap { blocks($0, depth: depth + 1) })
             case let code as CodeBlock:
-                let text = codeText(code)
-                if code.language?.lowercased() == "mermaid", isClosedFence(code), !text.allSatisfy(\.isWhitespace) {
+                let text = removingMarks(codeText(code))
+                let language = code.language.map(removingMarks)
+                if language?.lowercased() == "mermaid", isClosedFence(code), !text.allSatisfy(\.isWhitespace) {
                     return .mermaid(text)
                 }
-                return .code(language: code.language, text: text)
+                return .code(language: language, text: text)
             case let table as Table:
                 let alignments: [TranscriptTableAlignment] = table.columnAlignments.map {
                     switch $0 {
@@ -290,7 +291,12 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
             }
             for child in children {
                 if var picture = TranscriptMarkdownPicture(child) {
-                    if isMarked { picture.alt = TranscriptCJKEmphasis.removingMarks(picture.alt) }
+                    if isMarked {
+                        picture.alt = removingMarks(picture.alt)
+                        picture.source = removingMarks(picture.source)
+                        picture.title = picture.title.map(removingMarks)
+                        picture.link = picture.link.map(removingMarks)
+                    }
                     if pictures.isEmpty { flushWords() }
                     pictures.append(picture)
                 } else if !pictures.isEmpty, Self.isSpace(child) {
@@ -329,8 +335,13 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
             let first = max(0, range.lowerBound.line - 1)
             let last = min(lines.count - 1, range.upperBound.line - 1)
             guard first <= last else { return "" }
-            let text = (first...last).map { String(lines[$0]) }.joined(separator: "\n")
-            return isMarked ? TranscriptCJKEmphasis.removingMarks(text) : text
+            return removingMarks((first...last).map { String(lines[$0]) }.joined(separator: "\n"))
+        }
+
+        /// `text` without the marks `TranscriptCJKEmphasis` put in the source: whatever part of the source a mark
+        /// landed in, code or an address included, reads as written.
+        private func removingMarks(_ text: String) -> String {
+            isMarked ? TranscriptCJKEmphasis.removingMarks(text) : text
         }
 
         private func isLoose(_ list: any ListItemContainer) -> Bool {
