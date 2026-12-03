@@ -1,6 +1,6 @@
 # Token usage
 
-Yardlet counts the tokens Claude Code, Codex and Antigravity CLI record in their own transcripts on this Mac and shows them
+Yardlet counts the tokens Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build record in their own files on this Mac and shows them
 with each account's plan limits: on Home's Projects view over the projects, in Settings › Usage, and on one line under Usage in
 the menu bar menu and the sidebar's account menu. Scheduled tasks says what each schedule's runs used. Nothing is sent
 anywhere and no model is asked anything.
@@ -29,7 +29,7 @@ anywhere and no model is asked anything.
 - **Scheduled tasks:** a schedule's details say, under Usage, what the turns its runs started used in the last 7 days:
   "42.1M tokens in the last 7 days · $14.44 API equivalent" (see Schedules under How it counts). The line is not there
   while counting is off, nor in another Mac's window. Nor is it while nothing is counted for a schedule whose runs go to
-  a harness other than Claude Code, Codex and Antigravity CLI (by the continued task's harness, for a schedule that continues one): its
+  a harness whose files are not read (by the continued task's harness, for a schedule that continues one): its
   transcripts are not read, so "0 tokens" would not be true.
 
 ## Turning it on and off
@@ -55,6 +55,20 @@ anywhere and no model is asked anything.
   `chunks` under it repeat the same responses and are not read. The log names neither its conversation, which is its
   folder's name, nor its folder: a task's folder is the one Yardlet opened it in, and a conversation Yardlet did not
   start goes by the folder `agy` last continued it in (`cache/last_conversations.json`), else by none.
+- OpenCode: `opencode.db` of `~/.local/share/opencode` and of saved account folders (`<folder>/data/opencode`), a
+  SQLite file OpenCode writes in place, read from a private copy with its write-ahead log. Each assistant row of
+  `session_message` once its `data.time.completed` is set: `data.tokens` (`input` without the cache, `cache.read`,
+  `cache.write`, and `output` plus `reasoning`, which OpenCode keeps apart), `data.model.id`, and the folder of its
+  session (`session_v2.directory`). Only rows updated since the last read are read; a step counted already adds
+  nothing (its id). The older `message` table repeats some steps and is not read.
+- Grok Build: `logs/unified.jsonl` of `~/.grok` and of saved account folders (`GROK_HOME`), the log every `grok`
+  process writes. Each `shell.turn.inference_done` line's `ctx`: `prompt_tokens` less `cached_prompt_tokens` as new
+  input, the cached ones as cache reads, and `completion_tokens` (reasoning included) as output, with its session
+  (`sid`). The line names no model: it is the session's last `model changed`, else the process's current model from
+  the model catalog's lines. Grok calls this file an internal log, so a change to it may stop the count.
+- Not counted: Cursor Agent keeps no token counts on disk (only its stream-json output carries them); Kiro CLI records
+  credits, not tokens; Muse Code, Kimi Code, Hermes Agent and Pi had no session with a model turn on the Mac this was
+  checked on, so their files' counts are not verified and not read.
 - Each file is read only past where it last stopped, from a file-system watch (FSEvents, two seconds' latency, so a
   streaming turn's writes come as one read). A line still being written waits for the next read. A file replaced or
   cut short is read again from its start. The first read takes every transcript modified within a year, once, at a low
@@ -66,8 +80,8 @@ anywhere and no model is asked anything.
   and an output that grows to its final count. Each `message.id` counts once, with its largest output; a later line
   adds only the output not counted yet. A forked or branched conversation copies earlier responses into a new file;
   those ids were counted, so the copy adds nothing. The ids of the last 14 days are kept for this.
-- **Antigravity's responses** count once by conversation, step and time, so a log written again from its start adds
-  nothing.
+- **Antigravity's, OpenCode's and Grok's requests** count once by conversation, step and time (OpenCode's by its
+  step's id), so a log written again from its start adds nothing.
 - **Codex's replayed history.** A subagent's rollout first replays its parent's history up to
   `subagent_history_start_ordinal`; its counts are not counted, and a repeated total (a count that only refreshed
   the limits) adds nothing.

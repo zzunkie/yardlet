@@ -3991,7 +3991,7 @@
 "No price" = "No price";
 "Counting this Mac's transcripts…" = "Counting this Mac's transcripts…";
 "Count token usage" = "Count token usage";
-"Counts tokens from Claude Code's and Codex's transcripts on this Mac. Turning it off deletes the counts." = "Counts tokens from Claude Code's and Codex's transcripts on this Mac. Turning it off deletes the counts.";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts.";
 "Not started in Yardlet" = "Not started in Yardlet";
 
 "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet." = "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet.";

@@ -1,3 +1,4 @@
+import CSQLite
 import Foundation
 
 /// One model request a transcript recorded, as the harness counted its tokens.
@@ -249,5 +250,128 @@ enum AntigravityUsageReader {
     static func modelID(_ id: String) -> String {
         guard let dash = id.lastIndex(of: "-"), levels.contains(id[id.index(after: dash)...]) else { return id }
         return String(id[..<dash])
+    }
+}
+
+/// OpenCode's database (`~/.local/share/opencode/opencode.db`, a SQLite file it writes in place): each
+/// assistant row of `session_message`, one model step, once its `data.time.completed` is set, with
+/// `data.tokens` (`input` without the cache, `cache.read`, `cache.write`, and `output` and `reasoning`, which
+/// OpenCode counts apart and the providers bill as output), `data.model.id`, and its session's
+/// `session_v2.directory`. The older `message` table repeats some of those steps and is not read.
+enum OpenCodeUsageReader {
+    static let databaseName = "opencode.db"
+    /// Rows are read again from this long before the last one read, as a row may commit a moment after a
+    /// later one; a step counted already adds nothing.
+    static let overlap: UInt64 = 60_000
+
+    /// The database a changed path belongs to: the file or its write-ahead log.
+    static func database(of path: String) -> String? {
+        if (path as NSString).lastPathComponent == databaseName { return path }
+        if (path as NSString).lastPathComponent == databaseName + "-wal" { return String(path.dropLast(4)) }
+        return nil
+    }
+
+    /// The steps updated after `since` (milliseconds), and the last update read. OpenCode may be writing the
+    /// file, so it is read from a private copy (a clone on APFS) with its write-ahead log, removed at once.
+    static func requests(database: URL, since: UInt64) -> (requests: [TokenUsageRequest], updated: UInt64)? {
+        let copy = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-opencode-usage-\(UUID().uuidString)", directoryHint: .isDirectory)
+        guard (try? FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true,
+                                                         attributes: [.posixPermissions: 0o700])) != nil else { return nil }
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let file = copy.appending(path: databaseName)
+        guard (try? FileManager.default.copyItem(at: database, to: file)) != nil else { return nil }
+        let wal = URL(filePath: database.path(percentEncoded: false) + "-wal")
+        if FileManager.default.fileExists(atPath: wal.path(percentEncoded: false)) {
+            try? FileManager.default.copyItem(at: wal, to: URL(filePath: file.path(percentEncoded: false) + "-wal"))
+        }
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(file.path(percentEncoded: false), &handle, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK,
+              let handle else {
+            sqlite3_close(handle)
+            return nil
+        }
+        defer { sqlite3_close(handle) }
+        let sql = """
+            SELECT m.id, m.session_id, m.time_updated, m.data, s.directory FROM session_message m
+            LEFT JOIN session_v2 s ON s.id = m.session_id
+            WHERE m.type = 'assistant' AND m.time_updated > ? ORDER BY m.time_updated
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, Int64(since > overlap ? since - overlap : 0))
+        func text(_ column: Int32) -> String {
+            sqlite3_column_text(statement, column).map { String(cString: $0) } ?? ""
+        }
+        var requests: [TokenUsageRequest] = []
+        var updated = since
+        while sqlite3_step(statement) == SQLITE_ROW {
+            updated = max(updated, UInt64(max(0, sqlite3_column_int64(statement, 2))))
+            guard let object = TokenUsageLines.object(Data(text(3).utf8)),
+                  let request = request(object, id: text(0), session: text(1), folder: text(4)) else { continue }
+            requests.append(request)
+        }
+        return (requests, updated)
+    }
+
+    static func request(_ data: [String: Any], id: String, session: String, folder: String) -> TokenUsageRequest? {
+        guard let time = data["time"] as? [String: Any], time["completed"] != nil,
+              let created = (time["created"] as? NSNumber)?.doubleValue,
+              let tokens = data["tokens"] as? [String: Any] else { return nil }
+        let cache = tokens["cache"] as? [String: Any]
+        let request = TokenUsageRequest(
+            harness: .openCode, date: Date(timeIntervalSince1970: created / 1000),
+            model: (data["model"] as? [String: Any])?["id"] as? String ?? "", session: session, folder: folder,
+            freshInput: TokenUsageLines.int(tokens["input"]), cacheWrite: TokenUsageLines.int(cache?["write"]),
+            cacheRead: TokenUsageLines.int(cache?["read"]),
+            output: TokenUsageLines.int(tokens["output"]) + TokenUsageLines.int(tokens["reasoning"]),
+            messageID: "opencode:\(id)")
+        return request.prompt + request.output > 0 ? request : nil
+    }
+}
+
+/// Grok Build's log (`~/.grok/logs/unified.jsonl`, every `grok` process's): each `shell.turn.inference_done`
+/// line, one model request, with its session (`sid`) and `ctx.prompt_tokens` (which include
+/// `cached_prompt_tokens`) and `ctx.completion_tokens` (which include reasoning). The line does not name its
+/// model: that is the session's last `model changed`, else its process's current model as the model catalog
+/// last told its clients.
+enum GrokUsageReader {
+    static let logName = "unified.jsonl"
+    private static let keys = [#""shell.turn.inference_done""#, #""model changed""#, #""current_model_id""#]
+        .map { Array($0.utf8) }
+
+    /// The models the log named before the lines being read, by session and by process.
+    struct Carry: Codable, Equatable, Sendable {
+        var sessions: [String: String] = [:]
+        var processes: [String: String] = [:]
+    }
+
+    static func requests(in lines: [Data], carry: inout Carry) -> [TokenUsageRequest] {
+        var requests: [TokenUsageRequest] = []
+        for line in lines {
+            guard keys.contains(where: { TokenUsageLines.contains(line, $0) }),
+                  let object = TokenUsageLines.object(line), let ctx = object["ctx"] as? [String: Any] else { continue }
+            let session = object["sid"] as? String ?? ""
+            let process = (object["pid"] as? NSNumber)?.stringValue ?? ""
+            switch object["msg"] as? String {
+            case "model changed":
+                if let model = ctx["model"] as? String, !session.isEmpty { carry.sessions[session] = model }
+            case "shell.turn.inference_done":
+                guard let stamp = object["ts"] as? String, let date = TokenUsageLines.date(stamp) else { continue }
+                let prompt = TokenUsageLines.int(ctx["prompt_tokens"])
+                let cached = min(TokenUsageLines.int(ctx["cached_prompt_tokens"]), prompt)
+                let output = TokenUsageLines.int(ctx["completion_tokens"])
+                guard prompt + output > 0 else { continue }
+                let step = (ctx["loop_index"] as? NSNumber)?.stringValue ?? ""
+                requests.append(TokenUsageRequest(
+                    harness: .grokBuild, date: date, model: carry.sessions[session] ?? carry.processes[process] ?? "",
+                    session: session, folder: "", freshInput: prompt - cached, cacheRead: cached, output: output,
+                    messageID: "grok:\(session):\(stamp):\(step)"))
+            default:
+                if let model = ctx["current_model_id"] as? String, !process.isEmpty { carry.processes[process] = model }
+            }
+        }
+        return requests
     }
 }

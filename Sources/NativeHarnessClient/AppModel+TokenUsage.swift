@@ -1,7 +1,7 @@
 import Foundation
 
-/// Token counting follows Settings › Usage › Count token usage: on, the ledger reads Claude Code's,
-/// Codex's and Antigravity CLI's transcripts as they are written; off, it stops and deletes its counts. The Home band
+/// Token counting follows Settings › Usage › Count token usage: on, the ledger reads the transcripts of
+/// the harnesses that record their tokens (`TokenUsageLedger.harnesses`) as they are written; off, it stops and deletes its counts. The Home band
 /// and the usage page read the overview below in their own bodies.
 extension AppModel {
     /// `watch` is the platform's file watch (`TokenUsageWatcher.watch` on the Mac).
@@ -28,7 +28,8 @@ extension AppModel {
     }
 
     /// Claude Code's `projects` and Codex's `sessions` of the default logins and of every saved account
-    /// folder that keeps its own (most link to the default one's, which counts once), and Antigravity CLI's `brain`.
+    /// folder that keeps its own (most link to the default one's, which counts once), Antigravity CLI's `brain`,
+    /// OpenCode's database folder and Grok Build's `logs`, likewise.
     func tokenUsageRoots() -> TokenUsageLedger.Roots {
         let home = FileManager.default.homeDirectoryForCurrentUser
         func folders(_ harness: HarnessKind, _ defaultHome: String, _ child: String) -> [URL] {
@@ -36,10 +37,14 @@ extension AppModel {
                 $0.homePath.map { URL(filePath: $0, directoryHint: .isDirectory) }
             }).map { $0.appending(path: child, directoryHint: .isDirectory) }
         }
-        // Antigravity keeps every account's conversations in one folder.
+        // Antigravity keeps every account's conversations in one folder; an OpenCode account folder is its
+        // `XDG_DATA_HOME`'s parent.
         return TokenUsageLedger.Roots(claude: folders(.claudeCode, ".claude", "projects"),
                                       codex: folders(.codex, ".codex", "sessions"),
-                                      antigravity: [AntigravityConversationStore.live.root.appending(path: "brain", directoryHint: .isDirectory)])
+                                      antigravity: [AntigravityConversationStore.live.root.appending(path: "brain", directoryHint: .isDirectory)],
+                                      openCode: [home.appending(path: ".local/share/opencode", directoryHint: .isDirectory)]
+                                          + folders(.openCode, ".local/share/opencode", "data/opencode").dropFirst(),
+                                      grok: folders(.grokBuild, ".grok", "logs"))
     }
 
     /// The accounts the sessions ran on, as the Usage lines name them: a task's own account, and the

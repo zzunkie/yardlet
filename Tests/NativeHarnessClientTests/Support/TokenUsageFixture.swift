@@ -53,6 +53,13 @@ enum TokenUsageFixture {
             requests: Int(Double(amount.requests) * share), kindCost: amount.kindCost.mapValues { $0 * share })
     }
 
+    /// A harness's count whose model has no price.
+    private static func tokensOnly(_ amount: TokenUsageAmount) -> TokenUsageAmount {
+        var amount = amount
+        amount.kindCost = [:]
+        return amount
+    }
+
     static func overview(now: Date = Date()) -> TokenUsageOverview {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
@@ -73,6 +80,9 @@ enum TokenUsageFixture {
                 .model: [
                     row("opus", "Claude Opus 5.5", harness: .claudeCode, scaled(claudeTotal, 0.987)),
                     row("astra", "GPT-6 Astra", harness: .codex, scaled(codexTotal, 0.94)),
+                    row("neon", "Gemini 4 Neon", harness: .antigravityCLI, scaled(codexTotal, 0.21)),
+                    row("grok", "grok-4.6", detail: L10n.string("No price"), harness: .grokBuild,
+                        tokensOnly(scaled(codexTotal, 0.01))),
                     row("fable", "Claude Fable 5.1", harness: .claudeCode, scaled(claudeTotal, 0.012)),
                     row("sol", "GPT-6.1 Sol", harness: .codex, scaled(codexTotal, 0.06)),
                     row("haiku", "Claude Haiku 5.5", harness: .claudeCode, scaled(claudeTotal, 0.000_5))
@@ -97,7 +107,8 @@ enum TokenUsageFixture {
                 .account: [
                     row("team", "jordan@example.com (Example Team)", harness: .claudeCode, scaled(claudeTotal, 0.58)),
                     row("dev", "jordan.dev@example.com", harness: .claudeCode, scaled(claudeTotal, 0.42)),
-                    row("codex", "jordan@example.com", harness: .codex, codexTotal)
+                    row("codex", "jordan@example.com", harness: .codex, codexTotal),
+                    row("antigravity", "jordan@example.com", harness: .antigravityCLI, scaled(codexTotal, 0.21))
                 ]
             ]
         }

@@ -1,3 +1,4 @@
+import CSQLite
 import Foundation
 import Observation
 import XCTest
@@ -242,6 +243,85 @@ final class TokenUsageLedgerTests: XCTestCase {
         counted = box.counted
         XCTAssertEqual(counted.requests, 5)
         XCTAssertEqual(counted.output, 2_100)
+        await ledger.stop()
+    }
+
+    /// OpenCode's database, written in place: each assistant step once it completes, its reasoning counted as
+    /// output, its session's folder, and only the steps updated since the last read. Grok Build's log: each
+    /// request with the cache taken out of its prompt and the model its session last changed to.
+    func testOpenCodeAndGrokCountTheirStepsOnce() async throws {
+        let openCode = root.appending(path: "opencode", directoryHint: .isDirectory)
+        let grok = root.appending(path: "grok/logs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: openCode, withIntermediateDirectories: true)
+        let database = openCode.appending(path: "opencode.db")
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &handle), SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        func execute(_ sql: String) {
+            XCTAssertEqual(sqlite3_exec(handle, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(handle)))
+        }
+        let now = UInt64(Date().timeIntervalSince1970 * 1000)
+        func step(_ id: String, updated: UInt64, completed: Bool, input: Int, output: Int, reasoning: Int,
+                  read: Int, write: Int = 0) -> String {
+            let time = completed ? #"{"created":\#(updated - 5_000),"completed":\#(updated)}"# : #"{"created":\#(updated - 5_000)}"#
+            let data = #"{"time":\#(time),"model":{"id":"gpt-6.2-sol","providerID":"openai"},"tokens":{"input":\#(input),"output":\#(output),"reasoning":\#(reasoning),"cache":{"read":\#(read),"write":\#(write)}}}"#
+            return "INSERT OR REPLACE INTO session_message VALUES('\(id)', 'ses_1', 'assistant', \(updated), '\(data)');"
+        }
+        execute("""
+            CREATE TABLE session_v2(id TEXT PRIMARY KEY, directory TEXT);
+            CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT, type TEXT, time_updated INTEGER, data TEXT);
+            INSERT INTO session_v2 VALUES('ses_1', '/work/app');
+            INSERT INTO session_message VALUES('msg_0', 'ses_1', 'user', \(now - 70_000), '{}');
+            \(step("msg_1", updated: now - 60_000, completed: true, input: 400, output: 6, reasoning: 26, read: 100_000))
+            \(step("msg_2", updated: now - 50_000, completed: false, input: 0, output: 0, reasoning: 0, read: 0))
+            """)
+        let log = grok.appending(path: "unified.jsonl")
+        func grokLine(_ msg: String, ctx: [String: Any], sid: String? = "sid-1", minutesAgo: Double = 3) throws -> String {
+            var object: [String: Any] = ["ts": timestamp(minutesAgo), "src": "shell", "pid": 42, "lvl": "info",
+                                         "msg": msg, "ctx": ctx]
+            object["sid"] = sid
+            return try line(object)
+        }
+        try write(try grokLine("model catalog: notifying clients", ctx: ["current_model_id": "grok-4.5"], sid: nil)
+                  + grokLine("model changed", ctx: ["model": "grok-4.6"])
+                  + grokLine("shell.turn.inference_done", ctx: ["prompt_tokens": 47_613, "cached_prompt_tokens": 34_688,
+                                                                "completion_tokens": 386, "reasoning_tokens": 383,
+                                                                "loop_index": 0])
+                  + grokLine("shell.turn.inference_done", ctx: ["prompt_tokens": 1_000, "cached_prompt_tokens": 0,
+                                                                "completion_tokens": 10, "loop_index": 0], sid: "sid-2"),
+                  to: log)
+
+        let ledger = TokenUsageLedger(directory: root.appending(path: "usage"),
+                                      roots: TokenUsageLedger.Roots(openCode: [openCode], grok: [grok]),
+                                      resolve: { _ in TokenUsageLedger.Attribution(folders: ["sid-1": "/work/grok"]) })
+        let box = try await start(ledger)
+        var models = box.summaries.last?.groups[.month]?[.model] ?? [:]
+        var sol = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .openCode, value: "gpt-6.2-sol")])
+        XCTAssertEqual(sol.requests, 1)
+        XCTAssertEqual(sol.output, 32)
+        XCTAssertEqual(sol.cacheRead, 100_000)
+        XCTAssertEqual(try XCTUnwrap(sol.cost), (400 * 2 + 100_000 * 0.1 + 32 * 10) / 1e6, accuracy: 1e-12)
+        let grok46 = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .grokBuild, value: "grok-4.6")])
+        XCTAssertEqual(grok46.freshInput, 12_925)
+        XCTAssertEqual(grok46.cacheRead, 34_688)
+        XCTAssertEqual(grok46.output, 386)
+        XCTAssertNil(grok46.cost)
+        // The other session's process named its model only in the catalog.
+        XCTAssertEqual(models[TokenUsageSummary.Key(harness: .grokBuild, value: "grok-4.5")]?.requests, 1)
+        let folders = box.summaries.last?.groups[.month]?[.project] ?? [:]
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/app")]?.requests, 1)
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/grok")]?.requests, 1)
+
+        // The open step completes and another starts: only the completed one adds, and once.
+        execute(step("msg_2", updated: now - 1_000, completed: true, input: 500, output: 100, reasoning: 0, read: 110_000))
+        await ledger.changed([database.path])
+        try await waitUntil { (box.summaries.last?.groups[.month]?[.model]?[TokenUsageSummary.Key(harness: .openCode, value: "gpt-6.2-sol")]?.requests ?? 0) == 2 }
+        await ledger.changed([database.path + "-wal", database.path])
+        try await Task.sleep(for: .milliseconds(100))
+        models = box.summaries.last?.groups[.month]?[.model] ?? [:]
+        sol = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .openCode, value: "gpt-6.2-sol")])
+        XCTAssertEqual(sol.requests, 2)
+        XCTAssertEqual(sol.output, 132)
         await ledger.stop()
     }
 

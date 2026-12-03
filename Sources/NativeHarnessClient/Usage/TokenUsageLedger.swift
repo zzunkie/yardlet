@@ -1,23 +1,28 @@
 import Foundation
 
-/// Counts the tokens the harnesses' own transcripts on this Mac record (Claude Code's, Codex's and
-/// Antigravity CLI's),
+/// Counts the tokens the harnesses' own transcripts on this Mac record (Claude Code's, Codex's,
+/// Antigravity CLI's, OpenCode's and Grok Build's),
 /// reading each file only past where it last stopped, and keeps the counts by day for a year in
 /// `TokenUsageStore`, those of a turn a schedule's run started also by the schedule. It hands the app a
 /// summary of the last 30 days after each read that counted something. Nothing is sent anywhere;
 /// deleting its folder removes all it kept.
 actor TokenUsageLedger {
-    /// The folders whose transcripts are read: Claude Code's `projects`, Codex's `sessions` and
-    /// Antigravity CLI's `brain`, one entry per folder however many account folders link to it.
+    /// The folders whose transcripts are read: Claude Code's `projects`, Codex's `sessions`, Antigravity
+    /// CLI's `brain`, the folder of OpenCode's `opencode.db` and Grok Build's `logs`, one entry per folder
+    /// however many account folders link to it.
     struct Roots: Equatable, Sendable {
         var claude: [URL] = []
         var codex: [URL] = []
         var antigravity: [URL] = []
+        var openCode: [URL] = []
+        var grok: [URL] = []
 
-        init(claude: [URL] = [], codex: [URL] = [], antigravity: [URL] = []) {
+        init(claude: [URL] = [], codex: [URL] = [], antigravity: [URL] = [], openCode: [URL] = [], grok: [URL] = []) {
             self.claude = Self.unique(claude)
             self.codex = Self.unique(codex)
             self.antigravity = Self.unique(antigravity)
+            self.openCode = Self.unique(openCode)
+            self.grok = Self.unique(grok)
         }
 
         /// Each folder once, by its real path: the one the file system lists files and reports changes under
@@ -32,7 +37,17 @@ actor TokenUsageLedger {
                 .map { URL(filePath: $0, directoryHint: .isDirectory) } ?? url.standardizedFileURL
         }
 
-        var all: [URL] { claude + codex + antigravity }
+        var all: [URL] { claude + codex + antigravity + openCode + grok }
+
+        /// The file a changed path is read as and its harness: OpenCode's database for its write-ahead log too.
+        func source(of path: String) -> (path: String, harness: HarnessKind)? {
+            if let database = OpenCodeUsageReader.database(of: path),
+               openCode.contains(where: { AntigravityUsageReader.samePath($0.path(percentEncoded: false),
+                                                                           (database as NSString).deletingLastPathComponent) }) {
+                return (database, .openCode)
+            }
+            return harness(of: path).map { (path, $0) }
+        }
 
         func harness(of path: String) -> HarnessKind? {
             guard path.hasSuffix(".jsonl") else { return nil }
@@ -44,6 +59,11 @@ actor TokenUsageLedger {
             if let conversation = AntigravityUsageReader.conversation(of: path),
                antigravity.contains(where: { AntigravityUsageReader.samePath($0.path(percentEncoded: false), conversation.root) }) {
                 return .antigravityCLI
+            }
+            if (path as NSString).lastPathComponent == GrokUsageReader.logName,
+               grok.contains(where: { AntigravityUsageReader.samePath($0.path(percentEncoded: false),
+                                                                       (path as NSString).deletingLastPathComponent) }) {
+                return .grokBuild
             }
             return nil
         }
@@ -69,7 +89,7 @@ actor TokenUsageLedger {
     typealias Resolve = @Sendable (Set<String>) async -> Attribution
 
     /// The harnesses whose transcripts are read; another harness's tasks are counted nowhere.
-    static let harnesses: Set<HarnessKind> = [.claudeCode, .codex, .antigravityCLI]
+    static let harnesses: Set<HarnessKind> = [.claudeCode, .codex, .antigravityCLI, .openCode, .grokBuild]
 
     /// A year of days is kept; the responses counted in the last two weeks are remembered so a copy in
     /// a forked conversation adds nothing.
@@ -170,7 +190,9 @@ actor TokenUsageLedger {
             } else {
                 let paths = pendingPaths
                 pendingPaths = []
-                counted = await read(paths.compactMap { path in roots.harness(of: path).map { (path, $0) } }) || counted
+                var sources: [String: HarnessKind] = [:]
+                for path in paths { if let source = roots.source(of: path) { sources[source.path] = source.harness } }
+                counted = await read(sources.map { ($0.key, $0.value) }) || counted
             }
         }
         guard counted || summarized == nil else { return }
@@ -202,6 +224,17 @@ actor TokenUsageLedger {
                       let modified = values.contentModificationDate, modified >= oldest,
                       roots.harness(of: url.path) == .antigravityCLI else { continue }
                 found.append((url, .antigravityCLI, modified))
+            }
+        }
+        for (folders, harness, name) in [(roots.openCode, HarnessKind.openCode, OpenCodeUsageReader.databaseName),
+                                          (roots.grok, .grokBuild, GrokUsageReader.logName)] {
+            for folder in folders {
+                let url = folder.appending(path: name)
+                // OpenCode writes its database's log first; it is modified as late as either.
+                let modified = ([url] + (harness == .openCode ? [folder.appending(path: name + "-wal")] : []))
+                    .compactMap { try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate }.max()
+                guard let modified, modified >= oldest, FileManager.default.fileExists(atPath: url.path) else { continue }
+                found.append((url, harness, modified))
             }
         }
         // Oldest first, so a forked conversation's copy comes after the original it copies.
@@ -271,6 +304,7 @@ actor TokenUsageLedger {
     }
 
     private func read(_ path: String, harness: HarnessKind, into batch: inout Batch) {
+        if harness == .openCode { return readDatabase(path, into: &batch) }
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
               let size = (attributes[.size] as? NSNumber)?.uint64Value else { return }
         // Where the file system has no file number, a file is known by its path alone.
@@ -284,6 +318,8 @@ actor TokenUsageLedger {
         defer { try? handle.close() }
         var carry = state.carry.flatMap { try? JSONDecoder().decode(CodexUsageReader.Carry.self, from: $0) }
             ?? CodexUsageReader.Carry()
+        var grokCarry = state.carry.flatMap { try? JSONDecoder().decode(GrokUsageReader.Carry.self, from: $0) }
+            ?? GrokUsageReader.Carry()
         var pending = Data()
         do {
             try handle.seek(toOffset: state.offset)
@@ -297,6 +333,7 @@ actor TokenUsageLedger {
                 case .antigravityCLI:
                     batch.requests += AntigravityUsageReader.requests(
                         in: lines, conversation: AntigravityUsageReader.conversation(of: path)?.id ?? "")
+                case .grokBuild: batch.requests += GrokUsageReader.requests(in: lines, carry: &grokCarry)
                 default: batch.requests += ClaudeUsageReader.requests(in: lines)
                 }
                 state.offset += UInt64(consumed)
@@ -306,6 +343,20 @@ actor TokenUsageLedger {
             return
         }
         if harness == .codex { state.carry = try? JSONEncoder().encode(carry) }
+        if harness == .grokBuild { state.carry = try? JSONEncoder().encode(grokCarry) }
+        batch.files[path] = state
+    }
+
+    /// OpenCode's database, which it writes in place: the responses updated since the last read, whose time the
+    /// file's state keeps as its offset. A response counted already adds nothing (its id).
+    private func readDatabase(_ path: String, into batch: inout Batch) {
+        let inode = ((try? FileManager.default.attributesOfItem(atPath: path))?[.systemFileNumber] as? NSNumber)?
+            .uint64Value ?? 0
+        var state = files[path] ?? TokenUsageStore.FileState(inode: inode, offset: 0, carry: nil)
+        if state.inode != inode { state = TokenUsageStore.FileState(inode: inode, offset: 0, carry: nil) }
+        guard let read = OpenCodeUsageReader.requests(database: URL(filePath: path), since: state.offset) else { return }
+        batch.requests += read.requests
+        state.offset = max(state.offset, read.updated)
         batch.files[path] = state
     }
 

@@ -3824,7 +3824,7 @@
 "No price" = "단가 없음";
 "Counting this Mac's transcripts…" = "이 Mac의 대화 기록을 세는 중…";
 "Count token usage" = "토큰 사용량 세기";
-"Counts tokens from Claude Code's and Codex's transcripts on this Mac. Turning it off deletes the counts." = "이 Mac의 Claude Code·Codex 대화 기록에서 토큰을 셉니다. 끄면 센 값을 지웁니다.";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "이 Mac에 Claude Code, Codex, Antigravity CLI, OpenCode, Grok Build가 남긴 기록에서 토큰을 셉니다. 끄면 센 값을 지웁니다.";
 "Not started in Yardlet" = "Yardlet 밖에서 시작함";
 "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet." = "현재 권한은 꺼졌지만 복구 기록을 저장하지 못했습니다. Yardlet을 다시 시작하기 전에 다시 시도해 주세요.";
 "Permission stays off after restarting. Retry saving the settings." = "재시작해도 권한은 꺼진 상태로 유지됩니다. 설정 저장을 다시 시도해 주세요.";
