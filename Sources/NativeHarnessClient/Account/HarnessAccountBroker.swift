@@ -627,7 +627,7 @@ actor HarnessAccountBroker {
         let environment = accountEnvironment(for: .antigravityCLI)
         let version = try? await AccountCommandRunner.run(executableURL: executableURL, arguments: ["--version"],
                                                           environment: environment, timeout: .seconds(10))
-        let arguments = AntigravityUsage.arguments(forVersion: version.flatMap { CLIVersion.parse($0.output) })
+        let arguments = AntigravityUsage.arguments(forVersion: version.flatMap { $0.exitCode == 0 ? CLIVersion.parse($0.output) : nil })
         guard let result = try? await AccountCommandRunner.run(executableURL: executableURL,
             arguments: arguments, environment: environment, timeout: .seconds(30))
         else { return [] }

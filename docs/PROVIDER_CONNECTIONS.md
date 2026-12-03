@@ -290,10 +290,11 @@ several), and choosing an account counts a group's limits only for the models in
 holds the group's name or one of its families ("Claude", "GPT"). A task whose model is not known, or is in no group of the
 reading, could be in any, so every group's limits count for it.
 Where an account's limits are summed up on one line (the menu bar's Usage lines, Settings › Harness Accounts, a task's
-Usage card), each group gives the one of its five-hour and weekly windows with the least left, named after the group
-("Gemini Weekly 64% left · Claude and GPT Weekly 0% left"), so a spent group is never left out; every row is listed where
-all limits are (the account's limits popover, Settings › Usage). An account whose limits are not in groups keeps "5h 72%
-left · Weekly 41% left".
+Usage card), each of these peer groups gives the one of its five-hour and weekly windows with the least left, named after
+the group ("Gemini Weekly 64% left · Claude and GPT Weekly 0% left"), so a spent group is never left out; every row is
+listed where all limits are (the account's limits popover, Settings › Usage). An account whose limits are not in groups
+keeps "5h 72% left · Weekly 41% left", and so does a Codex account whose general limit sits beside a limit for one model
+("GPT-5.3-Codex-Spark"): the general limit's windows sum it up, as in the Codex app.
 
 ## Continuing after a usage limit
 

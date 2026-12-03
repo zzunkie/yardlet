@@ -221,6 +221,8 @@ final class ProviderUsageTests: XCTestCase {
         ])
         XCTAssertNil(AntigravityUsage.metrics(fromOutput: #"{"status":"ERROR","num_turns":0}"#))
         XCTAssertNil(AntigravityUsage.metrics(fromOutput: "not signed in"))
+        XCTAssertNil(AntigravityUsage.metrics(fromOutput: #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","disabled":true,"remaining_fraction":1}]}]}}}"#),
+                     "Only disabled buckets are no reading")
         XCTAssertEqual(AntigravityUsage.arguments(forVersion: "1.5.22"), ["usage", "--json"])
         XCTAssertEqual(AntigravityUsage.arguments(forVersion: "1.6.0"), ["usage", "--json"])
         XCTAssertEqual(AntigravityUsage.arguments(forVersion: "1.5.21"), ["--print", "/usage", "--output-format", "json"])
