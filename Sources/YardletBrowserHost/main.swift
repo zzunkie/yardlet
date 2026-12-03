@@ -247,9 +247,7 @@ CommandReader.start(
 // browsers close and CefShutdown runs. A handler rather than SIG_IGN: Chromium's processes inherit
 // an ignored signal, and Chromium ends them with SIGTERM; a caught one returns to its default there.
 signal(SIGTERM) { _ in }
-let terminationSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
-terminationSignal.setEventHandler { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
-terminationSignal.resume()
+let terminationSignal = TerminationSignal.start { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
 
 yardlet_cef_run_message_loop()
 yardlet_cef_shutdown()
