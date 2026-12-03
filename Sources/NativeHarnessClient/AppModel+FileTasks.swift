@@ -101,11 +101,12 @@ extension AppModel {
                 }
             }
         }
-        return (transcriptBySessionID[session.id] ?? []).compactMap { entry in
-            guard case let .activity(activity, .completed) = entry.content, let path = activity.diff?.path,
-                  activity.outcome == nil else { return nil }
-            return FileTouch(path: Self.absolute(path, in: session.workspaceURL.path(percentEncoded: false)),
-                             kind: .edit, at: entry.recordedAt ?? session.updatedAt, callID: activity.id)
+        return (transcriptBySessionID[session.id] ?? []).flatMap { entry -> [FileTouch] in
+            guard case let .activity(activity, .completed) = entry.content, activity.outcome == nil else { return [] }
+            return activity.diffs.map { diff in
+                FileTouch(path: Self.absolute(diff.path, in: session.workspaceURL.path(percentEncoded: false)),
+                          kind: .edit, at: entry.recordedAt ?? session.updatedAt, callID: activity.id)
+            }
         }
     }
 

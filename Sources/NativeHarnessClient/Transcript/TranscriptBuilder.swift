@@ -501,6 +501,8 @@ struct TranscriptBuilder: Sendable {
             input: update.input ?? existing.input,
             output: update.output ?? existing.output,
             diff: update.diff ?? existing.diff,
+            // The files a call changes travel together: an update that names any replaces them all.
+            additionalDiffs: update.diff == nil ? existing.additionalDiffs : update.additionalDiffs,
             isBackground: update.isBackground ?? existing.isBackground,
             subtask: update.subtask ?? existing.subtask,
             answeredQuestions: update.answeredQuestions ?? existing.answeredQuestions,

@@ -102,6 +102,45 @@ final class ActivityContentSeparationTests: XCTestCase {
         XCTAssertEqual(activity.diff?.newText, "# New")
     }
 
+    /// An edit with several hunks sends a diff for each (Antigravity 1.5.22's `edit_file`); every hunk
+    /// stays with its file, every file keeps its change, and an update without diffs keeps them all.
+    func testACPKeepsEveryDiffOfAToolCall() {
+        func diff(_ path: String, _ old: String?, _ new: String) -> JSONValue {
+            var item: [String: JSONValue] = ["type": .string("diff"), "path": .string(path), "newText": .string(new)]
+            if let old { item["oldText"] = .string(old) }
+            return .object(item)
+        }
+        let projector = ACPEventProjector()
+        let update: JSONValue = .object([
+            "sessionUpdate": .string("tool_call"),
+            "toolCallId": .string("tool-multi"),
+            "title": .string("Edit"),
+            "kind": .string("edit"),
+            "content": .array([
+                diff("a.swift", "one()\n", "uno()\n"),
+                diff("b.swift", nil, "new\n"),
+                diff("a.swift", "two()\n", "dos()\n"),
+                diff("a.swift", "three()\n", "tres()\n")
+            ])
+        ])
+        guard let activity = projector.activity(from: update) else { return XCTFail("expected an activity") }
+        XCTAssertEqual(activity.diffs.map(\.path), ["a.swift", "b.swift"])
+        XCTAssertEqual(activity.diff?.replacements.map(\.newText), ["uno()\n", "dos()\n", "tres()\n"])
+        XCTAssertEqual(activity.diff?.oldText, "one()\n")
+        XCTAssertEqual(activity.additionalDiffs, [HarnessActivityDiff(path: "b.swift", newText: "new\n")])
+
+        let later: JSONValue = .object(["sessionUpdate": .string("tool_call_update"), "toolCallId": .string("tool-multi"),
+                                        "status": .string("completed")])
+        XCTAssertEqual(projector.activity(from: later, fallback: activity)?.diffs, activity.diffs)
+
+        // The file change card lists each file once, counting every hunk of the edited one.
+        let rows = ConversationActivityProjection.kind(activity, harness: .antigravityCLI, phase: .completed,
+                                                       isApproved: false)
+        guard case let .fileChange(change) = rows else { return XCTFail("expected a file change") }
+        XCTAssertEqual(change.rows.map(\.id), ["a.swift", "b.swift"])
+        XCTAssertEqual(change.rows.first?.lineCounts, .init(additions: 3, deletions: 3))
+    }
+
     func testStructuredHeadlessKeepsTheWholeToolOutput() {
         let payload = String(repeating: "y", count: 900)
         let projection = StructuredHeadlessEventProjector(flavor: .cursor).project(
@@ -134,7 +173,11 @@ final class ActivityContentSeparationTests: XCTestCase {
             detail: "legacy detail",
             input: "apply_patch",
             output: "done",
-            diff: HarnessActivityDiff(path: "Sources/App.swift", oldText: "a", newText: "b")
+            diff: HarnessActivityDiff(
+                path: "Sources/App.swift", oldText: "a", newText: "b",
+                edits: [.init(oldText: "a", newText: "b"), .init(oldText: "c", newText: "d")]
+            ),
+            additionalDiffs: [HarnessActivityDiff(path: "Sources/New.swift", newText: "new")]
         )
         let adapter = RecordedActivityAdapter(activity: recorded)
         let bridged = YHPProviderCompatibilityAdapter(

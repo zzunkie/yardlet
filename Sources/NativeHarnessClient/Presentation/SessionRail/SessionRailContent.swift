@@ -279,7 +279,7 @@ struct SessionRailContent: Equatable {
                 return true
             }
             guard state == .completed else { return false }
-            if let diff = activity.diff, diff.oldText == nil, diff.newText != nil, !diff.path.isEmpty { return true }
+            if activity.diffs.contains(where: { $0.oldText == nil && $0.newText != nil && !$0.path.isEmpty }) { return true }
             return ConversationTaskSuggestionProjection.suggestion(from: activity) != nil
         default:
             return false
@@ -319,10 +319,10 @@ struct SessionRailContent: Equatable {
         }
         for entry in entries.reversed() {
             guard result.count < outputLimit else { break }
-            guard case let .activity(activity, .completed) = entry.content, let diff = activity.diff,
-                  diff.oldText == nil, diff.newText != nil, !diff.path.isEmpty else { continue }
-            let url = PathRules.current.url(for: diff.path, in: workspaceURL)
-            add(url, at: entry.recordedAt)
+            guard case let .activity(activity, .completed) = entry.content else { continue }
+            for diff in activity.diffs where diff.oldText == nil && diff.newText != nil && !diff.path.isEmpty {
+                add(PathRules.current.url(for: diff.path, in: workspaceURL), at: entry.recordedAt)
+            }
         }
         for change in codexChanges.reversed() where change.status == "add" && change.isApplied {
             guard result.count < outputLimit else { break }

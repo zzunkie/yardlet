@@ -1548,11 +1548,10 @@ actor LegacyHarnessProtocolBridge {
             extensionValues["yardlet.compat.activityAnsweredQuestions"] = PermissionStructureCoding.encode(answered)
         }
         if let diff = activity.diff {
-            var object: [String: JSONValue] = ["path": .string(diff.path)]
-            if let oldText = diff.oldText { object["oldText"] = .string(oldText) }
-            if let newText = diff.newText { object["newText"] = .string(newText) }
-            if let unified = diff.unified { object["unified"] = .string(unified) }
-            extensionValues["yardlet.compat.activityDiff"] = .object(object)
+            extensionValues["yardlet.compat.activityDiff"] = Self.json(diff)
+        }
+        if let additional = activity.additionalDiffs, !additional.isEmpty {
+            extensionValues["yardlet.compat.activityAdditionalDiffs"] = .array(additional.map(Self.json))
         }
         return HarnessProtocolToolCall(
             id: activity.id,
@@ -1564,6 +1563,10 @@ actor LegacyHarnessProtocolBridge {
             output: activity.output.map(JSONValue.string),
             extensionValues: extensionValues
         )
+    }
+
+    private static func json(_ diff: HarnessActivityDiff) -> JSONValue {
+        (try? HarnessProtocolPayloadCodec().encode(diff)) ?? .object(["path": .string(diff.path)])
     }
 
     private func optionCatalog(
