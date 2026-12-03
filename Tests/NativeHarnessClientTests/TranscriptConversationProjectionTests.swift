@@ -331,18 +331,28 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertEqual(turn.work.map(\.phase), [.failed])
         XCTAssertEqual(turn.status, .failed)
 
-        // Retry is offered only for an error its provider called transient, ending the latest turn while
-        // the task is idle.
-        XCTAssertFalse(turn.actions.canRetry)
+        // Retry is offered for any error but a missing sign-in, ending the latest turn while the task is
+        // idle: transient or not, recoverable or not, as an ACP harness reports one (no `transient`).
+        XCTAssertTrue(turn.actions.canRetry)
         let busy = entry(3, .error(message: "API Error: 529 Overloaded", recoverable: true, transient: true))
-        XCTAssertTrue(project([request, partial, busy], status: .failed).turns[0].actions.canRetry)
-        XCTAssertFalse(project([request, partial, busy], status: .running).turns[0].actions.canRetry)
-        XCTAssertFalse(project([request, busy, entry(4, .user(text: "Again"))]).turns[0].actions.canRetry)
+        let acp = entry(3, .error(message: "Internal error: model unavailable", recoverable: true))
+        let signIn = entry(3, .error(message: "Authentication required", recoverable: true))
+        for failure in [busy, acp] {
+            XCTAssertTrue(project([request, partial, failure], status: .failed).turns[0].actions.canRetry)
+            XCTAssertTrue(project([request, partial, failure], status: .ready).turns[0].actions.canRetry)
+            XCTAssertFalse(project([request, partial, failure], status: .running).turns[0].actions.canRetry)
+            XCTAssertFalse(project([request, partial, failure], status: .waitingForApproval).turns[0].actions.canRetry)
+            XCTAssertFalse(project([request, failure, entry(4, .user(text: "Again"))]).turns[0].actions.canRetry)
+        }
+        XCTAssertFalse(project([request, partial, signIn], status: .failed).turns[0].actions.canRetry)
+        // A new task that failed to start before any request has nothing to retry.
+        XCTAssertFalse(project([acp], status: .failed).turns[0].actions.canRetry)
 
         let limit = HarnessRateLimit(status: .rejected, window: .weekly)
         let stopped = entry(4, .usageLimit(limit))
         let limited = project([request, partial, stopped]).turns[0]
         XCTAssertEqual(limited.outcome, .usageLimit(limit, entryID: stopped.id))
+        XCTAssertFalse(limited.actions.canRetry)
         XCTAssertEqual(limited.status, .failed)
     }
 

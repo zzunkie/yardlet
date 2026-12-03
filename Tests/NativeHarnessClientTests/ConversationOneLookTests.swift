@@ -126,14 +126,15 @@ final class ConversationOneLookTests: XCTestCase {
 
     /// A turn's error is what the turn ended on, so its card reads after everything the turn wrote, for
     /// every harness, while the turn still streams as well (a Codex error was drawn under the turn's
-    /// header, above the work it streamed). The card offers Retry only for an error its provider says
-    /// can pass, on a turn that has ended: Codex's busy server, not its sign-in failure; Claude Code's
-    /// API error the adapter read as transient, not any other.
-    func testATurnsErrorComesAfterWhatTheTurnWroteAndOffersRetryOnlyWhenItCanPass() throws {
+    /// header, above the work it streamed). The card offers Retry on a turn that has ended, for every
+    /// error but a missing sign-in: Codex's busy server and its other failures, not its sign-in failure;
+    /// Claude Code's API error, transient or not, not its missing login, which keeps the harness's settings.
+    func testATurnsErrorComesAfterWhatTheTurnWroteAndOffersRetryOnceTheTurnEnded() throws {
         let directory = try WindowlessRender.directory("conversation-m12f-qa")
         let size = NSSize(width: 760, height: 520)
         let wrote = "Running the tests first."
-        let actions = ConversationActions(retryTurn: { _ in })
+        var actions = ConversationActions(retryTurn: { _ in })
+        actions.showHarnessSettings = {}
         func failedThread(_ errorInfo: String, status: String = "failed") -> CodexTaskState {
             var state = thread(turn: [
                 "id": .string("turn-1"), "status": .string(status),
@@ -149,11 +150,11 @@ final class ConversationOneLookTests: XCTestCase {
             state.thread?.status = status == "failed" ? .idle : .active(flags: [])
             return state
         }
-        func failedEntries(transient: Bool?) -> [TranscriptEntry] {
+        func failedEntries(transient: Bool?, message: String = "API Error: 529 Overloaded") -> [TranscriptEntry] {
             [TranscriptEntry(createdAt: start, content: .user(text: sentText)),
              TranscriptEntry(createdAt: start.addingTimeInterval(1), content: .assistant(text: wrote, isStreaming: false)),
              TranscriptEntry(createdAt: start.addingTimeInterval(2), content: .error(
-                message: "API Error: 529 Overloaded", recoverable: true, transient: transient))]
+                message: message, recoverable: true, transient: transient))]
         }
         let cases: [(name: String, view: AnyView, title: String, retries: Bool)] = [
             ("codex-busy", AnyView(ConversationTimeline(
@@ -164,6 +165,9 @@ final class ConversationOneLookTests: XCTestCase {
                 source: .codex(failedThread("serverOverloaded", status: "inProgress"), workspaceURL: Self.workspace,
                                historySelection: nil),
                 actions: actions)), L10n.string("Server is busy."), false),
+            ("codex-failed", AnyView(ConversationTimeline(
+                source: .codex(failedThread("other"), workspaceURL: Self.workspace, historySelection: nil),
+                actions: actions)), L10n.format("%@ could not complete the request", HarnessKind.codex.displayName), true),
             ("codex-signed-out", AnyView(ConversationTimeline(
                 source: .codex(failedThread("unauthorized"), workspaceURL: Self.workspace, historySelection: nil),
                 actions: actions)), L10n.format("%@ could not complete the request", HarnessKind.codex.displayName), false),
@@ -172,7 +176,10 @@ final class ConversationOneLookTests: XCTestCase {
              L10n.format("%@ could not complete the request", HarnessKind.claudeCode.displayName), true),
             ("claude-code-failed", AnyView(transcript(.claudeCode, failedEntries(transient: nil), status: .failed,
                                                       actions: actions)),
-             L10n.format("%@ could not complete the request", HarnessKind.claudeCode.displayName), false)
+             L10n.format("%@ could not complete the request", HarnessKind.claudeCode.displayName), true),
+            ("claude-code-signed-out", AnyView(transcript(.claudeCode, failedEntries(
+                transient: nil, message: "Not logged in · Please run /login"), status: .failed, actions: actions)),
+             L10n.format("%@ isn't signed in", HarnessKind.claudeCode.displayName), false)
         ]
         for (name, view, title, retries) in cases {
             for appearance in WindowlessRender.Appearance.allCases {
@@ -186,6 +193,12 @@ final class ConversationOneLookTests: XCTestCase {
                 guard let written, let card else { return XCTFail("\(name): the turn's words and its error card\n\(texts)") }
                 XCTAssertLessThan(written, card, "\(name):\n\(texts)")
                 XCTAssertEqual(retry != nil, retries, "\(name):\n\(texts)")
+                // A transcript error keeps the harness's settings beside Retry, where a missing or
+                // misconfigured CLI is fixed; a Codex turn error has no transcript entry to offer them on.
+                let settings = drawing.elements.contains {
+                    $0.role == "AXButton" && $0.label == L10n.string("Harness settings")
+                }
+                XCTAssertEqual(settings, name.hasPrefix("claude-code"), "\(name):\n\(texts)")
                 if let retry { XCTAssertGreaterThan(retry, card, "\(name):\n\(texts)") }
             }
         }

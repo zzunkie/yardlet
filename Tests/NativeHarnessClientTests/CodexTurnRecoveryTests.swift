@@ -75,15 +75,24 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
+    /// Retry keeps the draft for every failure: a busy server continues with the native empty turn, any
+    /// other failure the Codex app has no native retry for with the retry message.
     func testAppModelRetryPreservesDraftHistoryIdentityAndQueueThroughBothRoutes() async throws {
-        for routed in [false, true] {
+        for (routed, errorInfo) in [(false, "serverOverloaded"), (true, "serverOverloaded"), (false, "other")] {
+            let native = errorInfo == "serverOverloaded"
             let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.Retry.\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
             let executable = root.appending(path: "codex")
             try Data("#!/bin/sh\nprintf 'codex-cli 0.160.0\\n'\n".utf8).write(to: executable)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-            let transport = FakeCodexTransport(responses: responses())
+            var fixture = responses()
+            let failedTurn = turn(errorInfo: errorInfo)
+            fixture["thread/start"] = [threadResult(turns: [failedTurn])]
+            fixture["thread/resume"] = [threadResult(turns: [failedTurn])]
+            fixture["thread/read"] = [threadResult(turns: [failedTurn])]
+            fixture["thread/turns/list"] = [page([failedTurn])]
+            let transport = FakeCodexTransport(responses: fixture)
             let adapter = makeAdapter(transport: transport, routed: routed, executable: executable)
             let session = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: executable,
                 title: "Keep this chat", providerSessionID: "original", environmentScope: .yardlet)
@@ -106,9 +115,16 @@ final class CodexTurnRecoveryTests: XCTestCase {
             draft.attachments = [.localImage(root.appending(path: "not-sent.png"), detail: .original)]
             let before = draft.snapshot
             let entries = model.transcriptBySessionID[session.id]
+            let state = try XCTUnwrap(model.codexPresentationBySessionID[session.id])
+            XCTAssertTrue(CodexTurnRecoveryProjection.canRetry(failed.id, in: state))
+            XCTAssertEqual(CodexTurnRecoveryProjection.canRetryNatively(failed.id, in: state), native)
+            // A second click, or a remote retry, while the first is on its way sends nothing more.
+            async let first: Void = model.retryTurn(failed.id, in: session)
+            async let second: Void = model.retryTurn(failed.id, in: session)
+            _ = await (first, second)
             await model.retryTurn(failed.id, in: session)
             XCTAssertEqual(draft.snapshot, before)
-            XCTAssertEqual(model.transcriptBySessionID[session.id], entries)
+            if native { XCTAssertEqual(model.transcriptBySessionID[session.id], entries) }
             let current = try XCTUnwrap(model.store.sessions.first)
             XCTAssertEqual(current.id, session.id)
             XCTAssertEqual(current.providerSessionID, session.providerSessionID)
@@ -117,7 +133,14 @@ final class CodexTurnRecoveryTests: XCTestCase {
             XCTAssertTrue(model.followUps.queue(for: current.id).isEmpty)
             let starts = await transport.requests.filter { $0.method == "turn/start" }
             XCTAssertEqual(starts.count, 1)
-            XCTAssertEqual(starts.first?.params["input"], .array([]))
+            if native {
+                XCTAssertEqual(starts.first?.params["input"], .array([]))
+                XCTAssertEqual(starts.first?.params["turnTrigger"], .string("capacity_retry_manual"))
+            } else {
+                XCTAssertEqual(starts.first?.params["input"]?.arrayValue?.first?["text"],
+                               .string(RestartContinuation.claudeRetry))
+                XCTAssertNil(starts.first?.params["turnTrigger"])
+            }
             await model.shutdown()
         }
     }
@@ -186,17 +209,31 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
-    func testRetryProjectionOnlyAdmitsLatestIdleCapacityFailure() throws {
+    /// Retry is offered on the latest failed turn of an idle thread, for every error card but a plan
+    /// limit, a missing sign-in and a full context window; only a busy server or a lost connection
+    /// continues natively.
+    func testRetryProjectionAdmitsLatestIdleFailureButSignInLimitAndContextWindow() throws {
         var state = CodexTaskState(thread: try XCTUnwrap(CodexTaskDecoder().thread(from: threadResult()["thread"]!)))
         XCTAssertTrue(CodexTurnRecoveryProjection.canRetry("failed", in: state))
+        XCTAssertTrue(CodexTurnRecoveryProjection.canRetryNatively("failed", in: state))
         XCTAssertFalse(CodexTurnRecoveryProjection.canRetry("older", in: state))
         for status in [CodexTurnStatus.completed, .interrupted, .inProgress, .unknown("future")] {
             state.thread?.turns[0].status = status
             XCTAssertFalse(CodexTurnRecoveryProjection.canRetry("failed", in: state))
         }
         state.thread?.turns[0].status = .failed
-        state.thread?.turns[0].error = .string("serverOverloaded")
-        XCTAssertFalse(CodexTurnRecoveryProjection.canRetry("failed", in: state))
+        for (error, retries) in [
+            (JSONValue.string("serverOverloaded"), true), (turn(errorInfo: "other")["error"]!, true),
+            (turn(errorInfo: "internalServerError")["error"]!, true),
+            (turn(errorInfo: "usageLimitExceeded")["error"]!, false),
+            (turn(errorInfo: "contextWindowExceeded")["error"]!, false),
+            (turn(errorInfo: "unauthorized")["error"]!, false),
+            (.object(["message": .string("Not logged in · Please run /login")]), false)
+        ] {
+            state.thread?.turns[0].error = error
+            XCTAssertEqual(CodexTurnRecoveryProjection.canRetry("failed", in: state), retries, "\(error)")
+            XCTAssertFalse(CodexTurnRecoveryProjection.canRetryNatively("failed", in: state), "\(error)")
+        }
         state.thread?.turns[0].error = turn()["error"]
         state.thread?.status = .active(flags: [])
         XCTAssertFalse(CodexTurnRecoveryProjection.canRetry("failed", in: state))

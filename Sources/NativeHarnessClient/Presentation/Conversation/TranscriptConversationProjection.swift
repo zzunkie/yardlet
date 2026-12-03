@@ -417,8 +417,9 @@ enum TranscriptConversationProjection {
     /// - "Edit request" puts back the failed request `TranscriptRecoveryProjection.editableRequest`
     ///   names. A later request rules it out, so it too is only the last turn's, and the rule
     ///   reads nothing past the turn. It reads as the turn's editable request (`failedRequestDraft`).
-    /// - "Retry" is the last turn's, while idle, when the turn ended on an error its provider called
-    ///   transient (`HarnessEventPayload.error`) and nothing came after it.
+    /// - "Retry" is the last turn's, while idle, when the turn opened with a request and ended on an
+    ///   error that offers it (`TranscriptRecoveryProjection.offersRetry`: any but a missing sign-in)
+    ///   with nothing after it. A task that failed before any request has nothing to retry.
     /// Whether the host can carry these out is the actions' business, not the projection's.
     private static func actions(_ input: TurnInput, outcome: ConversationTurnOutcome?, isBusy: Bool) -> ConversationTurnActions {
         var actions = ConversationTurnActions()
@@ -442,7 +443,10 @@ enum TranscriptConversationProjection {
             // task is idle (D10).
             if input.isLast, !isBusy { actions.canFork = true }
         }
-        if input.isLast, !isBusy, case .error(_, _, true?)? = input.entries.last?.content { actions.canRetry = true }
+        if input.isLast, !input.isHead, !isBusy, let last = input.entries.last,
+           TranscriptRecoveryProjection.offersRetry(last.content) {
+            actions.canRetry = true
+        }
         if input.isLast, let status = input.status, case let .error(error)? = outcome, let entryID = error.entryID,
            let text = TranscriptRecoveryProjection.editableRequest(for: entryID, entries: input.entries, status: status),
            !isHeartbeat(text) {
