@@ -101,6 +101,8 @@
         "tabs": [
           {
             "active": true,
+            "agentDriving": true,
+            "agentHolding": true,
             "canGoBack": true,
             "canGoForward": false,
             "editableField": true,
