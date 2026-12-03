@@ -201,6 +201,54 @@ final class OtherAppImportTests: XCTestCase {
                        [child.processIdentifier, otherApps.pid])
     }
 
+    /// Yardlet runs Claude Code under its Yardlet Agents helper, so a Yardlet that crashed leaves the
+    /// helper to launchd and Claude Code still under it: a leftover too, which continuing the
+    /// conversation ends with its helper. A helper another running Yardlet started still has that
+    /// Yardlet as parent, and its Claude process still holds the conversation, as does another app's
+    /// process under an orphaned helper, and a Yardlet registration under an orphan of another name.
+    func testClaudeUnderAnOrphanedAgentsHelperIsALeftover() async throws {
+        let config = root.appending(path: "config")
+        let helper = try waitingParent(named: "Yardlet Agents")
+        let wrapper = try waitingParent(named: "claude-wrapper")
+        let leftover = try orphanedChild(of: helper)
+        let otherApps = try orphanedChild(of: helper)
+        let unrelated = try orphanedChild(of: wrapper)
+        let lingering = try orphanedChild(of: helper, lingers: true)
+        let running = Process()
+        running.executableURL = helper
+        running.arguments = ["/bin/sleep", "30"]
+        let output = Pipe()
+        running.standardOutput = output
+        try running.run()
+        let runningChild = try XCTUnwrap(pid_t(String(decoding: output.fileHandleForReading.readDataToEndOfFile(),
+                                                       as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer {
+            for pid in [leftover.child, leftover.host, otherApps.child, otherApps.host, unrelated.child, unrelated.host,
+                        lingering.child, lingering.host, runningChild] { _ = kill(pid, SIGKILL) }
+            running.waitUntilExit()
+        }
+        try register(leftover.child, Self.ids[0], in: config, entrypoint: "native-harness-client")
+        try register(otherApps.child, Self.ids[1], in: config, entrypoint: "claude-desktop")
+        try register(unrelated.child, Self.ids[2], in: config, entrypoint: "native-harness-client")
+        try register(runningChild, Self.ids[3], in: config, entrypoint: "native-harness-client")
+        try register(lingering.child, Self.ids[4], in: config, entrypoint: "native-harness-client")
+
+        let found = ClaudeConversationCatalog.runningProcesses(configDirectory: config)
+        XCTAssertEqual(found.first { $0.pid == leftover.child }?.host?.pid, leftover.host)
+        XCTAssertEqual(Set(found.filter(\.isYardletLeftover).map(\.pid)), [leftover.child, lingering.child])
+        XCTAssertEqual(ClaudeConversationCatalog.runningSessionIDs(configDirectory: config, excludingProcessesOf: 999_999),
+                       [Self.ids[1], Self.ids[2], Self.ids[3]])
+        XCTAssertEqual(ClaudeConversationCatalog.endYardletLeftovers(holding: Self.ids[3], configDirectory: config), [])
+        XCTAssertEqual(ClaudeConversationCatalog.endYardletLeftovers(holding: Self.ids[0], configDirectory: config),
+                       [leftover.child])
+        try await waitUntil { kill(leftover.child, 0) != 0 && kill(leftover.host, 0) != 0 }
+        XCTAssertEqual(kill(otherApps.host, 0), 0, "The helper still runs another app's process")
+        XCTAssertEqual(ClaudeConversationCatalog.endYardletLeftovers(holding: Self.ids[4], configDirectory: config),
+                       [lingering.child])
+        try await waitUntil { kill(lingering.child, 0) != 0 && kill(lingering.host, 0) != 0 }
+        XCTAssertTrue(running.isRunning)
+    }
+
     // MARK: - Codex threads
 
     /// Codex's list is every folder's threads a person started, from the default Codex login: one
@@ -1132,6 +1180,59 @@ final class OtherAppImportTests: XCTestCase {
         let pid = try XCTUnwrap(pid_t(try run("/bin/sh", ["-c", "/bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!"])))
         let start = try run("/bin/ps", ["-o", "lstart=", "-p", String(pid)], environment: ["LC_ALL": "C", "TZ": "UTC"])
         return (pid, start)
+    }
+
+    /// A program named `name` that runs its arguments as its child, prints the child's process,
+    /// and waits for it, as Yardlet Agents runs Claude Code. Copies of the system's programs do not
+    /// run, so it is compiled.
+    private func waitingParent(named name: String) throws -> URL {
+        let folder = root.appending(path: "\(name).app/Contents/MacOS", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = root.appending(path: "\(name).c")
+        try """
+        #include <fcntl.h>
+        #include <stdio.h>
+        #include <stdlib.h>
+        #include <sys/wait.h>
+        #include <unistd.h>
+        int main(int argc, char **argv) {
+            pid_t child = fork();
+            if (child == 0) { dup2(open("/dev/null", O_WRONLY), 1); execv(argv[1], argv + 1); _exit(127); }
+            printf("%d\\n", child);
+            fflush(stdout);
+            dup2(open("/dev/null", O_WRONLY), 1);
+            int status;
+            waitpid(child, &status, 0);
+            if (getenv("LINGER")) pause();
+            return 0;
+        }
+        """.write(to: source, atomically: true, encoding: .utf8)
+        let program = folder.appending(path: name)
+        let compiler = Process()
+        compiler.executableURL = URL(filePath: "/usr/bin/cc")
+        compiler.arguments = ["-o", program.path(percentEncoded: false), source.path(percentEncoded: false)]
+        try compiler.run()
+        compiler.waitUntilExit()
+        XCTAssertEqual(compiler.terminationStatus, 0)
+        return program
+    }
+
+    /// `/bin/sleep` under `parent` (`waitingParent`), both left to launchd by a shell that exited.
+    /// A parent that `lingers` stays after its child ends.
+    private func orphanedChild(of parent: URL, lingers: Bool = false) throws -> (host: pid_t, child: pid_t) {
+        let shell = Process()
+        if lingers { shell.environment = ["LINGER": "1"] }
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", "\"$0\" /bin/sleep 30 </dev/null 2>/dev/null & echo host $!", parent.path(percentEncoded: false)]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        let lines = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .split(separator: "\n")
+        shell.waitUntilExit()
+        let host = try XCTUnwrap(lines.first { $0.hasPrefix("host ") }.flatMap { pid_t($0.dropFirst(5)) })
+        let child = try XCTUnwrap(lines.first { !$0.hasPrefix("host ") }.flatMap { pid_t($0) })
+        return (host, child)
     }
 
     private func user(_ text: String, id: String, uuid: String = UUID().uuidString, parent: String? = nil)
