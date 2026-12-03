@@ -78,7 +78,7 @@ final class BrowserHostScreenshotQA {
         // A size the agent set goes back when its turn ends, while the tab is hidden.
         _ = await call(AgentToolCatalog.resize, ["width": .integer(1000), "height": .integer(1320)])
         await idle(tab)
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         try? await Task.sleep(for: .seconds(1))
         await idle(tab)
         _ = await call(AgentToolCatalog.evaluate, ["function": .string(Self.navigateAndScroll)])

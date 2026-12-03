@@ -474,8 +474,8 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(connectors.calls, ["gmail_send", "gmail_send"])
     }
 
-    /// Two calls that leave the same card leave one, which the caller's turn's end takes away; a caller that ended
-    /// (a subagent) answers no to a call still waiting on one.
+    /// Two calls that leave the same card leave one, which the caller's turn's end takes away; the end of a caller or
+    /// its turn answers no to a call still waiting on one, and leaves another caller's card (a subagent's) up.
     func testTheSameCardLeftTwiceIsOneAndTheCallersEndTakesIt() async throws {
         let center = SessionToolCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "approvals-\(UUID().uuidString)")))
         let task = UUID(), caller = UUID()
@@ -490,14 +490,24 @@ final class AgentToolApprovalTests: XCTestCase {
         let first = ask(wait: .milliseconds(100)), second = ask(wait: .milliseconds(150))
         _ = await (first.value, second.value)
         XCTAssertEqual(center.approvals(for: task).count, 1, "The second call's card stands for both")
-        center.withdrawLeftApprovals(of: caller)
+        center.refuseApprovals(of: caller)
         XCTAssertTrue(center.approvals(for: task).isEmpty)
 
         let waiting = ask(wait: .seconds(60))
-        try await waitUntil { !center.approvals(for: task).isEmpty }
+        let subagent = UUID()
+        let subagentsCall = Task {
+            await ApprovalWait.$record.withValue(ApprovalWait.Record()) {
+                await center.decide(PermissionRequest(id: UUID().uuidString, title: "s", detail: "d", command: nil),
+                                    in: task, callerID: subagent, wait: .seconds(60), onChange: {})
+            }
+        }
+        try await waitUntil { center.approvals(for: task).count == 2 }
         center.refuseApprovals(of: caller)
         let refused = await waiting.value
         XCTAssertEqual(refused, .declined)
+        XCTAssertEqual(center.approvals(for: task).map(\.request.title), ["s"], "The subagent's card stays up")
+        center.refuseApprovals(of: subagent)
+        _ = await subagentsCall.value
         XCTAssertTrue(center.approvals(for: task).isEmpty)
     }
 

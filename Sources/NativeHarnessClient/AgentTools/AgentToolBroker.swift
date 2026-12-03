@@ -930,8 +930,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
 
     /// The task's turn ended: what the agent set on its browser tabs for the turn goes, and a change to its tools
     /// held for the turn is told now.
-    func taskTurnEnded(_ localSessionID: UUID) {
-        Task { [tools] in await tools.taskTurnEnded(localSessionID) }
+    func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) {
+        Task { [tools] in await tools.taskTurnEnded(localSessionID, keepsHandoffs: keepsBrowserHandoffs) }
         guard toolListWatches[localSessionID] != nil else { return }
         Task { [weak self] in await self?.tellToolListChanges(to: localSessionID) }
     }

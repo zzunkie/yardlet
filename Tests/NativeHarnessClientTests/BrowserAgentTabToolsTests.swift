@@ -380,6 +380,118 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         XCTAssertNil(tab.handoff, "the tab is the agent's again")
     }
 
+    /// A turn that ends as ready returns the handoff's call and leaves its bar with the person
+    /// (`BrowserHandoff.outlivedTurn`), with nothing reading the page for `text`; their answer, or the tab closing, ends
+    /// it and reaches the client. A turn that does not end as ready takes a waiting handoff back as before.
+    func testAHandoffOutlivesATurnThatEndsReady() async throws {
+        connection.answersDevTools = true
+        _ = try tabs.page(for: task, tabID: nil)
+        let tab = try XCTUnwrap(client.tab(forSession: task))
+        var ended: [BrowserHandoff.Answer] = []
+        client.onHandoffEndedAfterTurn = { _, _, answer in ended.append(answer) }
+        func handOff() async throws -> Task<AgentToolResult, Never> {
+            let call = Task { await self.run(AgentToolCatalog.handoff, ["reason": .string("Pass the check."),
+                                                                         "text": .string("Welcome")]) }
+            try await waitUntil { tab.handoff != nil && tab.handoff?.outlivedTurn == false }
+            return call
+        }
+        func pageReads() -> Int { connection.sent.filter { if case .devTools = $0 { true } else { false } }.count }
+
+        let kept = try await handOff()
+        await tools.taskTurnEnded(task, keepsHandoffs: true)
+        let returned = text(await kept.value)
+        XCTAssertTrue(returned.hasPrefix("Your turn ended before the person answered"), returned)
+        XCTAssertEqual(tab.handoff?.outlivedTurn, true)
+        XCTAssertNil(tab.handoff?.answer, "the bar stays for the person")
+        XCTAssertEqual(client.personWait(of: tab)?.kind, .handoff)
+        let reads = pageReads()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(pageReads(), reads, "nothing reads the page for text once the turn has ended")
+        tab.answerHandoff(.done)
+        XCTAssertEqual(ended, [.done])
+        XCTAssertNil(tab.handoff)
+
+        let taken = try await handOff()
+        await tools.taskTurnEnded(task, keepsHandoffs: false)
+        let takenBack = text(await taken.value)
+        XCTAssertTrue(takenBack.hasPrefix("The task's turn ended before the person answered"), takenBack)
+        XCTAssertNil(tab.handoff)
+        XCTAssertEqual(ended, [.done], "a call read that one")
+
+        let closed = try await handOff()
+        await tools.taskTurnEnded(task, keepsHandoffs: true)
+        _ = await closed.value
+        tab.close()
+        XCTAssertEqual(ended, [.done, .turnEnded])
+    }
+
+    /// The app's side of a handoff that outlived its turn: its wait and notification stay; the person's Done reaches the
+    /// idle task as one message with the page; their own message, the next turn, a stopped turn or a failed one end it
+    /// without a message.
+    func testAHandoffAnsweredAfterTheTurnContinuesTheIdleTask() async throws {
+        connection.answersDevTools = true
+        let adapter = FakeHarnessAdapter(kind: .claudeCode)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("HandoffAfterTurn")))
+        let client = self.client!
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
+                             registry: HarnessRegistry { _, _ in adapter }, preferences: defaults,
+                             restoresIndexOnLaunch: false, browserClient: { client })
+        let created = await model.createSession(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/handoff-after-turn"),
+                                                runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Sign in")
+        let session = try XCTUnwrap(created)
+        let tools = BrowserAgentTools(usesMacEditingCommands: true, tabs: tabs)
+        tools.handoffs = model
+        model.followBrowserWaits(of: client)
+        let turnEnds = TurnEnds { id, keeps in Task { await tools.taskTurnEnded(id, keepsHandoffs: keeps) } }
+        model.agentTools = turnEnds
+        _ = try tabs.page(for: session.id, tabID: nil)
+        let tab = try XCTUnwrap(client.tab(forSession: session.id))
+        connection.eventHandler?(.address(tab: tab.id, url: "https://example.com/welcome"))
+
+        func handOffAndEndTurn(as status: SessionStatus, cause: TurnEndCause = .providerStatus) async throws -> String {
+            let call = Task { await tools.run(tool: AgentToolCatalog.handoff, arguments: .object(["reason": .string("Sign in.")]),
+                                              sessionID: session.id) }
+            try await waitUntil { tab.handoff?.outlivedTurn == false && model.browserHandoffWaits[session.id] != nil }
+            await model.turnEnded(session.id, as: status, cause: cause)
+            return text(await call.value)
+        }
+        func prompts() async -> [String] { await adapter.sentPrompts }
+
+        let kept = try await handOffAndEndTurn(as: .ready)
+        XCTAssertTrue(kept.hasPrefix("Your turn ended before the person answered"), kept)
+        XCTAssertEqual(turnEnds.keeps, [true])
+        XCTAssertEqual(model.browserHandoffWaits[session.id]?.count, 1, "the wait and its notification stay")
+        tab.answerHandoff(.done)
+        XCTAssertNil(model.browserHandoffWaits[session.id])
+        try await waitUntil { await prompts().count == 1 }
+        let first = await prompts().first
+        let message = try XCTUnwrap(first)
+        XCTAssertTrue(message.contains("pressed Done") && message.contains("https://example.com/welcome"), message)
+
+        _ = try await handOffAndEndTurn(as: .ready)
+        model.endBrowserWaitsForPersonsMessage(in: session.id)
+        XCTAssertNil(tab.handoff, "the person's own message ends it")
+        XCTAssertNil(model.browserHandoffWaits[session.id])
+
+        _ = try await handOffAndEndTurn(as: .ready)
+        await model.send("Go on.", to: session)
+        XCTAssertNil(tab.handoff, "the next turn ends it")
+        XCTAssertNil(model.browserHandoffWaits[session.id])
+
+        model.continuations.stoppedByPerson.insert(session.id)
+        let stopped = try await handOffAndEndTurn(as: .ready)
+        model.continuations.stoppedByPerson.remove(session.id)
+        XCTAssertTrue(stopped.hasPrefix("The task's turn ended before the person answered"), stopped)
+        let failed = try await handOffAndEndTurn(as: .failed, cause: .providerError)
+        XCTAssertTrue(failed.hasPrefix("The task's turn ended before the person answered"), failed)
+        XCTAssertNil(tab.handoff)
+        try await waitUntil { model.browserHandoffWaits[session.id] == nil }
+        let sent = await prompts()
+        XCTAssertEqual(sent.count, 2, "only the Done and the person's Go on went: \(sent)")
+        await model.shutdown()
+    }
+
     func testThePageTheAgentLoadedIsThereAtItsNextTurn() async throws {
         let connection = connection
         let client = BrowserHostClient(idleGrace: .milliseconds(30), agentVisibleWindow: .milliseconds(20)) { connection }
@@ -505,5 +617,22 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         load(signIn, "sign-in-2")
         let openerOfScriptedWindow = try await fillAsks(signIn, session: other)
         XCTAssertTrue(openerOfScriptedWindow, "the opener's next document")
+    }
+}
+
+/// Hands each turn's end to the browser tools, as the broker does, and records whether its handoffs stay.
+@MainActor
+private final class TurnEnds: AgentToolLaunchProviding {
+    private(set) var keeps: [Bool] = []
+    private let ended: (UUID, Bool) -> Void
+
+    init(_ ended: @escaping (UUID, Bool) -> Void) { self.ended = ended }
+
+    func agentToolServer(for localSessionID: UUID, workspaceRoots: [URL],
+                         connectorScope: ConnectorTaskScope?) -> AgentToolServerLaunch? { nil }
+    func releaseAgentTools(for localSessionID: UUID) {}
+    func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) {
+        keeps.append(keepsBrowserHandoffs)
+        ended(localSessionID, keepsBrowserHandoffs)
     }
 }

@@ -378,8 +378,10 @@ package enum AgentToolCatalog {
                 + "two-factor code goes to browser_fill_credential first when you have it, which fills what the person "
                 + "saved without showing it to you; hand over the step it cannot fill. The task's panel shows the tab with the reason "
                 + "and Done and Decline buttons, and Yardlet notifies the person. Returns when they answer, when text appears "
-                + "on the page if given, or after timeout seconds (default 600); until they answer or your turn ends the tab "
-                + "stays handed to them, and calling again waits again. Cannot run in a batch.",
+                + "on the page if given, or after timeout seconds (default 600); until they answer the tab stays handed to "
+                + "them, and calling again waits again. Wait for the call in this turn rather than running it in the "
+                + "background and ending your turn; a turn that ends first gets the person's answer as a later message. "
+                + "Pass text when the page shows something once their step is done. Cannot run in a batch.",
             inputSchema: pageInput([
                 "reason": property("string", "What the person is to do in the tab, shown to them."),
                 "text": property("string", "Text whose appearance on the page also ends the wait, such as what it shows once signed in."),

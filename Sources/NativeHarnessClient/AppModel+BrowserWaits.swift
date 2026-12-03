@@ -24,6 +24,9 @@ extension AppModel {
     func followBrowserWaits(of client: BrowserHostClient) {
         browserWaitSource = client
         client.onPersonWaitsChange = { [weak self] in self?.refreshBrowserWaits() }
+        client.onHandoffEndedAfterTurn = { [weak self] tab, handoff, answer in
+            self?.handoffEndedAfterTurn(handoff, answer: answer, in: tab)
+        }
         client.onDownload = { [weak self] tab, download in self?.noteBrowserDownload(download, in: tab) }
         refreshBrowserWaits()
     }

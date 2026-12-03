@@ -233,15 +233,16 @@ protocol AgentToolLaunchProviding: AnyObject {
     /// The task was archived or deleted: its token stops working and its tab closes.
     func releaseAgentTools(for localSessionID: UUID)
     /// The task's turn ended (it is ready, completed or failed): a change to its tools held for
-    /// the turn is told to its server now.
-    func taskTurnEnded(_ localSessionID: UUID)
+    /// the turn is told to its server now. `keepsBrowserHandoffs` leaves the handoffs still waiting on the
+    /// person in place (`BrowserAgentTools.taskTurnEnded`).
+    func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool)
     /// Whether a download the agent's act started in the task's tab may stay, having asked the person where that is
     /// the rule (`AgentToolBroker.allowsAgentDownload`); `address` is where it came from.
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool
 }
 
 extension AgentToolLaunchProviding {
-    func taskTurnEnded(_ localSessionID: UUID) {}
+    func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) {}
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool { true }
 }
 

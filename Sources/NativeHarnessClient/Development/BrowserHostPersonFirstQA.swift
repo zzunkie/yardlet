@@ -246,7 +246,7 @@ final class BrowserHostPersonFirstQA {
         check("person's tab: once the person stops, the agent's choice shows in the panel, as before", follows,
               "panel on \(controller.tab?.id ?? -1); " + selected.text)
         await exerciseTheAgentsHold(controller, view)
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
     }
 
     // MARK: The tab the agent holds
@@ -294,7 +294,7 @@ final class BrowserHostPersonFirstQA {
         _ = await call(AgentToolCatalog.snapshot, ["tabId": .string(String(tab.id))])
         let heldAgain = await waitUntil(.seconds(5)) { controller.isAgentHolding }
         check("agent's hold: the agent's next call holds the tab again", heldAgain, "holding \(controller.isAgentHolding)")
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         let released = await waitUntil(.seconds(5)) { !controller.isAgentHolding }
         check("agent's hold: the tab it held is let go with the agent's turn", heldAgain && released,
               "holding \(controller.isAgentHolding)")

@@ -134,7 +134,7 @@ final class BrowserHostBrowserUseQA {
             calls.append("\(tool)\(arguments.isEmpty ? "" : " \(arguments.keys.sorted())") \(result.isError ? "error \(result.text.prefix(80))" : "ok")")
         }
         let offscreen = await read(agentTab)
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         try? await Task.sleep(for: .seconds(2))
         guard let controller = await openPanel(on: agentTab.key), let view = controller.view else { return }
         let scale = view.window?.backingScaleFactor ?? 2
@@ -162,7 +162,7 @@ final class BrowserHostBrowserUseQA {
         let popup = client.tabs(forSession: session).last
         let popupOffscreen = try? await popup?.devTools.send("Runtime.evaluate", [
             "expression": .string("[innerWidth, innerHeight, devicePixelRatio]"), "returnByValue": .bool(true)], timeout: .seconds(5))
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         try? await Task.sleep(for: .seconds(2))
         guard let popupController = await openPanel(), let popupView = popupController.view else { return }
         let popupScale = popupView.window?.backingScaleFactor ?? 2
@@ -211,7 +211,7 @@ final class BrowserHostBrowserUseQA {
         check("viewport: the person's click on the scaled page lands on the target", landed,
               "fit \(fit), target \(center), view \(view.bounds.size)")
 
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         let cleared = await waitUntilAsync(.seconds(5)) {
             (await self.pageValue("innerWidth")?.integerValue).map { abs(Double($0) - view.bounds.width) < 2 } ?? false
         }
@@ -233,7 +233,7 @@ final class BrowserHostBrowserUseQA {
               phone && surfaceWidth == Int(375 * scale) && controller.emulation?.owner == .person
                 && abs(view.pageFrame.origin.x - (view.bounds.width - 375 * view.pageFrame.scale) / 2) < 1,
               "innerWidth \(Self.describe(await pageValue("innerWidth"))), surface \(surfaceWidth), frame \(view.pageFrame)")
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         try? await Task.sleep(for: .seconds(1))
         check("viewport: the person's size stays when the agent's turn ends", await pageValue("innerWidth") == .integer(375),
               Self.describe(await pageValue("innerWidth")))
@@ -368,7 +368,7 @@ final class BrowserHostBrowserUseQA {
 
         let fourth = Task { await self.call("browser_handoff", ["reason": .string("Pass the page's check"), "timeout": .integer(30)]) }
         _ = await waitUntilAsync(.seconds(5)) { controller.handoff != nil }
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         let ended = await fourth.value
         check("handoff: the end of the agent's turn ends a waiting handoff, its bar and its notice",
               ended.text.contains("turn ended") && controller.handoff == nil && BrowserHandoffNotices.pending.isEmpty, ended.text)
@@ -381,7 +381,7 @@ final class BrowserHostBrowserUseQA {
 
     /// Ends a waiting handoff as the end of the turn would, so the run goes on.
     private func finishHandoff(_ call: Task<AgentToolResult, Never>) async {
-        broker.taskTurnEnded(session)
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         _ = await call.value
     }
 

@@ -2767,6 +2767,7 @@ final class AppModel {
         continuations.stoppedByPerson.remove(sessionID)
         continuations.unseenRestartResumes.removeValue(forKey: sessionID)
         idleCompactionTurnStarted(sessionID)
+        endBrowserHandoffsAfterTurn(in: sessionID)
         submissionStartedAt[sessionID] = Date()
         errorBySessionID.removeValue(forKey: sessionID)
         composerDrafts.tasks.existingDraft(for: sessionID)?.nextMessageSuggestion = nil
@@ -7282,6 +7283,7 @@ final class AppModel {
                 break
             }
             idleCompactionTurnStarted(event.localSessionID)
+            endBrowserHandoffsAfterTurn(in: event.localSessionID)
             // The next turn has begun; what was suggested after the last one no longer fits, and a
             // question a restart cut off is no longer what the task waits on.
             composerDrafts.tasks.existingDraft(for: event.localSessionID)?.nextMessageSuggestion = nil
@@ -7424,10 +7426,11 @@ final class AppModel {
             readByParent: marksUnread && status == .completed && turnEndReachedParent(id),
             updatesRecency: !isIdleCompaction && (cause != .providerStatus || status != .ready || endsTurn)
         )
-        // What the turn's last call sent its parent belonged to the turn that ended, and so did the cards its calls left
-        // up for the same call made again.
+        // What the turn's last call sent its parent belonged to the turn that ended, and so did the cards its own calls
+        // put up: those left for the same call made again, and those a call still waits on, which a harness may leave
+        // running past its turn. Its subagents' cards are theirs (`refuseApprovals(of:)` when a subagent ends).
         sessionTools.reportedToParent.remove(id)
-        sessionTools.withdrawLeftApprovals(of: id)
+        sessionTools.refuseApprovals(of: id)
         if endsTurn {
             coordinationLog.record(.init(event: "turn-ended", task: id.uuidString,
                                          harness: store.sessions.first { $0.id == id }?.harness.rawValue,
@@ -7451,7 +7454,10 @@ final class AppModel {
         // that waited for the turn's end.
         if follows.contains(.autoFix) { pullRequestDetails.taskBecameIdle(id) }
         if follows.contains(.toolChanges) {
-            agentTools?.taskTurnEnded(id)
+            // A turn that ended as ready leaves a tab it handed to the person with them, and their answer comes to the
+            // task as a message (`BrowserHandoff.outlivedTurn`); a stopped or failed turn takes it back.
+            let keepsHandoffs = status == .ready && !continuations.stoppedByPerson.contains(id)
+            agentTools?.taskTurnEnded(id, keepsBrowserHandoffs: keepsHandoffs)
             simulatorTools.taskTurnEnded(id)
         }
         if follows.contains(.accountMove) {

@@ -89,6 +89,9 @@ final class BrowserHostClient {
     var onAgentActivity: ((_ session: UUID, _ tab: BrowserTabID) -> Void)?
     /// Called when a tab goes away: closed, or lost with the host.
     var onTabClosed: ((BrowserTabID) -> Void)?
+    /// Called when a handoff that outlived the agent's turn (`BrowserHandoff.outlivedTurn`) ends: the person's Done or
+    /// Decline, their message, the task's next turn, or the tab closing (`.turnEnded`). No call reads that answer.
+    var onHandoffEndedAfterTurn: ((_ tab: BrowserTab, _ handoff: BrowserHandoff.ID, _ answer: BrowserHandoff.Answer) -> Void)?
     /// The address field's history, which every tab's pages and titles go to (`noteHistory`).
     var addressHistory: BrowserAddressHistory?
     /// Called whenever what a tab waits on from the person changes (`personWait(of:)`), for the task's marks and
@@ -1496,7 +1499,8 @@ final class BrowserTab {
     private var browserIdentity: (major: String, brands: [JSONValue])?
     /// Called when `emulation` changes, for the panel that shows the tab.
     var onEmulationChange: (() -> Void)?
-    /// The agent handed the tab to the person (`browser_handoff`), until the agent's wait ends.
+    /// The agent handed the tab to the person (`browser_handoff`), until the agent's wait ends, or, when the turn ended
+    /// first, until the person answers (`BrowserHandoff.outlivedTurn`).
     private(set) var handoff: BrowserHandoff?
     /// Called when `handoff` changes, for the panel that shows the tab.
     var onHandoffChange: (() -> Void)?
@@ -2352,7 +2356,9 @@ final class BrowserTab {
     func handOff(reason: String) -> (handoff: BrowserHandoff, isNew: Bool) {
         if var earlier = handoff, earlier.answer != .turnEnded {
             if earlier.answer == nil {
+                // One an earlier turn left waiting is this call's to wait on again.
                 earlier.reason = reason
+                earlier.outlivedTurn = false
                 handoff = earlier
                 onHandoffChange?()
             }
@@ -2365,9 +2371,17 @@ final class BrowserTab {
         return (new, true)
     }
 
-    /// The person's answer from the panel's bar, or the end of the agent's turn.
+    /// The person's answer from the panel's bar, or the end of the agent's turn. A handoff that outlived the turn has
+    /// no call to read the answer: it ends here, and the client hears it (`onHandoffEndedAfterTurn`).
     func answerHandoff(_ answer: BrowserHandoff.Answer) {
         guard var waiting = handoff, waiting.answer == nil else { return }
+        if waiting.outlivedTurn {
+            handoff = nil
+            onHandoffChange?()
+            client?.personWaitChanged(self)
+            client?.onHandoffEndedAfterTurn?(self, waiting.id, answer)
+            return
+        }
         waiting.answer = answer
         handoff = waiting
         onHandoffChange?()
@@ -2413,10 +2427,22 @@ final class BrowserTab {
     }
 
     /// The agent's turn ended: the size and color scheme it set go, as the Claude app clears them; the person's stay.
-    func endAgentEmulation() async {
+    /// A handoff still waiting on the person stays theirs when `keepsHandoff` (a turn that ended as ready): its call
+    /// returns, and the bar stays until they answer (`BrowserHandoff.outlivedTurn`).
+    func endAgentEmulation(keepsHandoff: Bool = false) async {
         leaveAgentTurn()
         // A waiting call reads that the turn ended; an answer no call read belongs to the turn that ended.
-        if handoff?.answer == nil { answerHandoff(.turnEnded) } else { endHandoff() }
+        if var waiting = handoff, waiting.answer == nil {
+            if keepsHandoff {
+                waiting.outlivedTurn = true
+                handoff = waiting
+                onHandoffChange?()
+            } else {
+                answerHandoff(.turnEnded)
+            }
+        } else {
+            endHandoff()
+        }
         if vaultSetupAsk?.answer == nil { answerSetupAsk(.turnEnded) } else { endSetupAsk() }
         if emulation?.owner == .agent { try? await emulate(nil) }
         // Under a phone's size, the agent's own goes with its turn: the phone's end takes the tab back to its own.
@@ -2507,6 +2533,7 @@ final class BrowserTab {
 
     fileprivate func markClosed() {
         isClosed = true
+        if handoff?.outlivedTurn == true { answerHandoff(.turnEnded) }
         devTools.close()
     }
 
@@ -2739,7 +2766,7 @@ struct BrowserPersonWait: Equatable, Hashable, Sendable {
 }
 
 /// A tab the agent handed to the person (`browser_handoff`): what it asks of them, and how it ended.
-struct BrowserHandoff: Equatable, Sendable {
+struct BrowserHandoff: Equatable, Sendable, Identifiable {
     enum Answer: Equatable, Sendable {
         /// The person's Done.
         case done
@@ -2754,6 +2781,9 @@ struct BrowserHandoff: Equatable, Sendable {
     let id: UUID
     var reason: String
     var answer: Answer?
+    /// The agent's turn ended as ready before the person answered: no call waits on it, the bar stays, and the
+    /// person's Done or Decline goes to the task as a message (`AppModel.handoffEndedAfterTurn`).
+    var outlivedTurn = false
 }
 
 /// The agent's ask to keep a two-factor setup its page shows (`browser_fill_credential` with `one_time_code`,

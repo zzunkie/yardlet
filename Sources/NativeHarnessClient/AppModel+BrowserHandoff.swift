@@ -70,6 +70,33 @@ extension AppModel: BrowserHandoffPresenting {
         return true
     }
 
+    /// A handoff that outlived the agent's turn ended (`BrowserHandoff.outlivedTurn`): its notification goes, and the
+    /// person's Done or Decline goes to the task as a message, through the path another task's message takes, while the
+    /// task is still idle with nothing of the person's waiting to go. Their own message, a new turn or the tab closing
+    /// only ends it.
+    func handoffEndedAfterTurn(_ handoff: BrowserHandoff.ID, answer: BrowserHandoff.Answer, in tab: BrowserTab) {
+        handoffEnded(notice: BrowserAgentTools.handoffNotice(handoff))
+        guard answer == .done || answer == .declined, let session = tab.session,
+              let task = store.sessions.first(where: { $0.id == session }), task.status == .ready,
+              !followUps.queue(for: session).contains(where: { $0.state != .failed }) else { return }
+        let text: String
+        if answer == .done {
+            let page = tab.currentURL.map { "\($0) (“\(tab.title)”)" } ?? "an unknown address"
+            text = "The person pressed Done in the browser tab you handed them with browser_handoff after your turn "
+                + "had ended. The page is at \(page)."
+        } else {
+            text = "The person declined the browser_handoff you left after your turn ended. The tab is as they left it."
+        }
+        Task { _ = await deliverMessage(to: task) { _ in text } }
+    }
+
+    /// The task's next turn started: what an earlier turn left with the person ends (`handoffEndedAfterTurn`).
+    func endBrowserHandoffsAfterTurn(in session: UUID) {
+        guard browserHandoffWaits[session] != nil else { return }
+        let tabs = taskWorkspaces.state(for: session).browserClient?.tabs(forSession: session) ?? []
+        for tab in tabs where tab.handoff?.outlivedTurn == true { tab.answerHandoff(.turnEnded) }
+    }
+
     /// The site the handed-over tab shows, by its host.
     func browserHandoffSite(_ wait: BrowserHandoffWait, in session: UUID) -> String? {
         handoffTab(wait, in: session).flatMap { URL(string: $0.lastPageURL ?? "")?.host() }

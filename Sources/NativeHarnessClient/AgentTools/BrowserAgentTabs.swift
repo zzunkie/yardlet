@@ -55,8 +55,10 @@ protocol BrowserAgentTabDirectory: AnyObject {
     func browserDialogs(for sessionID: UUID) -> (own: [BrowserChromiumWindow], unknownTab: [BrowserChromiumWindow])
     /// Closes the task's own as Escape would: a passkey request ends with NotAllowedError, a sign-in is cancelled.
     func closeBrowserDialogs(for sessionID: UUID) -> Bool
-    /// The task's turn ended: the screen sizes and color schemes the agent set on its tabs go, and its handoffs end.
-    func endAgentEmulation(for sessionID: UUID) async
+    /// The task's turn ended: the screen sizes and color schemes the agent set on its tabs go, and its handoffs end,
+    /// except, when `keepsHandoffs`, those still waiting on the person (`BrowserHandoff.outlivedTurn`), whose ids it
+    /// returns.
+    func endAgentEmulation(for sessionID: UUID, keepsHandoffs: Bool) async -> Set<UUID>
 }
 
 /// The agent's side of each task's browser tabs. The host keeps the task's tabs, which the task's
@@ -177,9 +179,14 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         client()?.closeChromiumWindows(forSession: sessionID) ?? false
     }
 
-    func endAgentEmulation(for sessionID: UUID) async {
+    func endAgentEmulation(for sessionID: UUID, keepsHandoffs: Bool) async -> Set<UUID> {
         client()?.endAgentTurn(forSession: sessionID)
-        for tab in client()?.tabs(forSession: sessionID) ?? [] { await tab.endAgentEmulation() }
+        var kept: Set<UUID> = []
+        for tab in client()?.tabs(forSession: sessionID) ?? [] {
+            await tab.endAgentEmulation(keepsHandoff: keepsHandoffs)
+            if let handoff = tab.handoff, handoff.outlivedTurn { kept.insert(handoff.id) }
+        }
+        return kept
     }
 
     // MARK: Internals
