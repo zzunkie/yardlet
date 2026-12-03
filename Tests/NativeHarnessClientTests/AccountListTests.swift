@@ -374,6 +374,19 @@ import YardletRemote
             now.addingTimeInterval(-60))], now: now), L10n.format("Resets %@", ProviderNoticeText.resetTime(later, now: now)),
             "A window already reset is left out, and a lone one needs no name")
         XCTAssertNil(MenuBarMenuProjection.windowResetSummary([metric("session", "5 hour limit", nil)], now: now))
+
+        // Limits in model groups give one window a group, the one with the least left, after the group's name.
+        func grouped(_ id: String, _ group: String, _ window: String, used: Double) -> AccountUsageMetric {
+            AccountUsageMetric(id: id, label: "\(group) · \(window)", usedFraction: used, detail: "", resetsAt: later,
+                               evidence: .exactQuota, modelGroup: group)
+        }
+        let week = L10n.format("%.0f day limit", 7.0), fiveHours = L10n.format("%.0f hour limit", 5.0)
+        let antigravity = [grouped("gemini-weekly", "Gemini", week, used: 0.36), grouped("gemini-5h", "Gemini", fiveHours, used: 0.06),
+                           grouped("3p-weekly", "Claude and GPT", week, used: 1)]
+        let weekly = MenuBarMenuProjection.LimitWindowKind.weekly.title
+        XCTAssertEqual(MenuBarMenuProjection.windowSummary(antigravity).map(\.text),
+                       ["Gemini \(weekly) " + L10n.format("%lld%% left", Int64(64)),
+                        "Claude and GPT \(weekly) " + L10n.format("%lld%% left", Int64(0))])
     }
 
     func testSortingByTheLimitLeftKeepsTiesAndPutsUncheckedLast() {

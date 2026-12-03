@@ -198,9 +198,12 @@ final class ProviderUsageTests: XCTestCase {
     /// Antigravity CLI 1.4.12's `agy --print /usage --output-format json`: a row per bucket, named by
     /// its model group and its window's length, from what is left; an answer that failed, or none, is
     /// no rows. The five-hour bucket is as an account check recorded it, which kept its ID and not its
-    /// `window`: the length comes from the ID, not from the bucket's English name.
+    /// `window`: the length comes from the ID, not from the bucket's English name. The disabled
+    /// five-hour bucket is 1.5.22's, sent while the group's weekly limit is spent: it is no limit and
+    /// gets no row. 1.5.22 and later answer `agy usage --json`; an earlier or unread version is asked
+    /// the print form, so a failed lookup runs once.
     func testAntigravityUsageNamesEachBucketByItsGroupAndFailsClosed() throws {
-        let answer = #"{"conversation_id":"","status":"SUCCESS","response":"","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.75,"reset_time":"2026-11-02T14:06:40Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","remaining_fraction":0.5,"reset_time":"2026-11-02T14:37:17Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"2026-11-08T18:59:05Z"}]}]}}}"#
+        let answer = #"{"conversation_id":"","status":"SUCCESS","response":"","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.75,"reset_time":"2026-11-02T14:06:40Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","remaining_fraction":0.5,"reset_time":"2026-11-02T14:37:17Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"2026-11-08T18:59:05Z"},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","disabled":true,"remaining_fraction":1}]}]}}}"#
         let week = L10n.format("%.0f day limit", 7.0), fiveHours = L10n.format("%.0f hour limit", 5.0)
         XCTAssertEqual(AntigravityUsage.metrics(fromOutput: "A newer version is available.\n" + answer), [
             AccountUsageMetric(id: "antigravity:gemini-weekly", label: "Gemini · \(week)", usedFraction: 0.25,
@@ -218,6 +221,10 @@ final class ProviderUsageTests: XCTestCase {
         ])
         XCTAssertNil(AntigravityUsage.metrics(fromOutput: #"{"status":"ERROR","num_turns":0}"#))
         XCTAssertNil(AntigravityUsage.metrics(fromOutput: "not signed in"))
+        XCTAssertEqual(AntigravityUsage.arguments(forVersion: "1.5.22"), ["usage", "--json"])
+        XCTAssertEqual(AntigravityUsage.arguments(forVersion: "1.6.0"), ["usage", "--json"])
+        XCTAssertEqual(AntigravityUsage.arguments(forVersion: "1.5.21"), ["--print", "/usage", "--output-format", "json"])
+        XCTAssertEqual(AntigravityUsage.arguments(forVersion: nil), ["--print", "/usage", "--output-format", "json"])
     }
 
     func testClaudeAndPiManifestsDeclareUsageSoTheBridgeCanRelayIt() {

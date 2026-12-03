@@ -844,7 +844,7 @@ struct AccountFreshnessLine: View {
     }
 }
 
-/// One reading of an account's limits: the first two as limit window rows, and every limit with
+/// One reading of an account's limits: the first two its summary names as limit window rows, and every limit with
 /// its exact reset a click away. Resets of the limits the account holds show under them.
 struct AccountUsageBlockView: View {
     let title: String
@@ -866,13 +866,14 @@ struct AccountUsageBlockView: View {
                     if isSummary {
                         summary
                     } else {
+                        // The windows a summary names (one a model group's where limits come in groups).
+                        let shown = MenuBarMenuProjection.summaryMetrics(block.metrics).prefix(2).map(\.metric)
                         HStack(spacing: 10) {
-                            AccountLimitWindowList(metrics: Array(block.metrics.prefix(2)), reset: .time,
-                                                   shortensLongNames: true)
+                            AccountLimitWindowList(metrics: shown, reset: .time, shortensLongNames: true)
                             VStack(spacing: 5) {
                                 Image(systemName: "chevron.down")
-                                if block.metrics.count > 2 {
-                                    Text("+\(block.metrics.count - 2)").monospacedDigit()
+                                if block.metrics.count > shown.count {
+                                    Text("+\(block.metrics.count - shown.count)").monospacedDigit()
                                 }
                             }.font(.caption2).foregroundStyle(.secondary).fixedSize()
                         }
