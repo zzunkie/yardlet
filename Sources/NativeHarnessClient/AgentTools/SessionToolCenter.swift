@@ -20,7 +20,7 @@ enum SessionToolPolicy {
     /// How many children and subagents one caller has running at once is the Mac's to say, not a
     /// fixed number. A start beyond what fits waits in request order and goes on
     /// its own once there is room (`AppModel.admitQueuedSessionToolStarts`); none is refused for it.
-    /// - Below `concurrentChildrenFloor` a caller's start always goes, whatever the load: the Claude
+    /// - Below `concurrentChildrenFloor` a caller's start goes unless the Mac is strained (`strainedTotal`): the Claude
     ///   app 3.1623.3 keeps at least 6 Claude Code processes on any Mac and Codex 0.163 lets a session
     ///   run 4 threads (`multi_agent_v2`), neither holding one back for load.
     /// - Above it, up to `concurrentChildrenCeiling`, a start goes while the Mac has room
@@ -29,6 +29,21 @@ enum SessionToolPolicy {
     /// Each caller counts its own, as Codex and Claude Code count per session, so one task's many
     /// never take another's floor; beyond the floor, request order across callers.
     static let concurrentChildrenFloor = 6
+
+    /// How many children and subagents all callers together may have running while the Mac is
+    /// strained, nil when it is not. The per-caller floor exists so one task's many never take
+    /// another's; under strain the callers share one floor instead, and with critical memory
+    /// pressure or a critical thermal state none beyond each caller's first. Strained: memory
+    /// pressure, a critical thermal state, or a load average twice the cores.
+    static func strainedTotal(_ load: MacLoad) -> Int? {
+        if load.memoryPressure >= .critical || load.thermalState == .critical { return 0 }
+        if load.memoryPressure >= .warning || load.loadAverage >= Double(load.cores) * 2 { return concurrentChildrenFloor }
+        return nil
+    }
+
+    /// Under strain a caller with nothing running still starts one: a task that waits on its own
+    /// child would otherwise wait for good, and the strain may last.
+    static let strainedCallerFloor = 1
 
     /// What this Mac's memory holds: one harness process per 3 GiB, never fewer than the floor. It is
     /// the Claude app's own size for its Claude Code processes (`Math.max(6, totalmem / 3 GiB)`), so on
@@ -53,18 +68,23 @@ enum SessionToolPolicy {
     static let admissionInterval: Duration = .seconds(2)
 
     /// Which of the waiting starts go now, in request order, and whether one of them goes beyond its
-    /// caller's floor. `running` is each caller's running children and subagents; a caller's starts
-    /// go in its own order, and another caller's wait does not hold them back.
-    static func admitted(_ waiting: [(id: UUID, callerID: UUID)], running: [UUID: Int], load: MacLoad,
-                         mayStartAboveFloor: Bool) -> (ids: [UUID], aboveFloor: Bool) {
+    /// caller's floor. `running` is each waiting caller's running children and subagents, and
+    /// `runningInAll` every caller's together (read only under strain, `strainedTotal`); a caller's
+    /// starts go in its own order, and another caller's wait does not hold them back.
+    static func admitted(_ waiting: [(id: UUID, callerID: UUID)], running: [UUID: Int], runningInAll: Int,
+                         load: MacLoad, mayStartAboveFloor: Bool) -> (ids: [UUID], aboveFloor: Bool) {
         var counts = running
+        var total = runningInAll
+        let strained = strainedTotal(load)
         var roomAboveFloor = mayStartAboveFloor && macHasRoom(load)
         var blocked = Set<UUID>()
         var ids: [UUID] = []
         var aboveFloor = false
         for entry in waiting where !blocked.contains(entry.callerID) {
             let count = counts[entry.callerID, default: 0]
-            if count < concurrentChildrenFloor {
+            let floorRoom = strained.map { count < strainedCallerFloor || (count < concurrentChildrenFloor && total < $0) }
+                ?? (count < concurrentChildrenFloor)
+            if floorRoom {
                 ids.append(entry.id)
             } else if roomAboveFloor, count < concurrentChildrenCeiling(load) {
                 ids.append(entry.id)
@@ -75,6 +95,7 @@ enum SessionToolPolicy {
                 continue
             }
             counts[entry.callerID] = count + 1
+            total += 1
         }
         return (ids, aboveFloor)
     }
@@ -732,6 +753,9 @@ final class SessionToolCenter {
     func started(by callerID: UUID) -> [UUID] {
         starters.filter { $0.value == callerID }.map(\.key)
     }
+
+    /// Every child task and subagent the session tools started, for any caller.
+    var allStarted: [UUID] { Array(starters.keys) }
 
     // MARK: Waiting for room
 

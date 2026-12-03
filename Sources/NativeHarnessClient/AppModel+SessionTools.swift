@@ -1853,12 +1853,22 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
 
     /// The caller's children and subagents that run now: started, not waiting for room, not ended.
     func sessionToolRunningCount(of callerID: UUID) -> Int {
-        sessionTools.started(by: callerID).filter { id in
-            if sessionTools.isQueued(id) { return false }
-            if sessionTools.starting.contains(id) { return true }
-            if let run = sessionTools.run(id) { return run.state != .queued && !run.state.isFinished }
-            return store.sessions.first(where: { $0.id == id }).map(Self.isWorking) ?? false
-        }.count
+        sessionTools.started(by: callerID).filter { sessionToolStartIsRunning($0, working: nil) }.count
+    }
+
+    /// The children and subagents every caller has running together.
+    func sessionToolRunningCountInAll() -> Int {
+        let working = Set(store.sessions.lazy.filter(Self.isWorking).map(\.id))
+        return sessionTools.allStarted.filter { sessionToolStartIsRunning($0, working: working) }.count
+    }
+
+    /// `working`: the working tasks' IDs when the caller already gathered them.
+    private func sessionToolStartIsRunning(_ id: UUID, working: Set<UUID>?) -> Bool {
+        if sessionTools.isQueued(id) { return false }
+        if sessionTools.starting.contains(id) { return true }
+        if let run = sessionTools.run(id) { return run.state != .queued && !run.state.isFinished }
+        if let working { return working.contains(id) }
+        return store.sessions.first(where: { $0.id == id }).map(Self.isWorking) ?? false
     }
 
     /// Whether a new child or subagent of the caller starts now, behind what already waits: true to
@@ -1891,7 +1901,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         for callerID in Set(waiting.map(\.1)) { running[callerID] = sessionToolRunningCount(of: callerID) }
         let spaced = sessionTools.lastStartAboveFloor.map { ContinuousClock.now - $0 >= SessionToolPolicy.startSpacing }
             ?? true
-        let admitted = SessionToolPolicy.admitted(waiting, running: running, load: sessionTools.loadReader.read(),
+        let load = sessionTools.loadReader.read()
+        let runningInAll = SessionToolPolicy.strainedTotal(load) == nil ? 0 : sessionToolRunningCountInAll()
+        let admitted = SessionToolPolicy.admitted(waiting, running: running, runningInAll: runningInAll, load: load,
                                                   mayStartAboveFloor: spaced)
         if admitted.aboveFloor { sessionTools.lastStartAboveFloor = .now }
         for id in admitted.ids where id != newcomer?.id {

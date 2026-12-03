@@ -162,7 +162,7 @@ final class AppModel {
     /// screen at the last look, and its last sweep for memory pressure.
     @ObservationIgnored private var lastOnScreen: [UUID: Date] = [:]
     @ObservationIgnored private var memorySaverOnScreen = Set<UUID>()
-    @ObservationIgnored private var lastMemoryPressureSweep: Date?
+    @ObservationIgnored private var lastMemoryPressureSweep: (at: Date, pressure: MacLoad.MemoryPressure)?
     /// Next-message suggestions for the tasks the person looks at (`NextMessageSuggestionPreference`): the tasks
     /// whose runtime start now asks for them though off screen (the person's own message, `restartToSuggest`), the
     /// Claude Code runtimes that started without them while the setting was on, and those of them waiting to start
@@ -6636,9 +6636,9 @@ final class AppModel {
             return HarnessMemorySaver.Runtime(task: session.id, kind: kind, idleSince: idleSince,
                                               keptBy: memorySaverKeeps(session))
         }
-        let pressureSweep = pressure >= .warning
-            && lastMemoryPressureSweep.map { now.timeIntervalSince($0) >= harnessMemorySaverTiming.pressureSpacing } ?? true
-        if pressureSweep { lastMemoryPressureSweep = now }
+        let pressureSweep = HarnessMemorySaver.pressureSweep(pressure, now: now, last: lastMemoryPressureSweep,
+                                                             timing: harnessMemorySaverTiming)
+        if let pressureSweep { lastMemoryPressureSweep = (now, pressureSweep) }
         for id in HarnessMemorySaver.releases(runtimes, now: now, pressureSweep: pressureSweep,
                                               physicalMemory: physicalMemory, timing: harnessMemorySaverTiming) {
             await endRuntimeToSaveMemory(id)

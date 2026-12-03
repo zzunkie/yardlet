@@ -589,12 +589,16 @@ threads the same way, in the workspace sandbox asking on request; `readOnly` and
   the task limit applies at that task's level.
   This Mac decides how many child tasks and subagents run at once (`SessionToolPolicy.admitted`). It counts
   per calling task.
-  - Under 6, they start at once whatever the load (`concurrentChildrenFloor`, the number of Claude Code processes the
+  - Under 6, they start at once while the Mac is not strained (`concurrentChildrenFloor`, the number of Claude Code processes the
     Claude app starts on any Mac).
   - Above that, up to one per 3 GiB of memory (`concurrentChildrenCeiling`, 6 when that is under 6; the Claude app's
     `Math.max(6, totalmem / 3 GiB)`) only when the Mac has headroom, one at a time, 10 seconds apart. Headroom means a
     thermal state below serious, memory pressure normal and a 1-minute load average < the number of cores
     (`MacConditionReader.load()`, read once per decision; tests use `MacLoadReading`).
+  - Under strain the callers share one floor of 6 instead of each having its own (`strainedTotal`). Strain means memory
+    pressure, a critical thermal state, or a 1-minute load average of at least twice the cores; with critical memory
+    pressure or a critical thermal state the shared floor is 0. A calling task with nothing running still starts one
+    (`strainedCallerFloor`), so a task that waits on its own child never waits for good.
   - `create_task` and `run_agent` calls beyond that are not refused: they queue in request order (each calling task has
     its own order, checked again every 2 seconds) and start on their own when there is room. The results are facts only:
     "Queued task <id> (<task title>), nested under this task; it starts when there is room. wait_tasks with this id
