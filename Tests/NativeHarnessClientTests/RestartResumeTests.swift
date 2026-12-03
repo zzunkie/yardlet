@@ -687,7 +687,8 @@ final class RestartResumeTests: XCTestCase {
         func runtimes(_ kind: HarnessMemorySaver.Kind, _ count: Int, idle: TimeInterval = 600,
                       keptBy: String? = nil) -> [HarnessMemorySaver.Runtime] {
             (0..<count).map { index in
-                .init(task: UUID(), kind: kind, idleSince: now.addingTimeInterval(-idle - Double(count - index)), keptBy: keptBy)
+                .init(task: UUID(), kind: kind, idleSince: now.addingTimeInterval(-idle - Double(count - index) / 10),
+                      keptBy: keptBy)
             }
         }
         let kept = runtimes(.claudeProcess, 4, keptBy: "turn")
@@ -704,6 +705,10 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(releases(.critical), Set(claude.map(\.task) + codex.map(\.task)), "Critical takes every idle one")
         let justEnded = runtimes(.claudeProcess, 2, idle: 0)
         XCTAssertEqual(releases(.critical, kept + justEnded), [], "Nor a kept one, nor one whose turn just ended")
+        let manyJustEnded = runtimes(.claudeProcess, 12, idle: 0) + runtimes(.codexThread, 12, idle: 0)
+        for pressure in [nil, MacLoad.MemoryPressure.warning, .critical] {
+            XCTAssertEqual(releases(pressure, manyJustEnded), [], "The limit of 10 waits for a turn that just ended too")
+        }
         XCTAssertEqual(releases(.warning, kept + runtimes(.claudeProcess, 8, idle: 30)), [],
                        "A warning waits for a minute idle")
 
@@ -713,8 +718,12 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(HarnessMemorySaver.pressureSweep(.critical, now: now.addingTimeInterval(30), last: last), .critical,
                        "A rise does not wait out the minute")
         XCTAssertEqual(HarnessMemorySaver.pressureSweep(.warning, now: now.addingTimeInterval(60), last: last), .warning)
+        // Critical, then a warning and critical again within the minute: neither sweeps again, as the last sweep stays
+        // the critical one.
         last = (now, .critical)
+        XCTAssertNil(HarnessMemorySaver.pressureSweep(.warning, now: now.addingTimeInterval(20), last: last))
         XCTAssertNil(HarnessMemorySaver.pressureSweep(.critical, now: now.addingTimeInterval(30), last: last))
+        XCTAssertEqual(HarnessMemorySaver.pressureSweep(.critical, now: now.addingTimeInterval(60), last: last), .critical)
     }
 
     /// What keeps a task's CLI through the memory saver, also past three hours under critical pressure: an approval it

@@ -2147,7 +2147,7 @@ final class SessionToolTests: XCTestCase {
         XCTAssertTrue(idle.aboveFloor)
         let spaced = SessionToolPolicy.admitted(waiting, running: [a: floor, b: 0], runningInAll: floor, load: .idle, mayStartAboveFloor: false)
         XCTAssertEqual(spaced.ids, [waiting[3].id])
-        // Below the floor every start goes, however busy.
+        // Below the floor every start goes under a warning while the callers' shared floor has room.
         XCTAssertEqual(SessionToolPolicy.admitted(waiting, running: [:], runningInAll: 0, load: .busy, mayStartAboveFloor: false).ids.count, 4)
         // The ceiling: one child per 3 GiB of memory, never below the floor, as the Claude app sizes its processes.
         var mac = MacLoad.idle

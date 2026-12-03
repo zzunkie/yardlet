@@ -86,7 +86,8 @@ enum HarnessMemorySaver {
         for runtime in free where idle(runtime) >= timing.unseenBeforeRelease { pick(runtime) }
         for kind in [Kind.claudeProcess, .codexThread] {
             let loaded = free.filter { $0.kind == kind && !pickedSet.contains($0.task) }
-            loaded.prefix(max(0, loaded.count - idleLoadedLimit)).forEach(pick)
+            loaded.prefix(max(0, loaded.count - idleLoadedLimit))
+                .filter { idle($0) >= timing.criticalIdleGuard }.forEach(pick)
         }
         switch pressureSweep {
         case nil, .normal?:
