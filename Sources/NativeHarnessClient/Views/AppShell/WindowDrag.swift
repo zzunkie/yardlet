@@ -378,14 +378,19 @@ private struct WindowMoveExclusionRepresentable: NSViewRepresentable {
 }
 
 final class WindowMoveExclusionView: NSView {
-    /// Where the pointer is in `window`, in the window's coordinates, while the window is the one under it; nil
-    /// while another window, a sheet over it included, is under the pointer, or the window is hidden. A test sets
-    /// where its pointer rests, as a test's events do not move AppKit's pointer.
+    /// Where the pointer is in `window`, in the window's coordinates, while the window shows with no sheet over it;
+    /// nil otherwise. It asks nothing of the window server. A test sets where its pointer rests, as a test's events
+    /// do not move AppKit's pointer.
     static var pointerLocation: (NSWindow) -> NSPoint? = { window in
-        guard window.isVisible, !window.isMiniaturized, window.attachedSheet == nil,
-              NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
-        else { return nil }
+        guard window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else { return nil }
         return window.mouseLocationOutsideOfEventStream
+    }
+
+    /// Whether `window` is the one under the pointer rather than another window over it. This is a synchronous
+    /// call to the window server, so only a view the pointer is on asks it: a tab bar holds dozens of these views,
+    /// each tracking on every layout pass.
+    static var isWindowUnderPointer: (NSWindow) -> Bool = { window in
+        NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
     }
 
     /// The window kept still while the pointer is on this view.
@@ -448,7 +453,8 @@ final class WindowMoveExclusionView: NSView {
             tracked = nil
             return hold(nil)
         }
-        let isInside = Self.pointerLocation(window).map { shown.contains(convert($0, from: nil)) } ?? false
+        let isInside = Self.pointerLocation(window).map { shown.contains(convert($0, from: nil)) } == true
+            && Self.isWindowUnderPointer(window)
         let rect = convert(shown, to: nil)
         if tracked?.rect != rect || tracked?.isInside != isInside {
             trackingAreas.forEach(removeTrackingArea)

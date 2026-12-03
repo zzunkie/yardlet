@@ -1213,6 +1213,24 @@ final class BrowserPanelTabsQATests: XCTestCase {
         XCTAssertEqual(tabFrames()[1].width, middle.width, "the next tab is as wide")
         XCTAssertFalse(host.window.isMovable, "on the tab that took a closed tab's place under the resting pointer")
         XCTAssertTrue(try isMovable(at: CGPoint(x: tabFrames()[1].maxX + 40, y: y)), "past the tabs")
+
+        // With the pointer off every tab, tabs that appear and resize ask the window server nothing.
+        XCTAssertTrue(try isMovable(at: CGPoint(x: resting.x, y: ParityTheme.windowTabBarHeight + 80)), "off the tabs")
+        host.windowUnderPointerQueries = 0
+        model.splits.newTab()
+        host.settle { model.splits.tabs.count == 3 && tabFrames().count == 3 }
+        host.settle(passes: 2)
+        XCTAssertEqual(host.windowUnderPointerQueries, 0, "tabs off the pointer asked which window is under it")
+
+        // A tab that takes a closed tab's place under the resting pointer while another window covers it there
+        // leaves the window movable.
+        let covered = CGPoint(x: tabFrames()[1].midX, y: y)
+        XCTAssertFalse(try isMovable(at: covered), "on the middle tab")
+        host.isPointerCovered = true
+        model.splits.closeTab(model.splits.tabs[1])
+        host.settle { model.splits.tabs.count == 2 && tabFrames().count == 2 && host.window.isMovable }
+        XCTAssertGreaterThan(host.windowUnderPointerQueries, 0, "the tab under the pointer asked which window is there")
+        XCTAssertTrue(host.window.isMovable, "on a tab under the pointer, which another window covers")
     }
 
     /// The tabs in the window's tab bar where they show, from the window's top-left, left to right: what keeps the
