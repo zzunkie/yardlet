@@ -222,6 +222,7 @@ final class BrowserHostMemorySaverQA {
               tabs.map { "\($0.title) \($0.isDiscarded)" }.joined(separator: ", "))
         await phase("saver-4-agent-turn")
 
+        _ = agentTabs.endAgentTurn(for: session, keepsHandoffs: false)
         await agentTabs.endAgentEmulation(for: session)
         let gone = await waitUntil(idle + .seconds(30)) { unseen.isDiscarded && offScreen.isDiscarded }
         check("the agent's tabs no panel showed on screen go once its turn ended", gone,

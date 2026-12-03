@@ -107,7 +107,7 @@ final class ConnectorLiveToolsTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(rig.broker.heldToolListWatchCount(for: task), 1, "Not told during the turn")
         rig.turns.running.remove(task)
-        rig.broker.taskTurnEnded(task)
+        rig.broker.taskTurnEnded(task, keepsBrowserHandoffs: false)
         let afterTurn = await watching.value
         XCTAssertEqual(afterTurn, .changed)
 
@@ -221,8 +221,8 @@ final class ConnectorLiveToolsTests: XCTestCase {
         XCTAssertEqual(toldDuringTurn, 0)
 
         rig.turns.running = []
-        rig.broker.taskTurnEnded(claudeTask)
-        rig.broker.taskTurnEnded(codexTask)
+        rig.broker.taskTurnEnded(claudeTask, keepsBrowserHandoffs: false)
+        rig.broker.taskTurnEnded(codexTask, keepsBrowserHandoffs: false)
         let claudeHasIt = await eventually { await claude.tools.contains("notion_search") }
         XCTAssertTrue(claudeHasIt, "Claude Code's next turn has the new tool")
         let codexTold = await eventually { await codex.listChangedCount == 1 }
@@ -577,7 +577,7 @@ private final class TurnRecordingLaunches: AgentToolLaunchProviding {
     }
 
     func releaseAgentTools(for localSessionID: UUID) {}
-    func taskTurnEnded(_ localSessionID: UUID) { turnsEnded.append(localSessionID) }
+    func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) { turnsEnded.append(localSessionID) }
 }
 
 /// A harness whose events the test sends.

@@ -2139,12 +2139,20 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     /// Asks the person in the caller's host task, on the request card every harness draws, and
     /// waits for the answer: true to go ahead. The task waits for approval meanwhile, so its dot,
     /// notification, Dock badge and the phone remote say so.
-    func askPerson(title: String, detail: String, caller: SessionToolCaller) async -> Bool {
+    func askPersonOutsideCall(title: String, detail: String, callerID: UUID) async -> Bool {
+        guard let caller = sessionToolCaller(callerID) else { return false }
+        return await askPerson(title: title, detail: detail, caller: caller, outsideCall: true)
+    }
+
+    /// `outsideCall` puts the card up as the task's rather than the caller's (`askPersonOutsideCall`), so the end of the
+    /// caller's turn leaves it (`SessionToolCenter.refuseApprovals(of:)`).
+    func askPerson(title: String, detail: String, caller: SessionToolCaller, outsideCall: Bool = false) async -> Bool {
         let host = caller.hostTaskID
         let request = PermissionRequest(
             id: SessionToolApproval.idPrefix + UUID().uuidString.lowercased(), title: title, detail: detail,
             command: nil)
-        return await sessionTools.ask(request, in: host, callerID: caller.id, timeout: caller.remaining) { [weak self] in
+        return await sessionTools.ask(request, in: host, callerID: outsideCall ? nil : caller.id,
+                                      timeout: caller.remaining) { [weak self] in
             self?.sessionToolApprovalsChanged(in: host)
         }
     }

@@ -70,6 +70,41 @@ extension AppModel: BrowserHandoffPresenting {
         return true
     }
 
+    /// A handoff that outlived the agent's turn ended (`BrowserHandoff.outlivedTurn`): its notification goes, and the
+    /// person's Done or Decline goes to the task as a message, through the path another task's message takes, while the
+    /// task is still idle with nothing of the person's waiting to go. Their own message, a new turn or the tab closing
+    /// only ends it.
+    func handoffEndedAfterTurn(_ handoff: BrowserHandoff.ID, answer: BrowserHandoff.Answer, in tab: BrowserTab) {
+        handoffEnded(notice: BrowserAgentTools.handoffNotice(handoff))
+        guard answer == .done || answer == .declined, let session = tab.session,
+              let task = store.sessions.first(where: { $0.id == session }), task.status == .ready,
+              !followUps.queue(for: session).contains(where: { $0.state != .failed }) else { return }
+        let text: String
+        if answer == .done {
+            // As a tool's result names a page: a filled value in its address leaves only its site, and the vault's
+            // values, keys and tokens, and a two-factor setup's secret go from the address and the title.
+            let address = tab.currentURL.flatMap { current -> String? in
+                guard !current.isEmpty else { return nil }
+                guard let client = browserWaitSource else { return current }
+                return client.shownAddress(current)
+            }
+            let title = tab.title.isEmpty || address == nil ? "" : " (“\(tab.title)”)"
+            text = "The person pressed Done in the browser tab you handed them with browser_handoff after your turn "
+                + "had ended. The page is at \(address ?? "an unknown address")\(title)."
+        } else {
+            text = "The person declined the browser_handoff you left after your turn ended. The tab is as they left it."
+        }
+        let scrubbed = agentTools?.scrubBrowserText(text) ?? VaultSetupText.scrub(CredentialText.scrub(text))
+        Task { _ = await deliverMessage(to: task) { _ in scrubbed } }
+    }
+
+    /// The task's next turn started: what an earlier turn left with the person ends (`handoffEndedAfterTurn`).
+    func endBrowserHandoffsAfterTurn(in session: UUID) {
+        guard browserHandoffWaits[session] != nil else { return }
+        let tabs = taskWorkspaces.state(for: session).browserClient?.tabs(forSession: session) ?? []
+        for tab in tabs where tab.handoff?.outlivedTurn == true { tab.answerHandoff(.turnEnded) }
+    }
+
     /// The site the handed-over tab shows, by its host.
     func browserHandoffSite(_ wait: BrowserHandoffWait, in session: UUID) -> String? {
         handoffTab(wait, in: session).flatMap { URL(string: $0.lastPageURL ?? "")?.host() }

@@ -214,8 +214,8 @@ extension AgentToolBroker {
         case .blank, .file:
             return true
         case .other:
-            let allowed = await approvals.askPerson(title: L10n.string("Allow this task's download?"), detail: detail,
-                                                    callerID: sessionID)
+            let allowed = await approvals.askPersonOutsideCall(title: L10n.string("Allow this task's download?"),
+                                                               detail: detail, callerID: sessionID)
             return allowed && !Task.isCancelled
         case let .site(found):
             site = found
@@ -232,7 +232,9 @@ extension AgentToolBroker {
             question = pending
         } else {
             let title = L10n.format("Allow downloads from %@ in this task?", site.text)
-            question = PendingReadApproval { await approvals.askPerson(title: title, detail: detail, callerID: sessionID) }
+            question = PendingReadApproval {
+                await approvals.askPersonOutsideCall(title: title, detail: detail, callerID: sessionID)
+            }
             pendingDownloadApprovals[key] = question
         }
         let allowed = await question.wait()

@@ -105,6 +105,9 @@ protocol AgentToolApprovalHandling: AnyObject {
     func askPerson(title: String, detail: String, callerID: UUID) async -> Bool
     /// As `askPerson`, on a card that offers `actions`: the id of the allow the person chose, or nil for no.
     func askPerson(title: String, detail: String, actions: [PermissionRequestAction], callerID: UUID) async -> String?
+    /// As `askPerson`, for a question no tool call of the caller's makes (a download its act started): the card is the
+    /// task's, not the caller's turn's, so the turn's end leaves it up; a stopped turn or the task going takes it away.
+    func askPersonOutsideCall(title: String, detail: String, callerID: UUID) async -> Bool
     /// Whether a process of the caller's task listens on this port of the Mac (`TaskResourceMonitor.servers(of:)`):
     /// a development server the task started.
     func taskListens(on port: Int, callerID: UUID) async -> Bool
@@ -116,6 +119,10 @@ extension AgentToolApprovalHandling {
     func askPerson(title: String, detail: String, actions: [PermissionRequestAction], callerID: UUID) async -> String? {
         guard await askPerson(title: title, detail: detail, callerID: callerID) else { return nil }
         return PermissionActionPreference.preferred(from: actions, decision: .allow)?.id
+    }
+
+    func askPersonOutsideCall(title: String, detail: String, callerID: UUID) async -> Bool {
+        await askPerson(title: title, detail: detail, callerID: callerID)
     }
 
     func taskListens(on port: Int, callerID: UUID) async -> Bool { false }
@@ -928,10 +935,13 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         }
     }
 
+    func scrubBrowserText(_ text: String) -> String { tools.scrubMessage(text) }
+
     /// The task's turn ended: what the agent set on its browser tabs for the turn goes, and a change to its tools
     /// held for the turn is told now.
-    func taskTurnEnded(_ localSessionID: UUID) {
-        Task { [tools] in await tools.taskTurnEnded(localSessionID) }
+    func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) {
+        tools.endTurn(localSessionID, keepsHandoffs: keepsBrowserHandoffs)
+        Task { [tools] in await tools.endTurnEmulation(localSessionID) }
         guard toolListWatches[localSessionID] != nil else { return }
         Task { [weak self] in await self?.tellToolListChanges(to: localSessionID) }
     }

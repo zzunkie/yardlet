@@ -621,15 +621,9 @@ final class SessionToolCenter {
         leftAnswers = leftAnswers.filter { $0.value.taskID != taskID }
     }
 
-    /// The caller's turn ended: the cards it left up and the answers they got meanwhile go, since no call of that turn
-    /// comes again to take them.
-    func withdrawLeftApprovals(of callerID: UUID) {
-        for (id, card) in cards where card.callerID == callerID && approvalWaiters[id] == nil { withdraw(id) }
-        leftAnswers = leftAnswers.filter { $0.value.callerID != callerID }
-    }
-
-    /// The caller ended (a subagent finished): every card its calls put up goes, and a call still waiting on one is
-    /// answered no.
+    /// The caller ended (a subagent finished) or its turn did: every card its calls put up goes, with the answers left
+    /// ones got meanwhile, since no call of that turn comes again to take them, and a call still waiting on one (which a
+    /// harness may leave running past its turn) is answered no. Cards of other callers in the same task stay.
     func refuseApprovals(of callerID: UUID) {
         for (id, card) in cards where card.callerID == callerID {
             if approvalWaiters[id] != nil { answer(id, allow: false) } else { withdraw(id) }

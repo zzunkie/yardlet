@@ -474,8 +474,8 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(connectors.calls, ["gmail_send", "gmail_send"])
     }
 
-    /// Two calls that leave the same card leave one, which the caller's turn's end takes away; a caller that ended
-    /// (a subagent) answers no to a call still waiting on one.
+    /// Two calls that leave the same card leave one, which the caller's turn's end takes away; the end of a caller or
+    /// its turn answers no to a call still waiting on one, and leaves another caller's card (a subagent's) up.
     func testTheSameCardLeftTwiceIsOneAndTheCallersEndTakesIt() async throws {
         let center = SessionToolCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "approvals-\(UUID().uuidString)")))
         let task = UUID(), caller = UUID()
@@ -490,14 +490,24 @@ final class AgentToolApprovalTests: XCTestCase {
         let first = ask(wait: .milliseconds(100)), second = ask(wait: .milliseconds(150))
         _ = await (first.value, second.value)
         XCTAssertEqual(center.approvals(for: task).count, 1, "The second call's card stands for both")
-        center.withdrawLeftApprovals(of: caller)
+        center.refuseApprovals(of: caller)
         XCTAssertTrue(center.approvals(for: task).isEmpty)
 
         let waiting = ask(wait: .seconds(60))
-        try await waitUntil { !center.approvals(for: task).isEmpty }
+        let subagent = UUID()
+        let subagentsCall = Task {
+            await ApprovalWait.$record.withValue(ApprovalWait.Record()) {
+                await center.decide(PermissionRequest(id: UUID().uuidString, title: "s", detail: "d", command: nil),
+                                    in: task, callerID: subagent, wait: .seconds(60), onChange: {})
+            }
+        }
+        try await waitUntil { center.approvals(for: task).count == 2 }
         center.refuseApprovals(of: caller)
         let refused = await waiting.value
         XCTAssertEqual(refused, .declined)
+        XCTAssertEqual(center.approvals(for: task).map(\.request.title), ["s"], "The subagent's card stays up")
+        center.refuseApprovals(of: subagent)
+        _ = await subagentsCall.value
         XCTAssertTrue(center.approvals(for: task).isEmpty)
     }
 
@@ -530,6 +540,7 @@ final class AgentToolApprovalTests: XCTestCase {
         try await waitUntil { center.approvals(for: host).isEmpty }
         _ = await slack.value
         XCTAssertEqual(connectors.calls, ["gmail_search"])
+        XCTAssertEqual(approvals.outsideCallTitles, [], "a first read's card is its caller's, which the caller's turn's end takes")
     }
 
     /// The person's personal agents are read once per task after one card, shared by calls made while it waits, in
@@ -727,6 +738,7 @@ final class AgentToolApprovalTests: XCTestCase {
                                                      sessionID: session)
         XCTAssertFalse(again)
         XCTAssertEqual(approvals.titles.count, 3)
+        XCTAssertEqual(approvals.outsideCallTitles, approvals.titles, "a download's card is the task's, not a call's")
     }
 
     func testAnAddressChromiumReadsAsAnotherSiteNamesNoSite() {
@@ -891,6 +903,8 @@ private final class RecordingApprovals: AgentToolApprovalHandling {
     var hostTaskID = UUID()
     var titles: [String] = []
     var details: [String] = []
+    /// The titles of questions asked outside any call (`askPersonOutsideCall`), whose card a turn's end leaves up.
+    var outsideCallTitles: [String] = []
 
     init(policy: AgentToolCallerPolicy?, answer: Bool) {
         self.policy = policy
@@ -928,6 +942,11 @@ private final class RecordingApprovals: AgentToolApprovalHandling {
         offered.append(actions.map(\.id))
         guard answer else { return nil }
         return chosen ?? PermissionActionPreference.preferred(from: actions, decision: .allow)?.id
+    }
+
+    func askPersonOutsideCall(title: String, detail: String, callerID: UUID) async -> Bool {
+        outsideCallTitles.append(title)
+        return await askPerson(title: title, detail: detail, callerID: callerID)
     }
 
     func taskListens(on port: Int, callerID: UUID) async -> Bool {

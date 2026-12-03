@@ -173,7 +173,10 @@ final class BrowserHostVisibilityTests: XCTestCase {
         client.isMemorySaverOn = true
         try await wait(.milliseconds(400))
         XCTAssertEqual(agentTabsAsked(), [], "kept while the agent's turn goes on")
-        for tab in client.tabs(forSession: agentSession) { await tab.endAgentEmulation() }
+        for tab in client.tabs(forSession: agentSession) {
+            tab.endAgentTurnWaits(keepsHandoff: false)
+            await tab.endAgentEmulation()
+        }
         try await waitUntil { agentTabsAsked() == [unseen.id, offScreen.id] }
         try await wait(.milliseconds(200))
         XCTAssertEqual(agentTabsAsked(), [unseen.id, offScreen.id], "a tab the person saw, or opened, waits for the level")
@@ -279,6 +282,7 @@ final class BrowserHostVisibilityTests: XCTestCase {
         client.scheduledRunEnded(forSession: task)
         let check = BrowserHostCommand.prepareDemotion(tab: agent.id, urgent: false, allowAgentForm: true)
         XCTAssertFalse(connection.sent.contains(check))
+        agent.endAgentTurnWaits(keepsHandoff: false)
         await agent.endAgentEmulation()
         XCTAssertTrue(connection.sent.contains(check))
         XCTAssertFalse(connection.sent.contains(.prepareDemotion(tab: person.id, urgent: false, allowAgentForm: false)))
