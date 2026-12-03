@@ -136,6 +136,21 @@ struct MainWindow: View {
         return Binding(get: { workspace.panels }, set: { workspace.setPanels($0) })
     }
 
+    /// The tasks in the window's tabs, their split views' panes among them, that have no rail switch of
+    /// their own, with their workspaces loaded as showing them would load them.
+    private func openTabTaskIDs() -> [UUID] {
+        let known = Set(model.store.sessions.map(\.id))
+        let ids = model.splits.tabs.flatMap { item -> [UUID] in
+            switch item {
+            case .home: []
+            case .session(let id): [id]
+            case .split(let id): model.splits.splits.first { $0.id == id }?.sessionIDs ?? []
+            }
+        }.filter { known.contains($0) && model.taskWorkspaces.savedSessionRailSwitch(for: $0) == nil }
+        for id in ids { _ = panelWorkspace(id) }
+        return ids
+    }
+
     /// The workspace whose panels `id` names: a task's, or the new-task screen's.
     private func panelWorkspace(_ id: UUID) -> TaskWorkspaceState {
         id == TaskWorkspaceStore.draftID
@@ -172,7 +187,7 @@ struct MainWindow: View {
         self.model = model
         self.personalAgentReader = personalAgentReader
         _searchMemo = State(initialValue: model.conversationSearch())
-        _sessionRail = State(initialValue: SessionRailWindowState(workspaces: model.taskWorkspaces))
+        _sessionRail = State(initialValue: SessionRailWindowState(defaultShown: nil, workspaces: model.taskWorkspaces))
         // What the app's windows last read of the dots is shown while this one reads its own.
         _personalAgents = State(initialValue: personalAgentReader != nil
             ? PersonalAgentCenter(drafts: personalAgentDrafts ?? PersonalAgentDrafts(), readings: model.personalAgentReadings)
@@ -2380,7 +2395,7 @@ struct MainWindow: View {
         .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
         // The window's buttons stay centred on the window's top row, the title bar's or the tab bar's.
         .background(WindowChromeAlignmentAnchor(rowHeight: windowTopRowHeight))
-        .background { SessionRailStorage(state: sessionRail) }
+        .background { SessionRailStorage(state: sessionRail, tabsKnown: !model.isRestoringIndex, openTaskIDs: openTabTaskIDs) }
         .task(id: personalLoadKey) {
             if sidebarSection == .personalAgents { await connectPersonalAgents() }
             else { await personalAgents.disconnect() }

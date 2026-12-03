@@ -249,14 +249,20 @@ struct SessionRailHost: View {
 
 /// Keeps the rail switch the window last turned with the window (scene storage), as the Claude app
 /// remembers its one switch (`sessionRailShown`, on by default): a task without a switch of its own,
-/// a new one or one saved before each task kept its own, takes it.
+/// a new one or one saved before each task kept its own, takes it. The window's state waits for it
+/// (`restoreWindowSwitch`) before the tasks it shows keep the switch they show.
 struct SessionRailStorage: View {
     let state: SessionRailWindowState
+    /// Whether the window's tabs are known (the task index is read).
+    var tabsKnown = true
+    /// The tasks in the window's tabs without a switch of their own, which keep the restored one.
+    var openTaskIDs: () -> [UUID] = { [] }
     @SceneStorage("Yardlet.sessionRailShown") private var isShown = true
 
     var body: some View {
         Color.clear
-            .onAppear { if state.visibility.defaultShown != isShown { state.visibility.defaultShown = isShown } }
+            .onAppear { state.restoreWindowSwitch(isShown) }
+            .onChange(of: tabsKnown, initial: true) { _, known in if known { state.keepOpenTasksSwitch(openTaskIDs) } }
             .onChange(of: state.visibility.defaultShown) { _, shown in if shown != isShown { isShown = shown } }
             .accessibilityHidden(true)
             .allowsHitTesting(false)

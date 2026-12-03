@@ -238,6 +238,92 @@ final class SessionRailTests: XCTestCase {
         XCTAssertFalse(restored.isShown(saved))
     }
 
+    /// A task keeps the rail it was last seen with: after a relaunch, turning the rail on in another tab,
+    /// or a window whose kept switch reads on, leaves a task last seen without it closed. A task never
+    /// shown takes the switch last turned.
+    func testATaskKeepsTheRailItWasLastSeenWithAcrossARelaunch() {
+        let repository = InMemoryTaskWorkspaceRepository()
+        let a = UUID(), b = UUID(), fresh = UUID()
+        do {
+            let store = TaskWorkspaceStore(repository: repository)
+            let window = SessionRailWindowState(defaultShown: false, workspaces: store)
+            _ = store.state(for: a)
+            window.setFits(true, for: a)
+            XCTAssertFalse(window.isOnScreen(a))
+            XCTAssertEqual(store.state(for: a).showsSessionRail, false)
+            store.persistNow()
+        }
+
+        // Relaunched: tab B turns the rail on before A is shown again.
+        let relaunched = TaskWorkspaceStore(repository: repository)
+        let window = SessionRailWindowState(defaultShown: false, workspaces: relaunched)
+        _ = relaunched.state(for: b)
+        window.setFits(true, for: b)
+        window.toggle(for: b)
+        XCTAssertTrue(window.isOnScreen(b))
+        _ = relaunched.state(for: a)
+        window.setFits(true, for: a)
+        XCTAssertFalse(window.isOnScreen(a))
+
+        // A task never shown takes the switch last turned, and keeps it once shown.
+        _ = relaunched.state(for: fresh)
+        window.setFits(true, for: fresh)
+        XCTAssertTrue(window.isOnScreen(fresh))
+        XCTAssertEqual(relaunched.state(for: fresh).showsSessionRail, true)
+
+        // A new window whose kept switch reads on (a crash, a new window) still shows A without it.
+        let other = TaskWorkspaceStore(repository: repository)
+        let newWindow = SessionRailWindowState(defaultShown: nil, workspaces: other)
+        newWindow.restoreWindowSwitch(true)
+        _ = other.state(for: a)
+        newWindow.setFits(true, for: a)
+        XCTAssertFalse(newWindow.isOnScreen(a))
+    }
+
+    /// Until the window restores the switch it keeps, the rail it shows meanwhile is not kept as a task's:
+    /// the task keeps the restored switch. The window's other open tabs keep it too, so turning the rail
+    /// in one leaves a tab not shown since the launch as it was.
+    func testATaskShownBeforeTheWindowsSwitchKeepsTheRestoredOne() {
+        let store = TaskWorkspaceStore()
+        let window = SessionRailWindowState(defaultShown: nil, workspaces: store)
+        let a = UUID(), b = UUID(), unvisited = UUID(), elsewhere = UUID()
+        for id in [a, b, unvisited, elsewhere] { _ = store.state(for: id) }
+        window.setFits(true, for: a)
+        XCTAssertNil(store.state(for: a).showsSessionRail)
+
+        window.restoreWindowSwitch(false)
+        XCTAssertEqual(store.state(for: a).showsSessionRail, false)
+        XCTAssertFalse(window.isOnScreen(a))
+        // Restored once: the scene storage appearing again changes nothing.
+        window.restoreWindowSwitch(true)
+        XCTAssertFalse(window.isShown(unvisited))
+
+        // The tabs come with the task index, after the switch and after a task turned it: the tabs not
+        // shown since the launch keep the restored switch, and only once.
+        window.setFits(true, for: b)
+        window.toggle(for: b)
+        XCTAssertNil(store.state(for: unvisited).showsSessionRail)
+        window.keepOpenTasksSwitch { [unvisited] }
+        XCTAssertEqual(store.state(for: unvisited).showsSessionRail, false)
+        window.keepOpenTasksSwitch { XCTFail("the open tasks are read once"); return [] }
+
+        XCTAssertTrue(window.isOnScreen(b))
+        XCTAssertFalse(window.isShown(a))
+        XCTAssertFalse(window.isShown(unvisited))
+        // A task in no tab of this window, maybe another window's, keeps following the switch.
+        XCTAssertNil(store.state(for: elsewhere).showsSessionRail)
+        XCTAssertTrue(window.isShown(elsewhere))
+
+        // Tabs known before the switch (a window opened after the index was read) wait for it.
+        let early = SessionRailWindowState(defaultShown: nil, workspaces: store)
+        let waiting = UUID()
+        _ = store.state(for: waiting)
+        early.keepOpenTasksSwitch { [waiting] }
+        XCTAssertNil(store.state(for: waiting).showsSessionRail)
+        early.restoreWindowSwitch(false)
+        XCTAssertEqual(store.state(for: waiting).showsSessionRail, false)
+    }
+
     /// Windows share the tasks' workspaces: turning a rail in one leaves the tasks another window
     /// shows, and the workspaces no window showed, as they were.
     func testTurningARailLeavesTheTasksOtherWindowsShowed() throws {
@@ -252,7 +338,7 @@ final class SessionRailTests: XCTestCase {
 
         one.toggle(for: first)
         XCTAssertEqual(store.state(for: first).showsSessionRail, false)
-        XCTAssertNil(store.state(for: second).showsSessionRail)
+        XCTAssertEqual(store.state(for: second).showsSessionRail, false, "kept as the window that showed it showed it")
         XCTAssertFalse(two.isOnScreen(second))
         XCTAssertNil(store.state(for: unseen).showsSessionRail)
         XCTAssertNil(store.state(for: TaskWorkspaceStore.draftID).showsSessionRail)

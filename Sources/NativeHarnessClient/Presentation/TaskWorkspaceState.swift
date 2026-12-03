@@ -115,8 +115,8 @@ struct TaskWorkspaceSnapshot: Codable, Equatable {
     /// The session rail's folded and opened cards for this task; nil while every card keeps its
     /// default.
     var railFolds: SessionRailFolds?
-    /// Whether the task's session rail is shown; nil while the task takes the switch the window last
-    /// turned (`SessionRailWindowState.toggle(for:)`).
+    /// Whether the task's session rail is shown; nil until a window first shows the task, which then
+    /// keeps the switch the window last turned (`SessionRailWindowState.setFits(_:for:)`).
     var showsSessionRail: Bool?
     /// Which panel rules the saved panels were kept under: nil before the side panel opened to its
     /// launcher, when a panel that had never been used opened to Review on its own.
@@ -245,8 +245,8 @@ final class TaskWorkspaceState {
     var sideChatSessionID: UUID?
     /// The session rail's folds for this task, kept with its panels.
     var railFolds: SessionRailFolds { didSet { if railFolds != oldValue { onChange?() } } }
-    /// Whether the task's session rail is shown, apart from every other task's; nil while it takes the
-    /// switch the window last turned.
+    /// Whether the task's session rail is shown, apart from every other task's; nil until a window first
+    /// shows the task.
     var showsSessionRail: Bool? { didSet { if showsSessionRail != oldValue { onChange?() } } }
     /// The devices the task attached (`SimulatorCenter`), by the key of the Simulator tab each is attached in, kept
     /// with its panels. A tab's device may outlive its tab only where no panel showed the task as an agent attached it.
@@ -701,6 +701,12 @@ final class TaskWorkspaceStore {
     /// The task's workspace if it is loaded, without loading it (which would set its panels before the window does).
     func loadedState(for id: UUID) -> TaskWorkspaceState? {
         states[id]
+    }
+
+    /// The task's own session rail switch, loaded or saved, without loading its workspace.
+    func savedSessionRailSwitch(for id: UUID) -> Bool? {
+        if let state = states[id] { return state.showsSessionRail }
+        return repository.load(for: id)?.showsSessionRail
     }
 
     func state(for id: UUID, initialSurface: String? = nil) -> TaskWorkspaceState {
