@@ -213,7 +213,7 @@ extension AppModel {
                 ?? identity.connection?.name ?? L10n.string("Default account")
             return (.codex, L10n.format("Codex App Server · %@", account))
         case let .agentProcess(harness):
-            return (harness, L10n.format("%@ ACP Server", harness.shortDisplayName))
+            return (harness, L10n.format("%@ ACP Server", HarnessCatalog.descriptor(for: harness)?.shortName ?? harness.displayName))
         }
     }
 }
