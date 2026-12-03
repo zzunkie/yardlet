@@ -62,6 +62,9 @@ final class TaskContinuationCoordinator {
     /// Idle Claude Code tasks in line whose CLI starts again, with nothing sent, for the session jobs
     /// it brings back (`ClaudeSessionJobs`).
     @ObservationIgnored private(set) var sessionJobRelaunches = Set<UUID>()
+    /// Tasks whose Retry of a failed turn is being sent (`AppModel.retryTurn`): taken before its first
+    /// suspension, so a second click or a remote retry while the first is on its way sends nothing.
+    @ObservationIgnored var retryingSessionIDs = Set<UUID>()
     /// The launch's read of saved conversations for those jobs, which quitting cancels.
     @ObservationIgnored private var sessionJobScan: Task<[UUID], Never>?
     /// The cards of the questions a restart cut off, asked again until the person answers in their

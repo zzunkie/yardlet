@@ -201,9 +201,6 @@ final class AppModel {
     private var branchMethodsByRuntime: [HarnessRegistry.Key: HarnessSessionBranchMethod?] = [:]
     @ObservationIgnored private var resolvingBranchMethods = Set<HarnessRegistry.Key>()
     private(set) var sessionMutations = Set<UUID>()
-    /// Tasks whose Retry is being sent: taken before the first suspension, so a second click or a
-    /// remote retry while the first one is on its way sends nothing.
-    private var retryingSessionIDs = Set<UUID>()
     private var reviewedFileRewinds: [UUID: FileRewindPreview] = [:]
     var pendingCodexReview: CodexReviewRequest?
     private(set) var switchingAccounts = Set<UUID>()
@@ -2490,8 +2487,8 @@ final class AppModel {
     /// own app does: Codex continues its thread with an empty turn after a busy server or a lost
     /// connection; any other failure, and every other harness, is sent the Claude app's retry message.
     func retryTurn(_ turnID: String, in session: SessionRecord) async {
-        guard retryingSessionIDs.insert(session.id).inserted else { return }
-        defer { retryingSessionIDs.remove(session.id) }
+        guard continuations.retryingSessionIDs.insert(session.id).inserted else { return }
+        defer { continuations.retryingSessionIDs.remove(session.id) }
         if session.harness == .codex {
             await retryCodexTurn(turnID, in: session)
         } else {
