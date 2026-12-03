@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import edge, { isBot, isSiteBot, normalizeSitePath, visitSource, yardletVersion, type EdgeEnv } from "../src/index";
+import edge, { isBot, isSiteBot, normalizeSitePath, sanitizeSitePath, sanitizeSource, visitSource, yardletVersion, type EdgeEnv } from "../src/index";
 
 const RELEASES = "https://github.com/zzunkie/yardlet/releases/download";
 const SPARKLE = "Yardlet/0.11.16 Sparkle/2.10.1";
@@ -86,8 +86,26 @@ describe("downloads", () => {
     const intel = await call(env, "https://dl.yardlet.app/somewhere/x86_64", { headers: { "user-agent": SAFARI } });
     expect(intel.headers.get("location")).toBe(`${RELEASES}/v0.11.16/Yardlet-0.11.16-x86_64.dmg`);
     expect(points.map((point) => point.blobs)).toEqual([
-      ["download", "site", "arm64", "latest"],
-      ["download", "other", "x86_64", "latest"],
+      ["download", "site", "arm64", "latest", "direct", ""],
+      ["download", "other", "x86_64", "latest", "direct", ""],
+    ]);
+  });
+
+  it("records coarse download attribution from query parameters or referer without forwarding them", async () => {
+    fakeSite();
+    const { points, dataset } = metrics();
+    const env = { METRICS: dataset, RELEASES, FEED_ORIGIN: "https://yardlet.app" };
+    const fromSite = await call(env, "https://dl.yardlet.app/site/arm64?src=old.reddit.com&land=/blog/code-mode.html", {
+      headers: { "user-agent": SAFARI, referer: "https://yardlet.app/ko/" },
+    });
+    expect(fromSite.headers.get("location")).toBe(`${RELEASES}/v0.11.16/Yardlet-0.11.16.dmg`);
+    const fromRef = await call(env, "https://dl.yardlet.app/site/x86_64", {
+      headers: { "user-agent": SAFARI, referer: "https://yardlet.app/blog/what-is-code-mode.html" },
+    });
+    expect(fromRef.headers.get("location")).toBe(`${RELEASES}/v0.11.16/Yardlet-0.11.16-x86_64.dmg`);
+    expect(points.map((point) => point.blobs)).toEqual([
+      ["download", "site", "arm64", "latest", "reddit.com", "/blog/code-mode.html"],
+      ["download", "site", "x86_64", "latest", "site", "/blog/what-is-code-mode.html"],
     ]);
   });
 
@@ -99,7 +117,7 @@ describe("downloads", () => {
     });
     expect(response.headers.get("location")).toBe(`${RELEASES}/v0.11.15/Yardlet-0.11.15-x86_64.dmg`);
     expect(site).not.toHaveBeenCalled();
-    expect(points.map((point) => point.blobs)).toEqual([["download", "homebrew", "x86_64", "pinned"]]);
+    expect(points.map((point) => point.blobs)).toEqual([["download", "homebrew", "x86_64", "pinned", "direct", ""]]);
   });
 
   it("still redirects crawlers and HEAD requests but does not count them", async () => {
@@ -145,7 +163,16 @@ describe("site visits", () => {
   it("normalizes paths and traffic sources without storing full URLs", () => {
     expect(normalizeSitePath("/index.html")).toBe("/");
     expect(normalizeSitePath("/blog/index.html")).toBe("/blog/");
+    expect(normalizeSitePath("/ko/index.html")).toBe("/ko/");
+    expect(normalizeSitePath("/zh-Hans/blog/index.html")).toBe("/zh-Hans/blog/");
     expect(normalizeSitePath("/blog/post.html")).toBe("/blog/post.html");
+    expect(sanitizeSitePath("/ko/blog/post.html")).toBe("/ko/blog/post.html");
+    expect(sanitizeSitePath("/../etc/passwd")).toBeNull();
+    expect(sanitizeSitePath("https://evil.example/x")).toBeNull();
+    expect(sanitizeSource("old.reddit.com", "yardlet.app")).toBe("reddit.com");
+    expect(sanitizeSource("utm:Substack", "yardlet.app")).toBe("utm:substack");
+    expect(sanitizeSource("yardlet.app", "yardlet.app")).toBe("direct");
+    expect(sanitizeSource("bad source!", "yardlet.app")).toBe("direct");
 
     expect(visitSource(new URL("https://yardlet.app/"), null, "yardlet.app")).toBe("direct");
     expect(visitSource(new URL("https://yardlet.app/"), "https://t.co/abc123", "yardlet.app")).toBe("x.com");
@@ -182,5 +209,67 @@ describe("site visits", () => {
     await call({ METRICS: dataset }, "https://yardlet.app/missing.html", { headers: { "user-agent": SAFARI } });
 
     expect(points).toEqual([{ indexes: ["site.visit"], blobs: ["site.visit", "/", "news.ycombinator.com"], doubles: [1] }]);
+  });
+});
+
+describe("site actions", () => {
+  it("records same-origin conversion actions with sanitized source and paths", async () => {
+    const { points, dataset } = metrics();
+    const res = await call({ METRICS: dataset }, "https://yardlet.app/_e", {
+      method: "POST",
+      headers: {
+        "user-agent": SAFARI,
+        origin: "https://yardlet.app",
+        referer: "https://yardlet.app/ko/",
+        "content-type": "text/plain;charset=UTF-8",
+      },
+      body: JSON.stringify({
+        e: "copy_brew",
+        s: "t.co",
+        l: "/ko/blog/what-is-code-mode.html",
+        p: "/ko/index.html",
+      }),
+    });
+    expect(res.status).toBe(204);
+    expect(points).toEqual([
+      {
+        indexes: ["site.action"],
+        blobs: ["site.action", "copy_brew", "x.com", "/ko/blog/what-is-code-mode.html", "/ko/"],
+        doubles: [1],
+      },
+    ]);
+  });
+
+  it("rejects cross-origin posts and ignores unknown actions, bad payloads, and bots", async () => {
+    const { points, dataset } = metrics();
+    const cross = await call({ METRICS: dataset }, "https://yardlet.app/_e", {
+      method: "POST",
+      headers: { "user-agent": SAFARI, origin: "https://evil.example" },
+      body: JSON.stringify({ e: "dl_arm64" }),
+    });
+    expect(cross.status).toBe(403);
+
+    const wrongMethod = await call({ METRICS: dataset }, "https://yardlet.app/_e", {
+      method: "GET",
+      headers: { "user-agent": SAFARI },
+    });
+    expect(wrongMethod.status).toBe(405);
+
+    for (const body of [JSON.stringify({ e: "unknown_event" }), "{bad json", "x".repeat(600)]) {
+      const r = await call({ METRICS: dataset }, "https://yardlet.app/_e", {
+        method: "POST",
+        headers: { "user-agent": SAFARI, origin: "https://yardlet.app" },
+        body,
+      });
+      expect(r.status).toBe(204);
+    }
+
+    const bot = await call({ METRICS: dataset }, "https://yardlet.app/_e", {
+      method: "POST",
+      headers: { "user-agent": "Googlebot/2.1", origin: "https://yardlet.app" },
+      body: JSON.stringify({ e: "dl_arm64", s: "google.com", l: "/", p: "/" }),
+    });
+    expect(bot.status).toBe(204);
+    expect(points).toEqual([]);
   });
 });
