@@ -211,6 +211,9 @@ public protocol RemoteBridge: AnyObject, Sendable {
     /// `permit` before each step it sends: the watch it came under may end meanwhile.
     func openTab(taskID: String, tabID: String?, address: String, permit: RemoteTabPermit) async -> Result<String, RemoteError>
     func closeTab(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError?
+    /// The person takes the tab from the agent that holds it, as the Mac panel's Take control: its page takes their
+    /// input again. Nothing changes for a tab the agent does not hold.
+    func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError?
     /// The person's answer to the tab's permission prompt `prompt`, as the panel's permission bar gives it, and that
     /// prompt's origin and permissions; `notFound` once that prompt is no longer up, whatever came after it.
     func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
@@ -335,6 +338,9 @@ extension RemoteBridge {
         .failure(RemoteError(.unavailable))
     }
     public func closeTab(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
+        RemoteError(.unavailable)
+    }
+    public func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
         RemoteError(.unavailable)
     }
     public func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
@@ -2011,7 +2017,7 @@ public actor RemoteServer {
             unwatchTab(envelope.id, taskID: taskID, on: id)
         case let .tabFrameAck(taskID, tabID, frame):
             acknowledgeTabFrame(envelope.id, taskID: taskID, tabID: tabID, frame: frame, on: id)
-        case .openTab, .closeTab, .answerTabPermission:
+        case .openTab, .closeTab, .answerTabPermission, .takeTabControl:
             tabControl(envelope.id, request: request, on: id)
         case let .tabInput(taskID, tabID, input):
             tabInput(envelope.id, taskID: taskID, tabID: tabID, input: input, on: id)

@@ -6,8 +6,9 @@ import YardletRemote
 /// are there), and a second tab of the same task holds a static page whose site asks for the camera and microphone, as
 /// a permission prompt the phone answers (its number past 2^53, as Chromium's media prompts have). A phone that asks for
 /// its own size (`viewport`) gets the pages laid out at it. ⌘C (`Meta+c`) in the username field copies it for the phone
-/// (`tabCopied`) and ⌘X cuts it; in the password field neither copies anything. Nothing typed is kept but the username
-/// and the password's length.
+/// (`tabCopied`) and ⌘X cuts it; in the password field neither copies anything. Once its prompt is answered, the agent
+/// holds the static page (`agentHolding`) until the phone takes control. Nothing typed is kept but the username and the
+/// password's length.
 struct RemoteFixtureTabs {
     enum Field: Equatable {
         case username
@@ -34,6 +35,9 @@ struct RemoteFixtureTabs {
     var front = signInTab
     /// The static page's permission prompt until it is answered (`askAgain` brings another).
     var permission: RemoteTabPermission? = RemoteFixtureTabs.firstPermission
+    /// The agent works in the static page, which it holds while nothing there waits on the person.
+    var agentHolds = true
+    var isAgentHoldingDocs: Bool { agentHolds && permission == nil }
 
     /// The task's tabs, the sign-in page handed over while `handoff` waits.
     func listed(handoff: (requestID: String, reason: String)?) -> [RemoteBrowserTab] {
@@ -41,7 +45,8 @@ struct RemoteFixtureTabs {
             RemoteBrowserTab(tabId: Self.docsTab, title: "Managing releases in a repository",
                              url: "https://docs.github.com/en/repositories/releasing-projects-on-github",
                              active: front == Self.docsTab ? true : nil, waiting: permission == nil ? nil : "permission",
-                             permission: permission),
+                             permission: permission, agentDriving: isAgentHoldingDocs ? true : nil,
+                             agentHolding: isAgentHoldingDocs ? true : nil),
             RemoteBrowserTab(tabId: Self.signInTab, title: signedIn ? "New release · acme/web" : "Sign in",
                              url: signedIn ? "https://github.com/acme/web/releases/new" : "https://github.com/login",
                              active: front == Self.signInTab ? true : nil, canGoBack: true,

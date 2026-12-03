@@ -91,7 +91,7 @@ final class RemoteTabBridge {
 
     private struct Followed {
         var listToken: UUID
-        var tabTokens: [BrowserTabID: (tab: BrowserTab, token: UUID)] = [:]
+        var tabTokens: [BrowserTabID: (tab: BrowserTab, token: UUID, agentToken: UUID)] = [:]
         /// The side-panel tabs watched for frames, and the size a phone asked each to be drawn at.
         var watched: [UUID: RemoteTabViewport?] = [:]
     }
@@ -120,6 +120,10 @@ final class RemoteTabBridge {
     private var lastCaptureAt: [UUID: ContinuousClock.Instant] = [:]
     private var lastCaptureWasMotion: [UUID: Bool] = [:]
     private var settleTasks: [UUID: Task<Void, Never>] = [:]
+    /// Whether the agent drove and held each followed tab as last listed, so the list goes out only when either
+    /// changes, and the end of the Agent mark once `BrowserTab.agentDrivingWindow` passed without the agent's action.
+    private var agentShown: [BrowserTabID: (driving: Bool, holding: Bool)] = [:]
+    private var drivingEnds: [BrowserTabID: Task<Void, Never>] = [:]
     /// What the watched tabs' pages copy for the devices whose input led to it.
     let copies = RemoteTabCopies()
 
@@ -223,6 +227,8 @@ final class RemoteTabBridge {
         listed.permission = tab.permissionPrompt.map {
             RemoteTabPermission(prompt: $0.id, origin: $0.origin, permissions: $0.permissions)
         }
+        listed.agentDriving = tab.isAgentDriving() ? true : nil
+        listed.agentHolding = tab.isAgentHolding ? true : nil
         return listed
     }
 
@@ -322,8 +328,10 @@ final class RemoteTabBridge {
     private func unfollow(_ session: UUID, in client: BrowserHostClient) {
         guard let entry = followed.removeValue(forKey: session) else { return }
         client.removeTabsObserver(entry.listToken, forSession: session)
-        for (tab, token) in entry.tabTokens.values {
+        for (tab, token, agentToken) in entry.tabTokens.values {
             tab.removeEventObserver(token)
+            tab.removeAgentObserver(agentToken)
+            forgetAgent(tab.id)
             client.setRemotelyWatched(false, tab: tab)
             copies.setWatched(false, tab: tab)
             size(tab, to: nil)
@@ -342,6 +350,8 @@ final class RemoteTabBridge {
         let openIDs = Set(open.map(\.id))
         for (id, observed) in entry.tabTokens where !openIDs.contains(id) {
             observed.tab.removeEventObserver(observed.token)
+            observed.tab.removeAgentObserver(observed.agentToken)
+            forgetAgent(id)
             entry.tabTokens[id] = nil
             sized[id] = nil
             frameGuards.removeValue(forKey: id)?.detach()
@@ -352,7 +362,12 @@ final class RemoteTabBridge {
             if entry.tabTokens[tab.id] == nil {
                 let key = tab.key
                 let token = tab.addEventObserver { [weak self] event in self?.tabEvent(event, key: key, session: session) }
-                entry.tabTokens[tab.id] = (tab, token)
+                let agentToken = tab.addAgentObserver { [weak self, weak tab] in
+                    guard let self, let tab else { return }
+                    self.agentChanged(tab, session: session)
+                }
+                entry.tabTokens[tab.id] = (tab, token, agentToken)
+                agentShown[tab.id] = (tab.isAgentDriving(), tab.isAgentHolding)
             }
             let watched = entry.watched.keys.contains(tab.key)
             client.setRemotelyWatched(watched, tab: tab)
@@ -396,6 +411,29 @@ final class RemoteTabBridge {
         default:
             break
         }
+    }
+
+    /// The agent acted on a followed tab, or its hold changed: the list goes out when its Agent mark or its hold changes,
+    /// and again when the mark ends, not with every action.
+    private func agentChanged(_ tab: BrowserTab, session: UUID) {
+        let now = (driving: tab.isAgentDriving(), holding: tab.isAgentHolding)
+        if now.driving {
+            drivingEnds[tab.id]?.cancel()
+            drivingEnds[tab.id] = Task { @MainActor [weak self, weak tab] in
+                try? await Task.sleep(for: BrowserTab.agentDrivingWindow)
+                guard !Task.isCancelled, let self, let tab else { return }
+                self.drivingEnds[tab.id] = nil
+                self.agentChanged(tab, session: session)
+            }
+        }
+        guard let shown = agentShown[tab.id], shown != now else { return }
+        agentShown[tab.id] = now
+        tellList(session)
+    }
+
+    private func forgetAgent(_ id: BrowserTabID) {
+        agentShown[id] = nil
+        drivingEnds.removeValue(forKey: id)?.cancel()
     }
 
     private func tellList(_ session: UUID) {
@@ -846,6 +884,20 @@ final class RemoteTabBridge {
 
     private static let promptGone = RemoteError(.notFound, "The permission prompt is no longer up")
 
+    /// The person takes the watched tab from the agent that holds it, as the panel's Take control
+    /// (`BrowserTab.takeControl`): the page takes their input again, as a remote device's, and the list says the hold
+    /// lifted. Nothing changes for a tab the agent does not hold.
+    func takeControl(taskID: String, tabID: String, permit: RemoteTabPermit) -> RemoteError? {
+        guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
+        let tab: BrowserTab
+        switch watchedTab(taskID: taskID, tabID: tabID) {
+        case let .success(found): tab = found
+        case let .failure(error): return error
+        }
+        if tab.isAgentHolding { tab.takeControl(remote: true) }
+        return nil
+    }
+
     // MARK: - Input
 
     /// The person's input to a watched tab, as trusted input the page cannot tell from a keyboard and mouse here. Each
@@ -858,12 +910,15 @@ final class RemoteTabBridge {
         }
         guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
         if let refusal = blocked(tab) { return refusal }
+        if let refusal = heldFrom(tab, input) { return refusal }
         if let button = input.button, button != "left" {
             // A middle click pastes on some pages, a right click opens a menu on this Mac: the left button only.
             return RemoteError(.notAllowed, "Only the left button")
         }
         let scope = PageScope(taskID: taskID)
         if let refusal = await scope.check(tab, bridge: self) { return refusal }
+        // The hold may have begun while the page was checked; the input's first step below counts as the person's.
+        if let refusal = heldFrom(tab, input) { return refusal }
         let point: [String: JSONValue] = [
             "x": .number(input.x ?? 0), "y": .number(input.y ?? 0), "modifiers": .integer(Self.modifierBits(input.modifiers))
         ]
@@ -914,7 +969,8 @@ final class RemoteTabBridge {
                 if let cut = Self.copyKey(press) {
                     // The page's copy of its selection, for the device's clipboard: never through this Mac's.
                     if let refusal = await stepRefusal(tab, permit, scope) { return refusal }
-                    tab.notePersonInput(edits: cut, remote: true)
+                    // A copy leaves the page as it is, as the panel's Copy does while the agent holds the tab.
+                    if cut || !tab.isAgentHolding { tab.notePersonInput(edits: cut, remote: true) }
                     try await copies.copy(on: tab, cut: cut, permit: permit)
                     return nil
                 }
@@ -1055,6 +1111,20 @@ final class RemoteTabBridge {
         return nil
     }
 
+    /// The person's own input to the page, which a tab the agent holds keeps out as its panel does
+    /// (`BrowserHostPaneController.isPageInput`): a click, a press, a scroll, text and keys but ⌘C. Back, Forward and
+    /// Reload pass, as the panel's toolbar does, and count as the person's.
+    private func heldFrom(_ tab: BrowserTab, _ input: RemoteTabInput) -> RemoteError? {
+        guard tab.isAgentHolding else { return nil }
+        switch input.kind {
+        case .navigate: return nil
+        case .key where BrowserAgentKeyPress.parse(input.key ?? "").flatMap(Self.copyKey) == false: return nil
+        default: return Self.agentHolds
+        }
+    }
+
+    static let agentHolds = RemoteError(.notAllowed, "The agent is using this tab; take control first")
+
     /// A `file:` page outside the task's files is neither shown nor driven, unless it is the one the agent opened in `tab`.
     fileprivate func outsideFiles(_ address: String?, taskID: String, in tab: BrowserTab? = nil) async -> RemoteError? {
         guard let address, address.lowercased().hasPrefix("file:") else { return nil }
@@ -1139,6 +1209,9 @@ extension AppModelRemoteBridge {
     }
     func closeTab(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
         await browser.close(taskID: taskID, tabID: tabID, permit: permit)
+    }
+    func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
+        browser.takeControl(taskID: taskID, tabID: tabID, permit: permit)
     }
     func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                              permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError> {

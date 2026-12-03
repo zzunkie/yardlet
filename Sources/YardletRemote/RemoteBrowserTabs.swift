@@ -116,11 +116,17 @@ public struct RemoteBrowserTab: Codable, Equatable, Sendable {
     public var editableFocusCount: Int?
     /// The site's permission prompt up on the tab, also while `waiting` names a more pressing wait.
     public var permission: RemoteTabPermission?
+    /// The agent acted on the tab within the last few seconds, as the Mac's panel shows its Agent mark.
+    public var agentDriving: Bool?
+    /// The agent holds the tab in its turn: the page takes no input from the person until they take control
+    /// (`takeTabControl`). Only a host that sends it answers `takeTabControl`.
+    public var agentHolding: Bool?
 
     public init(tabId: String, title: String? = nil, url: String? = nil, active: Bool? = nil, loading: Bool? = nil,
                 canGoBack: Bool? = nil, canGoForward: Bool? = nil, waiting: String? = nil, requestId: String? = nil,
                 reason: String? = nil, passwordField: Bool? = nil, editableField: Bool? = nil, inputMode: String? = nil,
-                editableFocusCount: Int? = nil, permission: RemoteTabPermission? = nil) {
+                editableFocusCount: Int? = nil, permission: RemoteTabPermission? = nil, agentDriving: Bool? = nil,
+                agentHolding: Bool? = nil) {
         self.tabId = tabId
         self.title = title
         self.url = url
@@ -136,6 +142,8 @@ public struct RemoteBrowserTab: Codable, Equatable, Sendable {
         self.inputMode = inputMode
         self.editableFocusCount = editableFocusCount
         self.permission = permission
+        self.agentDriving = agentDriving
+        self.agentHolding = agentHolding
     }
 }
 

@@ -1,8 +1,9 @@
 import Foundation
 
 extension RemoteServer {
-    /// Address and close actions, and answers to a site's permission prompt, share the watched task's revocable permit
-    /// and bounded input queue. A permission prompt is answered only on the tab whose page the connection watches.
+    /// Address and close actions, answers to a site's permission prompt and Take control share the watched task's
+    /// revocable permit and bounded input queue. A permission prompt is answered, and control taken, only on the tab
+    /// whose page the connection watches.
     func tabControl(_ requestID: String, request: RemoteRequest, on id: UUID) {
         let device = connections[id]?.deviceID
         guard let watch = tabs.watches[id], watch.taskID == request.taskID else {
@@ -10,7 +11,11 @@ extension RemoteServer {
             auditTabControl(request, device: device, result: RemoteErrorCode.notAllowed.rawValue)
             return
         }
-        if case let .answerTabPermission(_, tabID, _, _) = request, watch.tabID != tabID {
+        let watchedTabOnly: String? = switch request {
+        case let .answerTabPermission(_, tabID, _, _), let .takeTabControl(_, tabID): tabID
+        default: nil
+        }
+        if let tabID = watchedTabOnly, watch.tabID != tabID {
             respond(.failure(requestID, RemoteError(.notAllowed, "Watch the tab first")), to: id)
             auditTabControl(request, device: device, result: RemoteErrorCode.notAllowed.rawValue)
             return
@@ -44,6 +49,10 @@ extension RemoteServer {
                 }
             case let .closeTab(taskID, tabID):
                 if let error = await bridge.closeTab(taskID: taskID, tabID: tabID, permit: permit) {
+                    response = .failure(requestID, error)
+                }
+            case let .takeTabControl(taskID, tabID):
+                if let error = await bridge.takeTabControl(taskID: taskID, tabID: tabID, permit: permit) {
                     response = .failure(requestID, error)
                 }
             case let .answerTabPermission(taskID, tabID, prompt, answer):

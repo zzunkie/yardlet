@@ -89,13 +89,17 @@ struct BrowserView: View {
         .onChange(of: tab.map(RemoteTabKeyboard.init)) { old, new in
             switch RemoteTabKeyboard.change(from: old, to: new) {
             case .raise:
-                guard isEnabled, !isEditingAddress, !isShowingTabs, scenePhase == .active else { return }
+                guard isEnabled, !isEditingAddress, !isShowingTabs, !browser.isAgentHolding, scenePhase == .active else { return }
                 typing.beginTyping()
             case .dismiss:
                 typing.endTyping()
             case nil:
                 break
             }
+        }
+        // What the agent holds takes no typing: the keyboard goes until the person takes control.
+        .onChange(of: browser.isAgentHolding) { _, held in
+            if held { typing.endTyping() }
         }
         .onChange(of: leaves, initial: true) { _, leaves in
             if leaves { dismiss() }
@@ -170,8 +174,20 @@ struct BrowserView: View {
     private var titleLines: some View {
         VStack(spacing: 1) {
             Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            if let site = tab.flatMap(Self.site) {
-                Text(site).font(.caption).foregroundStyle(YardletPalette.onSurfaceVariant).lineLimit(1)
+            let site = tab.flatMap(Self.site)
+            if site != nil || tab?.agentDriving == true {
+                HStack(spacing: 6) {
+                    // The agent acted on the tab just now, as the Mac panel's Agent mark says.
+                    if tab?.agentDriving == true {
+                        Label("Agent", systemImage: "sparkles")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(YardletPalette.link)
+                    }
+                    if let site {
+                        Text(site).font(.caption).foregroundStyle(YardletPalette.onSurfaceVariant)
+                    }
+                }
+                .lineLimit(1)
             }
         }
         .frame(maxWidth: 260)
@@ -364,6 +380,14 @@ struct BrowserView: View {
                 if browser.picture == nil && scenePhase == .active {
                     ProgressView()
                 }
+                // The page keeps the phone's taps, scrolling and typing out while the agent holds the tab
+                // (`TaskBrowser.input`).
+                if browser.isAgentHolding {
+                    AgentHoldOverlay(heldPresses: browser.heldPresses, covered: max(0, pageBottom - barTop)) {
+                        browser.takeControl()
+                    }
+                    .disabled(!session.isConnected)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -423,6 +447,7 @@ struct BrowserView: View {
                         .background(isTyping ? Color(.tertiarySystemFill) : .clear, in: Circle())
                 }
                 .accessibilityLabel(isTyping ? "Hide Keyboard" : "Show Keyboard")
+                .disabled(browser.isAgentHolding)
                 Menu {
                     Toggle(isOn: $isDragging) {
                         Label("Drag mode", systemImage: "hand.draw")
@@ -485,6 +510,75 @@ struct BrowserView: View {
 }
 
 /// A bar above the page, as the Mac's panel draws them: full width, a line under it.
+/// Over a page the agent holds on the Mac (`TaskBrowser.isAgentHolding`), as the Mac's panel lays it: a soft accent edge
+/// and, at the bottom, a pill that says the agent is using the tab, with Take Control. Only the pill takes a tap; one on
+/// the page under it reaches nothing and makes the pill answer briefly.
+private struct AgentHoldOverlay: View {
+    let heldPresses: Int
+    /// The part of the page under the bottom bar or the keyboard.
+    let covered: CGFloat
+    let takeControl: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isAnswering = false
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        ZStack(alignment: .bottom) {
+            ZStack {
+                Rectangle().strokeBorder(YardletPalette.link.opacity(dark ? 0.24 : 0.16), lineWidth: 6).blur(radius: 6)
+                Rectangle().strokeBorder(YardletPalette.link.opacity(dark ? 0.75 : 0.6), lineWidth: 1.5)
+            }
+            .clipped()
+            .allowsHitTesting(false)
+            pill
+                .padding(.horizontal, YardletMetrics.spacingMD)
+                .padding(.bottom, covered + YardletMetrics.spacingLG)
+        }
+        .transition(.opacity)
+        .task(id: heldPresses) {
+            guard heldPresses > 0 else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { isAnswering = true }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { isAnswering = false }
+        }
+    }
+
+    private var pill: some View {
+        let dark = colorScheme == .dark
+        let shape = Capsule(style: .continuous)
+        return HStack(spacing: YardletMetrics.spacingSM) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(YardletPalette.link)
+                .accessibilityHidden(true)
+            Text("The agent is using this tab")
+                .font(.subheadline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Button("Take Control", action: takeControl)
+                .controlSize(.small)
+                .prominentButton()
+                .accessibilityHint(Text("Use this page yourself. The agent is told you are using it."))
+        }
+        .padding(.leading, YardletMetrics.spacingMD)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background {
+            shape.fill(YardletPalette.surface)
+                .shadow(color: .black.opacity(dark ? 0.45 : 0.14), radius: 14, y: 6)
+        }
+        .overlay {
+            shape.fill(YardletPalette.link.opacity(0.12)).opacity(isAnswering ? 1 : 0).allowsHitTesting(false)
+        }
+        .overlay {
+            shape.strokeBorder(isAnswering ? YardletPalette.link.opacity(0.7) : YardletPalette.outline, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 private struct Bar<Content: View>: View {
     @ViewBuilder let content: Content
 

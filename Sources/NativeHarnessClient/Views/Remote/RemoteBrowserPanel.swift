@@ -43,7 +43,15 @@ struct RemoteBrowserPanel: View {
             onClose: {
                 if let tabID = browser.tabID { browser.closeTab(tabID) }
                 else { browser.hide() }
-            }) { EmptyView() }
+            }) {
+                if browser.watchedTab?.agentDriving == true {
+                    Label(L10n.string("Agent"), systemImage: "sparkles")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .help(L10n.string("The agent is using this browser"))
+                        .accessibilityLabel(L10n.string("The agent is using this browser"))
+                }
+            }
             .environment(\.workSurfaceNavigation, navigation ?? browser.surfaceNavigation)
     }
 
@@ -143,6 +151,10 @@ struct RemoteBrowserPanel: View {
             ZStack {
                 RemoteBrowserPage(browser: browser, hostName: model.name)
                 if browser.frame == nil { ProgressView().controlSize(.small) }
+                // The page keeps this window's input out while the agent holds the tab (`RemoteBrowserModel.input`).
+                if browser.isAgentHolding {
+                    BrowserAgentHoldOverlay(heldPresses: browser.heldPresses) { browser.takeControl() }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

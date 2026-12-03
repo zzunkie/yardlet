@@ -60,6 +60,8 @@
       "tracking": "Android finds words in the open conversation (ui/conversation/ConversationSearch.kt); the iPhone app has no find in a conversation yet." },
     { "id": "files.outputs", "area": "files", "requests": ["taskOutputs", "readFile"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "browser.tabs", "area": "browser", "requests": ["watchTab", "unwatchTab", "tabFrameAck", "tabInput", "openTab", "closeTab", "answerTabPermission"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
+    { "id": "browser.agent_hold", "area": "browser", "requests": ["takeTabControl"], "ios": "shipped", "android": "missing", "parity_required": true,
+      "tracking": "The iPhone app shows the agent's mark and hold on a browser tab, keeps the page's input out while the agent holds it and offers Take Control (docs/REMOTE_PROTOCOL.md §15.25, agentHolding); Android does not yet." },
     { "id": "host.settings", "area": "host", "requests": ["hostSettings", "setHostSetting", "saveHostInstructions", "hostCLIUpdate"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "host.accounts_connectors", "area": "host", "requests": ["hostAccounts", "setHostAccount", "setHostConnector", "connectorSetup"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "mail_calendar.v2", "area": "mail_calendar", "requests": ["mailCalendarState", "mailCalendarV2State", "mailCalendarV2"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
