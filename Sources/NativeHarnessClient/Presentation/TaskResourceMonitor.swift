@@ -145,7 +145,7 @@ final class TaskResourceMonitor {
     }
 
     static func locationName(_ locations: Set<TaskResourceLocation>, owner: TaskResourceOwner) -> String {
-        if case .codexAppServer = owner { return YardletProduct.name }
+        if owner.isSharedHost { return YardletProduct.name }
         return locations.sorted().map { location in
             switch location {
             case .yardlet: YardletProduct.name
@@ -159,20 +159,30 @@ final class TaskResourceMonitor {
 extension AppModel {
     /// What a resource sample needs from the app: each task's bash-mode shell, the Claude tasks
     /// whose conversation another app may run, with the config folder each one's account reads
-    /// (`isHeldElsewhere` reads the same folder), and whether to find the tasks' servers, with each
-    /// Codex task's thread and Antigravity task's conversation.
+    /// (`isHeldElsewhere` reads the same folder), each Codex task's thread and Antigravity task's
+    /// conversation and the running subagents', which tell a shared host's commands apart by task,
+    /// and whether to find the tasks' servers.
     func taskResourceRequest() -> TaskResourceRequest {
         var request = TaskResourceRequest(shells: taskShells.processIDs())
         guard !usesVisualFixture else { return request }
-        if TaskServersPreference.isOn() {
-            request.findsServers = true
-            for session in store.sessions where session.harness == .codex || session.harness == .antigravityCLI {
-                guard let conversation = session.providerSessionID?.lowercased(), !conversation.isEmpty else { continue }
-                if session.harness == .codex {
-                    request.codexThreads[conversation] = session.id
-                } else {
-                    request.antigravityConversations[conversation] = session.id
-                }
+        request.findsServers = TaskServersPreference.isOn()
+        for session in store.sessions {
+            request.taskIDs.insert(session.id)
+            guard session.harness == .codex || session.harness == .antigravityCLI,
+                  let conversation = session.providerSessionID?.lowercased(), !conversation.isEmpty else { continue }
+            if session.harness == .codex {
+                request.codexThreads[conversation] = session.id
+            } else {
+                request.antigravityConversations[conversation] = session.id
+            }
+        }
+        for run in sessionTools.runs.values where !run.state.isFinished {
+            request.subagentHosts[run.id] = run.hostTaskID
+            guard let conversation = run.handle?.providerSessionID.lowercased(), !conversation.isEmpty else { continue }
+            if run.harness == .codex, request.codexThreads[conversation] == nil {
+                request.codexThreads[conversation] = run.hostTaskID
+            } else if run.harness == .antigravityCLI, request.antigravityConversations[conversation] == nil {
+                request.antigravityConversations[conversation] = run.hostTaskID
             }
         }
         let environment = ProcessInfo.processInfo.environment
@@ -188,8 +198,8 @@ extension AppModel {
         return request
     }
 
-    /// The harness and title a resource row shows: a task's own, or for a Codex App Server, the
-    /// account it runs for. Nil for a task the app no longer lists.
+    /// The harness and title a resource row shows: a task's own, for a Codex App Server the account
+    /// it runs for, for an agent's shared ACP process the agent. Nil for a task the app no longer lists.
     func taskResourceDescription(_ owner: TaskResourceOwner) -> (harness: HarnessKind, title: String)? {
         switch owner {
         case let .task(id):
@@ -202,8 +212,8 @@ extension AppModel {
             let account = (reported?.isEmpty == false ? reported : nil) ?? choice?.knownLabel
                 ?? identity.connection?.name ?? L10n.string("Default account")
             return (.codex, L10n.format("Codex App Server · %@", account))
-        case .agentProcess:
-            return nil
+        case let .agentProcess(harness):
+            return (harness, L10n.format("%@ ACP Server", HarnessCatalog.descriptor(for: harness)?.shortName ?? harness.displayName))
         }
     }
 }

@@ -1776,6 +1776,7 @@
 "Claude app" = "Claude app";
 "Another app" = "Another app";
 "Codex App Server · %@" = "Codex App Server · %@";
+"%@ ACP Server" = "%@ ACP Server";
 "CPU %lld%%" = "CPU %lld%%";
 "Processes are using %lld%% CPU (10-second average)" = "Processes are using %lld%% CPU (10-second average)";
 
