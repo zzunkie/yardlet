@@ -69,6 +69,7 @@ enum TranscriptCJKEmphasis {
 
     /// The text without the marks `prepare` put in.
     static func removingMarks(_ text: String) -> String {
+        guard text.unicodeScalars.contains(mark) else { return text }
         var scalars = text.unicodeScalars
         scalars.removeAll { $0 == mark }
         return String(scalars)

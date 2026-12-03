@@ -306,9 +306,11 @@ final class WorkspaceEmbeddedScrollView: NSScrollView {
     override func scrollWheel(with event: NSEvent) {
         let deltaY = event.scrollingDeltaY
         if abs(deltaY) > abs(event.scrollingDeltaX), let document = documentView {
-            let visible = contentView.documentVisibleRect
-            let atTop = visible.minY <= document.bounds.minY + 0.5
-            let atBottom = visible.maxY >= document.bounds.maxY - 0.5
+            // The pinned header's inset lets the first rows scroll out from under it before the top is reached.
+            let visible = contentView.bounds
+            let insets = contentView.contentInsets
+            let atTop = visible.minY <= document.bounds.minY - insets.top + 0.5
+            let atBottom = visible.maxY >= document.bounds.maxY + insets.bottom - 0.5
             if deltaY > 0 ? atTop : atBottom {
                 nextResponder?.scrollWheel(with: event)
                 return

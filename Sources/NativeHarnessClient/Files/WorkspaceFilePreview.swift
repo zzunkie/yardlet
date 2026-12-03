@@ -296,7 +296,7 @@ enum WorkspaceFrontMatter {
         return items.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// A scalar's text: unquoted, or a plain one without its comment.
+    /// A scalar's text, unquoted.
     private static func scalar(_ raw: String) -> String {
         let text = raw.trimmingCharacters(in: .whitespaces)
         if text.count >= 2, text.hasPrefix("'"), text.hasSuffix("'") {

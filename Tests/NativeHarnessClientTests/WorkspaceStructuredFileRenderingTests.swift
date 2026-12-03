@@ -177,6 +177,16 @@ final class WorkspaceStructuredFileRenderingTests: XCTestCase {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
         try scroll.scrollWheel(with: wheel(20))
         XCTAssertEqual(outer.received, 3, "At its top, a turn upward scrolls the document")
+
+        // Under a pinned header, the top is where the first row shows below it, not where it hides behind it.
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentView.contentInsets = NSEdgeInsets(top: 28, left: 0, bottom: 0, right: 0)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 3, "The first row behind the header scrolls into view")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: -28))
+        try scroll.scrollWheel(with: wheel(20))
+        XCTAssertEqual(outer.received, 4, "With the first row in view, a turn upward scrolls the document")
     }
 
     func testSwitchingToPreviewKeepsNativeEditorAndUndo() async throws {
