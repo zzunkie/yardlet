@@ -345,6 +345,8 @@ final class TranscriptConversationProjectionTests: XCTestCase {
             XCTAssertFalse(project([request, failure, entry(4, .user(text: "Again"))]).turns[0].actions.canRetry)
         }
         XCTAssertFalse(project([request, partial, signIn], status: .failed).turns[0].actions.canRetry)
+        // A new task that failed to start before any request has nothing to retry.
+        XCTAssertFalse(project([acp], status: .failed).turns[0].actions.canRetry)
 
         let limit = HarnessRateLimit(status: .rejected, window: .weekly)
         let stopped = entry(4, .usageLimit(limit))

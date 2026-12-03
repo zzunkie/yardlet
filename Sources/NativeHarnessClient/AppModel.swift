@@ -201,6 +201,9 @@ final class AppModel {
     private var branchMethodsByRuntime: [HarnessRegistry.Key: HarnessSessionBranchMethod?] = [:]
     @ObservationIgnored private var resolvingBranchMethods = Set<HarnessRegistry.Key>()
     private(set) var sessionMutations = Set<UUID>()
+    /// Tasks whose Retry is being sent: taken before the first suspension, so a second click or a
+    /// remote retry while the first one is on its way sends nothing.
+    private var retryingSessionIDs = Set<UUID>()
     private var reviewedFileRewinds: [UUID: FileRewindPreview] = [:]
     var pendingCodexReview: CodexReviewRequest?
     private(set) var switchingAccounts = Set<UUID>()
@@ -2487,6 +2490,8 @@ final class AppModel {
     /// own app does: Codex continues its thread with an empty turn after a busy server or a lost
     /// connection; any other failure, and every other harness, is sent the Claude app's retry message.
     func retryTurn(_ turnID: String, in session: SessionRecord) async {
+        guard retryingSessionIDs.insert(session.id).inserted else { return }
+        defer { retryingSessionIDs.remove(session.id) }
         if session.harness == .codex {
             await retryCodexTurn(turnID, in: session)
         } else {
@@ -2531,13 +2536,15 @@ final class AppModel {
 
     /// The Claude app's retry of a turn an error ended (`retryLastTurn`): its retry message, sent as the
     /// person's, which leaves the composer as it is. It goes only to the task as the card left it: idle,
-    /// the error still its last entry and offering Retry, no message being edited, none queued.
+    /// the error still its last entry and offering Retry after a request the person sent, no message
+    /// being edited, none queued.
     private func retryTranscriptTurn(in source: SessionRecord) async {
         flushTranscriptDeltas(for: source.id)
         guard let session = matchingSession(source),
               session.status == .ready || session.status == .failed,
-              let last = transcriptBuilders[session.id]?.entries.last,
+              let entries = transcriptBuilders[session.id]?.entries, let last = entries.last,
               TranscriptRecoveryProjection.offersRetry(last.content),
+              entries.contains(where: { if case .user = $0.content { true } else { false } }),
               composerDrafts.tasks.draft(for: session.id).editState == nil,
               followUps.queue(for: session.id).isEmpty,
               !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }

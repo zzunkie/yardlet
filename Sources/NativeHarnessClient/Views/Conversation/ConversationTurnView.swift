@@ -522,13 +522,14 @@ struct ConversationTurnView: View, Equatable {
         switch outcome {
         case let .error(error):
             // The turn's own error offers retry while the task is idle (`ConversationTurnActions.canRetry`).
-            // A transcript error it cannot retry offers the harness's settings, as its row did.
+            // A transcript error also offers the harness's settings, as its row did: a missing or
+            // misconfigured CLI is fixed there, and Retry alone would only fail again.
             let retry = isTurnOutcome ? handlers.retry : nil
             TranscriptErrorCard(
                 harness: context.harness, title: error.title, message: error.message,
                 recoverable: error.isRecoverable,
                 onRetry: retry, onEditRequest: isTurnOutcome ? editFailedRequest : nil,
-                onShowHarnessSettings: error.entryID == nil || retry != nil ? nil : context.actions.showHarnessSettings,
+                onShowHarnessSettings: error.entryID == nil ? nil : context.actions.showHarnessSettings,
                 signIn: isTurnOutcome ? context.actions.signIn : nil
             )
         case let .usageLimit(limit, entryID):

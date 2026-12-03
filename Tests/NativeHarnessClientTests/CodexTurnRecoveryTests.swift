@@ -118,6 +118,10 @@ final class CodexTurnRecoveryTests: XCTestCase {
             let state = try XCTUnwrap(model.codexPresentationBySessionID[session.id])
             XCTAssertTrue(CodexTurnRecoveryProjection.canRetry(failed.id, in: state))
             XCTAssertEqual(CodexTurnRecoveryProjection.canRetryNatively(failed.id, in: state), native)
+            // A second click, or a remote retry, while the first is on its way sends nothing more.
+            async let first: Void = model.retryTurn(failed.id, in: session)
+            async let second: Void = model.retryTurn(failed.id, in: session)
+            _ = await (first, second)
             await model.retryTurn(failed.id, in: session)
             XCTAssertEqual(draft.snapshot, before)
             if native { XCTAssertEqual(model.transcriptBySessionID[session.id], entries) }

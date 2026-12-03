@@ -128,12 +128,13 @@ final class ConversationOneLookTests: XCTestCase {
     /// every harness, while the turn still streams as well (a Codex error was drawn under the turn's
     /// header, above the work it streamed). The card offers Retry on a turn that has ended, for every
     /// error but a missing sign-in: Codex's busy server and its other failures, not its sign-in failure;
-    /// Claude Code's API error, transient or not, not its missing login.
+    /// Claude Code's API error, transient or not, not its missing login, which keeps the harness's settings.
     func testATurnsErrorComesAfterWhatTheTurnWroteAndOffersRetryOnceTheTurnEnded() throws {
         let directory = try WindowlessRender.directory("conversation-m12f-qa")
         let size = NSSize(width: 760, height: 520)
         let wrote = "Running the tests first."
-        let actions = ConversationActions(retryTurn: { _ in })
+        var actions = ConversationActions(retryTurn: { _ in })
+        actions.showHarnessSettings = {}
         func failedThread(_ errorInfo: String, status: String = "failed") -> CodexTaskState {
             var state = thread(turn: [
                 "id": .string("turn-1"), "status": .string(status),
@@ -192,6 +193,12 @@ final class ConversationOneLookTests: XCTestCase {
                 guard let written, let card else { return XCTFail("\(name): the turn's words and its error card\n\(texts)") }
                 XCTAssertLessThan(written, card, "\(name):\n\(texts)")
                 XCTAssertEqual(retry != nil, retries, "\(name):\n\(texts)")
+                // A transcript error keeps the harness's settings beside Retry, where a missing or
+                // misconfigured CLI is fixed; a Codex turn error has no transcript entry to offer them on.
+                let settings = drawing.elements.contains {
+                    $0.role == "AXButton" && $0.label == L10n.string("Harness settings")
+                }
+                XCTAssertEqual(settings, name.hasPrefix("claude-code"), "\(name):\n\(texts)")
                 if let retry { XCTAssertGreaterThan(retry, card, "\(name):\n\(texts)") }
             }
         }
