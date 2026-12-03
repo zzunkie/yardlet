@@ -21,7 +21,7 @@ enum ClaudeLaunchOption {
     /// set one. It is the task's alone: `AppModel.inheritedOptions` leaves it behind.
     static let contextLimit = "contextLimit"
     /// The limits a task, or Settings, can choose; `defaultContextLimit` is the task's without one.
-    static let contextLimits: [UInt64] = [200_000, 400_000, 600_000]
+    static let contextLimits: [UInt64] = [200_000, 400_000, 600_000, 1_000_000]
     static let defaultContextLimit = "default"
     static let on = "on"
     static let off = "off"

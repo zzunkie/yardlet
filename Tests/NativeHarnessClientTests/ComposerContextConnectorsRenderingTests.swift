@@ -86,12 +86,13 @@ final class ComposerContextConnectorsRenderingTests: XCTestCase {
         let usage = try XCTUnwrap(ClaudeProtocol.contextUsage(from: Fixtures.claudeContextUsage))
         let summary = try XCTUnwrap(ComposerContextSummary.make(usage: usage, reportsContextWindow: true))
         let cases: [(name: String, width: CGFloat, isInline: Bool, setting: UInt64?)] = [
-            ("context-limit", 340, false, 600_000), ("context-limit-rail", 232, true, 600_000),
+            ("context-limit", 340, false, 600_000), ("context-limit-rail", 232, true, 1_000_000),
             ("context-limit-rail-claude", 232, true, nil)
         ]
         for (name, width, isInline, setting) in cases {
             let slot = ComposerContextLimitSlot.claude(saved: nil, defaultLimit: setting, appliesLater: false)
-            let defaultName = setting == nil ? L10n.string("Default (Claude Code)") : L10n.format("Default (%@)", "600k")
+            let defaultName = setting.map { L10n.format("Default (%@)", $0 == 600_000 ? "600k" : "1M") }
+                ?? L10n.string("Default (Claude Code)")
             let size = NSSize(width: width, height: 340)
             func details() -> some View {
                 ComposerContextUsageDetails(summary: summary, usage: usage, breakdowns: [],

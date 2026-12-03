@@ -164,7 +164,7 @@ final class ComposerContextAndConnectorsTests: XCTestCase {
             session: ComposerUnificationFixtures.session(.claudeCode, options: [ClaudeLaunchOption.contextLimit: "200000"]),
             providerCapabilities: waiting, providerUsage: nil, isAttached: true)
         XCTAssertEqual(limited.contextLimit?.selector.choices.map(\.name),
-                       [L10n.string("Default (Claude Code)"), "200k", "400k", "600k"])
+                       [L10n.string("Default (Claude Code)"), "200k", "400k", "600k", "1M"])
         XCTAssertEqual(limited.contextLimit?.selector.currentValue, "200000")
         // Default names the limit in Settings it stands for.
         waiting.defaultContextLimit = 600_000
