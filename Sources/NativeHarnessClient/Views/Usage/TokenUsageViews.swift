@@ -466,7 +466,7 @@ struct TokenUsagePage: View {
 
     private func breakdown(_ rows: [TokenUsageRow], total: TokenUsageAmount) -> some View {
         let shown = showsAllRows ? rows : Array(rows.prefix(6))
-        let peak = Double(max(rows.map { $0.amount.cost ?? Double($0.amount.total) }.max() ?? 1, 0.000_001))
+        let bars = TokenUsageBreakdownBars(rows)
         return VStack(alignment: .leading, spacing: ParitySpace.s8) {
             HStack(alignment: .center) {
                 Text(L10n.string("Where it went"))
@@ -491,10 +491,11 @@ struct TokenUsagePage: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         GeometryReader { geometry in
-                            let value = row.amount.cost ?? Double(row.amount.total)
-                            Capsule().fill(ParityTheme.accent)
-                                .frame(width: max(2, geometry.size.width * CGFloat(value / peak)), height: 5)
-                                .frame(maxHeight: .infinity, alignment: .center)
+                            if let share = bars.share(row) {
+                                Capsule().fill(ParityTheme.accent)
+                                    .frame(width: max(2, geometry.size.width * CGFloat(share)), height: 5)
+                                    .frame(maxHeight: .infinity, alignment: .center)
+                            }
                         }
                         .frame(width: 96, height: 12)
                         Text(TokenUsageFormat.tokens(row.amount.total))
@@ -528,5 +529,25 @@ struct TokenUsagePage: View {
             .font(.parity(.caption, scale: 1))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The bars of "Where it went", on one axis: cost while any row has a price, where a row without one has no bar
+/// (its tokens and "No price" say what it used), else tokens.
+struct TokenUsageBreakdownBars {
+    private let usesCost: Bool
+    private let peak: Double
+
+    init(_ rows: [TokenUsageRow]) {
+        let usesCost = rows.contains { $0.amount.cost != nil }
+        self.usesCost = usesCost
+        let values = rows.map { usesCost ? $0.amount.cost ?? 0 : Double($0.amount.total) }
+        peak = max(values.max() ?? 0, 0.000_001)
+    }
+
+    /// The row's bar as a share of the longest, or nil for none.
+    func share(_ row: TokenUsageRow) -> Double? {
+        if usesCost { return row.amount.cost.map { $0 / peak } }
+        return Double(row.amount.total) / peak
     }
 }

@@ -322,7 +322,51 @@ final class TokenUsageLedgerTests: XCTestCase {
         sol = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .openCode, value: "gpt-6.2-sol")])
         XCTAssertEqual(sol.requests, 2)
         XCTAssertEqual(sol.output, 132)
+        // A database unchanged since is not copied or opened again.
+        let opened = await ledger.databaseReads
+        await ledger.scanAll()
+        let reopened = await ledger.databaseReads
+        XCTAssertEqual(reopened, opened)
+
+        // Grok's next request, read on its own, keeps its session's model.
+        try write(try grokLine("shell.turn.inference_done", ctx: ["prompt_tokens": 2_000, "cached_prompt_tokens": 1_500,
+                                                                  "completion_tokens": 40, "loop_index": 1], minutesAgo: 1),
+                  to: log, appending: true)
+        await ledger.changed([log.path])
+        try await waitUntil {
+            (box.summaries.last?.groups[.month]?[.model]?[TokenUsageSummary.Key(harness: .grokBuild, value: "grok-4.6")]?.requests ?? 0) == 2
+        }
         await ledger.stop()
+
+        // Three weeks on, the responses seen are forgotten, but OpenCode's last steps are still known by the
+        // database's own state: a read after a while adds nothing.
+        let later = Date().addingTimeInterval(21 * 86_400)
+        let resumed = TokenUsageLedger(directory: root.appending(path: "usage"),
+                                       roots: TokenUsageLedger.Roots(openCode: [openCode], grok: [grok]),
+                                       now: { later })
+        execute("INSERT INTO session_message VALUES('msg_3', 'ses_1', 'user', \(now), '{}');")
+        let resumedBox = try await start(resumed)
+        let total = resumedBox.summaries.last?.days.reduce(into: TokenUsageAmount()) { $0.add($1.amount) } ?? TokenUsageAmount()
+        XCTAssertEqual(total.requests, 2 + 3, "Two OpenCode steps and three Grok requests, none twice")
+        await resumed.stop()
+    }
+
+    /// "Where it went" draws its bars on one axis: cost while any row has a price, a row without one drawing no
+    /// bar, rather than its token count against the others' dollars.
+    func testWhereItWentBarsKeepOneAxis() {
+        func row(_ id: String, tokens: Int64, cost: Double?) -> TokenUsageRow {
+            var amount = TokenUsageAmount(output: tokens, requests: 1)
+            if let cost { amount.kindCost = [.output: cost] }
+            return TokenUsageRow(id: id, title: id, detail: nil, harness: nil, amount: amount)
+        }
+        let priced = [row("opus", tokens: 1_000_000, cost: 13_800), row("sol", tokens: 500_000, cost: 6_900)]
+        let grok = row("grok", tokens: 2_900_000, cost: nil)
+        let bars = TokenUsageBreakdownBars(priced + [grok])
+        XCTAssertEqual(bars.share(priced[0]), 1)
+        XCTAssertEqual(bars.share(priced[1])!, 0.5, accuracy: 1e-9)
+        XCTAssertNil(bars.share(grok))
+        let unpriced = TokenUsageBreakdownBars([grok, row("free", tokens: 1_450_000, cost: nil)])
+        XCTAssertEqual(unpriced.share(grok), 1)
     }
 
     /// What the app answers about the sessions a read counted, and how often it was asked.

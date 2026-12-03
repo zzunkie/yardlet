@@ -22,7 +22,8 @@ anywhere and no model is asked anything.
   - **Token usage** for Today, 7 days or 30 days: tokens, API-equivalent cost, requests and the share of input read
     from the cache; the last 30 days as bars of their cost with the chosen range in the accent; the range's tokens and
     cost by kind (cache reads, new input, cache writes, output: two bars and a table); and where it went, by model,
-    project, task or account, six rows and then "Show more".
+    project, task or account, six rows and then "Show more". Its bars compare cost while any row has a price; a model
+    without one ("No price") then shows its tokens and no bar.
   - The prices' source and date, and the switch.
 - **Menus:** "5.48B tokens today · $2,124 API equivalent" first under Usage. In the sidebar's account menu it opens
   Settings › Usage.
@@ -59,8 +60,10 @@ anywhere and no model is asked anything.
   SQLite file OpenCode writes in place, read from a private copy with its write-ahead log. Each assistant row of
   `session_message` once its `data.time.completed` is set: `data.tokens` (`input` without the cache, `cache.read`,
   `cache.write`, and `output` plus `reasoning`, which OpenCode keeps apart), `data.model.id`, and the folder of its
-  session (`session_v2.directory`). Only rows updated since the last read are read; a step counted already adds
-  nothing (its id). The older `message` table repeats some steps and is not read.
+  session (`session_v2.directory`). Only rows updated since the last read are read, from a minute before it, as a
+  row may commit a moment after a later one; the steps counted in that minute are kept with the read's place, so
+  reading it again adds nothing however long after. A database and log whose size and time have not changed are not
+  copied or opened. The older `message` table repeats some steps and is not read.
 - Grok Build: `logs/unified.jsonl` of `~/.grok` and of saved account folders (`GROK_HOME`), the log every `grok`
   process writes. Each `shell.turn.inference_done` line's `ctx`: `prompt_tokens` less `cached_prompt_tokens` as new
   input, the cached ones as cache reads, and `completion_tokens` (reasoning included) as output, with its session
@@ -80,8 +83,8 @@ anywhere and no model is asked anything.
   and an output that grows to its final count. Each `message.id` counts once, with its largest output; a later line
   adds only the output not counted yet. A forked or branched conversation copies earlier responses into a new file;
   those ids were counted, so the copy adds nothing. The ids of the last 14 days are kept for this.
-- **Antigravity's, OpenCode's and Grok's requests** count once by conversation, step and time (OpenCode's by its
-  step's id), so a log written again from its start adds nothing.
+- **Antigravity's and Grok's requests** count once by conversation, step and time, so a log written again from its
+  start adds nothing.
 - **Codex's replayed history.** A subagent's rollout first replays its parent's history up to
   `subagent_history_start_ordinal`; its counts are not counted, and a repeated total (a count that only refreshed
   the limits) adds nothing.

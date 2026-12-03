@@ -41,12 +41,22 @@ actor TokenUsageLedger {
 
         /// The file a changed path is read as and its harness: OpenCode's database for its write-ahead log too.
         func source(of path: String) -> (path: String, harness: HarnessKind)? {
-            if let database = OpenCodeUsageReader.database(of: path),
-               openCode.contains(where: { AntigravityUsageReader.samePath($0.path(percentEncoded: false),
-                                                                           (database as NSString).deletingLastPathComponent) }) {
-                return (database, .openCode)
+            for folder in openCode {
+                let name = PathRules.current.relativePath(of: path, in: folder.path(percentEncoded: false))
+                if name == OpenCodeUsageReader.databaseName || name == OpenCodeUsageReader.databaseName + "-wal" {
+                    return (folder.appending(path: OpenCodeUsageReader.databaseName).path(percentEncoded: false), .openCode)
+                }
             }
             return harness(of: path).map { (path, $0) }
+        }
+
+        /// The Antigravity conversation whose own log `path` is: `<brain>/<conversation>/.system_generated/logs/transcript.jsonl`.
+        func antigravityConversation(of path: String) -> String? {
+            for root in antigravity {
+                if let relative = PathRules.current.relativePath(of: path, in: root.path(percentEncoded: false)),
+                   let id = AntigravityUsageReader.conversation(relativePath: relative) { return id }
+            }
+            return nil
         }
 
         func harness(of path: String) -> HarnessKind? {
@@ -56,15 +66,10 @@ actor TokenUsageLedger {
             }
             if codex.contains(where: { PathRules.current.isStrictlyInside(path, folder: $0.path(percentEncoded: false)) }),
                (path as NSString).lastPathComponent.hasPrefix("rollout-") { return .codex }
-            if let conversation = AntigravityUsageReader.conversation(of: path),
-               antigravity.contains(where: { AntigravityUsageReader.samePath($0.path(percentEncoded: false), conversation.root) }) {
-                return .antigravityCLI
-            }
-            if (path as NSString).lastPathComponent == GrokUsageReader.logName,
-               grok.contains(where: { AntigravityUsageReader.samePath($0.path(percentEncoded: false),
-                                                                       (path as NSString).deletingLastPathComponent) }) {
-                return .grokBuild
-            }
+            if antigravityConversation(of: path) != nil { return .antigravityCLI }
+            if grok.contains(where: {
+                PathRules.current.relativePath(of: path, in: $0.path(percentEncoded: false)) == GrokUsageReader.logName
+            }) { return .grokBuild }
             return nil
         }
     }
@@ -117,6 +122,8 @@ actor TokenUsageLedger {
     private var prunedDay: Int?
     /// The transcript bytes read so far, for checking that a read costs what was written.
     private(set) var bytesRead: UInt64 = 0
+    /// How many times a database (OpenCode's) was copied and read, for checking that an unchanged one is not.
+    private(set) var databaseReads = 0
 
     init(directory: URL, roots: Roots, calendar: Calendar = .current, now: @escaping @Sendable () -> Date = { Date() },
          resolve: @escaping Resolve = { _ in Attribution() }) {
@@ -269,7 +276,8 @@ actor TokenUsageLedger {
             let answer = await resolve(unknown)
             defaults = answer.defaults
             // An Antigravity conversation Yardlet did not start is known by the folder `agy` last continued it in.
-            let unnamed = Set(batch.requests.filter { $0.folder.isEmpty }.map(\.session)).intersection(unknown)
+            let unnamed = Set(batch.requests.filter { $0.harness == .antigravityCLI && $0.folder.isEmpty }.map(\.session))
+                .intersection(unknown)
                 .filter { answer.folders[$0] == nil }
             let lastFolders = unnamed.isEmpty ? [:] : antigravityLastFolders()
             for session in unknown {
@@ -316,10 +324,14 @@ actor TokenUsageLedger {
         }
         guard size > state.offset, let handle = FileHandle(forReadingAtPath: path) else { return }
         defer { try? handle.close() }
-        var carry = state.carry.flatMap { try? JSONDecoder().decode(CodexUsageReader.Carry.self, from: $0) }
-            ?? CodexUsageReader.Carry()
-        var grokCarry = state.carry.flatMap { try? JSONDecoder().decode(GrokUsageReader.Carry.self, from: $0) }
-            ?? GrokUsageReader.Carry()
+        var carry = CodexUsageReader.Carry()
+        var grokCarry = GrokUsageReader.Carry()
+        switch harness {
+        case .codex: carry = state.carry.flatMap { try? JSONDecoder().decode(CodexUsageReader.Carry.self, from: $0) } ?? carry
+        case .grokBuild:
+            grokCarry = state.carry.flatMap { try? JSONDecoder().decode(GrokUsageReader.Carry.self, from: $0) } ?? grokCarry
+        default: break
+        }
         var pending = Data()
         do {
             try handle.seek(toOffset: state.offset)
@@ -332,7 +344,7 @@ actor TokenUsageLedger {
                 case .codex: batch.requests += CodexUsageReader.requests(in: lines, carry: &carry)
                 case .antigravityCLI:
                     batch.requests += AntigravityUsageReader.requests(
-                        in: lines, conversation: AntigravityUsageReader.conversation(of: path)?.id ?? "")
+                        in: lines, conversation: roots.antigravityConversation(of: path) ?? "")
                 case .grokBuild: batch.requests += GrokUsageReader.requests(in: lines, carry: &grokCarry)
                 default: batch.requests += ClaudeUsageReader.requests(in: lines)
                 }
@@ -347,16 +359,23 @@ actor TokenUsageLedger {
         batch.files[path] = state
     }
 
-    /// OpenCode's database, which it writes in place: the responses updated since the last read, whose time the
-    /// file's state keeps as its offset. A response counted already adds nothing (its id).
+    /// OpenCode's database, which it writes in place: the steps updated since the last read, whose time the file's
+    /// state keeps as its offset, whatever file the database is now (a `VACUUM` writes a new one). The steps it
+    /// counted near that time are kept with it, so reading that stretch again adds nothing however long ago it
+    /// was; and a database and log unchanged since are not opened.
     private func readDatabase(_ path: String, into batch: inout Batch) {
-        let inode = ((try? FileManager.default.attributesOfItem(atPath: path))?[.systemFileNumber] as? NSNumber)?
-            .uint64Value ?? 0
-        var state = files[path] ?? TokenUsageStore.FileState(inode: inode, offset: 0, carry: nil)
-        if state.inode != inode { state = TokenUsageStore.FileState(inode: inode, offset: 0, carry: nil) }
-        guard let read = OpenCodeUsageReader.requests(database: URL(filePath: path), since: state.offset) else { return }
-        batch.requests += read.requests
-        state.offset = max(state.offset, read.updated)
+        var state = files[path] ?? TokenUsageStore.FileState(inode: 0, offset: 0, carry: nil)
+        var carry = state.carry.flatMap { try? JSONDecoder().decode(OpenCodeUsageReader.Carry.self, from: $0) }
+            ?? OpenCodeUsageReader.Carry()
+        let stamp = OpenCodeUsageReader.stamp(database: URL(filePath: path))
+        guard stamp != carry.stamp,
+              let read = OpenCodeUsageReader.requests(database: URL(filePath: path), since: state.offset,
+                                                      carry: &carry) else { return }
+        databaseReads += 1
+        carry.stamp = stamp
+        batch.requests += read
+        state.offset = carry.updated
+        state.carry = try? JSONEncoder().encode(carry)
         batch.files[path] = state
     }
 

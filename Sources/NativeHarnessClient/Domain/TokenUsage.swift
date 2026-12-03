@@ -1,8 +1,8 @@
 import Foundation
 
 /// The tokens a set of model requests used, by kind, and what they would cost at the provider's
-/// public API prices. Read from the harnesses' own transcripts on this Mac (Claude Code's
-/// `message.usage`, Codex's `token_count`); nothing is sent anywhere.
+/// public API prices. Read from the harnesses' own records on this Mac (`TokenUsageLedger.harnesses`);
+/// nothing is sent anywhere.
 struct TokenUsageAmount: Equatable, Sendable {
     /// Input the model read fresh: neither written to nor read from the prompt cache.
     var freshInput: Int64 = 0

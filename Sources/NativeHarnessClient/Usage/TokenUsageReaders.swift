@@ -203,24 +203,12 @@ enum AntigravityUsageReader {
         logTail.reduce(conversation) { $0.appending(path: $1) }
     }
 
-    /// The `brain` folder a log is in and its conversation, for a conversation's own log only.
-    static func conversation(of path: String) -> (root: String, id: String)? {
-        let url = URL(filePath: path)
-        let parts = url.pathComponents
-        guard parts.count > logTail.count + 1, Array(parts.suffix(logTail.count)) == logTail else { return nil }
-        let folder = url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let id = folder.lastPathComponent
-        guard !id.isEmpty, !id.hasPrefix(".") else { return nil }
-        return (folder.deletingLastPathComponent().path(percentEncoded: false), id)
-    }
-
-    static func samePath(_ a: String, _ b: String) -> Bool {
-        func trimmed(_ path: String) -> Substring {
-            var path = Substring(path)
-            while path.count > 1, path.last == "/" || path.last == "\\" { path = path.dropLast() }
-            return path
-        }
-        return trimmed(a) == trimmed(b)
+    /// The conversation of a path below `brain`, when it is that conversation's own log.
+    static func conversation(relativePath: String) -> String? {
+        let names = relativePath.split(separator: "/").map(String.init)
+        guard names.count == logTail.count + 1, Array(names.suffix(logTail.count)) == logTail,
+              let id = names.first, !id.hasPrefix(".") else { return nil }
+        return id
     }
 
     static func requests(in lines: [Data], conversation: String) -> [TokenUsageRequest] {
@@ -261,19 +249,33 @@ enum AntigravityUsageReader {
 enum OpenCodeUsageReader {
     static let databaseName = "opencode.db"
     /// Rows are read again from this long before the last one read, as a row may commit a moment after a
-    /// later one; a step counted already adds nothing.
+    /// later one.
     static let overlap: UInt64 = 60_000
 
-    /// The database a changed path belongs to: the file or its write-ahead log.
-    static func database(of path: String) -> String? {
-        if (path as NSString).lastPathComponent == databaseName { return path }
-        if (path as NSString).lastPathComponent == databaseName + "-wal" { return String(path.dropLast(4)) }
-        return nil
+    /// What the last read left: the last update it read, the steps it counted within `overlap` of it (by the
+    /// time each was updated), so those are not counted again, and the database's and its log's size and time
+    /// then.
+    struct Carry: Codable, Equatable, Sendable {
+        var updated: UInt64 = 0
+        var counted: [String: UInt64] = [:]
+        var stamp: String?
     }
 
-    /// The steps updated after `since` (milliseconds), and the last update read. OpenCode may be writing the
-    /// file, so it is read from a private copy (a clone on APFS) with its write-ahead log, removed at once.
-    static func requests(database: URL, since: UInt64) -> (requests: [TokenUsageRequest], updated: UInt64)? {
+    /// The database's and its write-ahead log's size and modification time, which change with any write.
+    static func stamp(database: URL) -> String {
+        [database, URL(filePath: database.path(percentEncoded: false) + "-wal")].map { url in
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)) else {
+                return "-"
+            }
+            let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            return "\((attributes[.size] as? NSNumber)?.uint64Value ?? 0)@\(modified)"
+        }.joined(separator: "|")
+    }
+
+    /// The steps completed and updated after `since` (milliseconds) that `carry` has not counted. OpenCode may be
+    /// writing the file, so it is read from a private copy (a clone on APFS) with its write-ahead log, removed at
+    /// once. Nil when the copy cannot be read to its end, so nothing of it counts and it is read again.
+    static func requests(database: URL, since: UInt64, carry: inout Carry) -> [TokenUsageRequest]? {
         let copy = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-opencode-usage-\(UUID().uuidString)", directoryHint: .isDirectory)
         guard (try? FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true,
@@ -305,18 +307,28 @@ enum OpenCodeUsageReader {
             sqlite3_column_text(statement, column).map { String(cString: $0) } ?? ""
         }
         var requests: [TokenUsageRequest] = []
-        var updated = since
-        while sqlite3_step(statement) == SQLITE_ROW {
-            updated = max(updated, UInt64(max(0, sqlite3_column_int64(statement, 2))))
-            guard let object = TokenUsageLines.object(Data(text(3).utf8)),
-                  let request = request(object, id: text(0), session: text(1), folder: text(4)) else { continue }
-            requests.append(request)
+        var next = carry
+        var result = sqlite3_step(statement)
+        while result == SQLITE_ROW {
+            let id = text(0)
+            let updated = UInt64(max(0, sqlite3_column_int64(statement, 2)))
+            next.updated = max(next.updated, updated)
+            if next.counted[id] == nil, let object = TokenUsageLines.object(Data(text(3).utf8)),
+               let request = request(object, id: id, session: text(1), folder: text(4)) {
+                requests.append(request)
+                next.counted[id] = updated
+            }
+            result = sqlite3_step(statement)
         }
-        return (requests, updated)
+        guard result == SQLITE_DONE else { return nil }
+        let oldest = next.updated > overlap ? next.updated - overlap : 0
+        next.counted = next.counted.filter { $0.value >= oldest }
+        carry = next
+        return requests
     }
 
     static func request(_ data: [String: Any], id: String, session: String, folder: String) -> TokenUsageRequest? {
-        guard let time = data["time"] as? [String: Any], time["completed"] != nil,
+        guard let time = data["time"] as? [String: Any], time["completed"] is NSNumber,
               let created = (time["created"] as? NSNumber)?.doubleValue,
               let tokens = data["tokens"] as? [String: Any] else { return nil }
         let cache = tokens["cache"] as? [String: Any]
