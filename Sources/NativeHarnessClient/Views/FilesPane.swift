@@ -192,7 +192,7 @@ struct FilesPane: View {
             switch preview.content {
             case let .markdown(markdown):
                 let folder = fileURL(document.path).deletingLastPathComponent()
-                markdownPreview(markdown, source: document.text, folder: folder)
+                markdownPreview(markdown, source: document.text, revision: document.revision, folder: folder)
             case let .table(data):
                 VStack(spacing: 0) {
                     if let notice = data.notice {
@@ -233,10 +233,11 @@ struct FilesPane: View {
         return .handled
     }
 
-    private func markdownPreview(_ markdown: TranscriptMarkdownDocument, source: String, folder: URL) -> some View {
+    private func markdownPreview(_ markdown: WorkspaceMarkdownFile, source: String, revision: UUID, folder: URL) -> some View {
         let images = state.isLocal ? nil : RemoteMarkdownImages(state: state, workspace: workspaceURL, folder: folder)
         let action = OpenURLAction { url in openMarkdownLink(url, relativeTo: folder) }
-        return WorkspaceMarkdownPreview(markdown: markdown, source: source, documentFolder: state.isLocal ? folder : nil, remoteImages: images)
+        return WorkspaceMarkdownPreview(markdown: markdown, source: source, revision: revision,
+                                        documentFolder: state.isLocal ? folder : nil, remoteImages: images)
             .environment(\.openURL, action)
     }
 

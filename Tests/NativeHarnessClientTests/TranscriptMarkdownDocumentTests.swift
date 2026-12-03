@@ -28,6 +28,47 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         ])
     }
 
+    func testEmphasisBesidePunctuationClosesAndOpensNextToCJKWords() throws {
+        func styled(_ source: String) throws -> (text: String, strong: [String], struck: [String], code: [String]) {
+            guard case let .paragraph(content)? = TranscriptMarkdownDocument(source).blocks.first else {
+                throw XCTSkip("Expected a paragraph for \(source)")
+            }
+            let text = content.attributed
+            func runs(_ intent: InlinePresentationIntent) -> [String] {
+                text.runs.filter { $0.inlinePresentationIntent?.contains(intent) == true }
+                    .map { String(text[$0.range].characters) }
+            }
+            return (content.plainText, runs(.stronglyEmphasized), runs(.strikethrough), runs(.code))
+        }
+
+        let tools = try styled("**직접 도구 호출(Direct Tool Calling)**과 **코드 모드(Code Mode)**다.")
+        XCTAssertEqual(tools.text, "직접 도구 호출(Direct Tool Calling)과 코드 모드(Code Mode)다.")
+        XCTAssertEqual(tools.strong, ["직접 도구 호출(Direct Tool Calling)", "코드 모드(Code Mode)"])
+        let quote = try styled("앞말**\"인용\"**을 보고 **100%**가 됐고 ~~「취소」~~는 *（主）*です。")
+        XCTAssertEqual(quote.text, "앞말\"인용\"을 보고 100%가 됐고 「취소」는 （主）です。")
+        XCTAssertEqual(quote.strong, ["\"인용\"", "100%"])
+        XCTAssertEqual(quote.struck, ["「취소」"])
+
+        // Code, addresses and words without CJK characters read as CommonMark reads them.
+        let code = try styled("`**코드안(안변함)**과` foo_bar_baz https://example.com/**a)**b <https://example.com/**x)**가>")
+        XCTAssertEqual(code.code, ["**코드안(안변함)**과"])
+        XCTAssertEqual(code.text, "**코드안(안변함)**과 foo_bar_baz https://example.com/**a)**b https://example.com/**x)**가")
+        XCTAssertTrue(code.strong.isEmpty)
+        XCTAssertEqual(TranscriptMarkdownDocument("```\n**값(x)**과\n```\n\n    **값(x)**과").blocks,
+                       [.code(language: nil, text: "**값(x)**과"), .code(language: nil, text: "**값(x)**과")])
+
+        // Nothing put in to read the emphasis remains in what is shown, copied or found.
+        for source in ["**직접 도구 호출(Direct Tool Calling)**과", "- **항목(A)**은\n\n| **열(B)**은 |\n| --- |\n| **값(C)**이 |",
+                       "> **인용(D)**을"] {
+            let text = TranscriptMarkdownDocument(source).blocks.map { "\($0)" }.joined()
+            XCTAssertFalse(text.unicodeScalars.contains(TranscriptCJKEmphasis.mark), source)
+            XCTAssertFalse(text.unicodeScalars.contains("\u{200B}"), source)
+            XCTAssertFalse(text.contains("**"), source)
+        }
+        // A source that holds the mark itself keeps it.
+        XCTAssertEqual(try styled("a\u{2E19}b").text, "a\u{2E19}b")
+    }
+
     func testProjectsHeadingsListsQuotesCodeAndDividersAsBlocks() {
         let document = TranscriptMarkdownDocument("""
             ## Result

@@ -53,10 +53,11 @@ final class WorkspaceFilePreviewTests: XCTestCase {
 
     func testPartialMarkdownUsesSourceAndPartialTableKeepsCompleteRecords() {
         let markdown = WorkspaceFileDocument(path: "readme.MDX", text: "# Heading", isPartial: true)
-        let oversized = WorkspaceFileDocument(path: "big.md", text: String(repeating: "가", count: 50_000), isEditable: false)
-        for document in [markdown, oversized] {
+        let oversized = WorkspaceFileDocument(path: "big.md", text: String(repeating: "가", count: 360_000), isEditable: false)
+        let paragraph = WorkspaceFileDocument(path: "line.md", text: String(repeating: "word ", count: 24_000))
+        for document in [markdown, oversized, paragraph] {
             guard case .sourceOnly = WorkspaceFilePreview.read(document, as: .markdown) else {
-                return XCTFail("Large or partial Markdown must show source")
+                return XCTFail("Partial, oversized or extreme Markdown must show source: \(document.path)")
             }
         }
         let delimited = WorkspaceFileDocument(path: "report.CSV", text: "column\ncomplete\ncut", isPartial: true)
@@ -65,6 +66,73 @@ final class WorkspaceFilePreviewTests: XCTestCase {
         }
         XCTAssertEqual(table.rows, [["complete"]])
         XCTAssertEqual(table.notice, .limited)
+    }
+
+    func testLongDocumentsPreviewAsEntriesLaidOutOnScreen() throws {
+        let list = (1...100).map { "\($0). Item **\($0)** with a [link](notes.md)" }.joined(separator: "\n")
+        let table = "| Name | Count |\n| --- | ---: |\n" + (1...100).map { "| **row \($0)** | \($0) |" }.joined(separator: "\n")
+        let section = "## Section\n\nA paragraph of ordinary length that explains the section in a sentence or two.\n\n"
+            + "- first point\n- second point\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```swift\nlet value = 1\n```\n\n"
+        let long = String(repeating: section, count: 600 * 1_024 / section.utf8.count)
+        for (name, source) in [("list.md", list), ("table.md", table), ("long.md", long)] {
+            guard case let .markdown(file) = WorkspaceFilePreview.read(WorkspaceFileDocument(path: name, text: source), as: .markdown)
+            else { return XCTFail("\(name) should preview") }
+            switch name {
+            case "list.md":
+                XCTAssertEqual(file.entries.count, 9)
+                guard case let .listItems(.orderedList(start, items, _), 0, 96, 100)? = file.entries.last else {
+                    return XCTFail("Expected the list's last items")
+                }
+                XCTAssertEqual(start, 97)
+                XCTAssertEqual(items.count, 4)
+            case "table.md":
+                guard case let .table(data, 0)? = file.entries.first else { return XCTFail("Expected a table view") }
+                XCTAssertEqual(data.headers, ["Name", "Count"])
+                XCTAssertEqual(data.rows.last, ["row 100", "100"])
+            default:
+                XCTAssertGreaterThan(source.utf8.count, 500 * 1_024)
+                XCTAssertEqual(file.entries.count, file.document.blocks.count)
+            }
+        }
+    }
+
+    func testFrontMatterIsReadAsFieldsAndARuleIsNot() throws {
+        let source = """
+            ---\r
+            title: "직접 도구 호출과 \\"코드 모드\\""\r
+            slug: direct-tools # the address\r
+            date: 2026-12-01\r
+            keywords: [MCP, 'code mode', "tools, agents"]\r
+            tags:\r
+              - one\r
+              - two\r
+            description: >\r
+              First line\r
+              folded on.\r
+            author:\r
+              name: Ada\r
+            ...\r
+            # Heading\r
+            """
+        let split = try XCTUnwrap(WorkspaceFrontMatter.split(source))
+        XCTAssertEqual(split.fields, [
+            .init(key: "title", value: .text("직접 도구 호출과 \"코드 모드\"")),
+            .init(key: "slug", value: .text("direct-tools")),
+            .init(key: "date", value: .text("2026-12-01")),
+            .init(key: "keywords", value: .list(["MCP", "code mode", "tools, agents"])),
+            .init(key: "tags", value: .list(["one", "two"])),
+            .init(key: "description", value: .text("First line folded on.")),
+            .init(key: "author", value: .text("name: Ada"))
+        ])
+        guard case let .markdown(file) = WorkspaceFilePreview.read(WorkspaceFileDocument(path: "post.md", text: source), as: .markdown),
+              case let .heading(1, heading)? = file.document.blocks.first
+        else { return XCTFail("Expected the body's heading") }
+        XCTAssertEqual(heading.plainText, "Heading")
+        XCTAssertEqual(file.frontMatter.count, 7)
+
+        for document in ["---\n\nA paragraph after a rule.\n\n---\nMore", "---\n- a\n- b\n---", "---\ntitle: open", "text\n---\nkey: v\n---"] {
+            XCTAssertNil(WorkspaceFrontMatter.split(document), document)
+        }
     }
 
     @MainActor
@@ -88,7 +156,7 @@ final class WorkspaceFilePreviewTests: XCTestCase {
         original.selectFileView(.preview)
         guard let document = original.document,
               case let .markdown(markdown) = WorkspaceFilePreview.read(document, as: .markdown),
-              case let .heading(_, heading)? = markdown.blocks.first
+              case let .heading(_, heading)? = markdown.document.blocks.first
         else { return XCTFail("Expected the draft heading") }
         XCTAssertEqual(heading.plainText, "draft")
         original.selectFileView(.source)

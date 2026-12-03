@@ -52,7 +52,7 @@ enum TranscriptTableAlignment: Equatable, Sendable {
 struct TranscriptMarkdownPicture: Equatable, Sendable {
     /// The source as written: a path, a `file:` or `data:` address, or a web address.
     let source: String
-    let alt: String
+    var alt: String
     var title: String? = nil
     /// The link around the picture, if any.
     var link: String? = nil
@@ -122,7 +122,8 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
 
     /// - Parameter readings: the blocks earlier readings kept, which this reading reuses and adds to.
     init(_ source: String, dialect: TranscriptMarkdownDialect = .standard, readings: TranscriptMarkdownReadings? = nil) {
-        let reading = source.contains("]:") ? nil : readings
+        // A source that holds the emphasis mark itself is read as written; keep its blocks apart from marked ones.
+        let reading = source.contains("]:") || source.unicodeScalars.contains(TranscriptCJKEmphasis.mark) ? nil : readings
         switch dialect {
         case .standard: blocks = Self.blocks(source, reading: reading)
         case .codex: blocks = Self.codexBlocks(source, depth: 0, reading: reading)
@@ -132,8 +133,9 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
     private typealias Reading = TranscriptMarkdownReadings
 
     private static func blocks(_ source: String, reading: Reading?) -> [TranscriptMarkdownBlock] {
+        let (source, isMarked) = TranscriptCJKEmphasis.prepare(source)
         let document = Document(parsing: source, options: [.disableSmartOpts])
-        let context = SourceContext(source)
+        let context = SourceContext(source, isMarked: isMarked)
         return document.children.flatMap { markup -> [TranscriptMarkdownBlock] in
             // A paragraph with pictures is its words and its pictures in turn; it is read anew each time.
             if let paragraph = markup as? Paragraph, let split = context.pictureBlocks(paragraph) { return split }
@@ -182,9 +184,12 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
         let source: String
         let lines: [Substring]
         let endings: [String]
+        /// Whether `TranscriptCJKEmphasis` put marks in the source, which the words read leave out.
+        let isMarked: Bool
 
-        init(_ source: String) {
+        init(_ source: String, isMarked: Bool) {
             self.source = source
+            self.isMarked = isMarked
             // CommonMark source positions count CR, LF and CRLF, not Unicode separators.
             let lines = source.split(omittingEmptySubsequences: false) {
                 $0 == "\r" || $0 == "\n" || $0 == "\r\n"
@@ -278,13 +283,14 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
             var words: [any Markup] = []
             var pictures: [TranscriptMarkdownPicture] = []
             func flushWords() {
-                let content = TranscriptInlineContent(inlines: words)
+                let content = TranscriptInlineContent(inlines: words, removingEmphasisMarks: isMarked)
                 words = []
                 guard !content.plainText.allSatisfy(\.isWhitespace) else { return }
                 result.append(.paragraph(content))
             }
             for child in children {
-                if let picture = TranscriptMarkdownPicture(child) {
+                if var picture = TranscriptMarkdownPicture(child) {
+                    if isMarked { picture.alt = TranscriptCJKEmphasis.removingMarks(picture.alt) }
                     if pictures.isEmpty { flushWords() }
                     pictures.append(picture)
                 } else if !pictures.isEmpty, Self.isSpace(child) {
@@ -315,7 +321,7 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
         }
 
         private func inline(_ markup: any Markup) -> TranscriptInlineContent {
-            TranscriptInlineContent(markup: markup)
+            TranscriptInlineContent(markup: markup, removingEmphasisMarks: isMarked)
         }
 
         private func sourceText(_ markup: any Markup) -> String {
@@ -323,7 +329,8 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
             let first = max(0, range.lowerBound.line - 1)
             let last = min(lines.count - 1, range.upperBound.line - 1)
             guard first <= last else { return "" }
-            return (first...last).map { String(lines[$0]) }.joined(separator: "\n")
+            let text = (first...last).map { String(lines[$0]) }.joined(separator: "\n")
+            return isMarked ? TranscriptCJKEmphasis.removingMarks(text) : text
         }
 
         private func isLoose(_ list: any ListItemContainer) -> Bool {

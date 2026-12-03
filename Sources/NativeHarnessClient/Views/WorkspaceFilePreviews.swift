@@ -25,30 +25,146 @@ struct RemoteMarkdownImages: Equatable {
     }
 }
 
+/// A Markdown file read as a document: its front matter as a list of fields, then its blocks in a column of
+/// reading width, with more room around headings than a message gives them. Only the entries on screen are laid
+/// out (`WorkspaceMarkdownFile.entries`).
 struct WorkspaceMarkdownPreview: View {
-    let markdown: TranscriptMarkdownDocument
+    @Environment(\.yardletInterfaceScale) private var scale
+    let markdown: WorkspaceMarkdownFile
     let source: String
+    /// The file's revision, which a long table's view reloads by.
+    let revision: UUID
     let documentFolder: URL?
     var remoteImages: RemoteMarkdownImages?
 
+    /// The text column's width at most, before the interface scale.
+    static let readingWidth: CGFloat = 760
+
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: ParityTheme.proseBlockSpacing) {
-                ForEach(markdown.blocks.indices, id: \.self) { index in
-                    TranscriptMarkdownBlockView(block: markdown.blocks[index], fullSource: source, dialect: .standard, path: [index])
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !markdown.frontMatter.isEmpty {
+                    WorkspaceFrontMatterView(fields: markdown.frontMatter)
+                        .padding(.bottom, (markdown.entries.isEmpty ? 0 : 26) * scale)
+                }
+                ForEach(markdown.entries.indices, id: \.self) { index in
+                    entry(markdown.entries[index])
+                        .padding(.top, index == 0 ? 0 : spacing(before: index) * scale)
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: Self.readingWidth * scale, alignment: .leading)
+            .padding(.horizontal, 24 * scale)
+            .padding(.top, 22 * scale)
+            .padding(.bottom, 40 * scale)
+            .frame(maxWidth: .infinity)
         }
         .textSelection(.enabled)
-        .environment(\.workspaceMarkdownDocument, markdown)
+        .environment(\.workspaceMarkdownDocument, markdown.document)
         .environment(\.transcriptWorkspaceURL, documentFolder)
         .environment(\.remoteMarkdownImages, remoteImages)
         .environment(\.conversationFindSlot, nil)
         .environment(\.transcriptWebImages, nil)
         .environment(\.transcriptTerminalRun, .init())
+    }
+
+    @ViewBuilder
+    private func entry(_ entry: WorkspaceMarkdownFile.Entry) -> some View {
+        switch entry {
+        case let .block(.heading(level, text), _):
+            VStack(alignment: .leading, spacing: (level == 1 ? 10 : 8) * scale) {
+                TranscriptInlineMarkdownText(text: text, font: headingFont(level), lineSpacing: 2)
+                if level <= 2 {
+                    Rectangle().fill(ParityTheme.separator).frame(height: 1)
+                }
+            }
+            .accessibilityAddTraits(.isHeader)
+        case let .block(.paragraph(text), _):
+            TranscriptInlineMarkdownText(text: text, font: ParityTheme.conversationFont(scale: scale), lineSpacing: 6)
+        case let .block(block, index):
+            TranscriptMarkdownBlockView(block: block, fullSource: source, dialect: .standard, path: [index])
+        case let .listItems(block, index, offset, count):
+            TranscriptMarkdownBlockView(block: block, fullSource: source, dialect: .standard, path: [index],
+                                        listItemOffset: offset, listItemCount: count)
+        case let .table(table, _):
+            WorkspaceTablePreview(preview: table, revision: revision)
+                .frame(height: min(CGFloat(table.rows.count + 1) * 25 + 4, 440) * scale)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).stroke(ParityTheme.separator) }
+        }
+    }
+
+    /// The room above the entry at `index`: most above a heading, by its level; between the parts of one long
+    /// list, the list's own room between items.
+    private func spacing(before index: Int) -> CGFloat {
+        let entries = markdown.entries
+        switch entries[index] {
+        case let .block(.heading(level, _), _):
+            return [1: 34, 2: 30, 3: 24][level] ?? 20
+        case let .listItems(.unorderedList(_, isLoose), _, offset, _) where offset > 0,
+             let .listItems(.orderedList(_, _, isLoose), _, offset, _) where offset > 0:
+            return isLoose ? 15 : 10
+        default:
+            if case .block(.heading, _) = entries[index - 1] { return 12 }
+            return 16
+        }
+    }
+
+    private func headingFont(_ level: Int) -> Font {
+        switch level {
+        case 1: .system(size: 26 * scale, weight: .bold)
+        case 2: .system(size: 21 * scale, weight: .semibold)
+        case 3: .system(size: 17 * scale, weight: .semibold)
+        case 4: .system(size: 15 * scale, weight: .semibold)
+        default: .system(size: 14 * scale, weight: .semibold)
+        }
+    }
+}
+
+/// A file's front matter: its keys in a quiet column beside their values, between hairlines.
+struct WorkspaceFrontMatterView: View {
+    @Environment(\.yardletInterfaceScale) private var scale
+    let fields: [WorkspaceFrontMatter.Field]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            rule
+            Grid(alignment: .topLeading, horizontalSpacing: 18 * scale, verticalSpacing: 0) {
+                ForEach(fields.indices, id: \.self) { index in
+                    if index > 0 {
+                        rule.gridCellUnsizedAxes(.horizontal)
+                    }
+                    GridRow {
+                        Text(verbatim: fields[index].key)
+                            .font(.system(size: 12 * scale, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .frame(maxWidth: 150 * scale, alignment: .leading)
+                            .fixedSize(horizontal: fields[index].key.count <= 16, vertical: false)
+                        Text(verbatim: text(fields[index].value))
+                            .font(.system(size: 13 * scale))
+                            .lineSpacing(3 * scale)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .layoutPriority(1)
+                    }
+                    .padding(.vertical, 7 * scale)
+                }
+            }
+            rule
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.string("Front matter"))
+    }
+
+    private var rule: some View {
+        Rectangle().fill(ParityTheme.separator).frame(height: 1)
+    }
+
+    private func text(_ value: WorkspaceFrontMatter.Value) -> String {
+        switch value {
+        case let .text(text): text
+        case let .list(items): items.joined(separator: ", ")
+        }
     }
 }
 

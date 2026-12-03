@@ -4415,6 +4415,7 @@
 "No table data" = "没有表格数据";
 "Column %d" = "第 %d 列";
 "Copy cell" = "复制单元格";
+"Front matter" = "文档元数据";
 "Table preview is limited" = "仅显示部分表格";
 "Table preview stopped at a malformed row" = "预览在格式有误的行前停止";
 "File source" = "源文本";

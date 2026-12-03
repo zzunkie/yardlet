@@ -4415,6 +4415,7 @@
 "No table data" = "표 데이터 없음";
 "Column %d" = "%d열";
 "Copy cell" = "셀 복사";
+"Front matter" = "문서 정보";
 "Table preview is limited" = "표의 일부만 표시됩니다";
 "Table preview stopped at a malformed row" = "형식이 잘못된 행 앞까지만 표시됩니다";
 "File source" = "원문";
