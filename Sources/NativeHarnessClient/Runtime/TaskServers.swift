@@ -40,14 +40,11 @@ struct TaskServerPort: Hashable, Sendable {
 ///   the 376 on the Mac this was written on, then only the new ones.
 /// - Processes another app runs (the Claude app's CLI) are not read.
 struct TaskServerFinder {
-    static let claudeSessionVariable = "CLAUDE_CODE_SESSION_ID"
-    static let claudeEntrypointVariable = "CLAUDE_CODE_ENTRYPOINT"
-    static let yardletClaudeEntrypoint = "native-harness-client"
-    static let codexThreadVariable = "CODEX_THREAD_ID"
-    static let antigravityConversationVariable = "ANTIGRAVITY_CONVERSATION_ID"
-    private static let variables: Set<String> = [
-        claudeSessionVariable, claudeEntrypointVariable, codexThreadVariable, antigravityConversationVariable
-    ]
+    static let claudeSessionVariable = ProcessEnvironmentCache.claudeSessionVariable
+    static let claudeEntrypointVariable = ProcessEnvironmentCache.claudeEntrypointVariable
+    static let yardletClaudeEntrypoint = ProcessEnvironmentCache.yardletClaudeEntrypoint
+    static let codexThreadVariable = ProcessEnvironmentCache.codexThreadVariable
+    static let antigravityConversationVariable = ProcessEnvironmentCache.antigravityConversationVariable
 
     /// A process tree several tasks share, whose processes name their task's conversation in `variable`.
     private struct SharedTree {
@@ -56,13 +53,9 @@ struct TaskServerFinder {
         let tasks: [String: UUID]
     }
 
-    private struct ProcessKey: Hashable {
-        let processID: Int32
-        let start: Int64
-    }
-
-    /// What each process's environment says about who ran it, read once per process.
-    private var environments: [ProcessKey: [String: String]] = [:]
+    /// What each process's environment says about who ran it, read once per process. The engine shares
+    /// it with the sampler (`TaskResourceSampler.sample`), so a process's environment is read once in all.
+    var environments = ProcessEnvironmentCache()
 
     /// The servers of each task, lowest port first.
     /// - Parameters:
@@ -97,11 +90,10 @@ struct TaskServerFinder {
             candidates += processes.map { (nil, $0, tree) }
         }
 
-        var present = Set<ProcessKey>()
+        environments.forgetEnded(entries)
         if !claudeSessions.isEmpty || !codexThreads.isEmpty || !antigravityConversations.isEmpty {
             var children: [Int32: [ProcessTableEntry]]?
             for entry in entries where entry.parentID == 1 && !claimed.contains(entry.processID) {
-                present.insert(ProcessKey(processID: entry.processID, start: entry.startMicroseconds))
                 guard let task = task(ofLeftBehind: entry, table: table, claudeSessions: claudeSessions,
                                       codexThreads: codexThreads,
                                       antigravityConversations: antigravityConversations) else { continue }
@@ -130,7 +122,7 @@ struct TaskServerFinder {
             guard !ports.isEmpty else { continue }
             let task: UUID?
             if let tree = candidate.shared {
-                task = conversation(of: candidate.process, in: tree, table: table, present: &present)
+                task = conversation(of: candidate.process, in: tree, table: table)
                     .flatMap { tree.tasks[$0] }
             } else {
                 task = candidate.task
@@ -142,8 +134,6 @@ struct TaskServerFinder {
                                                                  processName: name)
             }
         }
-        // Forget the processes that ended.
-        environments = environments.filter { present.contains($0.key) }
         return found.mapValues { $0.values.sorted { $0.port < $1.port } }
     }
 
@@ -152,7 +142,7 @@ struct TaskServerFinder {
     private mutating func task(ofLeftBehind entry: ProcessTableEntry, table: some ProcessTableReading,
                                claudeSessions: [String: UUID], codexThreads: [String: UUID],
                                antigravityConversations: [String: UUID]) -> UUID? {
-        let environment = environment(of: entry, table: table)
+        let environment = environments.environment(of: entry, table: table)
         if let session = environment[Self.claudeSessionVariable]?.lowercased(),
            environment[Self.claudeEntrypointVariable] == Self.yardletClaudeEntrypoint,
            let task = claudeSessions[session] { return task }
@@ -166,25 +156,64 @@ struct TaskServerFinder {
     /// The conversation a process in a shared tree runs for: its own `tree.variable`, else that of its
     /// nearest ancestor in the tree.
     private mutating func conversation(of process: ProcessTableEntry, in tree: SharedTree,
-                                       table: some ProcessTableReading, present: inout Set<ProcessKey>) -> String? {
+                                       table: some ProcessTableReading) -> String? {
         var current: ProcessTableEntry? = process
         for _ in 0..<32 {
             guard let entry = current else { return nil }
-            present.insert(ProcessKey(processID: entry.processID, start: entry.startMicroseconds))
-            if let value = environment(of: entry, table: table)[tree.variable], !value.isEmpty {
+            if let value = environments.environment(of: entry, table: table)[tree.variable], !value.isEmpty {
                 return value.lowercased()
             }
             current = tree.processes[entry.parentID]
         }
         return nil
     }
+}
 
-    private mutating func environment(of entry: ProcessTableEntry, table: some ProcessTableReading) -> [String: String] {
-        let key = ProcessKey(processID: entry.processID, start: entry.startMicroseconds)
-        if let known = environments[key] { return known }
+/// The variables of a process's environment that say which task ran it, read once per process: the
+/// environment is fixed when the process starts, and reading it (`KERN_PROCARGS2`) is the costly part.
+struct ProcessEnvironmentCache {
+    static let claudeSessionVariable = "CLAUDE_CODE_SESSION_ID"
+    static let claudeEntrypointVariable = "CLAUDE_CODE_ENTRYPOINT"
+    static let yardletClaudeEntrypoint = "native-harness-client"
+    static let codexThreadVariable = "CODEX_THREAD_ID"
+    static let antigravityConversationVariable = "ANTIGRAVITY_CONVERSATION_ID"
+    /// The Yardlet task, or `run_agent` subagent, a Yardlet MCP server was started for.
+    static let toolSessionVariable = "YARDLET_TOOLS_SESSION"
+    static let variables: Set<String> = [
+        claudeSessionVariable, claudeEntrypointVariable, codexThreadVariable, antigravityConversationVariable,
+        toolSessionVariable
+    ]
+
+    private struct Key: Hashable {
+        let processID: Int32
+        let start: Int64
+    }
+
+    private var known: [Key: [String: String]] = [:]
+
+    var count: Int { known.count }
+
+    mutating func environment(of entry: ProcessTableEntry, table: some ProcessTableReading) -> [String: String] {
+        let key = Key(processID: entry.processID, start: entry.startMicroseconds)
+        if let environment = known[key] { return environment }
         let read = table.environment(Self.variables, of: entry.processID)
-        environments[key] = read
+        known[key] = read
         return read
+    }
+
+    /// Forgets the processes no longer in `entries`.
+    mutating func forgetEnded(_ entries: [ProcessTableEntry]) {
+        guard !known.isEmpty else { return }
+        var running: [Int32: ProcessTableEntry] = [:]
+        running.reserveCapacity(entries.count)
+        for entry in entries { running[entry.processID] = entry }
+        forgetEnded(running)
+    }
+
+    /// Forgets the processes not running now, given each running process by its ID.
+    mutating func forgetEnded(_ running: [Int32: ProcessTableEntry]) {
+        guard !known.isEmpty else { return }
+        known = known.filter { running[$0.key.processID]?.startMicroseconds == $0.key.start }
     }
 }
 

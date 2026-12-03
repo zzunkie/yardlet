@@ -94,6 +94,136 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(second[0].cpuNanoseconds, 2_400_000_000)
     }
 
+    // MARK: - Shared hosts split by task
+
+    /// A Codex App Server's and `agy acp`'s commands count, with what they start, for the task their
+    /// environment names: the Yardlet MCP server's task (a subagent's counts for its host task), the
+    /// Codex thread or the Antigravity conversation. A value the host itself carries names no task; what
+    /// names none stays with the host. Processes left to launchd count for the task they name.
+    func testASharedHostsCommandsCountForTheirTasks() {
+        let taskA = UUID(), taskC = UUID(), taskD = UUID(), host = UUID(), subagent = UUID(), claudeTask = UUID()
+        let table = FakeProcessTable()
+        table.set(1, parent: 0)
+        table.set(500, parent: 1)                                               // Yardlet
+        table.set(800, parent: 500, memory: 1, environment: ["CODEX_THREAD_ID": "outer"]) // a Codex App Server
+        table.set(801, parent: 800, memory: 10, environment: ["CODEX_THREAD_ID": "Thread-C"])
+        table.set(802, parent: 801, memory: 10)                                 // its build
+        table.set(803, parent: 800, memory: 100, environment: [
+            "YARDLET_TOOLS_SESSION": taskA.uuidString, "CODEX_THREAD_ID": "outer"])  // task A's yardlet-mcp
+        table.set(804, parent: 800, memory: 1_000)                              // another MCP server
+        table.set(805, parent: 800, memory: 1_000, environment: ["CODEX_THREAD_ID": "outer"])
+        table.set(1_100, parent: 500, memory: 1)                                // agy acp
+        table.set(1_101, parent: 1_100, memory: 10, environment: ["ANTIGRAVITY_CONVERSATION_ID": "Conv-D"])
+        table.set(1_102, parent: 1_100, memory: 100, environment: ["YARDLET_TOOLS_SESSION": subagent.uuidString])
+        table.set(1_103, parent: 1_102, memory: 100)
+        table.set(1_104, parent: 1_100, memory: 1_000)                          // its language server
+        // Left to launchd when their shells ended.
+        table.set(1_000, parent: 1, memory: 10_000, environment: ["CODEX_THREAD_ID": "thread-c"])
+        table.set(1_001, parent: 1_000, memory: 10_000)
+        table.set(1_002, parent: 1, memory: 100_000, environment: [
+            "CLAUDE_CODE_SESSION_ID": "Session-Q", "CLAUDE_CODE_ENTRYPOINT": "native-harness-client"])
+        table.set(1_003, parent: 1, memory: 7, environment: [
+            "CLAUDE_CODE_SESSION_ID": "session-q", "CLAUDE_CODE_ENTRYPOINT": "claude-desktop"])
+        table.set(1_004, parent: 1, memory: 7, environment: ["CODEX_THREAD_ID": "elsewhere"])
+        let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
+        let agy = TaskResourceOwner.agentProcess(.antigravityCLI)
+        let attribution = TaskResourceAttribution(
+            toolSessions: [taskA.uuidString.lowercased(): taskA, subagent.uuidString.lowercased(): host],
+            codexThreads: ["thread-c": taskC, "outer": taskA], antigravityConversations: ["conv-d": taskD],
+            claudeSessions: ["session-q": claudeTask], ownProcessID: 500)
+        var environments = ProcessEnvironmentCache()
+        var sampler = TaskResourceSampler()
+        let measured = sampler.sample([
+            TaskResourceRoot(owner: server, location: .yardlet, processID: 800),
+            TaskResourceRoot(owner: agy, location: .yardlet, processID: 1_100)
+        ], table: table, at: Self.time(0), attribution: attribution, environments: &environments)
+
+        let memory = Dictionary(uniqueKeysWithValues: measured.map { ($0.owner, $0.memoryBytes) })
+        XCTAssertEqual(memory, [
+            server: 2_001, agy: 1_001, .task(taskA): 100, .task(taskC): 20_020, .task(taskD): 10,
+            .task(host): 200, .task(claudeTask): 100_000
+        ])
+        XCTAssertEqual(measured.first { $0.owner == .task(taskC) }?.locations, [.yardlet])
+        XCTAssertEqual(Set(sampler.yardletDescendants[.task(taskC)]?.map(\.processID) ?? []),
+                       [801, 802, 1_000, 1_001], "A task's split processes are where its servers are looked for")
+        XCTAssertFalse(sampler.claimedProcessIDs.contains(1_004))
+
+        // Each process's environment is read once in its life.
+        let readsBefore = environments.count
+        _ = sampler.sample([
+            TaskResourceRoot(owner: server, location: .yardlet, processID: 800),
+            TaskResourceRoot(owner: agy, location: .yardlet, processID: 1_100)
+        ], table: table, at: Self.time(3), attribution: attribution, environments: &environments)
+        XCTAssertEqual(environments.count, readsBefore)
+        table.remove(1_004)
+        _ = sampler.sample([TaskResourceRoot(owner: server, location: .yardlet, processID: 800)],
+                           table: table, at: Self.time(6), attribution: attribution, environments: &environments)
+        XCTAssertEqual(environments.count, readsBefore - 1, "An ended process is forgotten")
+    }
+
+    /// When a task's command under a shared host ends, the kernel moves its time into the host's total:
+    /// the host's row does not jump by it, and the task's row keeps what its other processes used.
+    func testACommandEndingUnderASharedHostMovesNoTimeAcrossOwners() {
+        let task = UUID()
+        let table = FakeProcessTable()
+        table.set(800, parent: 1, cpu: 1)                                              // the App Server
+        table.set(801, parent: 800, cpu: 10, environment: ["CODEX_THREAD_ID": "thread-c"]) // the task's shell
+        table.set(802, parent: 801, cpu: 5)                                            // its compiler
+        table.set(803, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])  // a test runner
+        let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
+        let roots = [TaskResourceRoot(owner: server, location: .yardlet, processID: 800)]
+        let attribution = TaskResourceAttribution(codexThreads: ["thread-c": task])
+        var environments = ProcessEnvironmentCache()
+        var sampler = TaskResourceSampler()
+        func sample(_ seconds: Double) -> [TaskResourceOwner: UInt64?] {
+            Dictionary(uniqueKeysWithValues: sampler.sample(
+                roots, table: table, at: Self.time(seconds), attribution: attribution, environments: &environments
+            ).map { ($0.owner, $0.cpuNanoseconds) })
+        }
+        _ = sample(0)
+
+        // The compiler used one more second and ended; the task's shell collected it.
+        table.addCPU(802, 1)
+        table.remove(802)
+        table.addEndedChildrenCPU(801, 6)
+        table.addCPU(800, 0.1)
+        var cpu = sample(3)
+        XCTAssertEqual(cpu[.task(task)], 1_000_000_000)
+        XCTAssertEqual(cpu[server], 100_000_000)
+
+        // The shell ended too and the App Server collected all of it (16 s), while the test runner ran 3 s.
+        table.remove(801)
+        table.addEndedChildrenCPU(800, 16)
+        table.addCPU(800, 0.2)
+        table.addCPU(803, 3)
+        cpu = sample(6)
+        XCTAssertEqual(cpu[server], 200_000_000, "No jump on the host's row")
+        XCTAssertEqual(cpu[.task(task)], 3_000_000_000, "The task's row loses nothing")
+    }
+
+    /// Through the engine, with servers not looked for: a subagent's own process and its shared-host
+    /// commands count for the task that shows it.
+    func testTheEngineCountsSubagentsAndSharedHostsForTheirTasks() async {
+        let task = UUID(), run = UUID(), codexTask = UUID()
+        let table = FakeProcessTable()
+        table.set(600, parent: 1, memory: 1)                    // a Claude subagent's CLI
+        table.set(800, parent: 1, memory: 2)                    // the App Server
+        table.set(801, parent: 800, memory: 4, environment: ["CODEX_THREAD_ID": "subagent-thread"])
+        table.set(802, parent: 800, memory: 8, environment: ["CODEX_THREAD_ID": "task-thread"])
+        let registry = TaskProcessRegistry()
+        let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
+        registry.register(600, owner: .task(run))
+        registry.register(800, owner: server)
+        let engine = TaskResourceEngine(table: table, registry: registry, ownProcessID: 500,
+                                        clock: { TaskResourceSamplingTests.time(0) })
+        var request = TaskResourceRequest(codexThreads: ["subagent-thread": task, "task-thread": codexTask])
+        request.taskIDs = [task, codexTask]
+        request.subagentHosts = [run: task]
+        let usages = await engine.sample(request)
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: usages.map { ($0.owner, $0.memoryBytes) }),
+                       [.task(task): 5, server: 2, .task(codexTask): 8])
+    }
+
     /// A tree first found already running (another app's Claude process, seen once Yardlet starts)
     /// sets its baseline; its earlier CPU is not taken for a burst.
     func testATreeFoundAlreadyRunningStartsFromABaseline() {
@@ -582,6 +712,32 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(model.taskResourceDescription(.task(codexTask.id))?.title, "Codex task")
         XCTAssertNil(model.taskResourceDescription(.task(UUID())))
         XCTAssertFalse(model.resourceMonitor.isRunning, "Only the app starts the sampler")
+
+        // `agy acp`, which Antigravity's tasks share, is a row of its own too.
+        let agy = TaskResourceOwner.agentProcess(.antigravityCLI)
+        XCTAssertEqual(model.taskResourceDescription(agy)?.harness, .antigravityCLI)
+        XCTAssertEqual(model.taskResourceDescription(agy)?.title, L10n.format("%@ ACP Server", "Antigravity"))
+        XCTAssertEqual(TaskResourceMonitor.locationName([.yardlet], owner: agy), YardletProduct.name)
+    }
+
+    /// Each Codex task's thread and Antigravity task's conversation reach the sampler whether or not the
+    /// tasks' servers are looked for: they tell a shared host's commands apart by task.
+    @MainActor
+    func testTheRequestNamesEveryTasksConversation() {
+        let codexTask = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/w"),
+                                      runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Codex task",
+                                      providerSessionID: "Thread-1")
+        let agyTask = SessionRecord(harness: .antigravityCLI, workspaceURL: URL(filePath: "/tmp/w"),
+                                    runtimeExecutableURL: URL(filePath: "/tmp/agy"), title: "Antigravity task",
+                                    providerSessionID: "Conv-1")
+        let model = AppModel(store: SessionStore(sessions: [codexTask, agyTask]),
+                             runtimeSelections: RuntimeSelectionStore(discoversRuntimes: false),
+                             restoresIndexOnLaunch: false)
+        let request = model.taskResourceRequest()
+        XCTAssertEqual(request.codexThreads, ["thread-1": codexTask.id])
+        XCTAssertEqual(request.antigravityConversations, ["conv-1": agyTask.id])
+        XCTAssertEqual(request.taskIDs, [codexTask.id, agyTask.id])
+        XCTAssertEqual(request.findsServers, TaskServersPreference.isOn())
     }
 
     // MARK: - The real process table

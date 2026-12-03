@@ -1709,6 +1709,7 @@
 "Claude app" = "Claude 应用";
 "Another app" = "其他应用";
 "Codex App Server · %@" = "Codex App Server · %@";
+"%@ ACP Server" = "%@ ACP 服务器";
 "CPU %lld%%" = "CPU %lld%%";
 "Processes are using %lld%% CPU (10-second average)" = "进程当前占用 %lld%% CPU（10 秒平均值）";
 "Move to project" = "移至项目";
