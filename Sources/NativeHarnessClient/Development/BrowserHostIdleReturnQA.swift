@@ -157,6 +157,7 @@ final class BrowserHostIdleReturnQA {
                 controller.onShowTab?(key)
                 if agentUse, round == 1, tab === first {
                     _ = await waitUntil(.seconds(5)) { !second.isShown }
+                    second.endAgentTurnWaits(keepsHandoff: false)
                     await second.endAgentEmulation()
                 }
                 let shown = await waitUntil(.seconds(5)) {
@@ -311,6 +312,7 @@ final class BrowserHostIdleReturnQA {
         check("agent's tab opened off screen: the panel paints the page once on screen", attachedOffScreen && shown,
               "attached off screen \(attachedOffScreen), " + describe(controller, framesSince: before))
         save(view, as: "agent-tab-opened-off-screen")
+        tab.endAgentTurnWaits(keepsHandoff: false)
         await tab.endAgentEmulation()
     }
 

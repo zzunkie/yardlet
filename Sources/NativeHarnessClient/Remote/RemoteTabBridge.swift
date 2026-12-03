@@ -171,7 +171,7 @@ final class RemoteTabBridge {
                 let title = saved.title(at: index)
                 entry.title = title.isEmpty ? nil : RemoteText.short(title, RemoteText.titleLimit)
                 let address = saved.addresses[index]
-                entry.url = client.carriesFilledValue(address) ? URL(string: address).flatMap(Self.origin) : address
+                entry.url = client.shownAddress(address)
                 entry.active = index == saved.fronted ? true : nil
                 listed.append(entry)
                 open.append(nil)
@@ -205,7 +205,7 @@ final class RemoteTabBridge {
         if let titled = tab.titleAddress, titled != tab.currentURL, titled.lowercased().hasPrefix("file:") { listed.title = nil }
         if let address = tab.currentURL ?? tab.pendingAddress, !address.isEmpty {
             // A page whose address carries a value the vault filled is named by its site only, as it is kept.
-            listed.url = client.carriesFilledValue(address) ? URL(string: address).flatMap(Self.origin) : address
+            listed.url = client.shownAddress(address)
         }
         listed.active = tab === front ? true : nil
         listed.loading = tab.isLoading ? true : nil
@@ -226,10 +226,6 @@ final class RemoteTabBridge {
         return listed
     }
 
-    private static func origin(_ url: URL) -> String? {
-        guard let scheme = url.scheme, let host = url.host() else { return nil }
-        return "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "")
-    }
 
     /// A `file:` page the task may show: one of its files or folders, as `readFile` would serve it, or, in `tab`, the page
     /// the task's agent last opened there (`BrowserTab.agentOpenedFile`). An address a remote device asks to open is

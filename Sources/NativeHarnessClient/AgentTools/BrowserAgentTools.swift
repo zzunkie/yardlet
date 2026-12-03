@@ -187,10 +187,22 @@ final class BrowserAgentTools {
     /// its handoffs, except, after a turn that ended as ready (`keepsHandoffs`), those still waiting on the person: their
     /// calls return, and their bar and notification stay until the person answers (`BrowserHandoff.outlivedTurn`).
     func taskTurnEnded(_ sessionID: UUID, keepsHandoffs: Bool) async {
+        endTurn(sessionID, keepsHandoffs: keepsHandoffs)
+        await endTurnEmulation(sessionID)
+    }
+
+    /// The part of `taskTurnEnded` done at once, before anything can start the task's next turn: the agent's hold, its
+    /// handoffs and their notices.
+    func endTurn(_ sessionID: UUID, keepsHandoffs: Bool) {
         let notices = handoffNotices.removeValue(forKey: sessionID) ?? []
-        let kept = await directory?.endAgentEmulation(for: sessionID, keepsHandoffs: keepsHandoffs) ?? []
+        let kept = directory?.endAgentTurn(for: sessionID, keepsHandoffs: keepsHandoffs) ?? []
         let keptNotices = Set(kept.map(Self.handoffNotice))
         for notice in notices where !keptNotices.contains(notice) { handoffs?.handoffEnded(notice: notice) }
+    }
+
+    /// The rest of `taskTurnEnded`, which waits on the tabs' pages: the sizes and color schemes the agent set go.
+    func endTurnEmulation(_ sessionID: UUID) async {
+        await directory?.endAgentEmulation(for: sessionID)
     }
 
     /// The notification of a handoff, by its id.
@@ -214,6 +226,11 @@ final class BrowserAgentTools {
     /// could leave part of one.
     func scrub(_ text: String) -> String {
         resultScrub(text)
+    }
+
+    /// What a message to the task about its tabs may carry: `scrub(_:)`, and no two-factor setup address, as a result.
+    func scrubMessage(_ text: String) -> String {
+        VaultSetupText.scrub(scrub(text))
     }
 
     /// `scrub(_:)` as it stands now, for a text that can be long.
@@ -1647,12 +1664,17 @@ final class BrowserAgentTools {
                 handoffs?.handoffEnded(notice: notice)
                 throw BrowserAgentToolError("The tab closed before the person answered.")
             }
-            let current = page.handoff()
-            if let current, current.id == started.handoff.id, current.outlivedTurn {
+            // Gone from the tab without this call reading it (a handoff that outlived the turn and ended meanwhile), or
+            // another in its place: the tab's handoff is no longer this call's to end.
+            guard let current = page.handoff(), current.id == started.handoff.id else {
+                if let sessionID { handoffNotices[sessionID]?.remove(notice) }
+                return .text("Your turn ended before the person answered, after \(waited()); the handoff has ended since.")
+            }
+            if current.outlivedTurn {
                 return .text("Your turn ended before the person answered, after \(waited()). The tab stays handed to them, "
                     + "with its bar in the panel; when they press Done or Decline, Yardlet tells you in a message.")
             }
-            switch current?.answer {
+            switch current.answer {
             case .done?:
                 end()
                 let location = try? await pageLocation(page)

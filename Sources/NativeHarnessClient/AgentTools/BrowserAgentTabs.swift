@@ -55,10 +55,12 @@ protocol BrowserAgentTabDirectory: AnyObject {
     func browserDialogs(for sessionID: UUID) -> (own: [BrowserChromiumWindow], unknownTab: [BrowserChromiumWindow])
     /// Closes the task's own as Escape would: a passkey request ends with NotAllowedError, a sign-in is cancelled.
     func closeBrowserDialogs(for sessionID: UUID) -> Bool
-    /// The task's turn ended: the screen sizes and color schemes the agent set on its tabs go, and its handoffs end,
-    /// except, when `keepsHandoffs`, those still waiting on the person (`BrowserHandoff.outlivedTurn`), whose ids it
-    /// returns.
-    func endAgentEmulation(for sessionID: UUID, keepsHandoffs: Bool) async -> Set<UUID>
+    /// The task's turn ended: the agent holds none of its tabs, and its handoffs end, except, when `keepsHandoffs`, those
+    /// still waiting on the person (`BrowserHandoff.outlivedTurn`), whose ids it returns. Done at once, before another
+    /// turn can start.
+    func endAgentTurn(for sessionID: UUID, keepsHandoffs: Bool) -> Set<UUID>
+    /// After `endAgentTurn`: the screen sizes and color schemes the agent set on the task's tabs go.
+    func endAgentEmulation(for sessionID: UUID) async
 }
 
 /// The agent's side of each task's browser tabs. The host keeps the task's tabs, which the task's
@@ -179,14 +181,18 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         client()?.closeChromiumWindows(forSession: sessionID) ?? false
     }
 
-    func endAgentEmulation(for sessionID: UUID, keepsHandoffs: Bool) async -> Set<UUID> {
+    func endAgentTurn(for sessionID: UUID, keepsHandoffs: Bool) -> Set<UUID> {
         client()?.endAgentTurn(forSession: sessionID)
         var kept: Set<UUID> = []
         for tab in client()?.tabs(forSession: sessionID) ?? [] {
-            await tab.endAgentEmulation(keepsHandoff: keepsHandoffs)
+            tab.endAgentTurnWaits(keepsHandoff: keepsHandoffs)
             if let handoff = tab.handoff, handoff.outlivedTurn { kept.insert(handoff.id) }
         }
         return kept
+    }
+
+    func endAgentEmulation(for sessionID: UUID) async {
+        for tab in client()?.tabs(forSession: sessionID) ?? [] { await tab.endAgentEmulation() }
     }
 
     // MARK: Internals

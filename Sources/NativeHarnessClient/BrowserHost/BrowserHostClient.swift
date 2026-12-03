@@ -62,6 +62,13 @@ final class BrowserHostClient {
     /// such a page out of what it remembers: the page its task saves and opens again, a closed tab's, and the one
     /// opened again after the host ended.
     var carriesFilledValue: (String) -> Bool = { _ in false }
+
+    /// An address as it may be shown or sent outside its tab: by its site only when it carries a value the vault filled.
+    func shownAddress(_ address: String) -> String? {
+        guard carriesFilledValue(address) else { return address }
+        guard let url = URL(string: address), let scheme = url.scheme, let host = url.host() else { return nil }
+        return "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "")
+    }
     private var sessionObservers: [UUID: [UUID: () -> Void]] = [:]
     /// Cookie imports waiting for the host's `cookiesImported`.
     private var cookieImports: [Int: CheckedContinuation<Int, Never>] = [:]
@@ -2426,10 +2433,10 @@ final class BrowserTab {
         onVaultSetupAskChange?()
     }
 
-    /// The agent's turn ended: the size and color scheme it set go, as the Claude app clears them; the person's stay.
-    /// A handoff still waiting on the person stays theirs when `keepsHandoff` (a turn that ended as ready): its call
-    /// returns, and the bar stays until they answer (`BrowserHandoff.outlivedTurn`).
-    func endAgentEmulation(keepsHandoff: Bool = false) async {
+    /// The agent's turn ended: what it waits on from the person ends, at once, before anything else may start a turn. A
+    /// handoff still waiting on the person stays theirs when `keepsHandoff` (a turn that ended as ready): its call
+    /// returns, and the bar stays until they answer (`BrowserHandoff.outlivedTurn`). `endAgentEmulation` follows.
+    func endAgentTurnWaits(keepsHandoff: Bool) {
         leaveAgentTurn()
         // A waiting call reads that the turn ended; an answer no call read belongs to the turn that ended.
         if var waiting = handoff, waiting.answer == nil {
@@ -2444,6 +2451,11 @@ final class BrowserTab {
             endHandoff()
         }
         if vaultSetupAsk?.answer == nil { answerSetupAsk(.turnEnded) } else { endSetupAsk() }
+    }
+
+    /// After the agent's turn (`endAgentTurnWaits`): the size and color scheme it set go, as the Claude app clears them;
+    /// the person's stay.
+    func endAgentEmulation() async {
         if emulation?.owner == .agent { try? await emulate(nil) }
         // Under a phone's size, the agent's own goes with its turn: the phone's end takes the tab back to its own.
         if case .some(.some(let before)) = emulationBeforeRemote, before.owner == .agent { emulationBeforeRemote = .some(nil) }
@@ -2698,6 +2710,8 @@ final class BrowserTab {
         case .permissionPromptDismissed(_, let prompt):
             if permissionPrompt?.id == prompt { permissionPrompt = nil }
         case .terminated, .closed:
+            // No call or tab is left to end a handoff that outlived its turn: it ends here (`markClosed` does the same).
+            if handoff?.outlivedTurn == true { answerHandoff(.turnEnded) }
             invalidateSurfaceSequence()
             blockedPopupRequests = []
             openingBlockedPopups = []

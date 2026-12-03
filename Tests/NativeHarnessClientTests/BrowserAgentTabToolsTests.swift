@@ -418,11 +418,35 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         XCTAssertNil(tab.handoff)
         XCTAssertEqual(ended, [.done], "a call read that one")
 
+        // Answered before the call's wait wakes, with the next turn's handoff already in its place: the call returns
+        // and leaves that one alone.
+        let overtaken = try await handOff()
+        tools.endTurn(task, keepsHandoffs: true)
+        tab.answerHandoff(.declined)
+        let next = tab.handOff(reason: "Pay.")
+        let overtakenText = text(await overtaken.value)
+        XCTAssertTrue(overtakenText.contains("the handoff has ended since"), overtakenText)
+        XCTAssertEqual(tab.handoff?.id, next.handoff.id)
+        XCTAssertNil(tab.handoff?.answer, "the next turn's handoff still waits")
+        XCTAssertEqual(ended, [.done, .declined])
+        tab.endHandoff()
+
         let closed = try await handOff()
         await tools.taskTurnEnded(task, keepsHandoffs: true)
         _ = await closed.value
         tab.close()
-        XCTAssertEqual(ended, [.done, .turnEnded])
+        XCTAssertEqual(ended, [.done, .declined, .turnEnded])
+
+        // The host ending takes the tabs without closing each: one that outlived its turn ends with it.
+        _ = try tabs.page(for: task, tabID: nil)
+        let reopened = try XCTUnwrap(client.tab(forSession: task))
+        let lost = Task { await self.run(AgentToolCatalog.handoff, ["reason": .string("Pass the check.")]) }
+        try await waitUntil { reopened.handoff != nil }
+        await tools.taskTurnEnded(task, keepsHandoffs: true)
+        _ = await lost.value
+        connection.eventHandler?(.terminated(reason: "crashed"))
+        XCTAssertEqual(ended, [.done, .declined, .turnEnded, .turnEnded])
+        XCTAssertNil(reopened.handoff)
     }
 
     /// The app's side of a handoff that outlived its turn: its wait and notification stay; the person's Done reaches the
@@ -443,11 +467,21 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         let tools = BrowserAgentTools(usesMacEditingCommands: true, tabs: tabs)
         tools.handoffs = model
         model.followBrowserWaits(of: client)
-        let turnEnds = TurnEnds { id, keeps in Task { await tools.taskTurnEnded(id, keepsHandoffs: keeps) } }
+        let turnEnds = TurnEnds { id, keeps in
+            tools.endTurn(id, keepsHandoffs: keeps)
+            Task { await tools.endTurnEmulation(id) }
+        }
         model.agentTools = turnEnds
         _ = try tabs.page(for: session.id, tabID: nil)
         let tab = try XCTUnwrap(client.tab(forSession: session.id))
-        connection.eventHandler?(.address(tab: tab.id, url: "https://example.com/welcome"))
+        // The address carries a value the vault filled, and the title a two-factor setup's secret.
+        client.carriesFilledValue = { $0.contains("filled-secret") }
+        connection.eventHandler?(.address(tab: tab.id, url: "https://example.com/welcome?code=filled-secret"))
+        connection.eventHandler?(.title(tab: tab.id, title: "otpauth://totp/Example?secret=JBSWY3DPEHPK3PXP"))
+        // A download the agent's act started asks outside any call: the turn's end leaves its card up.
+        let download = Task { await model.askPersonOutsideCall(title: "Allow this task's download?", detail: "a.zip",
+                                                               callerID: session.id) }
+        try await waitUntil { model.sessionTools.approvals(for: session.id).count == 1 }
 
         func handOffAndEndTurn(as status: SessionStatus, cause: TurnEndCause = .providerStatus) async throws -> String {
             let call = Task { await tools.run(tool: AgentToolCatalog.handoff, arguments: .object(["reason": .string("Sign in.")]),
@@ -458,16 +492,26 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         }
         func prompts() async -> [String] { await adapter.sentPrompts }
 
-        let kept = try await handOffAndEndTurn(as: .ready)
+        let call = Task { await tools.run(tool: AgentToolCatalog.handoff, arguments: .object(["reason": .string("Sign in.")]),
+                                          sessionID: session.id) }
+        try await waitUntil { tab.handoff?.outlivedTurn == false && model.browserHandoffWaits[session.id] != nil }
+        await model.turnEnded(session.id, as: .ready, cause: .providerStatus)
+        XCTAssertEqual(tab.handoff?.outlivedTurn, true, "kept by the time the turn's end returns, before a next turn can start")
+        let kept = text(await call.value)
         XCTAssertTrue(kept.hasPrefix("Your turn ended before the person answered"), kept)
         XCTAssertEqual(turnEnds.keeps, [true])
         XCTAssertEqual(model.browserHandoffWaits[session.id]?.count, 1, "the wait and its notification stay")
+        let card = try XCTUnwrap(model.sessionTools.approvals(for: session.id).first, "the download's card stays up")
+        XCTAssertTrue(model.sessionTools.answer(card.id, allow: true))
+        let downloadAllowed = await download.value
+        XCTAssertTrue(downloadAllowed)
         tab.answerHandoff(.done)
         XCTAssertNil(model.browserHandoffWaits[session.id])
         try await waitUntil { await prompts().count == 1 }
         let first = await prompts().first
         let message = try XCTUnwrap(first)
-        XCTAssertTrue(message.contains("pressed Done") && message.contains("https://example.com/welcome"), message)
+        XCTAssertTrue(message.contains("pressed Done") && message.contains("https://example.com"), message)
+        XCTAssertFalse(message.contains("filled-secret") || message.contains("JBSWY3DPEHPK3PXP"), message)
 
         _ = try await handOffAndEndTurn(as: .ready)
         model.endBrowserWaitsForPersonsMessage(in: session.id)
@@ -620,7 +664,8 @@ final class BrowserAgentTabToolsTests: XCTestCase {
     }
 }
 
-/// Hands each turn's end to the browser tools, as the broker does, and records whether its handoffs stay.
+/// Hands each turn's end to the browser tools, as the broker does (its handoffs at once, the emulation after), and
+/// records whether its handoffs stay.
 @MainActor
 private final class TurnEnds: AgentToolLaunchProviding {
     private(set) var keeps: [Bool] = []

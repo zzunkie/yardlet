@@ -7284,6 +7284,8 @@ final class AppModel {
             }
             idleCompactionTurnStarted(event.localSessionID)
             endBrowserHandoffsAfterTurn(in: event.localSessionID)
+            // A turn the provider started, not one going on through the person's Stop, was not stopped by them.
+            if !isRunning(event.localSessionID) { continuations.stoppedByPerson.remove(event.localSessionID) }
             // The next turn has begun; what was suggested after the last one no longer fits, and a
             // question a restart cut off is no longer what the task waits on.
             composerDrafts.tasks.existingDraft(for: event.localSessionID)?.nextMessageSuggestion = nil
@@ -7431,6 +7433,14 @@ final class AppModel {
         // running past its turn. Its subagents' cards are theirs (`refuseApprovals(of:)` when a subagent ends).
         sessionTools.reportedToParent.remove(id)
         sessionTools.refuseApprovals(of: id)
+        // What the agent's tools hold for the turn ends now, before a queued message or another start can begin the next
+        // turn: a turn that ended as ready leaves a tab it handed to the person with them, and their answer comes to the
+        // task as a message (`BrowserHandoff.outlivedTurn`); a stopped or failed turn takes it back. A turn begun
+        // meanwhile (the awaits above) holds them now.
+        if follows.contains(.toolChanges), !isInTurn(id) {
+            let keepsHandoffs = status == .ready && !continuations.stoppedByPerson.contains(id)
+            agentTools?.taskTurnEnded(id, keepsBrowserHandoffs: keepsHandoffs)
+        }
         if endsTurn {
             coordinationLog.record(.init(event: "turn-ended", task: id.uuidString,
                                          harness: store.sessions.first { $0.id == id }?.harness.rawValue,
@@ -7453,13 +7463,7 @@ final class AppModel {
         // A failure auto-fix held while the task worked may go now, and so may a change to its tools
         // that waited for the turn's end.
         if follows.contains(.autoFix) { pullRequestDetails.taskBecameIdle(id) }
-        if follows.contains(.toolChanges) {
-            // A turn that ended as ready leaves a tab it handed to the person with them, and their answer comes to the
-            // task as a message (`BrowserHandoff.outlivedTurn`); a stopped or failed turn takes it back.
-            let keepsHandoffs = status == .ready && !continuations.stoppedByPerson.contains(id)
-            agentTools?.taskTurnEnded(id, keepsBrowserHandoffs: keepsHandoffs)
-            simulatorTools.taskTurnEnded(id)
-        }
+        if follows.contains(.toolChanges) { simulatorTools.taskTurnEnded(id) }
         if follows.contains(.accountMove) {
             taskMayHaveSettled(id)
             continuations.switchAccountAfterTurn(id)
