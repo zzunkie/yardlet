@@ -99,7 +99,7 @@ struct BrowserView: View {
         }
         // What the agent holds takes no typing: the keyboard goes until the person takes control.
         .onChange(of: browser.isAgentHolding) { _, held in
-            if held { typing.endTyping() }
+            if held { typing.discard() }
         }
         .onChange(of: leaves, initial: true) { _, leaves in
             if leaves { dismiss() }
@@ -478,7 +478,7 @@ struct BrowserView: View {
                 .opacity(0.01)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-                .disabled(!isEnabled)
+                .disabled(!isEnabled || browser.isAgentHolding)
         }
     }
 
@@ -509,7 +509,6 @@ struct BrowserView: View {
     }
 }
 
-/// A bar above the page, as the Mac's panel draws them: full width, a line under it.
 /// Over a page the agent holds on the Mac (`TaskBrowser.isAgentHolding`), as the Mac's panel lays it: a soft accent edge
 /// and, at the bottom, a pill that says the agent is using the tab, with Take Control. Only the pill takes a tap; one on
 /// the page under it reaches nothing and makes the pill answer briefly.
@@ -537,7 +536,10 @@ private struct AgentHoldOverlay: View {
         }
         .transition(.opacity)
         .task(id: heldPresses) {
-            guard heldPresses > 0 else { return }
+            guard heldPresses > 0 else {
+                isAnswering = false
+                return
+            }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { isAnswering = true }
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
@@ -548,18 +550,10 @@ private struct AgentHoldOverlay: View {
     private var pill: some View {
         let dark = colorScheme == .dark
         let shape = Capsule(style: .continuous)
-        return HStack(spacing: YardletMetrics.spacingSM) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(YardletPalette.link)
-                .accessibilityHidden(true)
-            Text("The agent is using this tab")
-                .font(.subheadline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-            Button("Take Control", action: takeControl)
-                .controlSize(.small)
-                .prominentButton()
-                .accessibilityHint(Text("Use this page yourself. The agent is told you are using it."))
+        // A narrow screen drops the words before the button would be cut.
+        return ViewThatFits(in: .horizontal) {
+            pillContent(showsText: true)
+            pillContent(showsText: false)
         }
         .padding(.leading, YardletMetrics.spacingMD)
         .padding(.trailing, 6)
@@ -576,9 +570,31 @@ private struct AgentHoldOverlay: View {
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("The agent is using this tab"))
+    }
+
+    private func pillContent(showsText: Bool) -> some View {
+        HStack(spacing: YardletMetrics.spacingSM) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(YardletPalette.link)
+                .accessibilityHidden(true)
+            if showsText {
+                Text("The agent is using this tab")
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            Button("Take Control", action: takeControl)
+                .controlSize(.small)
+                .prominentButton()
+                .fixedSize()
+                .accessibilityHint(Text("Use this page yourself. The agent is told you are using it."))
+        }
+        .fixedSize()
     }
 }
 
+/// A bar above the page, as the Mac's panel draws them: full width, a line under it.
 private struct Bar<Content: View>: View {
     @ViewBuilder let content: Content
 

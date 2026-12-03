@@ -320,6 +320,7 @@ final class RemoteTabBridge {
     private func unfollowAll() {
         guard let client = followedClient else {
             followed = [:]
+            for id in Array(agentShown.keys) { forgetAgent(id) }
             return
         }
         for session in Array(followed.keys) { unfollow(session, in: client) }
@@ -368,6 +369,7 @@ final class RemoteTabBridge {
                 }
                 entry.tabTokens[tab.id] = (tab, token, agentToken)
                 agentShown[tab.id] = (tab.isAgentDriving(), tab.isAgentHolding)
+                endDriving(tab, session: session)
             }
             let watched = entry.watched.keys.contains(tab.key)
             client.setRemotelyWatched(watched, tab: tab)
@@ -417,18 +419,22 @@ final class RemoteTabBridge {
     /// and again when the mark ends, not with every action.
     private func agentChanged(_ tab: BrowserTab, session: UUID) {
         let now = (driving: tab.isAgentDriving(), holding: tab.isAgentHolding)
-        if now.driving {
-            drivingEnds[tab.id]?.cancel()
-            drivingEnds[tab.id] = Task { @MainActor [weak self, weak tab] in
-                try? await Task.sleep(for: BrowserTab.agentDrivingWindow)
-                guard !Task.isCancelled, let self, let tab else { return }
-                self.drivingEnds[tab.id] = nil
-                self.agentChanged(tab, session: session)
-            }
-        }
+        endDriving(tab, session: session)
         guard let shown = agentShown[tab.id], shown != now else { return }
         agentShown[tab.id] = now
         tellList(session)
+    }
+
+    /// Looks at the tab again when its Agent mark ends, after what is left of `BrowserTab.agentDrivingWindow`.
+    private func endDriving(_ tab: BrowserTab, session: UUID) {
+        drivingEnds.removeValue(forKey: tab.id)?.cancel()
+        guard let left = tab.agentDrivingRemaining() else { return }
+        drivingEnds[tab.id] = Task { @MainActor [weak self, weak tab] in
+            try? await Task.sleep(for: left)
+            guard !Task.isCancelled, let self, let tab else { return }
+            self.drivingEnds[tab.id] = nil
+            self.agentChanged(tab, session: session)
+        }
     }
 
     private func forgetAgent(_ id: BrowserTabID) {

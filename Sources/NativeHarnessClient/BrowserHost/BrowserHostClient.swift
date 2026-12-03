@@ -325,15 +325,16 @@ final class BrowserHostClient {
         agentUsedTabs[session].flatMap { tabs[$0] }
     }
 
-    /// The person is using `tab`: a panel shows it on screen, the agent does not hold it (`BrowserTab.isAgentHolding`), and its
-    /// page has their keyboard (the panel's view is the first responder of the key window) or their last click, key,
-    /// scroll or drag in it came within `personUseWindow`. Nil otherwise: a person who only watches a tab the agent
-    /// holds, its page focused or not, leaves it to the agent.
+    /// The person is using `tab`: a panel shows it on screen or a remote device watches it, the agent does not hold it
+    /// (`BrowserTab.isAgentHolding`), and its page has their keyboard (the panel's view is the first responder of the key
+    /// window) or their last click, key, scroll or drag in it, here or from the device, came within `personUseWindow`.
+    /// Nil otherwise: a person who only watches a tab the agent holds, its page focused or not, leaves it to the agent.
     func personUse(of tab: BrowserTab, now: ContinuousClock.Instant = .now) -> BrowserPersonUse? {
-        guard tabs[tab.id] === tab, tab.visiblePanelCount > 0, !tab.isAgentHolding else { return nil }
+        guard tabs[tab.id] === tab, tab.visiblePanelCount > 0 || tab.isRemotelyWatched, !tab.isAgentHolding else { return nil }
+        let hasKeyboard = tab.visiblePanelCount > 0 && tab.hasPanelKeyboard
         let recent = tab.lastPersonUse.map { now - $0 < personUseWindow } ?? false
-        guard tab.hasPanelKeyboard || recent else { return nil }
-        return BrowserPersonUse(hasKeyboard: tab.hasPanelKeyboard,
+        guard hasKeyboard || recent else { return nil }
+        return BrowserPersonUse(hasKeyboard: hasKeyboard,
                                 secondsSinceInput: tab.lastPersonUse.map { Int(max(0, (now - $0).components.seconds)) })
     }
 
@@ -1745,8 +1746,8 @@ final class BrowserTab {
     /// Called when the agent acts on the tab or its hold changes, for those that follow the tab besides its panel (a
     /// remote device's list, `addAgentObserver`).
     private var agentObservers: [UUID: () -> Void] = [:]
-    /// How long after the agent's last action on the tab its panel shows the Agent mark (`isAgentDriving`).
-    static let agentDrivingWindow: Duration = .seconds(4)
+    /// How long after the agent's last action on the tab its panel shows the Agent mark (`isAgentDriving`). Tests shorten it.
+    static var agentDrivingWindow: Duration = .seconds(4)
     /// When the last agent turn that used the tab ended, on the clock `hiddenSince` uses.
     private var agentTurnEndedAt: SuspendingClock.Instant?
     /// The panel the handlers here are set by: the last panel in a window to show the tab. The same task's views can
@@ -2126,6 +2127,11 @@ final class BrowserTab {
             }
             guard let self, let asked = self.remoteSize else { return }
             self.remoteSize = nil
+            // The agent began to hold the tab while earlier changes ran: the size waits for the hold to lift.
+            if self.isAgentHolding {
+                self.remoteSizeAfterHold = .some(asked)
+                return
+            }
             self.heldForRemote = asked
             if let asked {
                 if self.emulation?.owner != .remote { self.emulationBeforeRemote = .some(self.emulation) }
@@ -2162,7 +2168,14 @@ final class BrowserTab {
 
     /// The agent acted on the tab within `agentDrivingWindow`: its panel shows the Agent mark.
     func isAgentDriving(now: ContinuousClock.Instant = .now) -> Bool {
-        lastAgentActivity.map { now - $0 < Self.agentDrivingWindow } ?? false
+        agentDrivingRemaining(now: now) != nil
+    }
+
+    /// How long the Agent mark still shows, or nil when it does not.
+    func agentDrivingRemaining(now: ContinuousClock.Instant = .now) -> Duration? {
+        guard let last = lastAgentActivity else { return nil }
+        let left = Self.agentDrivingWindow - (now - last)
+        return left > .zero ? left : nil
     }
 
     /// Follows the agent's actions on the tab and changes of its hold (`isAgentHolding`) besides the panel's handlers.

@@ -111,12 +111,19 @@ final class RemoteBrowserModel {
     func takeControl() {
         guard let taskID, let tabID, isAgentHolding else { return }
         takenTabID = tabID
+        // A wheel the hold kept out does not follow the page back.
+        dropScroll()
         send(.takeTabControl(taskID: taskID, tabID: tabID)) { [weak self] response in
             guard let self, !response.ok else { return }
             if self.takenTabID == tabID { self.takenTabID = nil }
             guard self.taskID == taskID else { return }
             self.refusal = Self.refusal(response.error, host: self.hostName)
         }
+    }
+
+    /// A key the hold kept from the page before it reached the input method.
+    func noteHeldKey() {
+        if isAgentHolding { heldPresses &+= 1 }
     }
 
     /// The person's own input to the page, which a tab the agent holds keeps out (§15.25): all but Back, Forward and
@@ -164,6 +171,8 @@ final class RemoteBrowserModel {
     /// Watches the task's tab again after a new connection: what the panel showed, or its host's front tab; with the
     /// panel on none, the list of the task the window shows.
     func rewatch() {
+        // A Take control whose answer the old connection lost: the host's list says again whether the agent holds it.
+        takenTabID = nil
         if taskID != nil { watch(tabID) } else { followList(ending: nil) }
     }
 
@@ -368,7 +377,7 @@ final class RemoteBrowserModel {
     func input(_ input: RemoteTabInput) {
         guard let taskID, let tabID else { return }
         if isAgentHolding, Self.isPageInput(input) {
-            scroll = nil
+            dropScroll()
             if [.click, .key, .text].contains(input.kind) || input.action == "down" { heldPresses &+= 1 }
             return
         }
@@ -383,6 +392,7 @@ final class RemoteBrowserModel {
 
     /// A wheel's movement, sent at most ten times a second, the deltas between added up.
     func scroll(x: Double, y: Double, deltaX: Double, deltaY: Double) {
+        guard !isAgentHolding else { return }
         let pending = scroll
         scroll = (x, y, (pending?.deltaX ?? 0) + deltaX, (pending?.deltaY ?? 0) + deltaY)
         guard scrollFlush == nil else { return }
@@ -391,6 +401,12 @@ final class RemoteBrowserModel {
             self?.scrollFlush = nil
             self?.flushScroll()
         }
+    }
+
+    private func dropScroll() {
+        scroll = nil
+        scrollFlush?.cancel()
+        scrollFlush = nil
     }
 
     private func flushScroll() {

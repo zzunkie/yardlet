@@ -126,6 +126,8 @@ final class TaskBrowser {
     func takeControl() {
         guard let taskID, let tabID, isAgentHolding else { return }
         takenTabID = tabID
+        // A finger's movement the hold kept out does not follow the page back.
+        dropScroll()
         let sent = send(.takeTabControl(taskID: taskID, tabID: tabID)) { [weak self] response in
             guard let self, !response.ok else { return }
             if self.takenTabID == tabID { self.takenTabID = nil }
@@ -222,8 +224,10 @@ final class TaskBrowser {
         scrollFlush = nil
         pendingScroll = nil
         resize?.cancel()
-        // An answer that may not have reached the Mac: the next list says whether the prompt is still up.
+        // An answer that may not have reached the Mac: the next list says whether the prompt is still up, and whether
+        // the agent still holds the tab.
         answeredPrompt = nil
+        takenTabID = nil
     }
 
     func select(_ tabID: String) {
@@ -373,7 +377,7 @@ final class TaskBrowser {
         guard let taskID, let tabID else { return }
         // While the agent holds the tab, only Back, Forward, Reload and Copy reach it, as on the Mac's panel.
         if isAgentHolding, input.kind != .navigate, !(input.kind == .key && input.key == "Meta+c") {
-            pendingScroll = nil
+            dropScroll()
             if [.click, .key, .text].contains(input.kind) || input.action == "down" { heldPresses &+= 1 }
             return
         }
@@ -391,6 +395,7 @@ final class TaskBrowser {
 
     /// A finger's movement on the page, sent at most ten times a second with the movements between added up.
     func scroll(x: Double, y: Double, deltaX: Double, deltaY: Double) {
+        guard !isAgentHolding else { return }
         let pending = pendingScroll
         pendingScroll = (x, y, (pending?.deltaX ?? 0) + deltaX, (pending?.deltaY ?? 0) + deltaY)
         guard scrollFlush == nil else { return }
@@ -400,6 +405,12 @@ final class TaskBrowser {
             self.scrollFlush = nil
             self.flushScroll()
         }
+    }
+
+    private func dropScroll() {
+        pendingScroll = nil
+        scrollFlush?.cancel()
+        scrollFlush = nil
     }
 
     private func flushScroll() {
