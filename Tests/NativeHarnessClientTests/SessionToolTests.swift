@@ -2138,17 +2138,17 @@ final class SessionToolTests: XCTestCase {
         let (a, b) = (UUID(), UUID())
         let waiting = (0..<3).map { _ in (id: UUID(), callerID: a) } + [(id: UUID(), callerID: b)]
         // Busy: a caller at its floor waits, and its wait does not hold back another caller below it.
-        let busy = SessionToolPolicy.admitted(waiting, running: [a: floor, b: 0], load: .busy, mayStartAboveFloor: true)
+        let busy = SessionToolPolicy.admitted(waiting, running: [a: floor, b: 0], runningInAll: floor, load: .busy, mayStartAboveFloor: true)
         XCTAssertEqual(busy.ids, [waiting[3].id])
         XCTAssertFalse(busy.aboveFloor)
         // Room: one start beyond the floor per pass, the first asked, and none while the last is too recent.
-        let idle = SessionToolPolicy.admitted(waiting, running: [a: floor, b: 0], load: .idle, mayStartAboveFloor: true)
+        let idle = SessionToolPolicy.admitted(waiting, running: [a: floor, b: 0], runningInAll: floor, load: .idle, mayStartAboveFloor: true)
         XCTAssertEqual(idle.ids, [waiting[0].id, waiting[3].id])
         XCTAssertTrue(idle.aboveFloor)
-        let spaced = SessionToolPolicy.admitted(waiting, running: [a: floor, b: 0], load: .idle, mayStartAboveFloor: false)
+        let spaced = SessionToolPolicy.admitted(waiting, running: [a: floor, b: 0], runningInAll: floor, load: .idle, mayStartAboveFloor: false)
         XCTAssertEqual(spaced.ids, [waiting[3].id])
-        // Below the floor every start goes, however busy.
-        XCTAssertEqual(SessionToolPolicy.admitted(waiting, running: [:], load: .busy, mayStartAboveFloor: false).ids.count, 4)
+        // Below the floor every start goes under a warning while the callers' shared floor has room.
+        XCTAssertEqual(SessionToolPolicy.admitted(waiting, running: [:], runningInAll: 0, load: .busy, mayStartAboveFloor: false).ids.count, 4)
         // The ceiling: one child per 3 GiB of memory, never below the floor, as the Claude app sizes its processes.
         var mac = MacLoad.idle
         XCTAssertEqual(SessionToolPolicy.concurrentChildrenCeiling(mac), 10)
@@ -2157,7 +2157,7 @@ final class SessionToolTests: XCTestCase {
         mac.physicalMemory = 128 << 30
         XCTAssertEqual(SessionToolPolicy.concurrentChildrenCeiling(mac), 42)
         let full = SessionToolPolicy.admitted(waiting, running: [a: SessionToolPolicy.concurrentChildrenCeiling(.idle)],
-                                              load: .idle, mayStartAboveFloor: true)
+                                              runningInAll: SessionToolPolicy.concurrentChildrenCeiling(.idle), load: .idle, mayStartAboveFloor: true)
         XCTAssertEqual(full.ids, [waiting[3].id])
         // Each sign of load holds it.
         for change in [{ (m: inout MacLoad) in m.memoryPressure = .warning }, { $0.thermalState = .serious },
@@ -2165,6 +2165,30 @@ final class SessionToolTests: XCTestCase {
             var loaded = MacLoad.idle
             change(&loaded)
             XCTAssertFalse(SessionToolPolicy.macHasRoom(loaded))
+        }
+
+        // Under strain the callers share one floor: five callers with one each running start only one more between
+        // them, and a caller with nothing running still starts one, so a task waiting on its own child never waits
+        // for good. Critical pressure or a critical thermal state holds every caller to one.
+        let callers = (0..<5).map { _ in UUID() }
+        let many = callers.flatMap { caller in (0..<2).map { _ in (id: UUID(), callerID: caller) } }
+        let ones = Dictionary(uniqueKeysWithValues: callers.map { ($0, 1) })
+        XCTAssertEqual(SessionToolPolicy.admitted(many, running: ones, runningInAll: 5, load: .busy,
+                                                  mayStartAboveFloor: true).ids, [many[0].id])
+        XCTAssertEqual(SessionToolPolicy.admitted(many, running: ones, runningInAll: 5, load: .idle,
+                                                  mayStartAboveFloor: true).ids.count, 10, "Unstrained, each its floor")
+        let idleCaller = UUID()
+        XCTAssertEqual(SessionToolPolicy.admitted([(id: many[0].id, callerID: idleCaller)], running: [:], runningInAll: 30,
+                                                  load: .busy, mayStartAboveFloor: false).ids, [many[0].id])
+        for change in [{ (m: inout MacLoad) in m.memoryPressure = .critical }, { $0.thermalState = .critical },
+                       { $0.loadAverage = Double($0.cores) * 2 }] {
+            var strained = MacLoad.idle
+            change(&strained)
+            let fresh = callers.flatMap { caller in (0..<2).map { _ in (id: UUID(), callerID: caller) } }
+            let admitted = SessionToolPolicy.admitted(fresh, running: [:], runningInAll: 0, load: strained,
+                                                      mayStartAboveFloor: true).ids
+            // Twice the cores' load: six shared, then the first of each caller still without one.
+            XCTAssertEqual(admitted.count, strained.memoryPressure == .normal && strained.thermalState != .critical ? 8 : 5)
         }
     }
 

@@ -1853,12 +1853,27 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
 
     /// The caller's children and subagents that run now: started, not waiting for room, not ended.
     func sessionToolRunningCount(of callerID: UUID) -> Int {
-        sessionTools.started(by: callerID).filter { id in
-            if sessionTools.isQueued(id) { return false }
-            if sessionTools.starting.contains(id) { return true }
-            if let run = sessionTools.run(id) { return run.state != .queued && !run.state.isFinished }
-            return store.sessions.first(where: { $0.id == id }).map(Self.isWorking) ?? false
-        }.count
+        sessionTools.started(by: callerID).filter { sessionToolStartIsRunning($0, among: nil) }.count
+    }
+
+    /// What is waiting for room and which tasks work, gathered once for a pass that counts many starts.
+    private struct SessionToolStartStates {
+        let queued: Set<UUID>
+        let working: Set<UUID>
+    }
+
+    private func sessionToolStartStates() -> SessionToolStartStates {
+        SessionToolStartStates(queued: Set(sessionTools.queue.map(\.id)),
+                               working: Set(store.sessions.lazy.filter(Self.isWorking).map(\.id)))
+    }
+
+    /// `states`: what the caller already gathered, else each start is looked up on its own.
+    private func sessionToolStartIsRunning(_ id: UUID, among states: SessionToolStartStates?) -> Bool {
+        if states?.queued.contains(id) ?? sessionTools.isQueued(id) { return false }
+        if sessionTools.starting.contains(id) { return true }
+        if let run = sessionTools.run(id) { return run.state != .queued && !run.state.isFinished }
+        if let states { return states.working.contains(id) }
+        return store.sessions.first(where: { $0.id == id }).map(Self.isWorking) ?? false
     }
 
     /// Whether a new child or subagent of the caller starts now, behind what already waits: true to
@@ -1887,11 +1902,17 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         let waiting = sessionTools.queue.map { ($0.id, $0.callerID) } + (newcomer.map { [$0] } ?? [])
         guard !waiting.isEmpty else { return true }
+        let states = sessionToolStartStates()
         var running: [UUID: Int] = [:]
-        for callerID in Set(waiting.map(\.1)) { running[callerID] = sessionToolRunningCount(of: callerID) }
+        for callerID in Set(waiting.map(\.1)) {
+            running[callerID] = sessionTools.started(by: callerID).filter { sessionToolStartIsRunning($0, among: states) }.count
+        }
         let spaced = sessionTools.lastStartAboveFloor.map { ContinuousClock.now - $0 >= SessionToolPolicy.startSpacing }
             ?? true
-        let admitted = SessionToolPolicy.admitted(waiting, running: running, load: sessionTools.loadReader.read(),
+        let load = sessionTools.loadReader.read()
+        let runningInAll = SessionToolPolicy.strainedTotal(load) == nil ? 0
+            : sessionTools.allStarted.filter { sessionToolStartIsRunning($0, among: states) }.count
+        let admitted = SessionToolPolicy.admitted(waiting, running: running, runningInAll: runningInAll, load: load,
                                                   mayStartAboveFloor: spaced)
         if admitted.aboveFloor { sessionTools.lastStartAboveFloor = .now }
         for id in admitted.ids where id != newcomer?.id {
