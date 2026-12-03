@@ -122,9 +122,8 @@ final class AdditionalHarnessLiveTests: XCTestCase {
         await resumedAdapter.close(resumed)
 
         // The plan limits, without a turn.
-        let usage = try await AccountCommandRunner.run(executableURL: executable, arguments: AntigravityUsage.arguments,
-                                                       timeout: .seconds(30))
-        let metrics = try XCTUnwrap(AntigravityUsage.metrics(fromOutput: usage.output))
+        let metrics = await HarnessAccountBroker().antigravityUsage(executableURL: executable)
+        XCTAssertFalse(metrics.isEmpty)
         XCTAssertTrue(metrics.allSatisfy { $0.id.hasPrefix("antigravity:") && $0.usedFraction != nil })
     }
 

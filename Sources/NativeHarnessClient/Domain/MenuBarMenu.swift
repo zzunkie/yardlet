@@ -284,13 +284,42 @@ enum MenuBarMenuProjection {
         return resets.isEmpty ? nil : L10n.format("Resets %@", resets.joined(separator: " · "))
     }
 
-    /// The five-hour and weekly windows by their short names, or every window by its own name.
     private static func summaryWindows(_ metrics: [AccountUsageMetric]) -> [(name: String, window: AccountLimitWindow)] {
-        let windows = metrics.map { (kind: windowKind(of: $0), window: AccountLimitWindow(metric: $0)) }
-        let named = [LimitWindowKind.fiveHour, .weekly].compactMap { kind in
-            windows.first { $0.kind == kind }.map { (name: kind.title, window: $0.window) }
+        summaryMetrics(metrics).map { (name: $0.name, window: AccountLimitWindow(metric: $0.metric)) }
+    }
+
+    /// The windows a summary names: the five-hour and weekly windows by their short names, or every
+    /// window by its own name. Limits kept by peer model groups (Antigravity's "Gemini" and "Claude and
+    /// GPT", each its own models' only pool) give one window a group, the one with the least left of
+    /// its five-hour and weekly windows, named after the group ("Gemini Weekly"), so the summary
+    /// leaves out no group's limit and stays short. Where one group is the general pool beside limits
+    /// for one model (Codex's "codex" limit and "GPT-5.3-Codex-Spark"), that pool's windows speak for
+    /// the account, as the Codex app's own summary does.
+    static func summaryMetrics(_ metrics: [AccountUsageMetric]) -> [(name: String, metric: AccountUsageMetric)] {
+        func named(_ metrics: [AccountUsageMetric]) -> [(kind: LimitWindowKind, metric: AccountUsageMetric)] {
+            [LimitWindowKind.fiveHour, .weekly].compactMap { kind in
+                metrics.first { windowKind(of: $0) == kind }.map { (kind, $0) }
+            }
         }
-        return named.isEmpty ? windows.map { (name: $0.window.name, window: $0.window) } : named
+        var groups: [String?] = []
+        for metric in metrics where !groups.contains(metric.modelGroup) { groups.append(metric.modelGroup) }
+        let general = generalGroup(of: metrics)
+        guard groups.count > 1, general == nil else {
+            let windows = named(general.map { group in metrics.filter { $0.modelGroup == group } } ?? metrics)
+            return windows.isEmpty ? metrics.map { ($0.label, $0) } : windows.map { ($0.kind.title, $0.metric) }
+        }
+        return groups.flatMap { group -> [(name: String, metric: AccountUsageMetric)] in
+            let members = metrics.filter { $0.modelGroup == group }
+            guard let tightest = named(members).max(by: { ($0.metric.usedFraction ?? -1) < ($1.metric.usedFraction ?? -1) })
+            else { return members.map { ($0.label, $0) } }
+            return [(group.map { "\($0) \(tightest.kind.title)" } ?? tightest.kind.title, tightest.metric)]
+        }
+    }
+
+    /// The group that is the general pool beside limits for one model: Codex's default limit
+    /// (`codex:primary`, named "codex" once the account has others). Nil where the groups are peers.
+    private static func generalGroup(of metrics: [AccountUsageMetric]) -> String? {
+        metrics.first { $0.id.hasPrefix("codex:") }?.modelGroup
     }
 
     /// A reading older than this says its age on its line: an hour is a fifth of the shortest window.
@@ -358,13 +387,17 @@ enum MenuBarMenuProjection {
     }
 
     /// The windows with 10% or less left (`AccountLimitWindow.isNearlySpent`), in the Usage lines'
-    /// words: the account's name, the window ("5h", "Weekly" or its own name) and the share left.
+    /// words: the account's name, the window ("5h", "Weekly" or its own name, after its model group's
+    /// name when it has one other than the general pool: "Claude and GPT Weekly") and the share left.
     static func nearlySpentWindows(choices: [AccountChoice]) -> [(account: String, window: String, remaining: String)] {
         usageReadings(choices: choices).flatMap { account in
             account.metrics.compactMap { metric -> (account: String, window: String, remaining: String)? in
                 let window = AccountLimitWindow(metric: metric)
                 guard window.remainingPercent != nil, window.isNearlySpent else { return nil }
-                return (account.name, windowKind(of: metric)?.title ?? window.name, remainingText(window))
+                let kind = windowKind(of: metric)?.title
+                let group = metric.modelGroup == generalGroup(of: account.metrics) ? nil : metric.modelGroup
+                return (account.name, kind.map { title in group.map { "\($0) \(title)" } ?? title } ?? window.name,
+                        remainingText(window))
             }
         }
     }

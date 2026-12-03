@@ -270,11 +270,15 @@ Yardlet reads Antigravity CLI's sign-in with `AGY_CLI_CDE_AUTH_ACTION=check agy`
 opening a browser, prints `Already authenticated as <email>.` (or `Already authenticated.`) and exits 0; Yardlet takes
 only the address from that line. Any other answer (signed out, offline, no answer in time, an `agy` without the action)
 leaves the sign-in to whether the `gemini`/`antigravity` keychain item exists, which Yardlet checks without reading its
-value. While signed in, Yardlet then runs `agy --print /usage --output-format json` (`AntigravityUsage`). The CLI
-answers this command without a model turn and keeps no conversation for it (`num_turns` 0, an empty
-`conversation_id`); like any `agy` run it writes its own log. Both runs set `AGY_CLI_DISABLE_AUTO_UPDATE`, so a reading
-never starts `agy`'s own updater. The models share limits by group ("Gemini Models", "Claude and GPT models"), and
-each group lists buckets with the share left (`remaining_fraction`) and when it refills (`reset_time`). Each bucket is
+value. While signed in, Yardlet then reads `agy --version` and runs `agy usage --json` on 1.5.22 and later, or
+`agy --print /usage --output-format json` on an earlier or unread version (`AntigravityUsage`); both print the same
+answer. Choosing by version keeps a lookup to one run: a failed one (offline, signed out) is not tried again in the
+other form. The CLI answers either command without a model turn and keeps no conversation for it (`num_turns` 0, an
+empty `conversation_id`); like any `agy` run it writes its own log. Every run sets `AGY_CLI_DISABLE_AUTO_UPDATE`, so a
+reading never starts `agy`'s own updater. The models share limits by group ("Gemini Models", "Claude and GPT models"), and
+each group lists buckets with the share left (`remaining_fraction`) and when it refills (`reset_time`). A bucket marked
+`"disabled": true` is not in force and gets no row: once a group's weekly limit is spent, the CLI sends its 5-hour
+bucket that way with `remaining_fraction` 1 ("the 5-hour limit does not currently apply"). Each other bucket is
 one row, named by its group without the word "models" and by its window's length ("Gemini · 7 day limit", "Gemini · 5
 hour limit"), as Claude's and Codex's windows are named. The length comes
 from the bucket's `window` (`weekly`, `daily`, or a count and a unit such as `5h`) or, when that is not one, from the
@@ -285,6 +289,12 @@ several), and choosing an account counts a group's limits only for the models in
 `claude-opus-5-5` has room while only the Gemini group is spent, and the reverse. A model is in a group when its name
 holds the group's name or one of its families ("Claude", "GPT"). A task whose model is not known, or is in no group of the
 reading, could be in any, so every group's limits count for it.
+Where an account's limits are summed up on one line (the menu bar's Usage lines, Settings › Harness Accounts, a task's
+Usage card), each of these peer groups gives the one of its five-hour and weekly windows with the least left, named after
+the group ("Gemini Weekly 64% left · Claude and GPT Weekly 0% left"), so a spent group is never left out; every row is
+listed where all limits are (the account's limits popover, Settings › Usage). An account whose limits are not in groups
+keeps "5h 72% left · Weekly 41% left", and so does a Codex account whose general limit sits beside a limit for one model
+("GPT-5.3-Codex-Spark"): the general limit's windows sum it up, as in the Codex app.
 
 ## Continuing after a usage limit
 

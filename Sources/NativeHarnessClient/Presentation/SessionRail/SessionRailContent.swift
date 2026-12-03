@@ -13,14 +13,12 @@ struct SessionRailAccount: Equatable, Sendable {
         self.checkedAt = checkedAt
     }
 
-    /// The account of a choice, with its windows: the five-hour and weekly ones when the check named
-    /// them, otherwise every window it read.
+    /// The account of a choice, with the windows its Usage line names (`summaryMetrics`): the
+    /// five-hour and weekly ones, one a model group when the limits come in groups, otherwise every
+    /// window it read.
     init(choice: AccountChoice) {
-        let metrics = choice.quotas
-        let named = [MenuBarMenuProjection.LimitWindowKind.fiveHour, .weekly].compactMap { kind in
-            metrics.first { MenuBarMenuProjection.windowKind(of: $0) == kind }
-        }
-        self.init(name: choice.fullTitle, windows: (named.isEmpty ? metrics : named).map(AccountLimitWindow.init(metric:)),
+        self.init(name: choice.fullTitle,
+                  windows: MenuBarMenuProjection.summaryMetrics(choice.quotas).map { AccountLimitWindow(metric: $0.metric) },
                   checkedAt: choice.snapshot?.checkedAt)
     }
 }

@@ -624,8 +624,12 @@ actor HarnessAccountBroker {
     }
 
     func antigravityUsage(executableURL: URL) async -> [AccountUsageMetric] {
+        let environment = accountEnvironment(for: .antigravityCLI)
+        let version = try? await AccountCommandRunner.run(executableURL: executableURL, arguments: ["--version"],
+                                                          environment: environment, timeout: .seconds(10))
+        let arguments = AntigravityUsage.arguments(forVersion: version.flatMap { $0.exitCode == 0 ? CLIVersion.parse($0.output) : nil })
         guard let result = try? await AccountCommandRunner.run(executableURL: executableURL,
-            arguments: AntigravityUsage.arguments, environment: accountEnvironment(for: .antigravityCLI), timeout: .seconds(30))
+            arguments: arguments, environment: environment, timeout: .seconds(30))
         else { return [] }
         return AntigravityUsage.metrics(fromOutput: result.output) ?? []
     }
