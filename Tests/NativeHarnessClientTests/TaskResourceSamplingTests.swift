@@ -201,6 +201,56 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(cpu[.task(task)], 3_000_000_000, "The task's row loses nothing")
     }
 
+    /// A host's process below its root (`codex app-server` under Yardlet's wrapper, `agy acp`'s
+    /// language server) that collects a task's ended command does not jump by it either.
+    func testAHostsInnerProcessCollectingATasksCommandDoesNotJump() {
+        let task = UUID()
+        let table = FakeProcessTable()
+        table.set(800, parent: 1, cpu: 1)                                                  // the wrapper
+        table.set(804, parent: 800, cpu: 2)                                                // codex app-server
+        table.set(805, parent: 804, cpu: 30, environment: ["CODEX_THREAD_ID": "thread-c"]) // the task's build
+        let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
+        let roots = [TaskResourceRoot(owner: server, location: .yardlet, processID: 800)]
+        let attribution = TaskResourceAttribution(codexThreads: ["thread-c": task])
+        var environments = ProcessEnvironmentCache()
+        var sampler = TaskResourceSampler()
+        _ = sampler.sample(roots, table: table, at: Self.time(0), attribution: attribution, environments: &environments)
+
+        table.remove(805)
+        table.addEndedChildrenCPU(804, 31)
+        table.addCPU(804, 0.3)
+        let cpu = sampler.sample(roots, table: table, at: Self.time(3), attribution: attribution,
+                                 environments: &environments)
+        XCTAssertEqual(cpu.first { $0.owner == server }?.cpuNanoseconds, 300_000_000)
+    }
+
+    /// A task's shell and its build, split from a host, ending in the same interval: their time went to
+    /// the host, so the task's other process keeps its CPU.
+    func testASplitShellAndItsChildEndingTogetherTakeNothingFromTheTask() {
+        let task = UUID()
+        let table = FakeProcessTable()
+        table.set(800, parent: 1, cpu: 1)                                                  // the App Server
+        table.set(801, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])  // sh -c
+        table.set(802, parent: 801, cpu: 40)                                               // a heavy build
+        table.set(803, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])  // a test runner
+        let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
+        let roots = [TaskResourceRoot(owner: server, location: .yardlet, processID: 800)]
+        let attribution = TaskResourceAttribution(codexThreads: ["thread-c": task])
+        var environments = ProcessEnvironmentCache()
+        var sampler = TaskResourceSampler()
+        _ = sampler.sample(roots, table: table, at: Self.time(0), attribution: attribution, environments: &environments)
+
+        table.remove(802)
+        table.remove(801)
+        table.addEndedChildrenCPU(800, 42)
+        table.addCPU(803, 2.5)
+        let cpu = Dictionary(uniqueKeysWithValues: sampler.sample(
+            roots, table: table, at: Self.time(3), attribution: attribution, environments: &environments
+        ).map { ($0.owner, $0.cpuNanoseconds) })
+        XCTAssertEqual(cpu[.task(task)], 2_500_000_000)
+        XCTAssertEqual(cpu[server], 0)
+    }
+
     /// Through the engine, with servers not looked for: a subagent's own process and its shared-host
     /// commands count for the task that shows it.
     func testTheEngineCountsSubagentsAndSharedHostsForTheirTasks() async {

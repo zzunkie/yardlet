@@ -243,9 +243,10 @@ struct TaskResourceMeasurement: Equatable, Sendable {
 /// environment names a task (`TaskResourceAttribution`) counts, with everything under it, for that
 /// task; so does a process left to launchd whose environment names one. Where a tree is split, a
 /// command's time must not cross over when it ends: the kernel moves it into its parent's total, the
-/// host's, which is another owner's. So a host's own total leaves out its ended children, and a gone
-/// process's previous total is taken off its owner only when its parent was the same owner's and
-/// collects ended children: otherwise its time went to no one the owner counts.
+/// host's, which is another owner's. So a host's processes leave their ended children out of their
+/// totals, and a gone process's previous total is taken off its owner only when the nearest ancestor
+/// still running (its parent, or the parent's parent when both ended) is the same owner's and collects
+/// ended children: otherwise its time went to no one the owner counts.
 struct TaskResourceSampler {
     /// Claude Code writes `startedAt` as it starts, within moments of the process's own start.
     static let reportedStartTolerance: Int64 = 30_000_000
@@ -265,7 +266,7 @@ struct TaskResourceSampler {
     /// Each counted process's parent, and the processes of each owner whose totals hold their ended
     /// children's time: where a gone process's time went.
     private var previousParents: [ProcessKey: Int32] = [:]
-    private var previousCollecting: [TaskResourceOwner: Set<Int32>] = [:]
+    private var previousCollecting: [TaskResourceOwner: [Int32: ProcessKey]] = [:]
     private var previousTime: TaskResourceSampleTime?
     /// The last sample's processes that Yardlet's own roots started, by owner, nearest the root
     /// first: the processes a task's servers can be (`TaskServerFinder`). The roots themselves (the
@@ -315,7 +316,6 @@ struct TaskResourceSampler {
         var locations: [TaskResourceOwner: Set<TaskResourceLocation>] = [:]
         var nextRootStarts: [RootKey: Int64] = [:]
         var descendants: [TaskResourceOwner: [ProcessTableEntry]] = [:]
-        var hosts = Set<Int32>()
         func count(_ owner: TaskResourceOwner, at location: TaskResourceLocation) {
             if members[owner] == nil {
                 owners.append(owner)
@@ -362,15 +362,15 @@ struct TaskResourceSampler {
 
             count(root.owner, at: root.location)
             var hostEnvironment: [String: String]?
-            if root.owner.isSharedHost {
-                hosts.insert(root.processID)
-                if attributes { hostEnvironment = environments.environment(of: entry, table: table) }
+            if attributes, root.owner.isSharedHost {
+                hostEnvironment = environments.environment(of: entry, table: table)
             }
             follow(root.processID, for: root.owner, at: root.location, root: root.processID,
                    hostEnvironment: hostEnvironment)
         }
         // What a task's commands left to launchd (a server started in the background) is still the task's.
-        if attributes {
+        if !attribution.claudeSessions.isEmpty || !attribution.codexThreads.isEmpty
+            || !attribution.antigravityConversations.isEmpty {
             for entry in entries where entry.parentID == 1 && entry.processID != attribution.ownProcessID
                 && !claimed.contains(entry.processID) {
                 guard let task = attribution.task(ofLeftBehind: environments.environment(of: entry, table: table))
@@ -388,18 +388,19 @@ struct TaskResourceSampler {
         var memory: [TaskResourceOwner: UInt64] = [:]
         var keys: [TaskResourceOwner: Set<ProcessKey>] = [:]
         var parents: [ProcessKey: Int32] = [:]
-        var collecting: [TaskResourceOwner: Set<Int32>] = [:]
+        var collecting: [TaskResourceOwner: [Int32: ProcessKey]] = [:]
         for owner in owners {
             var ownerKeys = Set<ProcessKey>()
-            var ownerCollecting = Set<Int32>()
+            var ownerCollecting: [Int32: ProcessKey] = [:]
+            // A host's processes (the wrapper, `codex app-server`, `agy acp`, its language server) collect
+            // children that ran for tasks, which count them already.
+            let isHost = owner.isSharedHost
             var ownerMemory: UInt64 = 0
             for process in members[owner] ?? [] {
                 let key = ProcessKey(processID: process.processID, start: process.startMicroseconds)
                 ownerKeys.insert(key)
                 parents[key] = process.parentID
-                // A host's ended children ran for tasks that count them already.
-                let isHost = hosts.contains(process.processID)
-                if !isHost { ownerCollecting.insert(process.processID) }
+                if !isHost { ownerCollecting[process.processID] = key }
                 if let usage = table.usage(of: process.processID) {
                     totals[key] = isHost ? usage.cpuNanoseconds : usage.cpuNanoseconds &+ usage.endedChildrenCPUNanoseconds
                     ownerMemory &+= usage.memoryBytes
@@ -429,10 +430,24 @@ struct TaskResourceSampler {
                     used += Int64(clamping: total)
                 }
             }
-            // A gone process's time is in its parent's total now; that counts here only if the parent did.
-            let collected = previousCollecting[owner] ?? []
+            // A gone process's time is in its parent's total now, or, when the parent ended too, in the
+            // nearest ancestor's still running. It counts here only if that ancestor is this owner's and
+            // collects ended children.
+            let collectedBefore = previousCollecting[owner] ?? [:]
+            let collectingNow = collecting[owner] ?? [:]
             for key in before where totals[key] == nil {
-                guard let parent = previousParents[key], collected.contains(parent) else { continue }
+                var current = key
+                var holder: ProcessKey?
+                for _ in 0..<64 {
+                    guard let parent = previousParents[current], let parentKey = collectedBefore[parent] else { break }
+                    if totals[parentKey] == nil {
+                        current = parentKey
+                        continue
+                    }
+                    if collectingNow[parent] == parentKey { holder = parentKey }
+                    break
+                }
+                guard holder != nil else { continue }
                 used -= Int64(clamping: previousTotals[key] ?? 0)
             }
             measurement.cpuNanoseconds = UInt64(max(0, used))
