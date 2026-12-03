@@ -703,6 +703,12 @@ final class TaskWorkspaceStore {
         states[id]
     }
 
+    /// The task's own session rail switch, loaded or saved, without loading its workspace.
+    func savedSessionRailSwitch(for id: UUID) -> Bool? {
+        if let state = states[id] { return state.showsSessionRail }
+        return repository.load(for: id)?.showsSessionRail
+    }
+
     func state(for id: UUID, initialSurface: String? = nil) -> TaskWorkspaceState {
         if let state = states[id] { return state }
         let loaded = repository.load(for: id)

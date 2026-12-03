@@ -291,19 +291,37 @@ final class SessionRailTests: XCTestCase {
         window.setFits(true, for: a)
         XCTAssertNil(store.state(for: a).showsSessionRail)
 
-        window.restoreWindowSwitch(false, openTaskIDs: [unvisited])
+        window.restoreWindowSwitch(false)
         XCTAssertEqual(store.state(for: a).showsSessionRail, false)
         XCTAssertFalse(window.isOnScreen(a))
-        XCTAssertEqual(store.state(for: unvisited).showsSessionRail, false)
+        // Restored once: the scene storage appearing again changes nothing.
+        window.restoreWindowSwitch(true)
+        XCTAssertFalse(window.isShown(unvisited))
 
+        // The tabs come with the task index, after the switch and after a task turned it: the tabs not
+        // shown since the launch keep the restored switch, and only once.
         window.setFits(true, for: b)
         window.toggle(for: b)
+        XCTAssertNil(store.state(for: unvisited).showsSessionRail)
+        window.keepOpenTasksSwitch { [unvisited] }
+        XCTAssertEqual(store.state(for: unvisited).showsSessionRail, false)
+        window.keepOpenTasksSwitch { XCTFail("the open tasks are read once"); return [] }
+
         XCTAssertTrue(window.isOnScreen(b))
         XCTAssertFalse(window.isShown(a))
         XCTAssertFalse(window.isShown(unvisited))
         // A task in no tab of this window, maybe another window's, keeps following the switch.
         XCTAssertNil(store.state(for: elsewhere).showsSessionRail)
         XCTAssertTrue(window.isShown(elsewhere))
+
+        // Tabs known before the switch (a window opened after the index was read) wait for it.
+        let early = SessionRailWindowState(defaultShown: nil, workspaces: store)
+        let waiting = UUID()
+        _ = store.state(for: waiting)
+        early.keepOpenTasksSwitch { [waiting] }
+        XCTAssertNil(store.state(for: waiting).showsSessionRail)
+        early.restoreWindowSwitch(false)
+        XCTAssertEqual(store.state(for: waiting).showsSessionRail, false)
     }
 
     /// Windows share the tasks' workspaces: turning a rail in one leaves the tasks another window

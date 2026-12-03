@@ -136,8 +136,8 @@ struct MainWindow: View {
         return Binding(get: { workspace.panels }, set: { workspace.setPanels($0) })
     }
 
-    /// The tasks in the window's tabs, their split views' panes among them, with their workspaces loaded
-    /// as showing them would load them.
+    /// The tasks in the window's tabs, their split views' panes among them, that have no rail switch of
+    /// their own, with their workspaces loaded as showing them would load them.
     private func openTabTaskIDs() -> [UUID] {
         let known = Set(model.store.sessions.map(\.id))
         let ids = model.splits.tabs.flatMap { item -> [UUID] in
@@ -146,7 +146,7 @@ struct MainWindow: View {
             case .session(let id): [id]
             case .split(let id): model.splits.splits.first { $0.id == id }?.sessionIDs ?? []
             }
-        }.filter(known.contains)
+        }.filter { known.contains($0) && model.taskWorkspaces.savedSessionRailSwitch(for: $0) == nil }
         for id in ids { _ = panelWorkspace(id) }
         return ids
     }
@@ -2395,7 +2395,7 @@ struct MainWindow: View {
         .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
         // The window's buttons stay centred on the window's top row, the title bar's or the tab bar's.
         .background(WindowChromeAlignmentAnchor(rowHeight: windowTopRowHeight))
-        .background { SessionRailStorage(state: sessionRail, openTaskIDs: openTabTaskIDs) }
+        .background { SessionRailStorage(state: sessionRail, tabsKnown: !model.isRestoringIndex, openTaskIDs: openTabTaskIDs) }
         .task(id: personalLoadKey) {
             if sidebarSection == .personalAgents { await connectPersonalAgents() }
             else { await personalAgents.disconnect() }

@@ -253,13 +253,16 @@ struct SessionRailHost: View {
 /// (`restoreWindowSwitch`) before the tasks it shows keep the switch they show.
 struct SessionRailStorage: View {
     let state: SessionRailWindowState
-    /// The tasks in the window's tabs, which keep the switch they would show once it is restored.
+    /// Whether the window's tabs are known (the task index is read).
+    var tabsKnown = true
+    /// The tasks in the window's tabs without a switch of their own, which keep the restored one.
     var openTaskIDs: () -> [UUID] = { [] }
     @SceneStorage("Yardlet.sessionRailShown") private var isShown = true
 
     var body: some View {
         Color.clear
-            .onAppear { state.restoreWindowSwitch(isShown, openTaskIDs: openTaskIDs()) }
+            .onAppear { state.restoreWindowSwitch(isShown) }
+            .onChange(of: tabsKnown, initial: true) { _, known in if known { state.keepOpenTasksSwitch(openTaskIDs) } }
             .onChange(of: state.visibility.defaultShown) { _, shown in if shown != isShown { isShown = shown } }
             .accessibilityHidden(true)
             .allowsHitTesting(false)
