@@ -119,10 +119,17 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         }
         XCTAssertEqual(html.plainText, "<div>\n**값(x)**과\n</div>")
 
-        let line = String(repeating: "<a ", count: 60_000) + "**값(x)**과"
-        let start = Date()
-        _ = TranscriptCJKEmphasis.prepare(line)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 1, "A line of unclosed tags is read once")
+        // A line of unclosed tags is read once: four times the tags take about four times as long, not sixteen.
+        // A ratio, not a time, as CI's debug build is slower than a Mac.
+        func seconds(_ count: Int) -> TimeInterval {
+            let line = String(repeating: "<a ", count: count) + "**값(x)**과"
+            let start = Date()
+            _ = TranscriptCJKEmphasis.prepare(line)
+            return Date().timeIntervalSince(start)
+        }
+        _ = seconds(1_000)
+        let short = seconds(8_000), long = seconds(32_000)
+        XCTAssertLessThan(long / max(short, 0.000_1), 9, "\(short) s, then \(long) s")
     }
 
     func testProjectsHeadingsListsQuotesCodeAndDividersAsBlocks() {

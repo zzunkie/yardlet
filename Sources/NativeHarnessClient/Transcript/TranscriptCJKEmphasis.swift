@@ -21,7 +21,9 @@ enum TranscriptCJKEmphasis {
         guard source.utf8.contains(where: { $0 == UInt8(ascii: "*") || $0 == UInt8(ascii: "~") }),
               source.utf8.contains(where: { $0 >= 0xE1 }), // A CJK character is three UTF-8 bytes or more.
               !source.unicodeScalars.contains(mark) else { return (source, false) }
-        var output = String.UnicodeScalarView()
+        // Gathered as scalars and made a string once: appending to a string's scalars piece by piece is not linear.
+        var output: [Unicode.Scalar] = []
+        output.reserveCapacity(source.unicodeScalars.underestimatedCount + 64)
         var inserted = false
         var fence: Fence?
         var inHTML = false
@@ -62,7 +64,7 @@ enum TranscriptCJKEmphasis {
             }
             output.append(contentsOf: source.unicodeScalars[line.ending])
         }
-        return inserted ? (String(output), true) : (source, false)
+        return inserted ? (String(String.UnicodeScalarView(output)), true) : (source, false)
     }
 
     /// The text without the marks `prepare` put in.
@@ -209,7 +211,7 @@ enum TranscriptCJKEmphasis {
     // MARK: - Inline text
 
     /// Copies a line of Markdown text, putting marks beside the emphasis runs that need one.
-    private static func markText(_ line: [Unicode.Scalar], into output: inout String.UnicodeScalarView) -> Bool {
+    private static func markText(_ line: [Unicode.Scalar], into output: inout [Unicode.Scalar]) -> Bool {
         var inserted = false
         var index = 0
         // The next `>` from where it was last looked for, or `Int.max` when there is none: each part of the line is
