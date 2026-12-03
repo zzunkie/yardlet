@@ -316,12 +316,17 @@ final class SessionRailWindowState {
     @ObservationIgnored private weak var workspaces: TaskWorkspaceStore?
     /// The switches of tasks without a loaded workspace.
     private var shownWithoutWorkspace: [UUID: Bool] = [:]
-    /// The tasks this window showed (`setFits`). Only they keep the switch they showed when another
-    /// task's turns: the store's other workspaces may be another window's, or never shown.
-    @ObservationIgnored private var shownTaskIDs: Set<UUID> = []
+    /// Whether `visibility.defaultShown` is the window's own switch yet: a window waits for the switch
+    /// it keeps (`SessionRailStorage`) before a task it shows keeps the one it showed.
+    @ObservationIgnored private var hasWindowSwitch: Bool
+    /// The tasks shown before the window's switch came, which keep it once it does.
+    @ObservationIgnored private var tasksAwaitingSwitch: Set<UUID> = []
 
-    init(defaultShown: Bool = true, workspaces: TaskWorkspaceStore? = nil) {
-        visibility = SessionRailVisibility(defaultShown: defaultShown)
+    /// - Parameter defaultShown: the switch a task without its own takes; nil while the window has yet
+    ///   to restore the one it keeps (`restoreWindowSwitch`), showing the rail until then.
+    init(defaultShown: Bool? = true, workspaces: TaskWorkspaceStore? = nil) {
+        visibility = SessionRailVisibility(defaultShown: defaultShown ?? true)
+        hasWindowSwitch = defaultShown != nil
         self.workspaces = workspaces
     }
 
@@ -339,19 +344,31 @@ final class SessionRailWindowState {
 
     func isOnScreen(_ taskID: UUID) -> Bool { visibility.isOnScreen(taskID, shown: isShown(taskID)) }
 
-    /// Turns the task's rail, and only the task's; nil turns the switch a task shown next takes. The
-    /// tasks this window showed without a switch of their own keep the one they showed until now, so
-    /// another task beside this one, or shown before it, stays as it was.
+    /// The window's kept switch has come (`SessionRailStorage`). The tasks shown so far, and the window's
+    /// other open tasks, keep it as their own, so turning the rail in one tab later leaves a tab not
+    /// shown since the launch as it was.
+    func restoreWindowSwitch(_ shown: Bool, openTaskIDs: some Sequence<UUID> = []) {
+        if visibility.defaultShown != shown { visibility.defaultShown = shown }
+        hasWindowSwitch = true
+        for id in tasksAwaitingSwitch.union(openTaskIDs) { keepShownSwitch(for: id) }
+        tasksAwaitingSwitch = []
+    }
+
+    /// A task shown without a switch of its own keeps the one it shows, once, so the switch turned
+    /// later in another task, or a window that keeps another, leaves it as the person saw it.
+    private func keepShownSwitch(for taskID: UUID) {
+        guard taskID != TaskWorkspaceStore.draftID else { return }
+        if let workspace = workspace(taskID) {
+            if workspace.showsSessionRail == nil { workspace.showsSessionRail = visibility.defaultShown }
+        } else if shownWithoutWorkspace[taskID] == nil {
+            shownWithoutWorkspace[taskID] = visibility.defaultShown
+        }
+    }
+
+    /// Turns the task's rail, and only the task's; nil turns the switch a task shown next takes.
     func toggle(for taskID: UUID?) {
         var shown = taskID.map(isShown) ?? visibility.defaultShown
-        let before = visibility.defaultShown
         visibility.toggle(for: taskID, shown: &shown)
-        if visibility.defaultShown != before {
-            for id in shownTaskIDs where id != taskID {
-                guard let workspace = workspace(id), workspace.showsSessionRail == nil else { continue }
-                workspace.showsSessionRail = before
-            }
-        }
         guard let taskID else { return }
         if let workspace = workspace(taskID) {
             workspace.showsSessionRail = shown
@@ -360,8 +377,9 @@ final class SessionRailWindowState {
         }
     }
 
+    /// The task is shown and says whether its area has room for the rail.
     func setFits(_ fits: Bool, for taskID: UUID) {
-        shownTaskIDs.insert(taskID)
+        if hasWindowSwitch { keepShownSwitch(for: taskID) } else { tasksAwaitingSwitch.insert(taskID) }
         guard visibility.fittingTaskIDs.contains(taskID) != fits else { return }
         visibility.setFits(fits, for: taskID, shown: isShown(taskID))
     }
