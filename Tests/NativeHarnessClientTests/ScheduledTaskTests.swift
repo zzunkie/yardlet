@@ -398,8 +398,8 @@ final class ScheduledTaskTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A schedule says what its runs used only where that is counted. Token usage reads Claude Code's and Codex's
-    /// transcripts, so a schedule whose runs go to another harness and has nothing counted shows no Usage row, rather
+    /// A schedule says what its runs used only where that is counted. Token usage reads only the harnesses that
+    /// record their tokens (`TokenUsageLedger.harnesses`), so a schedule whose runs go to another harness and has nothing counted shows no Usage row, rather
     /// than "0 tokens". A schedule that continues a task goes by that task's harness.
     func testOnlyAScheduleOnACountedHarnessSaysItUsedNothing() async throws {
         let clock = Clock(date(16, 20))
@@ -411,17 +411,17 @@ final class ScheduledTaskTests: XCTestCase {
             ScheduledTask(name: name, prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)), destination: destination)
         }
         let claude = schedule("On Claude Code", ScheduleDestination(harness: .claudeCode))
-        let openCode = schedule("On OpenCode", ScheduleDestination(harness: .openCode))
-        let counted = schedule("On OpenCode, counted before", ScheduleDestination(harness: .openCode))
+        let cursor = schedule("On Cursor Agent", ScheduleDestination(harness: .cursorAgent))
+        let counted = schedule("On Cursor Agent, counted before", ScheduleDestination(harness: .cursorAgent))
         let continuing = schedule("Continues a Codex task",
-                                  ScheduleDestination(mode: .continueTask, harness: .openCode, targetTaskID: watch.id))
-        for schedule in [claude, openCode, counted, continuing] { model.scheduledTasks.create(schedule) }
+                                  ScheduleDestination(mode: .continueTask, harness: .cursorAgent, targetTaskID: watch.id))
+        for schedule in [claude, cursor, counted, continuing] { model.scheduledTasks.create(schedule) }
         let used = TokenUsageAmount(output: 120, requests: 2)
         model.tokenUsage = TokenUsageCenter(directory: root.appending(path: "usage"), summary: TokenUsageSummary(
             days: [], groups: [:], schedules: [.week: [counted.id.uuidString: used]], updatedAt: clock.now))
 
         XCTAssertEqual(model.tokenUsage(ofSchedule: claude.id), TokenUsageAmount())
-        XCTAssertNil(model.tokenUsage(ofSchedule: openCode.id), "OpenCode's transcripts are not read, so no row")
+        XCTAssertNil(model.tokenUsage(ofSchedule: cursor.id), "Cursor Agent keeps no token counts, so no row")
         XCTAssertEqual(model.tokenUsage(ofSchedule: counted.id), used, "What was counted shows, wherever the runs go now")
         XCTAssertEqual(model.tokenUsage(ofSchedule: continuing.id), TokenUsageAmount(), "By the continued task's harness")
         model.tokenUsage = TokenUsageCenter(directory: root.appending(path: "off"))

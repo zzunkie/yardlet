@@ -3825,7 +3825,7 @@
 "No price" = "価格なし";
 "Counting this Mac's transcripts…" = "この Mac の履歴を集計中…";
 "Count token usage" = "トークン使用量を集計";
-"Counts tokens from Claude Code's and Codex's transcripts on this Mac. Turning it off deletes the counts." = "この Mac 上の Claude Code と Codex の履歴からトークン数を集計します。オフにすると集計データは削除されます。";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "この Mac 上の Claude Code、Codex、Antigravity CLI、OpenCode、Grok Build の記録からトークン数を集計します。オフにすると集計データは削除されます。";
 "Not started in Yardlet" = "Yardlet 外で開始";
 "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet." = "権限は一時的にオフになっています。復旧用の設定を保存できなかったため、Yardlet を再起動する前にやり直してください。";
 "Permission stays off after restarting. Retry saving the settings." = "再起動後も権限はオフのままになります。設定の保存をやり直してください。";

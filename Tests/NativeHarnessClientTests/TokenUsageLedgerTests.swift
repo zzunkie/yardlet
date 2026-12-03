@@ -1,3 +1,4 @@
+import CSQLite
 import Foundation
 import Observation
 import XCTest
@@ -167,6 +168,205 @@ final class TokenUsageLedgerTests: XCTestCase {
         XCTAssertEqual(Set(models.keys.map { (key: TokenUsageSummary.Key) in key.value }),
                        ["gpt-6.2-astra", "gpt-6.2-sol"])
         await ledger.stop()
+    }
+
+    /// Antigravity CLI's conversation logs: each `PLANNER_RESPONSE` once, from the conversation's own
+    /// `transcript.jsonl` only (not `transcript_full.jsonl` or its chunks, which repeat it), with the thinking
+    /// level dropped from the model, Google's prices, and the folder the app or `agy` names for the conversation.
+    func testAntigravityCountsEachResponseOfAConversationsOwnLog() async throws {
+        let brain = root.appending(path: "gemini/antigravity-cli/brain", directoryHint: .isDirectory)
+        func response(_ step: Int, model: String, input: Int64, read: Int64, output: Int64,
+                      minutesAgo: Double = 5) throws -> String {
+            try line(["step_index": step, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                      "created_at": Date().addingTimeInterval(-minutesAgo * 60).formatted(Date.ISO8601FormatStyle()),
+                      "model": model, "input_tokens": input, "cache_read_tokens": read, "output_tokens": output,
+                      "content": "ok"])
+        }
+        func logs(_ conversation: String) -> URL {
+            brain.appending(path: "\(conversation)/.system_generated/logs", directoryHint: .isDirectory)
+        }
+        let started = logs("conv-yardlet").appending(path: "transcript.jsonl")
+        let text = try line(["step_index": 0, "source": "USER", "type": "USER_INPUT", "status": "DONE",
+                             "created_at": "2026-12-03T04:53:17Z", "content": "go"])
+            + response(1, model: "gemini-4-neon-high", input: 20_000, read: 100_000, output: 1_000)
+            + response(2, model: "gemini-4-neon-xhigh", input: 2_000, read: 120_000, output: 500)
+        try write(text, to: started)
+        // The same requests again, in the files that repeat the log.
+        try write(text, to: logs("conv-yardlet").appending(path: "transcript_full.jsonl"))
+        try write(text, to: logs("conv-yardlet").appending(path: "chunks/transcript/00000000.jsonl"))
+        let other = logs("conv-other").appending(path: "transcript.jsonl")
+        try write(try response(1, model: "claude-opus-5-5-high", input: 4_000, read: 50_000, output: 300)
+                  + response(2, model: "gemini-4-hydrogen-tiered-high", input: 1_000, read: 0, output: 100), to: other)
+        try write(try line(["/work/elsewhere": "conv-other"]),
+                  to: brain.deletingLastPathComponent().appending(path: "cache/last_conversations.json"))
+
+        let ledger = TokenUsageLedger(
+            directory: root.appending(path: "usage"), roots: TokenUsageLedger.Roots(antigravity: [brain]),
+            resolve: { _ in
+                TokenUsageLedger.Attribution(accounts: ["conv-yardlet": "jordan@example.com"],
+                                             defaults: [.antigravityCLI: "default"],
+                                             folders: ["conv-yardlet": "/work/app"])
+            })
+        let box = try await start(ledger)
+        var counted = box.counted
+        XCTAssertEqual(counted.requests, 4)
+        XCTAssertEqual(counted.freshInput, 27_000)
+        XCTAssertEqual(counted.cacheRead, 270_000)
+        XCTAssertEqual(counted.output, 1_900)
+        let models = box.summaries.last?.groups[.month]?[.model] ?? [:]
+        XCTAssertEqual(Set(models.keys.map(\.value)), ["gemini-4-neon", "claude-opus-5-5", "gemini-4-hydrogen-tiered"])
+        // Neon at Google's prices: $3 input, $0.15 cache reads, $15 output per million.
+        let neon = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .antigravityCLI, value: "gemini-4-neon")]?.cost)
+        XCTAssertEqual(neon, (22_000 * 3 + 220_000 * 0.15 + 1_500 * 15) / 1e6, accuracy: 1e-9)
+        XCTAssertNil(models[TokenUsageSummary.Key(harness: .antigravityCLI, value: "gemini-4-hydrogen-tiered")]?.cost)
+        let folders = box.summaries.last?.groups[.month]?[.project] ?? [:]
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/app")]?.requests, 2)
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/elsewhere")]?.requests, 2)
+        let accounts = box.summaries.last?.groups[.month]?[.account] ?? [:]
+        XCTAssertEqual(accounts[TokenUsageSummary.Key(harness: .antigravityCLI, value: "jordan@example.com")]?.requests, 2)
+        XCTAssertEqual(accounts[TokenUsageSummary.Key(harness: .antigravityCLI, value: "default")]?.requests, 2)
+
+        // A new response is read past where the log stopped; the repeating files add nothing.
+        let next = try response(3, model: "gemini-4-carbon-high", input: 1_000, read: 130_000, output: 200, minutesAgo: 1)
+        let before = await ledger.bytesRead
+        try write(next, to: started, appending: true)
+        try write(next, to: logs("conv-yardlet").appending(path: "transcript_full.jsonl"), appending: true)
+        await ledger.changed([started.path, logs("conv-yardlet").appending(path: "transcript_full.jsonl").path])
+        try await waitUntil { box.counted.requests == 5 }
+        let after = await ledger.bytesRead
+        XCTAssertEqual(after - before, UInt64(next.utf8.count))
+        // The log written again from its start counts nothing twice.
+        try FileManager.default.removeItem(at: started)
+        try write(text + next, to: started)
+        await ledger.changed([started.path])
+        try await Task.sleep(for: .milliseconds(100))
+        counted = box.counted
+        XCTAssertEqual(counted.requests, 5)
+        XCTAssertEqual(counted.output, 2_100)
+        await ledger.stop()
+    }
+
+    /// OpenCode's database, written in place: each assistant step once it completes, its reasoning counted as
+    /// output, its session's folder, and only the steps updated since the last read. Grok Build's log: each
+    /// request with the cache taken out of its prompt and the model its session last changed to.
+    func testOpenCodeAndGrokCountTheirStepsOnce() async throws {
+        let openCode = root.appending(path: "opencode", directoryHint: .isDirectory)
+        let grok = root.appending(path: "grok/logs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: openCode, withIntermediateDirectories: true)
+        let database = openCode.appending(path: "opencode.db")
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &handle), SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        func execute(_ sql: String) {
+            XCTAssertEqual(sqlite3_exec(handle, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(handle)))
+        }
+        let now = UInt64(Date().timeIntervalSince1970 * 1000)
+        func step(_ id: String, updated: UInt64, completed: Bool, input: Int, output: Int, reasoning: Int,
+                  read: Int, write: Int = 0) -> String {
+            let time = completed ? #"{"created":\#(updated - 5_000),"completed":\#(updated)}"# : #"{"created":\#(updated - 5_000)}"#
+            let data = #"{"time":\#(time),"model":{"id":"gpt-6.2-sol","providerID":"openai"},"tokens":{"input":\#(input),"output":\#(output),"reasoning":\#(reasoning),"cache":{"read":\#(read),"write":\#(write)}}}"#
+            return "INSERT OR REPLACE INTO session_message VALUES('\(id)', 'ses_1', 'assistant', \(updated), '\(data)');"
+        }
+        execute("""
+            CREATE TABLE session_v2(id TEXT PRIMARY KEY, directory TEXT);
+            CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT, type TEXT, time_updated INTEGER, data TEXT);
+            INSERT INTO session_v2 VALUES('ses_1', '/work/app');
+            INSERT INTO session_message VALUES('msg_0', 'ses_1', 'user', \(now - 70_000), '{}');
+            \(step("msg_1", updated: now - 60_000, completed: true, input: 400, output: 6, reasoning: 26, read: 100_000))
+            \(step("msg_2", updated: now - 50_000, completed: false, input: 0, output: 0, reasoning: 0, read: 0))
+            """)
+        let log = grok.appending(path: "unified.jsonl")
+        func grokLine(_ msg: String, ctx: [String: Any], sid: String? = "sid-1", minutesAgo: Double = 3) throws -> String {
+            var object: [String: Any] = ["ts": timestamp(minutesAgo), "src": "shell", "pid": 42, "lvl": "info",
+                                         "msg": msg, "ctx": ctx]
+            object["sid"] = sid
+            return try line(object)
+        }
+        try write(try grokLine("model catalog: notifying clients", ctx: ["current_model_id": "grok-4.5"], sid: nil)
+                  + grokLine("model changed", ctx: ["model": "grok-4.6"])
+                  + grokLine("shell.turn.inference_done", ctx: ["prompt_tokens": 47_613, "cached_prompt_tokens": 34_688,
+                                                                "completion_tokens": 386, "reasoning_tokens": 383,
+                                                                "loop_index": 0])
+                  + grokLine("shell.turn.inference_done", ctx: ["prompt_tokens": 1_000, "cached_prompt_tokens": 0,
+                                                                "completion_tokens": 10, "loop_index": 0], sid: "sid-2"),
+                  to: log)
+
+        let ledger = TokenUsageLedger(directory: root.appending(path: "usage"),
+                                      roots: TokenUsageLedger.Roots(openCode: [openCode], grok: [grok]),
+                                      resolve: { _ in TokenUsageLedger.Attribution(folders: ["sid-1": "/work/grok"]) })
+        let box = try await start(ledger)
+        var models = box.summaries.last?.groups[.month]?[.model] ?? [:]
+        var sol = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .openCode, value: "gpt-6.2-sol")])
+        XCTAssertEqual(sol.requests, 1)
+        XCTAssertEqual(sol.output, 32)
+        XCTAssertEqual(sol.cacheRead, 100_000)
+        XCTAssertEqual(try XCTUnwrap(sol.cost), (400 * 2 + 100_000 * 0.1 + 32 * 10) / 1e6, accuracy: 1e-12)
+        let grok46 = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .grokBuild, value: "grok-4.6")])
+        XCTAssertEqual(grok46.freshInput, 12_925)
+        XCTAssertEqual(grok46.cacheRead, 34_688)
+        XCTAssertEqual(grok46.output, 386)
+        XCTAssertNil(grok46.cost)
+        // The other session's process named its model only in the catalog.
+        XCTAssertEqual(models[TokenUsageSummary.Key(harness: .grokBuild, value: "grok-4.5")]?.requests, 1)
+        let folders = box.summaries.last?.groups[.month]?[.project] ?? [:]
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/app")]?.requests, 1)
+        XCTAssertEqual(folders[TokenUsageSummary.Key(harness: nil, value: "/work/grok")]?.requests, 1)
+
+        // The open step completes and another starts: only the completed one adds, and once.
+        execute(step("msg_2", updated: now - 1_000, completed: true, input: 500, output: 100, reasoning: 0, read: 110_000))
+        await ledger.changed([database.path])
+        try await waitUntil { (box.summaries.last?.groups[.month]?[.model]?[TokenUsageSummary.Key(harness: .openCode, value: "gpt-6.2-sol")]?.requests ?? 0) == 2 }
+        await ledger.changed([database.path + "-wal", database.path])
+        try await Task.sleep(for: .milliseconds(100))
+        models = box.summaries.last?.groups[.month]?[.model] ?? [:]
+        sol = try XCTUnwrap(models[TokenUsageSummary.Key(harness: .openCode, value: "gpt-6.2-sol")])
+        XCTAssertEqual(sol.requests, 2)
+        XCTAssertEqual(sol.output, 132)
+        // A database unchanged since is not copied or opened again.
+        let opened = await ledger.databaseReads
+        await ledger.scanAll()
+        let reopened = await ledger.databaseReads
+        XCTAssertEqual(reopened, opened)
+
+        // Grok's next request, read on its own, keeps its session's model.
+        try write(try grokLine("shell.turn.inference_done", ctx: ["prompt_tokens": 2_000, "cached_prompt_tokens": 1_500,
+                                                                  "completion_tokens": 40, "loop_index": 1], minutesAgo: 1),
+                  to: log, appending: true)
+        await ledger.changed([log.path])
+        try await waitUntil {
+            (box.summaries.last?.groups[.month]?[.model]?[TokenUsageSummary.Key(harness: .grokBuild, value: "grok-4.6")]?.requests ?? 0) == 2
+        }
+        await ledger.stop()
+
+        // Three weeks on, the responses seen are forgotten, but OpenCode's last steps are still known by the
+        // database's own state: a read after a while adds nothing.
+        let later = Date().addingTimeInterval(21 * 86_400)
+        let resumed = TokenUsageLedger(directory: root.appending(path: "usage"),
+                                       roots: TokenUsageLedger.Roots(openCode: [openCode], grok: [grok]),
+                                       now: { later })
+        execute("INSERT INTO session_message VALUES('msg_3', 'ses_1', 'user', \(now), '{}');")
+        let resumedBox = try await start(resumed)
+        let total = resumedBox.summaries.last?.days.reduce(into: TokenUsageAmount()) { $0.add($1.amount) } ?? TokenUsageAmount()
+        XCTAssertEqual(total.requests, 2 + 3, "Two OpenCode steps and three Grok requests, none twice")
+        await resumed.stop()
+    }
+
+    /// "Where it went" draws its bars on one axis: cost while any row has a price, a row without one drawing no
+    /// bar, rather than its token count against the others' dollars.
+    func testWhereItWentBarsKeepOneAxis() {
+        func row(_ id: String, tokens: Int64, cost: Double?) -> TokenUsageRow {
+            var amount = TokenUsageAmount(output: tokens, requests: 1)
+            if let cost { amount.kindCost = [.output: cost] }
+            return TokenUsageRow(id: id, title: id, detail: nil, harness: nil, amount: amount)
+        }
+        let priced = [row("opus", tokens: 1_000_000, cost: 13_800), row("sol", tokens: 500_000, cost: 6_900)]
+        let grok = row("grok", tokens: 2_900_000, cost: nil)
+        let bars = TokenUsageBreakdownBars(priced + [grok])
+        XCTAssertEqual(bars.share(priced[0]), 1)
+        XCTAssertEqual(bars.share(priced[1])!, 0.5, accuracy: 1e-9)
+        XCTAssertNil(bars.share(grok))
+        let unpriced = TokenUsageBreakdownBars([grok, row("free", tokens: 1_450_000, cost: nil)])
+        XCTAssertEqual(unpriced.share(grok), 1)
     }
 
     /// What the app answers about the sessions a read counted, and how often it was asked.

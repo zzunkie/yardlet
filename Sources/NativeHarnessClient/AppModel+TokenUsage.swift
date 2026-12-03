@@ -1,7 +1,7 @@
 import Foundation
 
-/// Token counting follows Settings › Usage › Count token usage: on, the ledger reads Claude Code's
-/// and Codex's transcripts as they are written; off, it stops and deletes its counts. The Home band
+/// Token counting follows Settings › Usage › Count token usage: on, the ledger reads the transcripts of
+/// the harnesses that record their tokens (`TokenUsageLedger.harnesses`) as they are written; off, it stops and deletes its counts. The Home band
 /// and the usage page read the overview below in their own bodies.
 extension AppModel {
     /// `watch` is the platform's file watch (`TokenUsageWatcher.watch` on the Mac).
@@ -28,7 +28,8 @@ extension AppModel {
     }
 
     /// Claude Code's `projects` and Codex's `sessions` of the default logins and of every saved account
-    /// folder that keeps its own (most link to the default one's, which counts once).
+    /// folder that keeps its own (most link to the default one's, which counts once), Antigravity CLI's `brain`,
+    /// OpenCode's database folder and Grok Build's `logs`, likewise.
     func tokenUsageRoots() -> TokenUsageLedger.Roots {
         let home = FileManager.default.homeDirectoryForCurrentUser
         func folders(_ harness: HarnessKind, _ defaultHome: String, _ child: String) -> [URL] {
@@ -36,8 +37,14 @@ extension AppModel {
                 $0.homePath.map { URL(filePath: $0, directoryHint: .isDirectory) }
             }).map { $0.appending(path: child, directoryHint: .isDirectory) }
         }
+        // Antigravity keeps every account's conversations in one folder; an OpenCode account folder is its
+        // `XDG_DATA_HOME`'s parent.
         return TokenUsageLedger.Roots(claude: folders(.claudeCode, ".claude", "projects"),
-                                      codex: folders(.codex, ".codex", "sessions"))
+                                      codex: folders(.codex, ".codex", "sessions"),
+                                      antigravity: [AntigravityConversationStore.live.root.appending(path: "brain", directoryHint: .isDirectory)],
+                                      openCode: [home.appending(path: ".local/share/opencode", directoryHint: .isDirectory)]
+                                          + folders(.openCode, ".local/share/opencode", "data/opencode").dropFirst(),
+                                      grok: folders(.grokBuild, ".grok", "logs"))
     }
 
     /// The accounts the sessions ran on, as the Usage lines name them: a task's own account, and the
@@ -46,10 +53,12 @@ extension AppModel {
         let names = MenuBarMenuProjection.accountNames(
             choices: connections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)))
         var accounts: [String: String] = [:]
+        var folders: [String: String] = [:]
         var providers: [UUID: String] = [:]
         for session in store.sessions {
             guard let provider = session.providerSessionID, sessions.contains(provider) else { continue }
             providers[session.id] = provider
+            folders[provider] = session.workspaceURL.standardizedFileURL.path
             if let name = names[session.connection?.id ?? AccountChoice.nativeID(for: session.harness)] {
                 accounts[provider] = name
             }
@@ -62,7 +71,7 @@ extension AppModel {
         for (taskID, taskTurns) in scheduledTasks.turns(inTasks: Set(providers.keys), turnStarts: submissionStartedAt) {
             if let provider = providers[taskID] { turns[provider, default: []] += taskTurns }
         }
-        return TokenUsageLedger.Attribution(accounts: accounts, defaults: defaults, scheduledTurns: turns)
+        return TokenUsageLedger.Attribution(accounts: accounts, defaults: defaults, scheduledTurns: turns, folders: folders)
     }
 
     /// The accounts' limits as the Usage lines read them, each window with when it runs out at the pace
@@ -226,7 +235,8 @@ struct TokenUsageRowsInputs: Equatable {
     let tasks: [TaskName]
 }
 
-/// A model id as people read it: `claude-opus-5-5` as "Claude Opus 5.5", `gpt-6.1-sol` as "GPT-6.1 Sol".
+/// A model id as people read it: `claude-opus-5-5` as "Claude Opus 5.5", `gpt-6.1-sol` as "GPT-6.1 Sol",
+/// `gemini-4-neon` as "Gemini 4 Neon".
 enum TokenUsageModelName {
     static func title(_ id: String) -> String {
         var parts = id.split(separator: "-").map(String.init)
@@ -236,6 +246,9 @@ enum TokenUsageModelName {
             let words = parts.dropFirst().prefix { !$0.allSatisfy(\.isNumber) }.map { $0.capitalized }
             let version = parts.dropFirst(1 + words.count).joined(separator: ".")
             return (["Claude"] + words + (version.isEmpty ? [] : [version])).joined(separator: " ")
+        }
+        if first == "gemini", parts.count >= 2 {
+            return (["Gemini", parts[1]] + parts.dropFirst(2).map { $0.capitalized }).joined(separator: " ")
         }
         if first == "gpt", parts.count >= 2 {
             return (["GPT-" + parts[1]] + parts.dropFirst(2).map { $0.capitalized }).joined(separator: " ")

@@ -39,7 +39,9 @@ enum TokenUsagePrices {
                                  copied: "2026-11-10")
     static let openAI = Table(provider: "OpenAI", source: "https://developers.openai.com/api/docs/pricing",
                               copied: "2026-11-18")
-    static let tables = [anthropic, openAI]
+    static let google = Table(provider: "Google", source: "https://aistudio.google.com/docs/pricing",
+                              copied: "2026-12-03")
+    static let tables = [anthropic, openAI, google]
 
     private static func rates(_ input: Double, _ write5m: Double, _ write1h: Double, _ read: Double,
                               _ output: Double) -> Rates {
@@ -86,7 +88,13 @@ enum TokenUsagePrices {
         "gpt-6-luna": Model(rates: rates(0.1, 0.125, 0.125, 0.01, 0.5), longPrompt: rates(0.2, 0.25, 0.25, 0.02, 0.75),
                             longPromptOver: 272_000),
         "gpt-6-sol": Model(rates: rates(2, 2.5, 2.5, 0.2, 10), longPrompt: rates(4, 5, 5, 0.4, 15),
-                           longPromptOver: 272_000)
+                           longPromptOver: 272_000),
+        // Google's paid tier, Standard. The Gemini 4 models cache implicitly and price no cache writes; their
+        // output includes thinking.
+        "gemini-4-carbon": Model(rates: rates(4, 0, 0, 0.2, 20)),
+        "gemini-4-neon": Model(rates: rates(3, 0, 0, 0.15, 15)),
+        "gemini-4-hydrogen": Model(rates: rates(1.5, 0, 0, 0.075, 7.5)),
+        "gemini-4-argon": Model(rates: rates(4, 0, 0, 0.2, 20))
     ]
 
     /// The model's prices: its id as written, or without a trailing date (`claude-haiku-4-5-20251001`).

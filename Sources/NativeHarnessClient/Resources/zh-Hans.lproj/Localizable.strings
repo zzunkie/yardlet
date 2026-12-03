@@ -3825,7 +3825,7 @@
 "No price" = "暂无定价";
 "Counting this Mac's transcripts…" = "正在统计此 Mac 的对话记录…";
 "Count token usage" = "统计 Token 用量";
-"Counts tokens from Claude Code's and Codex's transcripts on this Mac. Turning it off deletes the counts." = "统计此 Mac 上 Claude Code 和 Codex 对话记录中的 Token 用量。关闭此项将删除统计数据。";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "统计此 Mac 上 Claude Code、Codex、Antigravity CLI、OpenCode 和 Grok Build 记录中的 Token 用量。关闭此项将删除统计数据。";
 "Not started in Yardlet" = "未在 Yardlet 中启动";
 "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet." = "权限目前已关闭，但未能保存恢复状态；请在重启 Yardlet 前重试。";
 "Permission stays off after restarting. Retry saving the settings." = "重启后权限仍保持关闭。请重试保存设置。";
