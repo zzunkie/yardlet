@@ -2110,7 +2110,9 @@ final class BrowserTab {
     /// lifts (`sizeForRemoteAfterHold`).
     func sizeForRemote(_ emulation: BrowserViewportEmulation?) {
         if isAgentHolding {
+            // The latest size asked for is the one that waits: a change still queued from before takes none.
             remoteSizeAfterHold = .some(emulation)
+            remoteSize = nil
             return
         }
         remoteSizeAfterHold = nil
@@ -2129,7 +2131,7 @@ final class BrowserTab {
             self.remoteSize = nil
             // The agent began to hold the tab while earlier changes ran: the size waits for the hold to lift.
             if self.isAgentHolding {
-                self.remoteSizeAfterHold = .some(asked)
+                if self.remoteSizeAfterHold == nil { self.remoteSizeAfterHold = .some(asked) }
                 return
             }
             self.heldForRemote = asked
