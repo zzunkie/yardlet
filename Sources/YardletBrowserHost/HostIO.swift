@@ -150,6 +150,19 @@ enum CommandReader {
     }
 }
 
+/// Watches for SIGTERM on a queue of its own, not the main queue, so that the signal reaches `onSignal` while a modal
+/// loop holds the main queue (MainRunLoop). `onSignal` is `@Sendable` so that a closure written in `main.swift`, whose
+/// top-level code is isolated to the main actor, does not take that isolation and fail its check on this queue.
+/// The caller keeps the returned source for as long as it should watch.
+enum TerminationSignal {
+    static func start(_ onSignal: @escaping @Sendable () -> Void) -> DispatchSourceSignal {
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: DispatchQueue(label: "Yardlet browser host termination"))
+        source.setEventHandler(handler: onSignal)
+        source.resume()
+        return source
+    }
+}
+
 /// Hands the host's work to its main thread through the main run loop in its common modes, never through the main
 /// dispatch queue. Chromium runs the system's print dialog modal (`NSPrintPanel runModalWithPrintInfo:` in
 /// `PrintingContextMac::AskUserForSettings`) inside a Core Animation transaction's completion block, which AppKit runs
