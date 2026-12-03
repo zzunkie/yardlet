@@ -114,6 +114,11 @@ enum WindowlessRender {
         /// starts inside when it is added with `assumeInside`. The area is kept so that its identifier stays its own.
         private var areaStates: [ObjectIdentifier: (area: NSTrackingArea, isInside: Bool)] = [:]
 
+        /// Whether another window covers this one where the pointer rests, for the window-move exclusions.
+        var isPointerCovered = false
+        /// How many times a window-move exclusion asked the window server which window is under the pointer.
+        var windowUnderPointerQueries = 0
+
         /// Whether the window server may move the window with the pointer resting at `point`, from the window's
         /// top-left: the pointer enters the tracking areas of the window-move exclusions there and leaves the
         /// others', whose owners AppKit tells (a test's events do not move AppKit's pointer). In the app the window
@@ -125,6 +130,11 @@ enum WindowlessRender {
             let location = NSPoint(x: point.x, y: window.frame.height - point.y)
             // The pointer rests there for views that appear or move under it, which AppKit tells nothing.
             WindowMoveExclusionView.pointerLocation = { [weak window] in $0 === window ? location : nil }
+            WindowMoveExclusionView.isWindowUnderPointer = { [weak self] window in
+                guard let self else { return false }
+                windowUnderPointerQueries += 1
+                return window === self.window && !isPointerCovered
+            }
             for exclusion in exclusions(in: hosting) {
                 // A view that shows nothing, as a tab scrolled out of its strip, tracks nothing.
                 guard let area = exclusion.trackingAreas.first else { continue }
@@ -212,6 +222,7 @@ enum WindowlessRender {
 
         func close() {
             WindowMoveExclusionView.pointerLocation = { _ in nil }
+            WindowMoveExclusionView.isWindowUnderPointer = { _ in false }
             window.contentView = nil
             window.close()
         }
