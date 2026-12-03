@@ -96,17 +96,21 @@ extension ClaudeConversationCatalog {
             .filter { $0.isYardletLeftover && $0.sessionID == sessionID.lowercased() }
         guard !leftovers.isEmpty else { return [] }
         // The same process: alive, started when it was found and still adopted by launchd, or by
-        // the same orphaned helper.
+        // the same orphaned helper. A helper that ends first leaves it to launchd.
         func isRunning(_ leftover: RunningProcess) -> Bool {
             guard let info = processInfo(leftover.pid),
                   Int(info.kp_proc.p_starttime.tv_sec) == leftover.started else { return false }
             let adopted = adoption(of: info)
-            return adopted.isAdopted && adopted.host == leftover.host
+            return adopted.isAdopted && (adopted.host == nil || adopted.host == leftover.host)
         }
-        // The same helper, still adopted by launchd and running nothing: its program has ended.
+        // The same helper, still adopted by launchd.
+        func isAlive(_ host: Host) -> Bool {
+            guard let info = processInfo(host.pid) else { return false }
+            return Int(info.kp_proc.p_starttime.tv_sec) == host.started && info.kp_eproc.e_ppid == 1
+        }
+        // Running nothing, not even a child it has yet to collect: its program has ended.
         func isIdle(_ host: Host) -> Bool {
-            guard let info = processInfo(host.pid), Int(info.kp_proc.p_starttime.tv_sec) == host.started,
-                  info.kp_eproc.e_ppid == 1 else { return false }
+            guard isAlive(host) else { return false }
             var children = [pid_t](repeating: 0, count: 64)
             return children.withUnsafeMutableBytes { proc_listchildpids(host.pid, $0.baseAddress, Int32($0.count)) } == 0
         }
@@ -122,7 +126,7 @@ extension ClaudeConversationCatalog {
         // SIGTERM would be passed on to its program's process ID, which may name another process now.
         let hosts = leftovers.compactMap(\.host)
         let hostDeadline = ContinuousClock.now + .seconds(1)
-        while ContinuousClock.now < hostDeadline, hosts.contains(where: isIdle) {
+        while ContinuousClock.now < hostDeadline, hosts.contains(where: isAlive) {
             usleep(20_000)
         }
         for host in hosts where isIdle(host) {

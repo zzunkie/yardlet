@@ -210,11 +210,24 @@ final class OtherAppImportTests: XCTestCase {
         let config = root.appending(path: "config")
         let helper = try waitingParent(named: "Yardlet Agents")
         let wrapper = try waitingParent(named: "claude-wrapper")
-        let leftover = try orphanedChild(of: helper)
-        let otherApps = try orphanedChild(of: helper)
-        let unrelated = try orphanedChild(of: wrapper)
-        let lingering = try orphanedChild(of: helper, lingers: true)
+        var spawned: [pid_t] = []
         let running = Process()
+        defer {
+            for pid in spawned { _ = kill(pid, SIGKILL) }
+            if running.isRunning { _ = kill(running.processIdentifier, SIGKILL) }
+        }
+        func orphan(of parent: URL, lingers: Bool = false, _ program: [String] = ["/bin/sleep", "30"])
+            throws -> (host: pid_t, child: pid_t) {
+            let found = try orphanedChild(of: parent, lingers: lingers, program)
+            spawned += [found.child, found.host]
+            return found
+        }
+        let leftover = try orphan(of: helper)
+        let otherApps = try orphan(of: helper)
+        let unrelated = try orphan(of: wrapper)
+        let lingering = try orphan(of: helper, lingers: true)
+        // One that ignores SIGTERM, as a CLI in a tool call may, is ended with its tree.
+        let stubborn = try orphan(of: helper, lingers: true, ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 30"])
         running.executableURL = helper
         running.arguments = ["/bin/sleep", "30"]
         let output = Pipe()
@@ -222,20 +235,17 @@ final class OtherAppImportTests: XCTestCase {
         try running.run()
         let runningChild = try XCTUnwrap(pid_t(String(decoding: output.fileHandleForReading.readDataToEndOfFile(),
                                                        as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
-        defer {
-            for pid in [leftover.child, leftover.host, otherApps.child, otherApps.host, unrelated.child, unrelated.host,
-                        lingering.child, lingering.host, runningChild] { _ = kill(pid, SIGKILL) }
-            running.waitUntilExit()
-        }
+        spawned.append(runningChild)
         try register(leftover.child, Self.ids[0], in: config, entrypoint: "native-harness-client")
         try register(otherApps.child, Self.ids[1], in: config, entrypoint: "claude-desktop")
         try register(unrelated.child, Self.ids[2], in: config, entrypoint: "native-harness-client")
         try register(runningChild, Self.ids[3], in: config, entrypoint: "native-harness-client")
         try register(lingering.child, Self.ids[4], in: config, entrypoint: "native-harness-client")
+        try register(stubborn.child, Self.ids[5], in: config, entrypoint: "native-harness-client")
 
         let found = ClaudeConversationCatalog.runningProcesses(configDirectory: config)
         XCTAssertEqual(found.first { $0.pid == leftover.child }?.host?.pid, leftover.host)
-        XCTAssertEqual(Set(found.filter(\.isYardletLeftover).map(\.pid)), [leftover.child, lingering.child])
+        XCTAssertEqual(Set(found.filter(\.isYardletLeftover).map(\.pid)), [leftover.child, lingering.child, stubborn.child])
         XCTAssertEqual(ClaudeConversationCatalog.runningSessionIDs(configDirectory: config, excludingProcessesOf: 999_999),
                        [Self.ids[1], Self.ids[2], Self.ids[3]])
         XCTAssertEqual(ClaudeConversationCatalog.endYardletLeftovers(holding: Self.ids[3], configDirectory: config), [])
@@ -246,6 +256,9 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(ClaudeConversationCatalog.endYardletLeftovers(holding: Self.ids[4], configDirectory: config),
                        [lingering.child])
         try await waitUntil { kill(lingering.child, 0) != 0 && kill(lingering.host, 0) != 0 }
+        XCTAssertEqual(ClaudeConversationCatalog.endYardletLeftovers(holding: Self.ids[5], configDirectory: config,
+                                                                     grace: .milliseconds(200)), [stubborn.child])
+        try await waitUntil { kill(stubborn.child, 0) != 0 && kill(stubborn.host, 0) != 0 }
         XCTAssertTrue(running.isRunning)
     }
 
@@ -1217,13 +1230,14 @@ final class OtherAppImportTests: XCTestCase {
         return program
     }
 
-    /// `/bin/sleep` under `parent` (`waitingParent`), both left to launchd by a shell that exited.
+    /// `program` under `parent` (`waitingParent`), both left to launchd by a shell that exited.
     /// A parent that `lingers` stays after its child ends.
-    private func orphanedChild(of parent: URL, lingers: Bool = false) throws -> (host: pid_t, child: pid_t) {
+    private func orphanedChild(of parent: URL, lingers: Bool, _ program: [String]) throws -> (host: pid_t, child: pid_t) {
         let shell = Process()
         if lingers { shell.environment = ["LINGER": "1"] }
         shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = ["-c", "\"$0\" /bin/sleep 30 </dev/null 2>/dev/null & echo host $!", parent.path(percentEncoded: false)]
+        shell.arguments = ["-c", "\"$0\" \"$@\" </dev/null 2>/dev/null & echo host $!", parent.path(percentEncoded: false)]
+            + program
         let output = Pipe()
         shell.standardOutput = output
         try shell.run()
