@@ -1227,8 +1227,11 @@ final class BrowserPanelTabsQATests: XCTestCase {
         let covered = CGPoint(x: tabFrames()[1].midX, y: y)
         XCTAssertFalse(try isMovable(at: covered), "on the middle tab")
         host.isPointerCovered = true
+        host.windowUnderPointerQueries = 0
         model.splits.closeTab(model.splits.tabs[1])
-        host.settle { model.splits.tabs.count == 2 && tabFrames().count == 2 && host.window.isMovable }
+        host.settle {
+            model.splits.tabs.count == 2 && tabFrames().count == 2 && host.windowUnderPointerQueries > 0
+        }
         XCTAssertGreaterThan(host.windowUnderPointerQueries, 0, "the tab under the pointer asked which window is there")
         XCTAssertTrue(host.window.isMovable, "on a tab under the pointer, which another window covers")
     }
