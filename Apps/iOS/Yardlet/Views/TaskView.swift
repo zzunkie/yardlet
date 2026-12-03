@@ -194,9 +194,12 @@ struct TaskView: View {
     private func content(_ conversation: ConversationState) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // Each line of a turn is a row of its own: a turn of hundreds of lines drawn as one row is too tall for
-                // the stack to place, and the conversation shows blank while it runs or after it folds.
-                LazyVStack(alignment: .leading, spacing: 12) {
+                // Each line of a turn, and each piece of a long answer, is a row of its own: a turn or an answer drawn
+                // as one row thousands of points tall is more than the stack places, and the conversation shows blank
+                // when turns arrive below it, while it runs or after it folds. A turn is not wrapped in `.equatable()`,
+                // which would make its lines one row again; SwiftUI compares it by its own `==` and draws it again
+                // only when it changed.
+                LazyVStack(alignment: .leading, spacing: Self.rowSpacing) {
                     if conversation.hasOlder {
                         Button {
                             session.loadOlder(taskID)
@@ -225,7 +228,6 @@ struct TaskView: View {
                                                       openTask: { openTask($0) }),
                                  toggleWork: { toggleWork(turn.turnID, in: conversation) },
                                  openDetail: { detailItem = $0 })
-                            .equatable()
                     }
                     Color.clear
                         .frame(height: 1)
@@ -288,6 +290,8 @@ struct TaskView: View {
     }
 
     private static let latestID = "latest"
+    /// The space between the conversation's rows, which a turn's lines and an answer's pieces are.
+    static let rowSpacing: CGFloat = 12
 
     /// A link in the conversation: a task it names opens as the list opens it, a file it names comes from the Mac, and
     /// any other link opens as it would elsewhere.
@@ -477,15 +481,19 @@ struct TurnView: View, @MainActor Equatable {
         let retryItem = turn.header?.options?.contains(RemoteNextStep.retry.rawValue) == true
             ? turn.items.last { $0.kind == .error }?.id : nil
         let offer = context.offersTurnActions ? TurnOffer(turn.items) : nil
-        let rows = RemoteTurnFold.rows(turn.items, folds: folds, opened: openedStretches)
-        // The rows themselves, not a stack of them, so the conversation's lazy stack places each line on its own.
-        ForEach(rows, id: \.id) { row in
+        let rows = RemoteTurnFold.rows(turn.items, folds: folds, opened: openedStretches).flatMap(TurnRow.rows)
+        // The rows themselves, not a stack of them, so the conversation's lazy stack places each line on its own, and
+        // each piece of an answer too.
+        ForEach(rows) { row in
             Group {
-                switch row {
+                switch row.content {
                 case let .item(item):
                     ItemView(item: item, context: context, isWorkOpen: isWorkOpen, toggleWork: toggleWork,
                              openDetail: openDetail, retryTurnID: item.id == retryItem ? turn.turnID : nil,
                              offer: offer)
+                case let .answer(item, piece, isFirst):
+                    AssistantView.Piece(item: item, piece: piece, isFirst: isFirst,
+                                        opensFiles: context.session.taskFiles)
                 case let .fold(message):
                     StretchFoldView(isOpen: openedStretches.contains(message)) {
                         if openedStretches.contains(message) {
@@ -499,6 +507,32 @@ struct TurnView: View, @MainActor Equatable {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Turns stand further apart than the lines within one.
             .padding(.top, row.id == rows.first?.id ? 6 : 0)
+        }
+    }
+}
+
+/// A row of a turn as the conversation's lazy stack places it: one of the turn's lines, or one piece of an answer,
+/// since an answer drawn whole can be thousands of points tall, more than the stack places reliably.
+@MainActor
+private struct TurnRow: Identifiable {
+    enum Content {
+        case item(RemoteItem)
+        case answer(RemoteItem, MarkdownView.Piece, isFirst: Bool)
+        case fold(after: String)
+    }
+
+    let id: String
+    let content: Content
+
+    static func rows(_ row: RemoteTurnFold.Row) -> [TurnRow] {
+        switch row {
+        case let .item(item):
+            guard let pieces = AssistantView.pieces(item) else { return [TurnRow(id: row.id, content: .item(item))] }
+            return pieces.enumerated().map { index, piece in
+                TurnRow(id: index == 0 ? row.id : "\(row.id)#\(index)", content: .answer(item, piece, isFirst: index == 0))
+            }
+        case let .fold(message):
+            return [TurnRow(id: row.id, content: .fold(after: message))]
         }
     }
 }
@@ -772,6 +806,31 @@ struct UserMessageView: View {
 struct AssistantView: View {
     let item: RemoteItem
     var opensFiles = false
+
+    /// The pieces an answer is drawn in as rows of the conversation, or nil for one drawn whole (a proposed plan's
+    /// card).
+    static func pieces(_ item: RemoteItem) -> [MarkdownView.Piece]? {
+        guard item.kind == .assistant, item.role != "proposedPlan" else { return nil }
+        return MarkdownView.pieces(item.text ?? "")
+    }
+
+    /// One piece of an answer, as the whole answer draws it.
+    struct Piece: View {
+        let item: RemoteItem
+        let piece: MarkdownView.Piece
+        let isFirst: Bool
+        var opensFiles = false
+
+        var body: some View {
+            if item.role == "commentary" {
+                MarkdownPieceView(piece: piece, isFirst: isFirst, rowSpacing: TaskView.rowSpacing, font: .subheadline,
+                                  opensFiles: opensFiles)
+                    .foregroundStyle(YardletPalette.onSurfaceVariant)
+            } else {
+                MarkdownPieceView(piece: piece, isFirst: isFirst, rowSpacing: TaskView.rowSpacing, opensFiles: opensFiles)
+            }
+        }
+    }
 
     var body: some View {
         if item.role == "commentary" {

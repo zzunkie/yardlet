@@ -24,18 +24,44 @@ struct ConversationText: View {
 /// color and underlined, and with `opensFiles` a code span that names a file links it too (`ConversationLinks`); the
 /// screen's `openURL` decides what a link opens.
 struct MarkdownView: View {
-    let text: String
-    var font: Font = .body
-    var opensFiles = false
+    private let content: [Block]
+    private let font: Font
+    private let opensFiles: Bool
     @ScaledMetric(relativeTo: .body) var blockSpacing: CGFloat = 14
+
+    init(text: String, font: Font = .body, opensFiles: Bool = false) {
+        self.init(blocks: Self.blocks(text), font: font, opensFiles: opensFiles)
+    }
+
+    init(blocks: [Block], font: Font = .body, opensFiles: Bool = false) {
+        content = blocks
+        self.font = font
+        self.opensFiles = opensFiles
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: blockSpacing) {
-            ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(content.enumerated()), id: \.offset) { _, block in
                 view(for: block)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// One block of Markdown, or one item of a list, as a row of the conversation's lazy stack of its own.
+    struct Piece: Equatable {
+        let block: Block
+        /// An item after the first of its list, which stands as close to the item above as a list's items do.
+        let continuesList: Bool
+    }
+
+    /// The pieces Markdown is drawn in as rows: a long answer drawn as one view is a row thousands of points tall,
+    /// too tall for the lazy stack to place as turns arrive around it, and the conversation shows blank.
+    static func pieces(_ text: String) -> [Piece] {
+        blocks(text).flatMap { block -> [Piece] in
+            guard case let .list(items) = block else { return [Piece(block: block, continuesList: false)] }
+            return items.enumerated().map { index, item in Piece(block: .list([item]), continuesList: index > 0) }
+        }
     }
 
     @ViewBuilder
@@ -766,8 +792,11 @@ private struct MarkdownListView: View {
     @ScaledMetric(relativeTo: .body) private var levelIndent: CGFloat = 18
     @ScaledMetric(relativeTo: .body) private var markerWidth: CGFloat = 18
 
+    /// The space between a list's items.
+    static let itemSpacing: CGFloat = 6
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Self.itemSpacing) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(verbatim: item.marker)
@@ -783,5 +812,21 @@ private struct MarkdownListView: View {
                 .padding(.leading, CGFloat(item.depth) * levelIndent)
             }
         }
+    }
+}
+
+/// A piece of Markdown drawn as a row of the conversation's lazy stack, as far from the piece above as it stands in
+/// the whole: `rowSpacing` is the stack's own spacing between rows.
+struct MarkdownPieceView: View {
+    let piece: MarkdownView.Piece
+    let isFirst: Bool
+    let rowSpacing: CGFloat
+    var font: Font = .body
+    var opensFiles = false
+    @ScaledMetric(relativeTo: .body) private var blockSpacing: CGFloat = 14
+
+    var body: some View {
+        MarkdownView(blocks: [piece.block], font: font, opensFiles: opensFiles)
+            .padding(.top, isFirst ? 0 : (piece.continuesList ? MarkdownListView.itemSpacing : blockSpacing) - rowSpacing)
     }
 }
