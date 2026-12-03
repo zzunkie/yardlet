@@ -827,8 +827,31 @@ import XCTest
                 message: "API Error: Repeated 529 Overloaded errors", recoverable: true, transient: true)
         }
         await model.retryTurn("latest", in: task)
-        let retried = await transport.sentValues.dropFirst(beforeRetry).compactMap { $0["message"]?["content"]?.stringValue }
-        XCTAssertEqual(retried, [RestartContinuation.claudeRetry])
+        func retried() async -> [String] {
+            await transport.sentValues.dropFirst(beforeRetry).compactMap { $0["message"]?["content"]?.stringValue }
+        }
+        var sent = await retried()
+        XCTAssertEqual(sent, [RestartContinuation.claudeRetry])
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).text, "Keep my draft")
+        // While the retry runs, there is nothing to retry.
+        try await waitUntil { model.store.sessions.first?.status == .running }
+        await model.retryTurn("latest", in: task)
+        sent = await retried()
+        XCTAssertEqual(sent, [RestartContinuation.claudeRetry])
+
+        // An error its provider did not call transient, the way every ACP harness reports one
+        // (recoverable, no `transient`), is retried the same way.
+        await transport.emit(try json(#"""
+        {"type":"result","subtype":"success","is_error":true,"api_error_status":400,"terminal_reason":"api_error",
+          "result":"API Error: 400 The request was rejected","session_id":"s"}
+        """#))
+        try await waitUntil {
+            model.store.sessions.first?.status == .failed && model.transcriptBySessionID[task.id]?.last?.content == .error(
+                message: "API Error: 400 The request was rejected", recoverable: true, transient: nil)
+        }
+        await model.retryTurn("latest", in: task)
+        sent = await retried()
+        XCTAssertEqual(sent, [RestartContinuation.claudeRetry, RestartContinuation.claudeRetry])
         XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).text, "Keep my draft")
     }
 

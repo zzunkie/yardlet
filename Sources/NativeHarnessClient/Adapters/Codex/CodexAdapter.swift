@@ -1635,7 +1635,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
               resolvedActiveTurnID(for: session.localSessionID) == nil else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("This turn can no longer be retried."))
         }
-        guard CodexTurnRecoveryProjection.canRetry(turnID, in: state) else {
+        guard CodexTurnRecoveryProjection.canRetryNatively(turnID, in: state) else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("This turn can no longer be retried."))
         }
         let started = try await startTurn(in: session, input: [], turnTrigger: trigger)

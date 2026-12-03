@@ -442,7 +442,9 @@ enum TranscriptConversationProjection {
             // task is idle (D10).
             if input.isLast, !isBusy { actions.canFork = true }
         }
-        if input.isLast, !isBusy, case .error(_, _, true?)? = input.entries.last?.content { actions.canRetry = true }
+        if input.isLast, !isBusy, let last = input.entries.last, TranscriptRecoveryProjection.offersRetry(last.content) {
+            actions.canRetry = true
+        }
         if input.isLast, let status = input.status, case let .error(error)? = outcome, let entryID = error.entryID,
            let text = TranscriptRecoveryProjection.editableRequest(for: entryID, entries: input.entries, status: status),
            !isHeartbeat(text) {

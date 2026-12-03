@@ -180,8 +180,9 @@ struct ConversationTurnActions: Equatable, Sendable {
     /// Fork from this turn. Codex allows it once the turn has finished; Claude Code only on its
     /// latest turn while idle, as a fork of the whole saved conversation (D10).
     var canFork: Bool = false
-    /// Retry the latest turn, which an error its provider says can pass ended: a busy server, a rate
-    /// limit or a lost connection (`CodexTurnRecoveryProjection.canRetry`, `HarnessEventPayload.error`).
+    /// Retry the latest turn, which an error ended, once the task is idle: any error but a missing
+    /// sign-in, a plan limit or a full Codex context window (`CodexTurnRecoveryProjection.canRetry`,
+    /// `TranscriptRecoveryProjection.offersRetry`).
     var canRetry: Bool = false
     /// The proposed plan the turn asks to implement.
     var planToImplement: String? = nil

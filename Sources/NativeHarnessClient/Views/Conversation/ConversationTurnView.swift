@@ -521,9 +521,8 @@ struct ConversationTurnView: View, Equatable {
     private func outcomeCard(_ outcome: ConversationTurnOutcome, isTurnOutcome: Bool = true) -> some View {
         switch outcome {
         case let .error(error):
-            // The turn's own error offers retry when its provider says it can pass
-            // (`ConversationTurnActions.canRetry`). A transcript error it cannot retry offers the
-            // harness's settings, as its row did.
+            // The turn's own error offers retry while the task is idle (`ConversationTurnActions.canRetry`).
+            // A transcript error it cannot retry offers the harness's settings, as its row did.
             let retry = isTurnOutcome ? handlers.retry : nil
             TranscriptErrorCard(
                 harness: context.harness, title: error.title, message: error.message,
