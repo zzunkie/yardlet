@@ -540,6 +540,7 @@ final class AgentToolApprovalTests: XCTestCase {
         try await waitUntil { center.approvals(for: host).isEmpty }
         _ = await slack.value
         XCTAssertEqual(connectors.calls, ["gmail_search"])
+        XCTAssertEqual(approvals.outsideCallTitles, [], "a first read's card is its caller's, which the caller's turn's end takes")
     }
 
     /// The person's personal agents are read once per task after one card, shared by calls made while it waits, in
@@ -737,6 +738,7 @@ final class AgentToolApprovalTests: XCTestCase {
                                                      sessionID: session)
         XCTAssertFalse(again)
         XCTAssertEqual(approvals.titles.count, 3)
+        XCTAssertEqual(approvals.outsideCallTitles, approvals.titles, "a download's card is the task's, not a call's")
     }
 
     func testAnAddressChromiumReadsAsAnotherSiteNamesNoSite() {
@@ -901,6 +903,8 @@ private final class RecordingApprovals: AgentToolApprovalHandling {
     var hostTaskID = UUID()
     var titles: [String] = []
     var details: [String] = []
+    /// The titles of questions asked outside any call (`askPersonOutsideCall`), whose card a turn's end leaves up.
+    var outsideCallTitles: [String] = []
 
     init(policy: AgentToolCallerPolicy?, answer: Bool) {
         self.policy = policy
@@ -938,6 +942,11 @@ private final class RecordingApprovals: AgentToolApprovalHandling {
         offered.append(actions.map(\.id))
         guard answer else { return nil }
         return chosen ?? PermissionActionPreference.preferred(from: actions, decision: .allow)?.id
+    }
+
+    func askPersonOutsideCall(title: String, detail: String, callerID: UUID) async -> Bool {
+        outsideCallTitles.append(title)
+        return await askPerson(title: title, detail: detail, callerID: callerID)
     }
 
     func taskListens(on port: Int, callerID: UUID) async -> Bool {

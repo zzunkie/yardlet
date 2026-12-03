@@ -310,9 +310,7 @@ extension AgentToolBroker {
         if let pending = pendingReadApprovals[key], !pending.answer.isCancelled {
             question = pending
         } else {
-            question = PendingReadApproval {
-                await approvals.askPersonOutsideCall(title: title, detail: detail, callerID: sessionID)
-            }
+            question = PendingReadApproval { await approvals.askPerson(title: title, detail: detail, callerID: sessionID) }
             pendingReadApprovals[key] = question
         }
         let allowed = await question.wait()

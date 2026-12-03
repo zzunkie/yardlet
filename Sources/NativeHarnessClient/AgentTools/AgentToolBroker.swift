@@ -935,10 +935,10 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         }
     }
 
-    /// The task's turn ended: what the agent set on its browser tabs for the turn goes, and a change to its tools
-    /// held for the turn is told now.
     func scrubBrowserText(_ text: String) -> String { tools.scrubMessage(text) }
 
+    /// The task's turn ended: what the agent set on its browser tabs for the turn goes, and a change to its tools
+    /// held for the turn is told now.
     func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) {
         tools.endTurn(localSessionID, keepsHandoffs: keepsBrowserHandoffs)
         Task { [tools] in await tools.endTurnEmulation(localSessionID) }
