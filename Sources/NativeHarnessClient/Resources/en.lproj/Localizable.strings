@@ -346,6 +346,7 @@
 "%@ adapter is not implemented yet for %@" = "%@ adapter is not implemented yet for %@";
 "Yardlet no longer supports %@." = "Yardlet no longer supports %@.";
 "%@ does not advertise ACP session loading" = "%@ does not advertise ACP session loading";
+"%@ does not advertise ACP session forking" = "%@ does not advertise ACP session forking";
 "%@ does not list its conversations over ACP" = "%@ does not list its conversations over ACP";
 "… earlier terminal output trimmed …\n" = "… earlier terminal output trimmed …\n";
 "Codex App Server" = "Codex App Server";

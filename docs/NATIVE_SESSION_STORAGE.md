@@ -354,7 +354,15 @@ that does not create the child file before the first input, a restart still prep
 boundary, and if the child's native file is stored, it resumes with that ID. If preparing the native fork fails, it does
 not fall back to a text snapshot. File lookup uses the existing scoped read boundary, and native files are not written
 directly or moved to another home. The existing context JSON and DB schema stay compatible, and older snapshot side
-chats are not converted automatically. Reset creates an empty local record with the same project, account and scope. The
+chats are not converted automatically. An ACP agent whose `initialize` advertises `sessionCapabilities.fork` (Antigravity
+CLI from 1.5.23) forks its whole session with `session/fork`, which takes no point inside it: Fork task and the side
+chat create the local record and start its runtime at once, and that runtime sends `session/fork` with the parent's ID
+in place of `session/new`, so the fork holds the conversation as it was when it was made, under the account, scope and
+workspace of the parent. The new session ID the agent answers is the record's from then on; a later start loads it,
+and the parent's history is not touched. Fork from here stays Claude's and Codex's, since `session/fork` has no turn to
+fork through. Whether an agent forks is learned from its process's `initialize`, so a task offers it once one of that
+runtime's processes has answered; an agent that does not advertise it offers no fork, and its side chat starts from the
+reading snapshot. Reset creates an empty local record with the same project, account and scope. The
 existing ID, history, draft and read state are preserved, and that native session is not cleared. The project/additional
 roots and stored options are kept as well.
 
@@ -363,8 +371,9 @@ task. The index never holds a side chat's row (`SessionStore.isTemporary`), Yard
 conversation, and the task's link to it (`TaskWorkspaceState.sideChatSessionID`) lasts for this launch only. The harness
 keeps none of it where it can (`HarnessHistoryFreeSessionConfiguring`): a Codex side chat forks the thread with
 `ephemeral: true`, a Claude Code side chat runs its fork (`--resume … --fork-session --resume-session-at`) with
-`--no-session-persistence`, and a Pi side chat runs with `--no-session`. Other harnesses (ACP agents, Antigravity CLI)
-start a session of their own with the side chat's context, which their own history may keep. Closing the side chat's
+`--no-session-persistence`, and a Pi side chat runs with `--no-session`. An ACP agent that advertises `session/fork`
+forks the parent's session for the side chat, which its own history keeps. Other harnesses (other ACP agents) start a
+session of their own with the side chat's context, which their own history may keep. Closing the side chat's
 tab, deleting or archiving its task, or quitting Yardlet ends it: its runtime closes and its draft, panels and
 conversation go as a deleted task's do, so nothing of it is there after a restart. While it is open its runtime is kept,
 since nothing else holds its conversation. A side chat made before side chats were temporary is a task in the index and

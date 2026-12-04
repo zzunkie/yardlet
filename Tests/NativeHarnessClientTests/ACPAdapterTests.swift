@@ -380,6 +380,62 @@ final class ACPAdapterTests: XCTestCase {
         XCTAssertEqual(RoutingModelReading.effort(in: state.selectors), "high")
     }
 
+    /// An agent that advertises `sessionCapabilities.fork` (`agy acp` from 1.5.23) offers a native fork
+    /// once a process has answered `initialize`, directly and through the YHP route: a task set up to
+    /// fork starts with `session/fork` of the source's session in place of `session/new`, once. One that
+    /// does not advertise it offers none and refuses such a start without sending the request.
+    func testSessionForkFollowsTheAgentsAdvertisementOnBothRoutes() async throws {
+        for routed in [false, true] {
+            for advertisesFork in [true, false] {
+                let transport = FakeACPTransport(exposesAntigravity: true, advertisesFork: advertisesFork)
+                let direct = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/fake-agy"),
+                                        transportFactory: transportSequence(transport))
+                let adapter: any HarnessAdapter = routed
+                    ? YHPProviderCompatibilityAdapter(adapter: direct, manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
+                    : direct
+                let branching = try XCTUnwrap(adapter as? any HarnessSessionBranching)
+                XCTAssertNil(branching.sessionBranchMethod, "Nothing is known before the agent answers")
+                let workspace = URL(filePath: "/tmp/acp-workspace")
+                let source = try await adapter.resumeSession(
+                    providerSessionID: "saved-session", localSessionID: UUID(), workspaceURL: workspace)
+                XCTAssertEqual(branching.sessionBranchMethod, advertisesFork ? .agentSession : nil)
+
+                let childID = UUID()
+                let configurable = try XCTUnwrap(adapter as? any HarnessSessionForkOnStartConfiguring)
+                try await configurable.setForkedProviderSessionID("saved-session", for: childID)
+                let request = CreateHarnessSessionRequest(localSessionID: childID, workspaceURL: workspace, initialPrompt: nil)
+                guard advertisesFork else {
+                    do {
+                        _ = try await adapter.createSession(request)
+                        XCTFail("A fork the agent does not advertise must not start")
+                    } catch {
+                        // The YHP route carries the adapter's words in an error of its own.
+                        XCTAssertTrue(error.localizedDescription.contains(L10n.format(
+                            "%@ does not advertise ACP session forking", HarnessKind.antigravityCLI.displayName)), "\(error)")
+                    }
+                    let written = await transport.writtenMethods
+                    XCTAssertFalse(written.contains("session/fork"))
+                    await adapter.close(source)
+                    continue
+                }
+                let child = try await adapter.createSession(request)
+                XCTAssertEqual(child.providerSessionID, "acp-fork-1")
+                let fork = await transport.requestValues.last { $0["method"]?.stringValue == "session/fork" }
+                XCTAssertEqual(fork?["params"]?["sessionId"]?.stringValue, "saved-session")
+                XCTAssertEqual(fork?["params"]?["cwd"]?.stringValue, ACPProtocol.cwd(workspace))
+                XCTAssertNotNil(fork?["params"]?["mcpServers"]?.arrayValue)
+
+                // The fork was for one start: the next start of the task is a new session.
+                await adapter.close(child)
+                _ = try await adapter.createSession(request)
+                let written = await transport.writtenMethods
+                XCTAssertEqual(written.filter { $0 == "session/fork" }.count, 1)
+                XCTAssertEqual(written.last, "session/new")
+                await adapter.close(source)
+            }
+        }
+    }
+
     func testResumeFailsClosedWhenRuntimeDoesNotAdvertiseSessionLoading() async throws {
         let transport = FakeACPTransport(canLoadSession: false)
         let adapter = ACPAdapter(
@@ -1983,8 +2039,11 @@ actor FakeACPTransport: ACPTransport {
     private let exposesAntigravity: Bool
     /// Advertises `sessionCapabilities.close`, as `agy acp` does.
     private let advertisesClose: Bool
+    /// Advertises `sessionCapabilities.fork`, as `agy acp` does from 1.5.23.
+    private let advertisesFork: Bool
     /// Runs while the transport stops, as a process's end changes what the process table shows.
     private let onStop: (@Sendable () -> Void)?
+    private var forkCount = 0
     private var antigravityModel = "gemini-3.8-flash"
     private var antigravityEffort = "high"
     private var antigravityMode = "default"
@@ -2006,6 +2065,7 @@ actor FakeACPTransport: ACPTransport {
         advertisesImagePrompts: Bool = false,
         exposesAntigravity: Bool = false,
         advertisesClose: Bool = false,
+        advertisesFork: Bool = false,
         onStop: (@Sendable () -> Void)? = nil
     ) {
         let pair = AsyncStream<ACPRawFrame>.makeStream()
@@ -2018,6 +2078,7 @@ actor FakeACPTransport: ACPTransport {
         self.advertisesImagePrompts = advertisesImagePrompts
         self.exposesAntigravity = exposesAntigravity
         self.advertisesClose = advertisesClose || exposesAntigravity
+        self.advertisesFork = advertisesFork
         self.onStop = onStop
     }
 
@@ -2043,7 +2104,10 @@ actor FakeACPTransport: ACPTransport {
                 "loadSession": .bool(canLoadSession),
                 "promptCapabilities": .object(["image": .bool(advertisesImagePrompts)])
             ]
-            if advertisesClose { capabilities["sessionCapabilities"] = .object(["close": .object([:])]) }
+            var sessionCapabilities: [String: JSONValue] = [:]
+            if advertisesClose { sessionCapabilities["close"] = .object([:]) }
+            if advertisesFork { sessionCapabilities["fork"] = .object([:]) }
+            if !sessionCapabilities.isEmpty { capabilities["sessionCapabilities"] = .object(sessionCapabilities) }
             return .object([
                 "protocolVersion": .integer(protocolVersion),
                 "agentCapabilities": .object(capabilities)
@@ -2072,6 +2136,11 @@ actor FakeACPTransport: ACPTransport {
             )])])
         case "session/load":
             return exposesAntigravity ? .object(antigravitySession()) : .object([:])
+        case "session/fork":
+            forkCount += 1
+            var result: [String: JSONValue] = ["sessionId": .string("acp-fork-\(forkCount)")]
+            if exposesAntigravity { result.merge(antigravitySession()) { _, new in new } }
+            return .object(result)
         case "session/prompt":
             return try await withCheckedThrowingContinuation { continuation in
                 promptContinuations.append(continuation)

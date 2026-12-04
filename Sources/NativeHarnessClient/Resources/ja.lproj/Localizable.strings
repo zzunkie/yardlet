@@ -346,6 +346,7 @@
 "%@ adapter is not implemented yet for %@" = "%2$@ 向けの %1$@ アダプタはまだ実装されていません";
 "Yardlet no longer supports %@." = "Yardlet は %@ のサポートを終了しました。";
 "%@ does not advertise ACP session loading" = "%@ は ACP セッションの読み込みを宣言していません";
+"%@ does not advertise ACP session forking" = "%@ は ACP セッションの分岐を宣言していません";
 "%@ does not list its conversations over ACP" = "%@ は ACP 経由で会話一覧を提供していません";
 "… earlier terminal output trimmed …\n" = "… これより前のターミナル出力は省略されました …\n";
 "Codex App Server" = "Codex App Server";

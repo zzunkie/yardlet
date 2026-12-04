@@ -324,6 +324,55 @@ final class SessionForkAndResetTests: XCTestCase {
         XCTAssertFalse(workspace.panels.trailingTabs.contains("sideChat"))
     }
 
+    /// An ACP agent that advertises `session/fork` forks its whole session natively: a fork task and a
+    /// side chat each start at once with their own `session/fork` of the source's session and carry no
+    /// text snapshot. One that does not advertise it offers no fork, and its side chat keeps the snapshot.
+    func testAnACPForkAndSideChatForkTheAgentsSessionOnlyWhereItAdvertisesIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.ACPFork.\(UUID())").resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // The runtime's probe reads its version; the transport stands in for the process itself.
+        let executable = root.appending(path: "fake-kimi")
+        try Data("#!/bin/sh\necho 'kimi 1.0.0'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        let parent = SessionRecord(harness: .kimiCode, workspaceURL: root, runtimeExecutableURL: executable,
+                                   title: "Original", providerSessionID: "saved-session")
+        for advertisesFork in [true, false] {
+            let transport = FakeACPTransport(advertisesFork: advertisesFork)
+            let adapter = ACPAdapter(kind: .kimiCode, executableURL: executable, transportFactory: { transport })
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("Yardlet.ACPFork.Test")))
+            let model = AppModel(store: SessionStore(sessions: [parent], repository: InMemorySessionRepository()),
+                runtimeSelections: RuntimeSelectionStore(defaults: defaults), registry: HarnessRegistry { _, _ in adapter },
+                transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+                sessionTitleResolver: { _ in nil }, restoresIndexOnLaunch: false)
+            XCTAssertFalse(model.canBranch(parent), "Nothing is known before the agent answers")
+            try await model.attach(parent, resumesExistingSession: true)
+            XCTAssertEqual(model.canBranch(parent), advertisesFork)
+
+            let sideResult = await model.branch(parent, placement: .sidePanel)
+            let side = try XCTUnwrap(sideResult)
+            XCTAssertTrue(model.store.isTemporary(side.id))
+            let forkResult = await model.branch(parent)
+            let forks = await transport.requestValues.filter { $0["method"]?.stringValue == "session/fork" }
+            if advertisesFork {
+                let forked = try XCTUnwrap(forkResult)
+                XCTAssertEqual(forked.parentTaskID, parent.id)
+                XCTAssertEqual(model.store.selectedSessionID, forked.id)
+                XCTAssertTrue(model.isAttached(side.id))
+                XCTAssertTrue(model.isAttached(forked.id))
+                let saved = [side.id, forked.id].map { id in model.store.sessions.first { $0.id == id }?.providerSessionID }
+                XCTAssertEqual(saved, ["acp-fork-1", "acp-fork-2"])
+                XCTAssertNil(side.inheritedContext, "A native fork sends the person's words alone")
+                XCTAssertEqual(forks.compactMap { $0["params"]?["sessionId"]?.stringValue }, ["saved-session", "saved-session"])
+            } else {
+                XCTAssertNil(forkResult)
+                XCTAssertNil(side.providerSessionID, "The side chat starts from the reading snapshot")
+                XCTAssertTrue(forks.isEmpty)
+            }
+            await model.shutdown()
+        }
+    }
+
     /// A side chat opens on a task whose turn is still running, as in the Claude app, through Claude's
     /// last text that calls no tool, so the fork holds no call without its result. With no such text
     /// yet the side chat says so, and the task's own error stays clear.

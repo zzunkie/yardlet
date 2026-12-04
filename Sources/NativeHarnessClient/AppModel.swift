@@ -194,6 +194,8 @@ final class AppModel {
     private(set) var instructionSourcesBySessionID: [UUID: [String]] = [:]
     private(set) var openingSideChats = Set<UUID>()
     private var forkingSessions = Set<UUID>()
+    /// The saved session each new fork's runtime forks as it starts (`forkAgentSession`).
+    @ObservationIgnored private var agentForkSources: [UUID: String] = [:]
     private var restartingSessions = Set<UUID>()
     /// Codex tasks whose link to the task they were started from is being saved.
     @ObservationIgnored private var linkingCodexParents = Set<UUID>()
@@ -1124,7 +1126,9 @@ final class AppModel {
         case .attachedSession?:
             return await forkAttachedSession(session, selectsSession: true, inBackground: !selects,
                                              throughTurnID: throughTurnID)
-        case .savedConversation?, nil:
+        case .agentSession? where throughTurnID == nil:
+            return await forkAgentSession(session, selectsSession: true, inBackground: !selects)
+        case .savedConversation?, .agentSession?, nil:
             return nil
         }
     }
@@ -1154,6 +1158,13 @@ final class AppModel {
         if method == .attachedSession, parent.providerSessionID != nil,
            !isVisualFixture || Self.fixtureRunsProviders {
             guard let child = await forkAttachedSession(parent, selectsSession: false) else { return nil }
+            workspace.sideChatSessionID = child.id
+            taskWorkspaces.persistNow()
+            return child
+        }
+        if method == .agentSession, parent.providerSessionID != nil,
+           !isVisualFixture || Self.fixtureRunsProviders {
+            guard let child = await forkAgentSession(parent, selectsSession: false) else { return nil }
             workspace.sideChatSessionID = child.id
             taskWorkspaces.persistNow()
             return child
@@ -3874,6 +3885,59 @@ final class AppModel {
             if selectsSession, !inBackground, store.selectedSessionID == selectedAtStart { store.selectedSessionID = child.id }
             return child
         } catch {
+            guard matchingSession(source) != nil else { return nil }
+            if selectsSession { errorBySessionID[source.id] = error.localizedDescription }
+            else { sideChatErrors[source.id] = error.localizedDescription }
+            return nil
+        }
+    }
+
+    /// `HarnessSessionBranchMethod.agentSession`: the child's runtime starts at once and forks the
+    /// source's whole saved session in place of a new one (ACP `session/fork`), so the fork holds
+    /// the conversation as it was now. Until the child's own turns arrive it shows the source's
+    /// conversation as Yardlet holds it; a later start loads the fork's own saved conversation.
+    /// `selectsSession` makes it a fork in the sidebar, which is selected unless `inBackground`; otherwise it is a side chat.
+    private func forkAgentSession(_ source: SessionRecord, selectsSession: Bool,
+                                  inBackground: Bool = false) async -> SessionRecord? {
+        guard let source = matchingSession(source), let providerID = source.providerSessionID,
+              !isHeld(source, by: TaskBlocker.holdingOffRuntimeUse), forkingSessions.insert(source.id).inserted else { return nil }
+        defer { forkingSessions.remove(source.id); taskMayHaveSettled(source.id) }
+        let selectedAtStart = store.selectedSessionID
+        var childID: UUID?
+        do {
+            let child = try await store.createSession(
+                harness: source.harness, workspaceURL: source.workspaceURL,
+                runtimeExecutableURL: source.runtimeExecutableURL,
+                title: selectsSession ? L10n.format("Fork of %@", source.title) : L10n.string("Side chat"),
+                titleOrigin: .automatic,
+                environmentScope: source.environmentScope, selectsSession: false,
+                providerOptions: Self.inheritedOptions(source.providerOptions, harness: source.harness, chosen: [:]),
+                connection: source.connection,
+                projectID: source.projectID, additionalRoots: source.additionalRoots,
+                isMovedToChats: source.isMovedToChats,
+                parentTaskID: selectsSession ? source.id : nil, isTemporary: !selectsSession
+            )
+            childID = child.id
+            guard matchingSession(source) != nil else {
+                try? await discardSession(id: child.id)
+                return nil
+            }
+            flushTranscriptDeltas(for: source.id)
+            transcriptBuilders[child.id] = TranscriptBuilder(
+                entries: transcriptBuilders[source.id]?.entries ?? transcriptBySessionID[source.id] ?? [])
+            publishTranscript(for: child.id)
+            agentForkSources[child.id] = providerID
+            defer { agentForkSources.removeValue(forKey: child.id) }
+            try await attach(child, resumesExistingSession: false)
+            guard matchingSession(source) != nil, let started = store.sessions.first(where: { $0.id == child.id }) else {
+                await detachRuntime(of: child.id, reason: .taskRemoved)?.value
+                try? await discardSession(id: child.id)
+                return nil
+            }
+            if selectsSession, !inBackground, store.selectedSessionID == selectedAtStart { store.selectedSessionID = child.id }
+            return started
+        } catch {
+            if let childID { try? await discardSession(id: childID) }
             guard matchingSession(source) != nil else { return nil }
             if selectsSession { errorBySessionID[source.id] = error.localizedDescription }
             else { sideChatErrors[source.id] = error.localizedDescription }
@@ -6938,6 +7002,12 @@ final class AppModel {
                     workspaceURL: session.workspaceURL
                 )
             } else {
+                if let forkSource = agentForkSources[session.id] {
+                    guard let configurable = adapter as? any HarnessSessionForkOnStartConfiguring else {
+                        throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
+                    }
+                    try await configurable.setForkedProviderSessionID(forkSource, for: session.id)
+                }
                 handle = try await adapter.createSession(
                     CreateHarnessSessionRequest(
                         localSessionID: session.id,
@@ -7049,6 +7119,13 @@ final class AppModel {
                 )
             }
             startEventCollection(adapter: adapter, handle: handle)
+            // A runtime that learns its fork as it starts (an ACP agent's `initialize`) updates what
+            // its tasks offer.
+            let branchKey = recordedRuntimeKey(of: session)
+            let branchMethod = (adapter as? any HarnessSessionBranching)?.sessionBranchMethod
+            if let known = branchMethodsByRuntime[branchKey], known != branchMethod {
+                branchMethodsByRuntime[branchKey] = .some(branchMethod)
+            }
             let persistedCodexRequests = codexPendingRequestRepository.load(for: session.id)
             var answerableCodexRequestIDs = Set<String>()
             if let validator = adapter as? any CodexPendingServerRequestValidating {

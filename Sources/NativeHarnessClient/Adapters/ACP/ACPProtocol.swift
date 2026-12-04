@@ -73,6 +73,27 @@ enum ACPProtocol {
         return request(id: id, method: "session/load", params: .object(params))
     }
 
+    /// A new session holding a copy of `providerSessionID`'s whole conversation
+    /// (`sessionCapabilities.fork`). The agent answers as for `session/new`; it forks from the
+    /// session's end, and takes no point inside it.
+    static func forkSession(
+        id: Int64,
+        providerSessionID: String,
+        workspaceURL: URL,
+        mcpServers: [JSONValue] = [],
+        meta: JSONValue? = nil
+    ) -> JSONValue {
+        var params = sessionParams(workspaceURL: workspaceURL, mcpServers: mcpServers).objectValue ?? [:]
+        params["sessionId"] = .string(providerSessionID)
+        if let meta { params["_meta"] = meta }
+        return request(id: id, method: "session/fork", params: .object(params))
+    }
+
+    /// Whether an agent's `initialize` answer offers `session/fork` (Antigravity CLI from 1.5.23).
+    static func advertisesSessionFork(agentCapabilities: JSONValue?) -> Bool {
+        agentCapabilities?["sessionCapabilities"]?["fork"]?.objectValue != nil
+    }
+
     /// Lets the agent's process drop a session it serves (`sessionCapabilities.close`). The
     /// conversation stays saved, and another process can load it.
     static func closeSession(id: Int64, providerSessionID: String) -> JSONValue {

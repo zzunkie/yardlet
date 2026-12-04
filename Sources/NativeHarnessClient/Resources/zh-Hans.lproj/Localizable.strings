@@ -346,6 +346,7 @@
 "%@ adapter is not implemented yet for %@" = "%2$@ 的 %1$@ 适配器尚未实现";
 "Yardlet no longer supports %@." = "Yardlet 已不再支持 %@。";
 "%@ does not advertise ACP session loading" = "%@ 未声明支持 ACP 会话加载";
+"%@ does not advertise ACP session forking" = "%@ 未声明支持 ACP 会话分叉";
 "%@ does not list its conversations over ACP" = "%@ 未通过 ACP 列出其对话";
 "… earlier terminal output trimmed …\n" = "… 更早的终端输出已截断 …\n";
 "Codex App Server" = "Codex App Server";

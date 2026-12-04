@@ -13,6 +13,12 @@ protocol HarnessSessionForkConfiguring: Actor {
     func setSessionForkSource(_ source: HarnessSessionForkSource?, for localSessionID: UUID) async throws
 }
 
+/// A whole saved session the agent forks as the child's runtime starts, in place of a new session
+/// (ACP `session/fork`). Configure it before `createSession`; nil starts an ordinary new session.
+protocol HarnessSessionForkOnStartConfiguring: Actor {
+    func setForkedProviderSessionID(_ providerSessionID: String?, for localSessionID: UUID) async throws
+}
+
 /// An explicitly planned empty native conversation, used when editing the first message. A
 /// missing saved history never implicitly opts an ordinary resume into starting over.
 protocol HarnessNewSessionConfiguring: Actor {
@@ -29,11 +35,17 @@ enum HarnessSessionBranchMethod: Equatable, Sendable {
     /// The attached provider forks the session itself, through a completed turn when asked
     /// (`CodexCapabilityProviding.fork`).
     case attachedSession
+    /// The agent forks the source's whole saved session itself as the child's runtime starts
+    /// (`HarnessSessionForkOnStartConfiguring`, ACP `session/fork`). AppModel starts the child at
+    /// once, so the fork holds the conversation as it was when the person forked it. Only the
+    /// whole session is a boundary.
+    case agentSession
 }
 
 /// Optional native-branch surface (B12). AppModel reads it from the adapter a task runs on, not
 /// from the harness name. An adapter that does not conform, or answers `nil`, has no native fork:
-/// its side chat starts from a reading snapshot, and its task offers no fork.
+/// its side chat starts from a reading snapshot, and its task offers no fork. An ACP adapter
+/// answers once one of its processes has advertised `sessionCapabilities.fork`, and nil before.
 protocol HarnessSessionBranching: Actor {
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { get }
 }
