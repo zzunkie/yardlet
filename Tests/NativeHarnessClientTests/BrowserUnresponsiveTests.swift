@@ -168,7 +168,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         XCTAssertFalse(text(busy).localizedCaseInsensitiveContains("should"), "facts and tools, no instructions")
         let listing = text(await tools.run(tool: AgentToolCatalog.tabList, arguments: .object([:]), sessionID: task))
         XCTAssertTrue(listing.contains(#""responding":false"#), listing)
-        XCTAssertTrue(listing.contains("Not responding: tab \(tab.id)"), listing)
+        XCTAssertTrue(listing.contains("Not responding: tabId \"\(tab.id)\""), listing)
 
         // browser_navigate opens the page again in the stuck one's place.
         connection.withholds = { _ in false }
@@ -177,7 +177,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         let replacement = try XCTUnwrap(client.tab(forSession: task))
         XCTAssertFalse(replacement === tab)
         XCTAssertEqual(replacement.key, tab.key)
-        XCTAssertTrue(text(moved).hasPrefix("Tab \(tab.id)'s page was not responding"), text(moved))
+        XCTAssertTrue(text(moved).hasPrefix("The page of tabId \"\(tab.id)\" was not responding"), text(moved))
         XCTAssertTrue(text(moved).contains(#"as tabId "\#(replacement.id)""#))
         let after = text(await tools.run(tool: AgentToolCatalog.tabList, arguments: .object([:]), sessionID: task))
         XCTAssertTrue(after.contains(#""responding":true"#), after)
@@ -188,7 +188,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         let viaOld = text(await tools.run(tool: AgentToolCatalog.batch, arguments: .object(["actions": .array([
             .object(["name": .string(AgentToolCatalog.evaluate), "input": .object(["function": .string("() => 1"), "tabId": .string(old)])])
         ])]), sessionID: task))
-        XCTAssertTrue(viaOld.contains("1. browser_evaluate: Tab \(old) is now tab \(replacement.id): its page was not responding, "
+        XCTAssertTrue(viaOld.contains("1. browser_evaluate: tabId \"\(old)\" is now tabId \"\(replacement.id)\": its page was not responding, "
                                       + "and it was opened again in its place"), viaOld)
 
         // A function whose promise does not settle is late on a page that answers everything else: no page that does
@@ -212,7 +212,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         XCTAssertTrue(crashed.contains("This tab's page crashed: its renderer ended (error code SIGTRAP)."), crashed)
         XCTAssertFalse(crashed.localizedCaseInsensitiveContains("should"))
         let crashList = text(await tools.run(tool: AgentToolCatalog.tabList, arguments: .object([:]), sessionID: task))
-        XCTAssertTrue(crashList.contains("Crashed: tab \(replacement.id) (SIGTRAP)"), crashList)
+        XCTAssertTrue(crashList.contains("Crashed: tabId \"\(replacement.id)\" (SIGTRAP)"), crashList)
         XCTAssertFalse(crashList.contains("Not responding"))
     }
 
@@ -251,7 +251,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         XCTAssertFalse(connection.sent.contains { if case .devTools = $0 { true } else { false } })
         let listing = text(await tools.run(tool: AgentToolCatalog.tabList, arguments: .object([:]), sessionID: task))
         XCTAssertTrue(listing.contains(#""responding":false"#), listing)
-        XCTAssertTrue(listing.contains("Could not open: tab \(tab.id) (\(reason))"), listing)
+        XCTAssertTrue(listing.contains("Could not open: tabId \"\(tab.id)\" (\(reason))"), listing)
         XCTAssertFalse(listing.contains("Not responding"), listing)
 
         // browser_navigate opens it again under the same side-panel tab.
@@ -262,7 +262,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         XCTAssertFalse(replacement === tab)
         XCTAssertEqual(replacement.key, tab.key)
         XCTAssertNil(replacement.openFailure)
-        XCTAssertTrue(text(moved).hasPrefix(#"Tab \#(tab.id) could not open (\#(reason)); the tab was opened again in its place as tabId "\#(replacement.id)"."#),
+        XCTAssertTrue(text(moved).hasPrefix(#"tabId "\#(tab.id)" could not open (\#(reason)); the tab was opened again in its place as tabId "\#(replacement.id)"."#),
                       text(moved))
     }
 }

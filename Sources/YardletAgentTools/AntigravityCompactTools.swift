@@ -27,7 +27,7 @@ package enum AntigravityCompactTools {
     private static let toolDescriptions: [String: String] = [
         // Browser tools
         AgentToolCatalog.navigate: "Load a URL in the browser tab and wait for load (http/https/file/data/about; bare host gets https). Returns URL and title.",
-        AgentToolCatalog.snapshot: "Read page accessibility tree (frames included) with element refs like @e3 for actions and landmarks/forms/dialogs/tables. Refs stay valid until element disappears or page navigates. Pass ref for a subtree or query to return only matching lines with ancestor refs. Never show refs to the user; name elements by label or text.",
+        AgentToolCatalog.snapshot: "Read page accessibility tree (frames included) with element refs like @e3 for actions and landmarks/forms/dialogs/tables. Refs stay valid until element disappears or page navigates. Pass ref for a subtree or query to return only matching lines with ancestor refs. Never show refs or tab ids to the user; name elements by label or text.",
         AgentToolCatalog.click: "Click an element by snapshot ref or visible-page CSS pixel coordinates (x, y). Trusted mouse input.",
         AgentToolCatalog.type: "Replace text of an editable element via trusted keyboard input; optionally press Enter.",
         AgentToolCatalog.pressKey: "Press a key or shortcut in the focused element (e.g. Enter, Escape, Tab, Shift+Tab, Meta+a).",
@@ -42,10 +42,10 @@ package enum AntigravityCompactTools {
         AgentToolCatalog.resize: "Emulate viewport (mobile 375x812, tablet 768x1024, desktop to clear, or custom 1..9999) and/or prefers-color-scheme. Resets when turn ends; reload page after switching.",
         AgentToolCatalog.handoff: "Hand tab to user for steps only they can take (CAPTCHA, QR, phone passkey, payment) and wait. Call browser_fill_credential first for saved logins/2FA. Cannot run in a batch.",
         AgentToolCatalog.batch: "Run multiple browser actions in order, stopping on first failure. Navigation invalidates snapshot refs.",
-        AgentToolCatalog.tabList: "List this task's tabs (id, origin, active, panel-shown, user-in-use) and whether browser panel is open. Never show tab ids to the user; name tabs by title or site.",
-        AgentToolCatalog.tabNew: "Open a blank tab (background unless foreground=true) and return its id. Max 9 tabs per task.",
-        AgentToolCatalog.tabSelect: "Make a tab active (used when tabId is omitted; shown in panel unless user views another).",
-        AgentToolCatalog.tabClose: "Close a tab. Closing the last tab closes the browser panel.",
+        AgentToolCatalog.tabList: "List this task's tabs (id, origin, active, panel-shown, user-in-use) and whether browser panel is open. Never show tab ids to the user; name tabs by site or title.",
+        AgentToolCatalog.tabNew: "Open a blank tab (background unless foreground=true) and return its id (never shown to the user). Max 9 tabs per task.",
+        AgentToolCatalog.tabSelect: "Make a tab active (used when tabId is omitted; shown in panel unless user views another). Never show tab ids to the user.",
+        AgentToolCatalog.tabClose: "Close a tab. Closing the last tab closes the browser panel. Never show tab ids to the user.",
 
         // Vault
         VaultToolCatalog.fillCredential: "Fill saved sign-in, TOTP code, passkey, or generated new_password into the page without returning secret values. Site-matched only. Call before browser_handoff for logins/2FA.",
@@ -91,7 +91,7 @@ package enum AntigravityCompactTools {
     // MARK: - Compact property descriptions
 
     private static let sharedPropertyDescriptions: [String: String] = [
-        "tabId": "Tab id; omit for active tab.",
+        "tabId": "Internal tab id (never shown to user); omit for active tab.",
         "ref": "Snapshot element ref (e.g. @e3).",
         "permissionMode": "Harness permission mode (Claude: default/plan/acceptEdits/auto/dontAsk/bypassPermissions; Codex: askForApproval/approveForMe/dangerFullAccess/custom/readOnly; Antigravity: default/plan/accept-edits/auto/bypass). No freer than this task's own.",
         "person_quotes": "Up to \(SessionToolCatalog.maximumPersonQuotes) phrases (>=\(SessionToolCatalog.minimumPersonQuoteLength) chars or whole message) copied from user's messages/answers in this task to append verbatim; missing or ambiguous phrases fail.",
@@ -158,10 +158,10 @@ package enum AntigravityCompactTools {
             "foreground": "Make new tab active."
         ],
         AgentToolCatalog.tabSelect: [
-            "tabId": "Tab id to activate."
+            "tabId": "Internal tab id to activate (never shown to user)."
         ],
         AgentToolCatalog.tabClose: [
-            "tabId": "Tab id to close."
+            "tabId": "Internal tab id to close (never shown to user)."
         ],
         VaultToolCatalog.fillCredential: [
             "ref": "Form field ref from browser_snapshot (omit for passkey).",

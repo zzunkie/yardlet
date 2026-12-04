@@ -53,7 +53,7 @@ package enum VaultToolCatalog {
                 ]),
                 "tabId": .object([
                     "type": .string("string"),
-                    "description": .string("The tab to act on, from browser_tab_list or browser_tab_new. Omit for the active tab.")
+                    "description": .string(AgentToolCatalog.tabIDPropertyDescription)
                 ])
             ]),
             "additionalProperties": .bool(false)

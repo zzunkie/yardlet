@@ -610,7 +610,7 @@ private final class BrowserHostQARunner {
         let snapshot = await agentTools.run(tool: AgentToolCatalog.snapshot, arguments: .object(["tabId": .string(tabID)]),
                                             sessionID: session)
         let listing = text(await agentTools.run(tool: AgentToolCatalog.tabList, arguments: .object([:]), sessionID: session))
-        let listed = listing.contains(#""responding":false"#) && listing.contains("Not responding: tab \(tabID)")
+        let listed = listing.contains(#""responding":false"#) && listing.contains("Not responding: tabId \"\(tabID)\"")
         try? await Task.sleep(for: .seconds(2))
         let loadStuck = rendererLoad()
         let keyBefore = client.tabs(forSession: session).first { String($0.id) == tabID }?.key
@@ -639,7 +639,7 @@ private final class BrowserHostQARunner {
         let viaOld = text(await agentTools.run(tool: AgentToolCatalog.evaluate, arguments: .object([
             "function": .string("() => location.pathname"), "tabId": .string(tabID)]), sessionID: session))
         check("unresponsive: the old tab id reaches the tab opened in its place",
-              viaOld.hasPrefix("Tab \(tabID) is now tab \(replacementID): its page was not responding") && viaOld.contains("/second"),
+              viaOld.hasPrefix("tabId \"\(tabID)\" is now tabId \"\(replacementID)\": its page was not responding") && viaOld.contains("/second"),
               String(viaOld.prefix(260)))
         // A function whose promise does not settle is late on a page that answers everything else: no page that does not
         // respond, for the agent or the panel.
@@ -3219,7 +3219,7 @@ private final class BrowserHostQARunner {
              "heard: \(heard.suffix(200)); browser_handle_dialog: \(refused.suffix(160)); windows \(windows())")
         let ownerHeard = await run(AgentToolCatalog.consoleMessages, as: other)
         step("its own task's agent hears of it over its tab",
-             ownerHeard.contains("sign-in window") && ownerHeard.contains("over tab \(otherTab.id)") && ownerHeard.contains("browser_handoff"),
+             ownerHeard.contains("sign-in window") && ownerHeard.contains("over tabId \"\(otherTab.id)\"") && ownerHeard.contains("browser_handoff"),
              "heard: \(ownerHeard.suffix(420))")
 
         // This task's agent works in a tab of its own meanwhile: a click, typing, a move.
@@ -3256,7 +3256,7 @@ private final class BrowserHostQARunner {
                                   (AgentToolCatalog.pressKey, ["tabId": otherTabID, "key": .string("Enter")])] {
             let result = await agentTools.run(tool: tool, arguments: .object(arguments), sessionID: other)
             let said = result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: " ")
-            if !(result.isError && said.contains("was not sent to tab \(otherTab.id)") && said.contains("sign-in window")
+            if !(result.isError && said.contains("was not sent to tabId \"\(otherTab.id)\"") && said.contains("sign-in window")
                  && said.contains("browser_handle_dialog") && said.contains("browser_handoff")) {
                 refusals.append("\(tool): \(said.prefix(300))")
             }
