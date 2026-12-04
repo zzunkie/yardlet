@@ -2181,7 +2181,9 @@ struct BrowserVaultSaveBar: View {
             Image(systemName: "key").foregroundStyle(.secondary)
             // An update names the account, which a site with several tells apart (design §17).
             let host = VaultSite.host(of: offer.origin)
-            Text(offer.updates == nil ? L10n.format("Save the password for %@?", host)
+            Text(offer.updates == nil
+                 ? (offer.username.isEmpty ? L10n.format("Save the password for %@?", host)
+                    : L10n.format("Save the password for %@ on %@?", offer.username, host))
                  : offer.addsAccount ? L10n.format("Add %@ to the saved password for %@?", offer.account, host)
                  : L10n.format("Update the saved password of %@ for %@?", offer.account, host))
                 .font(.callout)
@@ -2238,7 +2240,7 @@ struct BrowserVaultSetupBar: View {
             if offer.isImport {
                 Button(L10n.string("Import")) { accept(nil) }
                     .controlSize(.small)
-            } else if offer.choices.count > 1 {
+            } else if !offer.choices.isEmpty {
                 // Saves into the default target; the arrow chooses another item.
                 Menu {
                     ForEach(offer.choices) { item in
@@ -2273,7 +2275,12 @@ struct BrowserVaultSetupBar: View {
                 : L10n.format("Import %lld two-factor codes?", Int64(offer.setups.count))
         }
         let host = VaultSite.host(of: offer.origin)
+        let account = offer.setups.first?.account ?? ""
         guard let target = offer.target else {
+            if !account.isEmpty {
+                return offer.ask == nil ? L10n.format("Save the two-factor code for %@ on %@?", account, host)
+                    : L10n.format("Save the two-factor code the agent set up for %@ on %@?", account, host)
+            }
             return offer.ask == nil ? L10n.format("Save the two-factor code for %@?", host)
                 : L10n.format("Save the two-factor code the agent set up for %@?", host)
         }
@@ -2281,8 +2288,9 @@ struct BrowserVaultSetupBar: View {
             return offer.ask == nil ? L10n.format("Replace the two-factor code in “%@” with this one?", target.name)
                 : L10n.format("Replace the two-factor code in “%@” with the one the agent set up?", target.name)
         }
-        return offer.ask == nil ? L10n.format("Save the two-factor code for %@ in “%@”?", host, target.name)
-            : L10n.format("Save the two-factor code the agent set up for %@ in “%@”?", host, target.name)
+        let targetLabel = target.username.isEmpty ? target.name : "\(target.name) \u{00B7} \(target.username)"
+        return offer.ask == nil ? L10n.format("Save the two-factor code for %@ in “%@”?", host, targetLabel)
+            : L10n.format("Save the two-factor code the agent set up for %@ in “%@”?", host, targetLabel)
     }
 }
 

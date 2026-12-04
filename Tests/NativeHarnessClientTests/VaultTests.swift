@@ -199,6 +199,15 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(OneTimeCodeSetup.setups(in: "otpauth://totp/Example:ada@example.test"
             + "?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example").setups, Array(found.setups.prefix(1)))
 
+        // An otpauth URI whose label is just the service name clears the account to avoid saving the name as a username.
+        let notion = OneTimeCodeSetup.setups(in: "otpauth://totp/Notion?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Notion").setups
+        XCTAssertEqual(notion.first?.issuer, "Notion")
+        XCTAssertEqual(notion.first?.account, "")
+        // A label that differs from the issuer is kept whole.
+        let full = OneTimeCodeSetup.setups(in: "otpauth://totp/Work:ada@example.test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example").setups
+        XCTAssertEqual(full.first?.issuer, "Example")
+        XCTAssertEqual(full.first?.account, "Work:ada@example.test")
+
         let center = VaultCenter(environment: VaultCenter.Environment(
             secrets: InMemoryVaultSecretStore(), repository: InMemoryVaultRepository(), hmac: MacVault.hmac,
             isAllowedBuild: true, defaults: .vaultTests()))
@@ -351,6 +360,11 @@ final class VaultTests: XCTestCase {
             guard case let .success(grant) = await fill(kind, name) else { return XCTFail("\(kind) named \(name ?? "nothing") was refused") }
             XCTAssertEqual(grant.item.id, item.id)
         }
+
+
+        // A code whose account does not match the site's only item is not auto-targeted to it.
+        let differentSetup = OneTimeCodeSetup(secret: key, issuer: "Instagram", account: "unknown@example.test")
+        XCTAssertNil(center.oneTimeCodeTarget(for: differentSetup, origin: "https://www.instagram.com"))
 
         // A code brought in later finds the sign-in already saved.
         let setup = OneTimeCodeSetup(secret: OneTimeCodeSecret(key: Data("another-test-key-000".utf8)), issuer: "Instagram",

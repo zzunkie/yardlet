@@ -521,6 +521,7 @@ enum VaultPageScripts {
             const main = marked.length === 1 ? marked[0] : afterUser || passwords[passwords.length - 1];
             return { main, others: passwords.filter(f => f !== main) };
           };
+          \(usernameExtractionHelper)
           // What submitting the scope tells: the password field it is about, and the message.
           const reading = scope => {
             const fields = Array.from((scope || document).querySelectorAll('input'));
@@ -534,9 +535,7 @@ enum VaultPageScripts {
             // A change form's new password, not the current one typed above it.
             const pass = made || (secrets && secrets.main) || own.find(e => newPasswordFields(e).length) || own[0];
             if (!pass) return null;
-            // A field marked as the username, also one the page hides (a password step's), else the text before the password.
-            const user = fields.find(e => (textTypes.includes(e.type) || e.type === 'hidden') && autocompleteOf(e).includes('username') && e.value)
-              || fields.slice(0, fields.indexOf(pass)).reverse().find(e => textTypes.includes(e.type) && e.value && !isPasswordField(e));
+            const user = bestUsernameField(fields, fields.indexOf(pass));
             const message = made ? { kind: 'signIn', username: user ? user.value : '', made: '1' }
               : { kind: 'signIn', username: user ? user.value : '', password: pass.value };
             const others = otherFields(pass, user);
@@ -572,6 +571,8 @@ enum VaultPageScripts {
             const inputs = Array.from((scope || document).querySelectorAll('input'));
             if (inputs.some(e => isPasswordField(e) && shown(e))) return null;
             const named = inputs.filter(e => e.value && typedText.has(e) && shown(e) && textTypes.includes(e.type) && !isCodeField(e)
+              && e.getAttribute('role') !== 'searchbox'
+              && !/\\b(search|query|filter|find|lookup)\\b|검색|필터|찾기/i.test(codeFieldWords(e))
               && (e.type === 'email' || autocompleteOf(e).some(t => t === 'username' || t === 'email')
                 || /user|e-?mail|login|account|아이디|이메일|계정/i.test(fieldWords(e))));
             return named.length === 1 ? named[0].value : null;
@@ -809,6 +810,47 @@ enum VaultPageScripts {
         """
     }
 
+    /// `bestUsernameField(fields, beforeIndex)`: the best username field among `fields`, before position
+    /// `beforeIndex` (the password's index in the array).  Returns the element, or null.  Uses richer
+    /// filtering when the calling context has `isCodeField`, `walletKind` etc. (the watch script does;
+    /// `newPasswordContext` does not).  Both `reading(scope)` and `newPasswordContext` call it, keeping
+    /// the exclusion and priority logic in one place.
+    static let usernameExtractionHelper = #"""
+        const bestUsernameField = (fields, beforeIndex) => {
+          const tt = ['text', 'email', 'tel', ''];
+          const explicit = fields.find(e => (tt.includes(e.type) || e.type === 'hidden')
+            && autocompleteOf(e).includes('username') && e.value);
+          if (explicit) return explicit;
+          if (beforeIndex < 0) return null;
+          const uw = typeof codeFieldWords === 'function' ? codeFieldWords
+            : (e => ' ' + [e.name, e.id, e.placeholder, e.getAttribute('aria-label')]
+               .concat(Array.from(e.labels || []).map(l => l.textContent)).join(' ')
+               .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ');
+          const nonAccountAC = /^(one-time-code|cc-|given-name|family-name|additional-name|nickname|organization|postal-code|street-address|address-|country|country-name|bday|sex|new-password|current-password|transaction-)/;
+          const nameAC = /^(name|tel)$/;
+          const searchWords = /\b(search|query|filter|find|lookup)\b|검색|필터|찾기/i;
+          const candidates = fields.slice(0, beforeIndex).reverse().filter(e => {
+            if (!tt.includes(e.type) || !e.value || isPasswordField(e)) return false;
+            const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+            if (r.width <= 0 || r.height <= 0 || s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false;
+            const ac = autocompleteOf(e);
+            if (ac.some(t => nonAccountAC.test(t) || nameAC.test(t))) return false;
+            if (typeof isCodeField === 'function' && isCodeField(e)) return false;
+            const w = uw(e);
+            if (typeof otherCodeNames !== 'undefined' && otherCodeNames.test(w)) return false;
+            if (e.type === 'search' || e.getAttribute('role') === 'searchbox' || searchWords.test(w)) return false;
+            if (typeof walletKind === 'function' && walletKind(e)) return false;
+            return true;
+          });
+          if (!candidates.length) return null;
+          const emailF = candidates.find(e => e.type === 'email' || autocompleteOf(e).some(t => t === 'email'));
+          if (emailF) return emailF;
+          const usernameP = /user|e\s?mail|login|account|아이디|이메일|계정/i;
+          const named = candidates.find(e => usernameP.test(uw(e)));
+          return named || candidates[0];
+        };
+    """#
+
     /// Helpers that tell a sign-in's username or email field from its id, name, placeholder, title, `<label>` text,
     /// `aria-label` and `aria-labelledby` targets, and `autocomplete`. `personTarget`, `personFieldKind` and the
     /// fill function share them so every side picks the same field; a change in one of the tests cannot leave the
@@ -901,9 +943,29 @@ enum VaultPageScripts {
           const textTypes = ['text', 'email', 'tel', ''];
           const fields = Array.from(document.querySelectorAll('input'));
           const pass = fields.filter(e => e.type === 'password').pop();
-          const user = fields.find(e => textTypes.includes(e.type) && (e.autocomplete || '').includes('username') && e.value)
-            || (pass ? fields.slice(0, fields.indexOf(pass)).reverse().find(e => textTypes.includes(e.type) && e.value) : null);
-          return user ? user.value : '';
+          const explicit = fields.find(e => (textTypes.includes(e.type) || e.type === 'hidden')
+            && (e.autocomplete || '').toLowerCase().split(/\\s+/).includes('username') && e.value);
+          if (explicit) return explicit.value;
+          if (!pass) return '';
+          const nonAccountAC = /^(one-time-code|cc-|given-name|family-name|name|additional-name|nickname|organization|tel|postal-code|street-address|address-|country|country-name|bday|sex|new-password|current-password|transaction-)/;
+          const searchWords = /\\b(search|query|filter|find|lookup)\\b|검색|필터|찾기/i;
+          const words = e => ' ' + [e.name, e.id, e.placeholder, e.getAttribute('aria-label')].join(' ')
+            .replace(/(\\p{Ll})(\\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ') + ' ';
+          const candidates = fields.slice(0, fields.indexOf(pass)).reverse().filter(e => {
+            if (!textTypes.includes(e.type) || !e.value || e.type === 'password') return false;
+            const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+            if (r.width <= 0 || r.height <= 0 || s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false;
+            const ac = (e.autocomplete || '').toLowerCase().split(/\\s+/);
+            if (ac.some(t => nonAccountAC.test(t))) return false;
+            if (e.type === 'search' || e.getAttribute('role') === 'searchbox' || searchWords.test(words(e))) return false;
+            return true;
+          });
+          if (!candidates.length) return '';
+          const emailF = candidates.find(e => e.type === 'email' || (e.autocomplete || '').toLowerCase().split(/\\s+/).includes('email'));
+          if (emailF) return emailF.value;
+          const usernameP = /user|e\\s?mail|login|account|아이디|이메일|계정/i;
+          const named = candidates.find(e => usernameP.test(words(e)));
+          return (named || candidates[0]).value;
         })()
         """
 
@@ -924,13 +986,12 @@ enum VaultPageScripts {
     static let newPasswordContext = """
         function() {
           \(newPasswordTests)
+          \(usernameExtractionHelper)
           const target = this;
           if (!(target instanceof HTMLInputElement) || target.type !== 'password') return { isPassword: false };
-          const textTypes = ['text', 'email', 'tel', ''];
           const inputs = Array.from((target.form || target.closest('form') || document).querySelectorAll('input'));
           const first = newPasswordFields(target)[0] || target;
-          const user = inputs.find(e => textTypes.includes(e.type) && autocompleteOf(e).includes('username') && e.value)
-            || inputs.slice(0, inputs.indexOf(first)).reverse().find(e => textTypes.includes(e.type) && e.value);
+          const user = bestUsernameField(inputs, inputs.indexOf(first));
           return { isPassword: true, rules: target.getAttribute('passwordrules') || '', minLength: target.minLength,
                    maxLength: target.maxLength, username: user ? user.value.trim() : '' };
         }

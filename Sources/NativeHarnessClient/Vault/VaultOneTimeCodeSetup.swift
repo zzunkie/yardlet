@@ -24,9 +24,14 @@ struct OneTimeCodeSetup: Equatable, Sendable {
             guard let secret = OneTimeCodeSecret(setupText: text) else { return ([], 0) }
             var label = components.path
             if label.hasPrefix("/") { label.removeFirst() }
-            let (prefix, account) = split(label)
+            let (prefix, rest) = split(label)
             let issuer = components.queryItems?.first { $0.name.lowercased() == "issuer" }?.value ?? ""
-            return ([OneTimeCodeSetup(secret: secret, issuer: issuer.isEmpty ? prefix : issuer, account: account)], 0)
+            let account = prefix.isEmpty || issuer.isEmpty
+                || prefix.caseInsensitiveCompare(issuer) == .orderedSame ? rest : label
+            let finalIssuer = issuer.isEmpty ? prefix : issuer
+            let finalAccount = !account.isEmpty && !finalIssuer.isEmpty
+                && account.caseInsensitiveCompare(finalIssuer) == .orderedSame ? "" : account
+            return ([OneTimeCodeSetup(secret: secret, issuer: finalIssuer, account: finalAccount)], 0)
         case "otpauth-migration":
             guard let data = components.queryItems?.first(where: { $0.name == "data" })?.value,
                   let payload = Data(base64Encoded: base64(data)) else { return ([], 0) }
@@ -81,7 +86,8 @@ struct OneTimeCodeSetup: Equatable, Sendable {
             }
             // The name is "issuer:account" or the account; a prefix other than the issuer is part of the account.
             let (prefix, rest) = split(name)
-            let account = prefix.isEmpty || issuer.isEmpty || prefix == issuer ? rest : name
+            let account = prefix.isEmpty || issuer.isEmpty
+                || prefix.caseInsensitiveCompare(issuer) == .orderedSame ? rest : name
             setups.append(OneTimeCodeSetup(secret: OneTimeCodeSecret(key: secret, digits: digits, algorithm: algorithm),
                                            issuer: issuer.isEmpty ? prefix : issuer, account: account))
         }
@@ -186,7 +192,12 @@ extension VaultCenter {
             let same = here.filter { $0.username.compare(account, options: .caseInsensitive) == .orderedSame }
             if same.count == 1 { return same[0] }
         }
-        return here.count == 1 ? here[0] : nil
+        guard here.count == 1 else { return nil }
+        if !account.isEmpty, !here[0].username.isEmpty,
+           here[0].username.compare(account, options: .caseInsensitive) != .orderedSame {
+            return nil
+        }
+        return here[0]
     }
 
     /// Puts a site's code into an item (replacing its code), or into a new item for the site. Returns

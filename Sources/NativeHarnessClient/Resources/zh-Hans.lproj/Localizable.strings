@@ -2906,6 +2906,7 @@
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet 的密码管理器已为代理填充登录信息";
 "Fill a saved sign-in" = "填充已保存的登录信息";
 "Save the password for %@?" = "要保存 %@ 的密码吗？";
+"Save the password for %@ on %@?" = "要保存 %@ 在 %@ 上的密码吗？";
 "Add %@ to the saved password for %@?" = "要将 %@ 添加到 %@ 已保存的密码吗？";
 "Update the saved password of %@ for %@?" = "要更新 %2$@ 上 %1$@ 的已保存密码吗？";
 "Not for This Site" = "不用于此网站";
@@ -2937,9 +2938,11 @@
 "Save the two-factor code for “%@”?" = "要保存“%@”的双重认证验证码吗？";
 "Import %lld two-factor codes?" = "要导入 %lld 个双重认证验证码吗？";
 "Save the two-factor code for %@?" = "要保存 %@ 的双重认证验证码吗？";
-"Replace the two-factor code in “%@” with this one?" = "要用此验证码替换“%@”中的双重认证验证码吗？";
-"Save the two-factor code for %@ in “%@”?" = "要将 %@ 的双重认证验证码保存在“%@”中吗？";
+"Save the two-factor code for %@ on %@?" = "要保存 %@ 在 %@ 上的双重认证验证码吗？";
+"Replace the two-factor code in “%@” with this one?" = "要用此验证码替换”%@”中的双重认证验证码吗？";
+"Save the two-factor code for %@ in “%@”?" = "要将 %@ 的双重认证验证码保存在”%@”中吗？";
 "Save the two-factor code the agent set up for %@?" = "要保存代理为 %@ 设置的双重认证验证码吗？";
+"Save the two-factor code the agent set up for %@ on %@?" = "要保存代理为 %@ 在 %@ 上设置的双重认证验证码吗？";
 "Save the two-factor code the agent set up for %@ in “%@”?" = "要将代理为 %@ 设置的双重认证验证码保存在“%@”中吗？";
 "Replace the two-factor code in “%@” with the one the agent set up?" = "要用代理设置的验证码替换“%@”中的双重认证验证码吗？";
 "Save the two-factor code the agent set up for %@, so that it can fill its codes." = "保存代理为 %@ 设置的双重认证验证码，以便其能够填充验证码。";
