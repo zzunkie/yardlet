@@ -375,6 +375,32 @@ document.querySelector('#loop').addEventListener('click', () => {
 </script>'''
 
 SLOW = '''<!doctype html><meta charset="utf-8"><title>Slow</title><h1>Slow page</h1>'''
+
+SELECT_TEST = '''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Select Test</title>
+<style>body{font:16px -apple-system,system-ui;margin:24px;background:#fff;color:#222}select{font:inherit;padding:4px}</style>
+<h1>Select Popup Test</h1>
+<p><label for="color">Color</label>
+<select id="color"><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option></select></p>
+<p id="result">selected: red</p>
+<script>
+document.getElementById('color').addEventListener('change', e => {
+  document.getElementById('result').textContent = 'selected: ' + e.target.value;
+});
+</script>'''
+
+SELECT_FRAME = '''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Select Frame</title>
+<style>body{font:14px -apple-system,system-ui;margin:8px;background:#f4f4f4}select{font:inherit;padding:4px}</style>
+<label for="fruit">Fruit</label>
+<select id="fruit"><option value="apple">Apple</option><option value="banana">Banana</option><option value="cherry">Cherry</option></select>
+<p id="result">selected: apple</p>
+<script>
+document.getElementById('fruit').addEventListener('change', e => {
+  document.getElementById('result').textContent = 'selected: ' + e.target.value;
+  parent.postMessage({selectFrame: e.target.value}, '*');
+});
+</script>'''
 LOGIN = '''<!doctype html><meta charset="utf-8"><title>Login</title>
 <style>body{margin:24px;background:#fff;font:16px -apple-system} input{display:block;width:280px;height:40px;
 margin:0 0 16px;padding:0 10px;border:1px solid #bbb;background:#fff;color:#000;font:24px -apple-system;outline:none}</style>
@@ -1879,6 +1905,18 @@ class Handler(BaseHTTPRequestHandler):
             payload = FRAMES_NESTED.encode()
         elif self.path.startswith('/frames'):
             payload = sites(FRAMES).encode()
+        elif self.path.startswith('/select-test/frame'):
+            payload = SELECT_FRAME.encode()
+        elif self.path.startswith('/select-test'):
+            host = self.headers.get('Host', '').split(':')[0].strip().lower()
+            other_host = '127.0.0.1' if host == 'localhost' else 'localhost'
+            other = 'http://%s:%d' % (other_host, self.server.server_port)
+            payload = (SELECT_TEST + '\n<h2>Cross-origin iframe</h2>\n'
+                       '<iframe id="select-iframe" src="' + other + '/select-test/frame" '
+                       'style="width:320px;height:120px;border:1px solid #999"></iframe>\n'
+                       '<p id="iframe-result">iframe: none</p>\n'
+                       '<script>window.addEventListener("message",e=>{if(e.data&&e.data.selectFrame)'
+                       'document.getElementById("iframe-result").textContent="iframe: "+e.data.selectFrame});</script>').encode()
         elif self.path.startswith('/handoff'):
             payload = PERSON_CHECK.encode()
         elif self.path.startswith('/pick'):

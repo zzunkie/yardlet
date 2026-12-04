@@ -22,6 +22,18 @@ struct BrowserViewport: Codable, Equatable, Sendable {
     /// The view's position on screen in points, for popups and IME candidate windows.
     var screenX: Double = 0
     var screenY: Double = 0
+    /// The monitor's full rect and available (minus dock/menu bar) rect, in the same coordinate
+    /// system as screenX/screenY: X global from the primary screen's left edge, Y down from the
+    /// containing screen's top. Chromium uses these to position select dropdowns and other popups
+    /// within the screen. Absent for a tab with no panel on screen.
+    var screenRectX: Double?
+    var screenRectY: Double?
+    var screenRectW: Double?
+    var screenRectH: Double?
+    var availableRectX: Double?
+    var availableRectY: Double?
+    var availableRectW: Double?
+    var availableRectH: Double?
     /// The refresh rate of the display the view is on, so the engine paints one frame per refresh
     /// (120 on ProMotion displays). Nil leaves the engine's default (60).
     var framesPerSecond: Int?

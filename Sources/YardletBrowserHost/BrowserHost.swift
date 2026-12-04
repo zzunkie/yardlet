@@ -115,7 +115,11 @@ final class BrowserHost {
             let created = yardlet_cef_create_browser(
                 Int32(tab), start, number(viewport["width"]),
                 number(viewport["height"]), number(viewport["scale"], default: 1), number(viewport["screenX"]),
-                number(viewport["screenY"]), frameRate(viewport), arguments.acceleratedPaint ? 1 : 0, profile?.path ?? ""
+                number(viewport["screenY"]), frameRate(viewport), arguments.acceleratedPaint ? 1 : 0, profile?.path ?? "",
+                number(viewport["screenRectX"]), number(viewport["screenRectY"]),
+                number(viewport["screenRectW"]), number(viewport["screenRectH"]),
+                number(viewport["availableRectX"]), number(viewport["availableRectY"]),
+                number(viewport["availableRectW"]), number(viewport["availableRectH"])
             )
             if created == -1 {
                 let limit = Int(yardlet_cef_browser_limit())
@@ -162,7 +166,11 @@ final class BrowserHost {
                 viewportChanges[tab] = (DispatchTime.now().uptimeNanoseconds, width, height, scale)
             }
             yardlet_cef_set_viewport(Int32(tab), width, height, scale, number(viewport["screenX"]),
-                                     number(viewport["screenY"]), frameRate(viewport))
+                                     number(viewport["screenY"]), frameRate(viewport),
+                                     number(viewport["screenRectX"]), number(viewport["screenRectY"]),
+                                     number(viewport["screenRectW"]), number(viewport["screenRectH"]),
+                                     number(viewport["availableRectX"]), number(viewport["availableRectY"]),
+                                     number(viewport["availableRectW"]), number(viewport["availableRectH"]))
         case "openBlockedPopup":
             guard let popupTab = fields["popupTab"] as? Int else { return }
             guard blockedPopupSources[popupTab]?.opener == tab else { return }

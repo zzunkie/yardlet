@@ -254,7 +254,11 @@ void yardlet_cef_shutdown(void);
 /// share one context: cookies, storage and cache.
 int yardlet_cef_create_browser(int tab, const char *url, double width, double height, double scale,
                                double screenX, double screenY, int frameRate, int sharedTexture,
-                               const char *profilePath);
+                               const char *profilePath,
+                               double screenRectX, double screenRectY,
+                               double screenRectW, double screenRectH,
+                               double availableRectX, double availableRectY,
+                               double availableRectW, double availableRectH);
 /// The most browsers open at once, every tab's and popup's together.
 int yardlet_cef_browser_limit(void);
 /// Lowers that limit (QA runs only); a limit outside 1 to the table's size is ignored.
@@ -262,9 +266,14 @@ void yardlet_cef_set_browser_limit(int limit);
 /// Gives up on `tab`'s browser while it still waits for its profile: none was made, and its slot and
 /// context go without YardletCEFEventProfileReady. Returns 1 when it was waiting.
 int yardlet_cef_cancel_waiting_browser(int tab);
-/// frameRate: the display's refresh rate (1...240); 0 keeps the current one.
+/// frameRate: the display's refresh rate (1...240); 0 keeps the current one. screenRect/availableRect:
+/// the monitor's full and available (minus dock/menu bar) rect in the coordinate system of screenX/Y.
 void yardlet_cef_set_viewport(int tab, double width, double height, double scale, double screenX,
-                              double screenY, int frameRate);
+                              double screenY, int frameRate,
+                              double screenRectX, double screenRectY,
+                              double screenRectW, double screenRectH,
+                              double availableRectX, double availableRectY,
+                              double availableRectW, double availableRectH);
 void yardlet_cef_close_browser(int tab);
 /// Closes `tab` as a person closing it would: a page with a beforeunload handler is asked first (its
 /// leave-page question comes as a JavaScript dialog), and Stay keeps it open. yardlet_cef_close_browser

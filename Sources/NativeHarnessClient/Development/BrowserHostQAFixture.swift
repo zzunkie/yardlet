@@ -297,6 +297,16 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
+        // `--ui-fixture-browser-check-only=select-popup` runs <select> dropdown popup positioning and selection alone.
+        if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "select-popup" {
+            if let controller = await openPanel(label: "select-popup", address: base + "select-test"), let view = controller.view {
+                _ = await waitUntil(.seconds(10)) { controller.title == "Select Test" && !controller.isLoading }
+                do { try await exerciseSelectPopup(controller, view) } catch { check("select-popup", false, error.localizedDescription) }
+                await closePanel()
+                client.closeTabs(forSession: session)
+            }
+            return await finish()
+        }
         // A QA window launched in the background may sit under other windows; run-check.sh passes
         // --ui-fixture-browser-ignore-occlusion so the panel paints anyway. Recorded for the reader.
         record["windowVisibleAtStart"] = .bool(qaWindow?.occlusionState.contains(.visible) ?? false)
@@ -1626,6 +1636,132 @@ private final class BrowserHostQARunner {
             let detail = result?["error"]?.stringValue
                 ?? "\(bytes(result?["videoBytes"])) video and \(audioBytes) audio bytes decoded"
             check("media: \(name) plays", ok, detail)
+        }
+    }
+
+    // MARK: Select popup
+
+    private func exerciseSelectPopup(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
+        guard let tabID = controller.tab?.id else {
+            return check("select-popup: tab available", false, "no tab")
+        }
+
+        // Send an on-screen viewport so Chromium gets a realistic monitor rect, as if the panel were
+        // on the right side of a 1920x1080 display. The QA window sits offscreen (QABackground), so
+        // without this the select popup test would not exercise the screen-rect path that matters.
+        let viewW = view.bounds.width, viewH = view.bounds.height
+        let currentScale = view.viewport.scale
+        var onScreenViewport = BrowserViewport(width: max(1, viewW.rounded()), height: max(1, viewH.rounded()),
+                                               scale: currentScale, screenX: 800, screenY: 100)
+        onScreenViewport.screenRectX = 0
+        onScreenViewport.screenRectY = 0
+        onScreenViewport.screenRectW = 1920
+        onScreenViewport.screenRectH = 1080
+        onScreenViewport.availableRectX = 0
+        onScreenViewport.availableRectY = 25
+        onScreenViewport.availableRectW = 1920
+        onScreenViewport.availableRectH = 1055
+        controller.tab?.send(.resize(tab: tabID, viewport: onScreenViewport))
+
+        // The fix's contract: Chromium's window.screen reflects the monitor we sent, not the view's size.
+        let screenApplied = await waitUntilAsync(.seconds(3)) {
+            let raw = (try? await self.evaluate(controller, "screen.width + 'x' + screen.height")) ?? ""
+            return raw == "1920x1080"
+        }
+        let screenInfo = (try? await evaluate(controller, """
+            JSON.stringify({sw: screen.width, sh: screen.height, aw: screen.availWidth, ah: screen.availHeight})
+            """)) ?? ""
+        let viewSize = "\(Int(viewW))×\(Int(viewH))"
+        check("select-popup: screen info reflects the monitor, not the view",
+              screenApplied,
+              "view \(viewSize), monitor 1920×1080, raw \(screenInfo)")
+
+        // (a) Top-level <select>: click to open, capture the popup rect, pick an option.
+        let before = (try? await evaluate(controller, "document.getElementById('color').value")) ?? ""
+        guard let selectCenter = try? await center(controller, "#color") else {
+            return check("select-popup: top-level select found", false, "no #color element")
+        }
+        click(view, at: selectCenter)
+        let popupOpened = await waitUntil(.seconds(3)) { view.popupRect != nil }
+        let openedRect = view.popupRect
+        capturePanel(view, named: "select-popup-open.png")
+
+        // Verify the popup opened within the view's bounds, near the select element.
+        let popupInBounds = openedRect.map { $0.x >= 0 && $0.y >= 0
+            && $0.x + $0.width <= viewW + 1 && $0.y + $0.height <= viewH + 100 } ?? false
+        let openedRectStr = openedRect.map { "(\($0.x), \($0.y), \($0.width)×\($0.height))" } ?? "none"
+        check("select-popup: popup opens within the view near the select",
+              popupOpened && popupInBounds,
+              "popupRect \(openedRectStr), view \(viewSize)")
+
+        // Click the second option inside the popup rect.
+        if let popup = openedRect {
+            let itemHeight = popup.height / 3
+            let optionPoint = NSPoint(x: popup.x + popup.width / 2, y: popup.y + itemHeight * 1.5)
+            click(view, at: optionPoint)
+        } else {
+            click(view, at: NSPoint(x: selectCenter.x, y: selectCenter.y + 22))
+        }
+        let resultChanged = await waitUntilAsync(.seconds(3)) {
+            ((try? await self.evaluate(controller, "document.getElementById('result').textContent")) ?? "") != "selected: \(before)"
+        }
+        _ = await waitUntil(.seconds(1)) { view.popupRect == nil }
+        let after = (try? await evaluate(controller, "document.getElementById('color').value")) ?? ""
+        let resultText = (try? await evaluate(controller, "document.getElementById('result').textContent")) ?? ""
+        let topLevelOK = after != before && resultText.contains(after)
+        check("select-popup: a top-level <select> option can be picked",
+              topLevelOK, "before \(before), after \(after), result \(resultText), changed \(resultChanged)")
+        capturePanel(view, named: "select-popup-picked.png")
+
+        // (c) Cross-origin iframe <select>.
+        let iframeSelectCenter: NSPoint?
+        do {
+            let iframeRect = try await evaluate(controller, """
+                (() => { const f = document.getElementById('select-iframe'); const r = f.getBoundingClientRect(); \
+                return r.x + ',' + r.y + ',' + r.width + ',' + r.height })()
+                """)
+            let parts = iframeRect.split(separator: ",").compactMap { Double($0) }
+            if parts.count == 4 {
+                iframeSelectCenter = NSPoint(x: parts[0] + 100, y: parts[1] + 20)
+            } else {
+                iframeSelectCenter = nil
+            }
+        } catch {
+            iframeSelectCenter = nil
+        }
+        if let point = iframeSelectCenter {
+            click(view, at: point)
+            let iframePopupOpened = await waitUntil(.seconds(3)) { view.popupRect != nil }
+            let iframeOpenedRect = view.popupRect
+            capturePanel(view, named: "select-popup-iframe-open.png")
+            let iframeRectStr = iframeOpenedRect.map { "(\($0.x), \($0.y), \($0.width)×\($0.height))" } ?? "none"
+
+            let iframePopupInBounds = iframeOpenedRect.map { $0.x >= 0 && $0.y >= 0
+                && $0.x + $0.width <= viewW + 1 && $0.y + $0.height <= viewH + 100 } ?? false
+            check("select-popup: iframe popup opens within the view",
+                  iframePopupOpened && iframePopupInBounds,
+                  "popupRect \(iframeRectStr), view \(viewSize)")
+
+            if let popup = iframeOpenedRect {
+                let itemHeight = popup.height / 3
+                let optionPoint = NSPoint(x: popup.x + popup.width / 2, y: popup.y + itemHeight * 1.5)
+                click(view, at: optionPoint)
+            } else {
+                let optionPoint = NSPoint(x: point.x, y: point.y + 22)
+                click(view, at: optionPoint)
+            }
+            let iframeChanged = await waitUntilAsync(.seconds(3)) {
+                let text = (try? await self.evaluate(controller, "document.getElementById('iframe-result').textContent")) ?? ""
+                return text.contains("banana") || text.contains("cherry")
+            }
+            _ = await waitUntil(.seconds(1)) { view.popupRect == nil }
+            let iframeResult = (try? await evaluate(controller, "document.getElementById('iframe-result').textContent")) ?? ""
+            check("select-popup: a cross-origin iframe <select> option can be picked",
+                  iframeResult.contains("banana") || iframeResult.contains("cherry"),
+                  "iframe popup \(iframePopupOpened ? "opened" : "did not open") \(iframeRectStr), result \(iframeResult), changed \(iframeChanged)")
+            capturePanel(view, named: "select-popup-iframe-picked.png")
+        } else {
+            check("select-popup: cross-origin iframe found", false, "could not locate #select-iframe")
         }
     }
 

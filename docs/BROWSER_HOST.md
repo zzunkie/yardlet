@@ -688,6 +688,16 @@ right place, end of turn, the person's menu), reading, reference clicks and typi
 (waiting, the panel bar, I'm done, Decline, text, time limit, end of turn), and the snapshot size for each QA page
 (`snapshotSizes` in `result.json`).
 
+`--ui-fixture-browser-check-only=select-popup` (QA path `/select-test`, served by `form-server.py`) checks that a
+`<select>` dropdown opens at the right place and that an option can be picked, in both a top-level page and a
+cross-origin iframe (OOPIF). The test sends an on-screen viewport with a 1920×1080 monitor rect before clicking, so
+`render_get_screen_info` returns the monitor bounds rather than the view size, and verifies that `window.screen` matches
+the monitor. After clicking the `<select>`, it captures `popupRect` while the popup is open and checks that it falls
+within the view's bounds near the element. The cross-origin iframe is served from a different host (flipping between
+`127.0.0.1` and `localhost`) so Chromium renders it in a separate process. Screenshots of the open popup and the picked
+result are saved as `select-popup-open.png`, `select-popup-picked.png`, `select-popup-iframe-open.png` and
+`select-popup-iframe-picked.png`.
+
 The QA app starts with a separate bundle ID (including the host and helpers inside it), a temporary home,
 `--ui-fixture=conversation`, `open -g` and `YARDLET_QA_BACKGROUND=1`. With that variable (`QABackground`) set, the app
 is an accessory app that does not appear in the Dock, the menu bar or ⌘Tab, it does not become the active app, and its

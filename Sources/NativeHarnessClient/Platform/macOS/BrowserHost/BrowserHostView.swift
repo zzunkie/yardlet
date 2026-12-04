@@ -346,15 +346,31 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     var viewport: BrowserViewport {
         let scale = emulatedScale ?? window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         var screenX = 0.0, screenY = 0.0
+        var screenRectX: Double?, screenRectY: Double?, screenRectW: Double?, screenRectH: Double?
+        var availRectX: Double?, availRectY: Double?, availRectW: Double?, availRectH: Double?
         let page = pageFrame
         if let window, let screen = window.screen ?? NSScreen.main {
             let onScreen = window.convertToScreen(convert(CGRect(origin: page.origin, size: bounds.size), to: nil))
             screenX = onScreen.minX
             screenY = screen.frame.maxY - onScreen.maxY
+            let sf = screen.frame
+            screenRectX = sf.minX
+            screenRectY = 0
+            screenRectW = sf.width
+            screenRectH = sf.height
+            let vf = screen.visibleFrame
+            availRectX = vf.minX
+            availRectY = sf.maxY - vf.maxY
+            availRectW = vf.width
+            availRectH = vf.height
         }
         let size = emulatedSize ?? bounds.size
         return BrowserViewport(width: max(1, size.width.rounded()), height: max(1, size.height.rounded()),
                                scale: scale, screenX: screenX, screenY: screenY,
+                               screenRectX: screenRectX, screenRectY: screenRectY,
+                               screenRectW: screenRectW, screenRectH: screenRectH,
+                               availableRectX: availRectX, availableRectY: availRectY,
+                               availableRectW: availRectW, availableRectH: availRectH,
                                framesPerSecond: window?.screen.map { max(1, $0.maximumFramesPerSecond) })
     }
 
@@ -466,6 +482,17 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportViewportIfChanged() }
         })
+        // A move changes the view's screen position and may cross to a different monitor rect.
+        windowObservers.append(center.addObserver(forName: NSWindow.didMoveNotification, object: window,
+                                                  queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportViewportIfChanged() }
+        })
+        // A display configuration change (dock resize, resolution switch) can change the available rect
+        // without moving the window or changing its screen.
+        windowObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
+                                                  queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportViewportIfChanged() }
+        })
         // Secure keyboard entry follows the key window: another window, a sheet, another app.
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             windowObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
@@ -507,8 +534,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         // view is laid out in a window (a task's kept views make a panel for a handoff out of the window).
         guard window != nil, !bounds.isEmpty else { return }
         let viewport = viewport
-        guard viewport.width != lastViewport?.width || viewport.height != lastViewport?.height
-                || viewport.scale != lastViewport?.scale || viewport.framesPerSecond != lastViewport?.framesPerSecond else { return }
+        guard viewport != lastViewport else { return }
         lastViewport = viewport
         onViewportChange?(viewport)
         if let tabID { sendCommand?(.resize(tab: tabID, viewport: viewport)) }
