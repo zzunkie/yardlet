@@ -254,7 +254,11 @@ void yardlet_cef_shutdown(void);
 /// share one context: cookies, storage and cache.
 int yardlet_cef_create_browser(int tab, const char *url, double width, double height, double scale,
                                double screenX, double screenY, int frameRate, int sharedTexture,
-                               const char *profilePath);
+                               const char *profilePath,
+                               double screenRectX, double screenRectY,
+                               double screenRectW, double screenRectH,
+                               double availableRectX, double availableRectY,
+                               double availableRectW, double availableRectH);
 /// The most browsers open at once, every tab's and popup's together.
 int yardlet_cef_browser_limit(void);
 /// Lowers that limit (QA runs only); a limit outside 1 to the table's size is ignored.

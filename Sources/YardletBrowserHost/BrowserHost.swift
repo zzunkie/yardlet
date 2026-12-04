@@ -115,7 +115,11 @@ final class BrowserHost {
             let created = yardlet_cef_create_browser(
                 Int32(tab), start, number(viewport["width"]),
                 number(viewport["height"]), number(viewport["scale"], default: 1), number(viewport["screenX"]),
-                number(viewport["screenY"]), frameRate(viewport), arguments.acceleratedPaint ? 1 : 0, profile?.path ?? ""
+                number(viewport["screenY"]), frameRate(viewport), arguments.acceleratedPaint ? 1 : 0, profile?.path ?? "",
+                number(viewport["screenRectX"]), number(viewport["screenRectY"]),
+                number(viewport["screenRectW"]), number(viewport["screenRectH"]),
+                number(viewport["availableRectX"]), number(viewport["availableRectY"]),
+                number(viewport["availableRectW"]), number(viewport["availableRectH"])
             )
             if created == -1 {
                 let limit = Int(yardlet_cef_browser_limit())

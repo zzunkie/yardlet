@@ -297,6 +297,16 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
+        // `--ui-fixture-browser-check-only=select-popup` runs <select> dropdown popup positioning and selection alone.
+        if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "select-popup" {
+            if let controller = await openPanel(label: "select-popup", address: base + "select-test"), let view = controller.view {
+                _ = await waitUntil(.seconds(10)) { controller.title == "Select Test" && !controller.isLoading }
+                do { try await exerciseSelectPopup(controller, view) } catch { check("select-popup", false, error.localizedDescription) }
+                await closePanel()
+                client.closeTabs(forSession: session)
+            }
+            return await finish()
+        }
         // A QA window launched in the background may sit under other windows; run-check.sh passes
         // --ui-fixture-browser-ignore-occlusion so the panel paints anyway. Recorded for the reader.
         record["windowVisibleAtStart"] = .bool(qaWindow?.occlusionState.contains(.visible) ?? false)
@@ -1626,6 +1636,95 @@ private final class BrowserHostQARunner {
             let detail = result?["error"]?.stringValue
                 ?? "\(bytes(result?["videoBytes"])) video and \(audioBytes) audio bytes decoded"
             check("media: \(name) plays", ok, detail)
+        }
+    }
+
+    // MARK: Select popup
+
+    private func exerciseSelectPopup(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
+        // The fix's contract: Chromium's window.screen reflects the actual monitor, not the view's size.
+        // Before the fix, render_get_screen_info returned (0, 0, viewWidth, viewHeight), so
+        // window.screen.width/height equaled the view size. After the fix they match the monitor.
+        let screenInfo = (try? await evaluate(controller, """
+            JSON.stringify({sw: screen.width, sh: screen.height, aw: screen.availWidth, ah: screen.availHeight})
+            """)) ?? ""
+        let viewSize = "\(Int(view.bounds.width))×\(Int(view.bounds.height))"
+        let monitorSize: String
+        if let screen = view.window?.screen {
+            monitorSize = "\(Int(screen.frame.width))×\(Int(screen.frame.height))"
+        } else {
+            monitorSize = "no screen"
+        }
+        let screenWidth = (try? JSONSerialization.jsonObject(with: Data(screenInfo.utf8)) as? [String: Any])?["sw"] as? Int ?? 0
+        let screenHeight = (try? JSONSerialization.jsonObject(with: Data(screenInfo.utf8)) as? [String: Any])?["sh"] as? Int ?? 0
+        let chromiumScreenSize = "\(screenWidth)×\(screenHeight)"
+        let screenMatchesMonitor = view.window?.screen.map { screenWidth == Int($0.frame.width) && screenHeight == Int($0.frame.height) } ?? false
+        let screenMatchesView = screenWidth == Int(view.bounds.width) && screenHeight == Int(view.bounds.height)
+        check("select-popup: screen info reflects the monitor, not the view",
+              screenMatchesMonitor || (!screenMatchesView && screenWidth > Int(view.bounds.width)),
+              "Chromium screen \(chromiumScreenSize), view \(viewSize), monitor \(monitorSize), raw \(screenInfo)")
+
+        // (a) Top-level <select>: click to open, pick an option, verify the value changed.
+        let before = (try? await evaluate(controller, "document.getElementById('color').value")) ?? ""
+        guard let selectCenter = try? await center(controller, "#color") else {
+            return check("select-popup: top-level select found", false, "no #color element")
+        }
+        click(view, at: selectCenter)
+        let popupOpened = await waitUntil(.seconds(3)) { view.popupRect != nil }
+        capturePanel(view, named: "select-popup-open.png")
+
+        if let popup = view.popupRect {
+            let itemHeight = popup.height / 3
+            let optionPoint = NSPoint(x: popup.x + popup.width / 2, y: popup.y + itemHeight * 1.5)
+            click(view, at: optionPoint)
+        } else {
+            click(view, at: NSPoint(x: selectCenter.x, y: selectCenter.y + 22))
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        let after = (try? await evaluate(controller, "document.getElementById('color').value")) ?? ""
+        let resultText = (try? await evaluate(controller, "document.getElementById('result').textContent")) ?? ""
+        let popupRect = view.popupRect.map { "(\($0.x), \($0.y), \($0.width)×\($0.height))" } ?? "none"
+        let topLevelOK = after != before && resultText.contains(after)
+        check("select-popup: a top-level <select> opens and an option can be picked",
+              topLevelOK, "before \(before), after \(after), popup \(popupOpened ? "opened" : "did not open") \(popupRect), result \(resultText)")
+        capturePanel(view, named: "select-popup-picked.png")
+
+        // (c) Cross-origin iframe <select>.
+        let iframeSelectCenter: NSPoint?
+        do {
+            let iframeRect = try await evaluate(controller, """
+                (() => { const f = document.getElementById('select-iframe'); const r = f.getBoundingClientRect(); \
+                return r.x + ',' + r.y + ',' + r.width + ',' + r.height })()
+                """)
+            let parts = iframeRect.split(separator: ",").compactMap { Double($0) }
+            if parts.count == 4 {
+                iframeSelectCenter = NSPoint(x: parts[0] + 100, y: parts[1] + 20)
+            } else {
+                iframeSelectCenter = nil
+            }
+        } catch {
+            iframeSelectCenter = nil
+        }
+        if let point = iframeSelectCenter {
+            click(view, at: point)
+            let iframePopupOpened = await waitUntil(.seconds(3)) { view.popupRect != nil }
+            capturePanel(view, named: "select-popup-iframe-open.png")
+            if let popup = view.popupRect {
+                let itemHeight = popup.height / 3
+                let optionPoint = NSPoint(x: popup.x + popup.width / 2, y: popup.y + itemHeight * 1.5)
+                click(view, at: optionPoint)
+            } else {
+                let optionPoint = NSPoint(x: point.x, y: point.y + 22)
+                click(view, at: optionPoint)
+            }
+            try await Task.sleep(for: .milliseconds(400))
+            let iframeResult = (try? await evaluate(controller, "document.getElementById('iframe-result').textContent")) ?? ""
+            check("select-popup: a cross-origin iframe <select> opens and an option can be picked",
+                  iframeResult.contains("banana") || iframeResult.contains("cherry"),
+                  "iframe popup \(iframePopupOpened ? "opened" : "did not open"), result \(iframeResult)")
+            capturePanel(view, named: "select-popup-iframe-picked.png")
+        } else {
+            check("select-popup: cross-origin iframe found", false, "could not locate #select-iframe")
         }
     }
 

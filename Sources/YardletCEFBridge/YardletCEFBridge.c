@@ -1175,6 +1175,14 @@ int yardlet_cef_open_blocked_popup(int openerTab, int popupTab) {
         slot->scale = opener->scale;
         slot->screenX = opener->screenX;
         slot->screenY = opener->screenY;
+        slot->screenRectX = opener->screenRectX;
+        slot->screenRectY = opener->screenRectY;
+        slot->screenRectW = opener->screenRectW;
+        slot->screenRectH = opener->screenRectH;
+        slot->availableRectX = opener->availableRectX;
+        slot->availableRectY = opener->availableRectY;
+        slot->availableRectW = opener->availableRectW;
+        slot->availableRectH = opener->availableRectH;
         slot->frameRate = opener->frameRate;
         slot->sharedTexture = opener->sharedTexture;
         slot->drivenByAgent = popup->drivenByAgent || opener->drivenByAgent;
@@ -1254,6 +1262,14 @@ static int CEF_CALLBACK life_span_on_before_popup(
         slot->scale = opener->scale;
         slot->screenX = opener->screenX;
         slot->screenY = opener->screenY;
+        slot->screenRectX = opener->screenRectX;
+        slot->screenRectY = opener->screenRectY;
+        slot->screenRectW = opener->screenRectW;
+        slot->screenRectH = opener->screenRectH;
+        slot->availableRectX = opener->availableRectX;
+        slot->availableRectY = opener->availableRectY;
+        slot->availableRectW = opener->availableRectW;
+        slot->availableRectH = opener->availableRectH;
         slot->frameRate = opener->frameRate;
         slot->sharedTexture = opener->sharedTexture;
         // CEF makes the popup in the opener's request context: it holds that context as the opener does.
@@ -2873,7 +2889,11 @@ static void make_waiting_browsers(int handle) {
 
 int yardlet_cef_create_browser(int tab, const char *url, double width, double height, double scale,
                                double screen_x, double screen_y, int frame_rate, int shared_texture,
-                               const char *profile_path) {
+                               const char *profile_path,
+                               double screen_rect_x, double screen_rect_y,
+                               double screen_rect_w, double screen_rect_h,
+                               double available_rect_x, double available_rect_y,
+                               double available_rect_w, double available_rect_h) {
     if (g_library == NULL || slot_for_tab(tab) != NULL) return 0;
     BrowserSlot *slot = free_slot();
     if (slot == NULL) return -1;
@@ -2888,6 +2908,14 @@ int yardlet_cef_create_browser(int tab, const char *url, double width, double he
     slot->scale = scale;
     slot->screenX = screen_x;
     slot->screenY = screen_y;
+    slot->screenRectX = screen_rect_x;
+    slot->screenRectY = screen_rect_y;
+    slot->screenRectW = screen_rect_w;
+    slot->screenRectH = screen_rect_h;
+    slot->availableRectX = available_rect_x;
+    slot->availableRectY = available_rect_y;
+    slot->availableRectW = available_rect_w;
+    slot->availableRectH = available_rect_h;
     slot->frameRate = frame_rate;
     slot->sharedTexture = shared_texture;
     if (context_handle > 0 && !g_contexts[context_handle - 1].ready) {
@@ -2910,7 +2938,9 @@ void yardlet_cef_set_viewport(int tab, double width, double height, double scale
     int size_changed = slot->width != width || slot->height != height;
     int rate_changed = frame_rate > 0 && slot->frameRate != frame_rate;
     int screen_changed = slot->screenRectW != screen_rect_w || slot->screenRectH != screen_rect_h
-                      || slot->screenRectX != screen_rect_x || slot->screenRectY != screen_rect_y;
+                      || slot->screenRectX != screen_rect_x || slot->screenRectY != screen_rect_y
+                      || slot->availableRectW != available_rect_w || slot->availableRectH != available_rect_h
+                      || slot->availableRectX != available_rect_x || slot->availableRectY != available_rect_y;
     if (size_changed || scale_changed) slot->resizedAt = monotonic_seconds();
     slot->width = width;
     slot->height = height;
