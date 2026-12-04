@@ -2906,6 +2906,7 @@
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet のパスワードマネージャがエージェントの代わりにサインイン情報を入力しました";
 "Fill a saved sign-in" = "保存済みのサインイン情報を入力";
 "Save the password for %@?" = "%@ のパスワードを保存しますか？";
+"Save the password for %@ on %@?" = "%2$@ での %1$@ のパスワードを保存しますか？";
 "Add %@ to the saved password for %@?" = "%2$@ の保存済みパスワードに %1$@ を追加しますか？";
 "Update the saved password of %@ for %@?" = "%2$@ の %1$@ の保存済みパスワードを更新しますか？";
 "Not for This Site" = "このサイトでは使用しない";
@@ -2937,9 +2938,11 @@
 "Save the two-factor code for “%@”?" = "「%@」の2要素認証コードを保存しますか？";
 "Import %lld two-factor codes?" = "%lld 件の2要素認証コードを読み込みますか？";
 "Save the two-factor code for %@?" = "%@ の2要素認証コードを保存しますか？";
+"Save the two-factor code for %@ on %@?" = "%2$@ での %1$@ の2要素認証コードを保存しますか？";
 "Replace the two-factor code in “%@” with this one?" = "「%@」の2要素認証コードをこれに置き換えますか？";
 "Save the two-factor code for %@ in “%@”?" = "%@ の2要素認証コードを「%@」に保存しますか？";
 "Save the two-factor code the agent set up for %@?" = "エージェントが %@ 用に設定した2要素認証コードを保存しますか？";
+"Save the two-factor code the agent set up for %@ on %@?" = "エージェントが %2$@ で %1$@ 用に設定した2要素認証コードを保存しますか？";
 "Save the two-factor code the agent set up for %@ in “%@”?" = "エージェントが %@ 用に設定した2要素認証コードを「%@」に保存しますか？";
 "Replace the two-factor code in “%@” with the one the agent set up?" = "「%@」の2要素認証コードをエージェントが設定したものに置き換えますか？";
 "Save the two-factor code the agent set up for %@, so that it can fill its codes." = "エージェントがコードを入力できるよう、%@ 用に設定した2要素認証コードを保存します。";

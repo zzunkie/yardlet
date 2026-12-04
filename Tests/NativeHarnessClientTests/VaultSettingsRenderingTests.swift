@@ -614,10 +614,10 @@ final class VaultSettingsRenderingTests: XCTestCase {
         defer { host.close() }
         host.settle()
         let spoken = host.accessibilityElements().map { "\($0.label) \($0.value)" }
-        for text in [L10n.format("Save the two-factor code for %@ in “%@”?", "github.com", "github.com"),
-                     L10n.format("Save the two-factor code the agent set up for %@?", "github.com"),
-                     L10n.format("Save the two-factor code the agent set up for %@ in “%@”?", "github.com", "github.com"),
-                     L10n.format("Replace the two-factor code in “%@” with the one the agent set up?", "GitHub (work)")] {
+        for text in [L10n.format("Save the two-factor code for %@ in “%@”?", "github.com", "github.com · ada@example.test"),
+                     L10n.format("Save the two-factor code the agent set up for %@ on %@?", "ada@example.test", "github.com"),
+                     L10n.format("Save the two-factor code the agent set up for %@ in “%@”?", "github.com", "github.com · ada@example.test"),
+                     L10n.format("Replace the two-factor code in “%@” with the one the agent set up?", "GitHub (work) · ada@example.test")] {
             XCTAssertTrue(spoken.contains { $0.contains(text) }, "No \(text): \(spoken)")
         }
         let labels = host.accessibilityElements().map(\.label)

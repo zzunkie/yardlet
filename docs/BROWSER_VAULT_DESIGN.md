@@ -317,10 +317,20 @@ section 5.3).
   (Apple's `#account_name_text_field`, the Chrome-style username-first flow) is picked by name. The person's key
   button's target walks past any field that `visibility: hidden`, `display: none`, `opacity: 0`, `disabled` or `readOnly`
   turns off, and falls back to a visible text or email field whose name, id, placeholder, label or autocomplete looks
-  like a username (`user`, `e-mail`, `login`, `account`, `아이디`, `이메일`, `계정`). On the next page the password field
+  like a username (`user`, `e-mail`, `login`, `account`, 아이디, 이메일, 계정). On the next page the password field
   is visible again and takes precedence. The fill function uses the same visible test on both sides, and guards
   `inputs.indexOf(passwordField)` to keep the one visible username field from being dropped when a hidden password field
   is also in the DOM.
+- **Username extraction** (`bestUsernameField`): the watch script, the new-password context and the standalone
+  `typedUsername` script share the same extraction logic to find the username field beside a password field.
+  A field with `autocomplete="username"` is taken first, even when hidden (a two-step flow's previous page may leave
+  one). Among the visible text, email or tel fields before the password, the extraction skips non-account autocomplete
+  values (`one-time-code`, `cc-*`, address, `bday`, `transaction-*`), code fields (detected with the full code field
+  tests in all three contexts), search fields (`type="search"`, `role="searchbox"` or a search-related word in the
+  field's identifiers), and non-account wallet fields (card, address, postal code, country and organization fields;
+  `name` and `tel` autocomplete values are kept when the field's identifiers match the username pattern; email wallet
+  fields are never excluded). Of the remaining candidates, it prefers an email field, then one whose identifiers
+  match the username pattern, then the nearest text field.
 - Cards and addresses fill only the main frame's document (section 18): they have no sites to bind a frame to.
 - When an item named explicitly is refused because it belongs to another site, that is a phishing sign, so Yardlet sends
   a notification (section 6.3), naming the page that is not the item's: the field's own, or a page around its frame (the
@@ -452,7 +462,7 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
 
 - **Save bar:** when the person submits a sign-in form in the panel (the password field holds a value the person
   typed, and then the page navigates or the form disappears; section 15.2 says what counts as sending), a bar above the
-  page asks "Save the password for github.com? [Not for This Site] [Save] ×". If the password differs from an existing
+  page asks "Save the password for github.com? [Not for This Site] [Save] ×" (or "Save the password for user@example.com on github.com?" when the extraction found a username). If the password differs from an existing
   item, it asks to update it instead ("Update the saved password of dev for github.com?", section 17). Values the agent
   filled do not trigger it. The × closes the bar and remembers nothing; "Not for This Site" stops offers for the site.
   Detection is done by a listener in Yardlet's own isolated world, only on pages with a password field, and the value
@@ -586,9 +596,12 @@ imports an authenticator app's export.
 - **At setup:** when the watcher script sees an image of QR size and shape on screen (a near-square `img`, `canvas` or
   `svg`, 96 to 640 CSS px), it reports it, and Yardlet captures that tab's screen with CDP `Page.captureScreenshot` and
   reads the QR with Vision (`VNDetectBarcodesRequest`). If it finds an `otpauth://totp/` address whose key is not yet in
-  the vault, it shows the setup bar. The default target is the site's item whose username matches the QR's account;
-  failing that, the site's only item; failing that, a new item for the site. With several items, [Save] saves to the
-  default target, and the arrow beside it picks another item or "New Item". After saving, if the page has a code field
+  the vault, it shows the setup bar. The default target is the site's item whose username matches the QR's account
+  (case-insensitive); failing that, the site's only item when the account is empty or the item has no username;
+  failing that, a new item for the site. When no target matches and the account is known, the bar names it
+  (“Save the two-factor code for ada@example.test on github.com?”). When a target is chosen, the bar names it
+  with its username (“Save the two-factor code for github.com in “GitHub · ada”?”). When the site has items, [Save] saves
+  to the default target, and the arrow beside it picks another item or “New Item”. After saving, if the page has a code field
   (the field asking for the first code to finish setup), the new code is filled right away. The code bar does not show
   on a setup page (that field belongs to the new code). An `otpauth:` link on the page is taken through the same bar.
   An agent that fills the first code of a setup the vault does not hold gets the same bar for the person first (section
@@ -599,7 +612,9 @@ imports an authenticator app's export.
   again.
 - **Moving over:** Settings → Passwords "Import QR Code…" (several image files) and the right-click above read Google
   Authenticator's `otpauth-migration://` and create an item without site or password for each time-based account. The
-  name is the issuer (or the account if there is none), and the username is the account. Keys already present are
+  name is the issuer (or the account if there is none), and the username is the account. When the label is
+  just the service name (identical to the issuer, case-insensitive), the account is cleared so it does not become
+  a saved username. Keys already present are
   skipped, and counter-based (HOTP) and MD5 accounts are counted and reported. An imported image is a file that holds
   the secrets in the clear, so, as with CSV, Yardlet asks whether to move it to the Trash. CSV import reads the
   `OTPAuth` column of 1Password and the Apple Passwords app and Bitwarden's `login_totp` column, and also accepts rows
