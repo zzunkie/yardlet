@@ -107,8 +107,8 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         if client.tabs(forSession: sessionID).contains(where: { String($0.id) == tabID }) { return (tabID, nil) }
         if let went = BrowserTabID(tabID).flatMap(client.departure(of:)), went.session == sessionID,
            case .reopened(let key, let cause) = went.departure, let tab = client.tab(key: key, forSession: sessionID) {
-            return (String(tab.id), "Tab \(tabID) is now tab \(tab.id): \(Self.describe(cause)), and it was opened again in its "
-                + "place as the same tab of the task's browser panel. Calls that name tab \(tabID) go to tab \(tab.id).")
+            return (String(tab.id), "tabId \"\(tabID)\" is now tabId \"\(tab.id)\": \(Self.describe(cause)), and it was opened again in its "
+                + "place as the same tab of the task's browser panel. Calls that name tabId \"\(tabID)\" go to tabId \"\(tab.id)\".")
         }
         throw missing(tabID, for: sessionID, in: client)
     }
@@ -231,19 +231,19 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         let went = BrowserTabID(tabID).flatMap(client.departure(of:)).flatMap { $0.session == sessionID ? $0.departure : nil }
         let why: String = switch went {
         case .reopened(_, let cause)?:
-            "Tab \(tabID) went when \(Self.describe(cause)), and no tab of this task takes its place now."
-        case .closedByAgent?: "Tab \(tabID) is closed: browser_tab_close closed it."
-        case .closedByPerson?: "Tab \(tabID) is closed: the person closed it in the task's browser panel."
-        case .closedByPage?: "Tab \(tabID) is closed: its page closed itself."
-        case .closed?: "Tab \(tabID) is closed: Yardlet closed it, with the task's other tabs or once the download it was "
+            "tabId \"\(tabID)\" went when \(Self.describe(cause)), and no tab of this task takes its place now."
+        case .closedByAgent?: "tabId \"\(tabID)\" is closed: browser_tab_close closed it."
+        case .closedByPerson?: "tabId \"\(tabID)\" is closed: the person closed it in the task's browser panel."
+        case .closedByPage?: "tabId \"\(tabID)\" is closed: its page closed itself."
+        case .closed?: "tabId \"\(tabID)\" is closed: Yardlet closed it, with the task's other tabs or once the download it was "
             + "opened for ended."
-        case .moved?: "Tab \(tabID) went to another task, with its page."
-        case nil: "This task has no tab \(tabID), and no tab of this task has had that id since Yardlet started."
+        case .moved?: "tabId \"\(tabID)\" went to another task, with its page."
+        case nil: "This task has no tabId \"\(tabID)\", and no tab of this task has had that id since Yardlet started."
         }
         let active = client.agentTab(forSession: sessionID)
         let open = client.tabs(forSession: sessionID)
         let tabs = open.map { tab in
-            "\(tab.id) (\(Self.origin(of: tab.currentURL ?? "about:blank"))\(tab === active ? ", active" : ""))"
+            "tabId \"\(tab.id)\" (\(Self.origin(of: tab.currentURL ?? "about:blank"))\(tab === active ? ", active" : ""))"
         }
         return BrowserAgentToolError(why + (tabs.isEmpty ? " This task has no browser tab now; browser_navigate or "
             + "browser_tab_new opens one." : " This task's tabs now: " + tabs.joined(separator: ", ") + "."),

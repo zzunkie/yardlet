@@ -549,7 +549,7 @@ final class BrowserAgentToolsTests: XCTestCase {
 
         let noChooser = await run(AgentToolCatalog.fileUpload, ["paths": .array([.string("b.txt")])])
         XCTAssertTrue(noChooser.isError)
-        XCTAssertTrue(noChooser.text.contains("No file chooser is open in tab 4"), noChooser.text)
+        XCTAssertTrue(noChooser.text.contains("No file chooser is open in tabId \"4\""), noChooser.text)
 
         page.receive(.fileDialog(tab: 4, dialog: BrowserFileDialog(id: 5, mode: .open, title: "Upload", defaultPath: "", extensions: [])))
         let notice = await run(AgentToolCatalog.consoleMessages)
@@ -630,7 +630,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(result.text, """
             Page URL: https://example.com/
             Page title: Example Domain
-            Snapshot 1 of tab 4
+            Snapshot 1 of tabId "4"
 
             - heading "Welcome" [level=1] [ref=@e1]
             - textbox "Name" [required] [ref=@e2]: "Ada"
@@ -700,7 +700,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertTrue(unknown.isError)
         XCTAssertEqual(unknown.failure?.kind, .notFound)
         XCTAssertEqual(unknown.failure?.retry, .withChanges)
-        XCTAssertTrue(unknown.text.contains("No snapshot of tab 4 gave @e99: they gave @e1 to @e4 so far"), unknown.text)
+        XCTAssertTrue(unknown.text.contains("No snapshot of tabId \"4\" gave @e99: they gave @e1 to @e4 so far"), unknown.text)
 
         // An element keeps its reference in the next snapshot; one that left the page takes its own with it, and a new
         // one gets a number no snapshot gave before.
@@ -717,11 +717,11 @@ final class BrowserAgentToolsTests: XCTestCase {
             return .object(["nodes": .array(nodes)])
         }
         let second = await run(AgentToolCatalog.snapshot)
-        XCTAssertTrue(second.text.contains("Snapshot 2 of tab 4"), second.text)
+        XCTAssertTrue(second.text.contains("Snapshot 2 of tabId \"4\""), second.text)
         XCTAssertTrue(second.text.contains("button \"Send\" [ref=@e3]"), second.text)
         XCTAssertTrue(second.text.contains("button \"More\" [ref=@e5]"), second.text)
         let left = await run(AgentToolCatalog.click, ["ref": .string("@e4")])
-        XCTAssertTrue(left.text.contains("@e4 is not in snapshot 2 of tab 4, the latest: an earlier snapshot gave it"), left.text)
+        XCTAssertTrue(left.text.contains("@e4 is not in snapshot 2 of tabId \"4\", the latest: an earlier snapshot gave it"), left.text)
         cdp.responders["Accessibility.getFullAXTree"] = tree
 
         cdp.responders["DOM.scrollIntoViewIfNeeded"] = { _ in throw ScriptedCDP.missingNode("DOM.scrollIntoViewIfNeeded") }
@@ -733,7 +733,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         cdp.responders["Page.navigate"] = { _ in .object(["frameId": .string("F")]) }
         _ = await run(AgentToolCatalog.navigate, ["url": .string("https://example.com/#top")])
         let afterNavigation = await run(AgentToolCatalog.click, ["ref": .string("@e3")])
-        XCTAssertTrue(afterNavigation.text.contains("@e3 is stale: the page navigated after snapshot 2 of tab 4"), afterNavigation.text)
+        XCTAssertTrue(afterNavigation.text.contains("@e3 is stale: the page navigated after snapshot 2 of tabId \"4\""), afterNavigation.text)
     }
 
     /// A container such as a dialog gets a reference, in page order (one that shows nothing gets none), and a snapshot
@@ -776,7 +776,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(part.text, """
             Page URL: https://example.com/
             Page title: Example Domain
-            Snapshot 2 of tab 4, only @e2 and what it holds
+            Snapshot 2 of tabId "4", only @e2 and what it holds
 
             - dialog "Contact" [ref=@e2]
               - textbox "Email" [ref=@e3]
@@ -786,7 +786,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(page.refs["@e5"], .init(node: 14), "a reference outside the part still works")
         XCTAssertEqual(page.refs["@e6"], .init(node: 15))
         let left = await run(AgentToolCatalog.click, ["ref": .string("@e1")])
-        XCTAssertTrue(left.text.contains("@e1 is not in snapshot 2 of tab 4, the latest"), left.text)
+        XCTAssertTrue(left.text.contains("@e1 is not in snapshot 2 of tabId \"4\", the latest"), left.text)
         let again = await run(AgentToolCatalog.snapshot)
         XCTAssertEqual(Self.refs(in: again.text), ["@e6", "@e2", "@e3", "@e4", "@e7", "@e5"], again.text)
 
@@ -798,7 +798,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         nodes.removeAll { ["3", "4", "5", "8"].contains($0["nodeId"]?.stringValue) }
         nodes[0] = node("1", "RootWebArea", "Shop", children: ["7", "6"], backend: 1)
         let gone = await run(AgentToolCatalog.snapshot, ["ref": .string("@e2")])
-        XCTAssertEqual(gone.text, "@e2 has left the page since snapshot 3 of tab 4. browser_snapshot without ref gives the "
+        XCTAssertEqual(gone.text, "@e2 has left the page since snapshot 3 of tabId \"4\". browser_snapshot without ref gives the "
             + "current references.")
         XCTAssertEqual(gone.failure?.kind, .notFound)
         XCTAssertEqual(page.snapshotCount, 3, "a part that cannot be read is no snapshot")
@@ -983,7 +983,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         let submitted = await run(AgentToolCatalog.click, ["ref": .string("@e7")])
         XCTAssertFalse(submitted.isError, submitted.text)
         XCTAssertTrue(submitted.text.contains("The page went to https://example.com/third during this browser_click, so the "
-            + "references of snapshot 2 of tab 4 no longer apply"), submitted.text)
+            + "references of snapshot 2 of tabId \"4\" no longer apply"), submitted.text)
     }
 
     // MARK: - Input
@@ -1497,7 +1497,9 @@ final class BrowserAgentToolsTests: XCTestCase {
         secretNodes = Array(11...16)
         let boxes = await run(AgentToolCatalog.snapshot)
         XCTAssertEqual(boxes.text.components(separatedBy: "\"<redacted>\"").count, 8, "Six boxes and the password: \(boxes.text)")
-        XCTAssertFalse((1...6).contains { boxes.text.contains("\"\($0)\"") }, boxes.text)
+        // The header names the tab (`tabId "4"`); the boxes are in the tree below it.
+        let tree = boxes.text.components(separatedBy: "\n\n").dropFirst().joined(separator: "\n\n")
+        XCTAssertFalse((1...6).contains { tree.contains("\"\($0)\"") }, boxes.text)
 
         let paused = await run(AgentToolCatalog.evaluate, ["function": .string("() => 1")])
         XCTAssertTrue(paused.isError)
@@ -2844,7 +2846,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(result.failure?.kind, .notFound, "the failed action's failure is the batch's")
         XCTAssertEqual(result.failure?.details["action"], .integer(2))
         XCTAssertTrue(result.text.hasPrefix("1. browser_navigate: Loaded https://example.com/"), result.text)
-        XCTAssertTrue(result.text.contains("2. browser_click failed: There is no snapshot of tab 4 yet"), result.text)
+        XCTAssertTrue(result.text.contains("2. browser_click failed: There is no snapshot of tabId \"4\" yet"), result.text)
         XCTAssertTrue(result.text.hasSuffix("Stopped at action 2; 1 later action was not run."), result.text)
         XCTAssertFalse(cdp.methods.contains("Accessibility.getFullAXTree"), "Nothing after the failure runs")
     }

@@ -2059,7 +2059,7 @@ extension BrowserAgentTools {
                 + "another page to use \(what) again; browser_snapshot, clicks and typing work as before."
         }
         if linked, let linked = page.linkedVaultFill() {
-            return "Tab \(linked) shows a page that holds a password or code, and this tab is linked to it (one of them "
+            return "tabId \"\(linked)\" shows a page that holds a password or code, and this tab is linked to it (one of them "
                 + "opened the other), so \(what) does not run here until that tab goes to another page or closes. "
                 + "browser_snapshot, clicks and typing work as before."
         }

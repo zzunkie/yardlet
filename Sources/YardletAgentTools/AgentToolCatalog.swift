@@ -123,9 +123,17 @@ package enum AgentToolCatalog {
             + ScheduleToolCatalog.tools
     }
 
+    /// What every tool that takes or returns a tab id says about it: the id is the tools' handle, never shown to the
+    /// person, who knows a tab by its page.
+    package static let tabIDNote = "Tab ids are for the tools only and the user never sees them: name a tab to the "
+        + "user by its site or page title."
+
+    package static let tabIDPropertyDescription = "The tab to act on, from browser_tab_list or browser_tab_new. Omit "
+        + "for the active tab. An internal id the user never sees."
+
     private static let tabIDProperty: ToolJSON = .object([
         "type": .string("string"),
-        "description": .string("The tab to act on, from browser_tab_list or browser_tab_new. Omit for the active tab.")
+        "description": .string(tabIDPropertyDescription)
     ])
 
     private static let refProperty: ToolJSON = .object([
@@ -184,7 +192,8 @@ package enum AgentToolCatalog {
                 + "which costs far fewer tokens than the whole page when only that part matters or changed. With query, "
                 + "it searches the full page (or ref subtree) across frames and past the length cap and returns only "
                 + "matching lines with their ancestor containers and nearby lines, using the same references. References "
-                + "are the tools' own and the user never sees them: name an element to the user by its label or text.",
+                + "are the tools' own and the user never sees them: name an element to the user by its label or text, and "
+                + "a tab by its site or page title, never by its tab id.",
             inputSchema: pageInput([
                 "ref": property("string", "Read only this element and what it holds: a reference from the tab's latest "
                     + "browser_snapshot, such as @e3. Omit to read the whole page."),
@@ -426,8 +435,7 @@ package enum AgentToolCatalog {
             title: "List tabs",
             description: "List this task's browser tabs: each tab's id, the origin of its page (not its title, which "
                 + "the page writes), which one is active, which one the panel shows and whether the person is using it, "
-                + "and say whether the task's browser panel is open. Tab ids are the tools' own and the user never sees "
-                + "them: name a tab to the user by its page's title or site.",
+                + "and say whether the task's browser panel is open. " + tabIDNote,
             inputSchema: object([:]),
             readOnly: true
         ),
@@ -436,7 +444,7 @@ package enum AgentToolCatalog {
             title: "New tab",
             description: "Open a blank tab in this task's browser and return its id. It opens behind the active tab "
                 + "unless foreground is set; load a page in it with browser_navigate and its tabId. A task keeps at "
-                + "most 9 tabs.",
+                + "most 9 tabs. " + tabIDNote,
             inputSchema: object([
                 "foreground": property("boolean", "Make the new tab the active one, which the panel shows unless the "
                     + "person is using another tab there.")
@@ -449,16 +457,16 @@ package enum AgentToolCatalog {
             title: "Select tab",
             description: "Make a tab of this task the active one, which the other tools use without a tabId and the "
                 + "panel shows unless the person is using another tab there. Background tabs keep running while the "
-                + "tools drive them.",
-            inputSchema: object(["tabId": property("string", "The tab to make active.")], required: ["tabId"]),
+                + "tools drive them. " + tabIDNote,
+            inputSchema: object(["tabId": property("string", "The tab to make active. An internal id the user never sees.")], required: ["tabId"]),
             readOnly: false
         ),
         AgentToolDefinition(
             name: tabClose,
             title: "Close tab",
             description: "Close a tab of this task. Closing the active tab makes the next one active; closing the "
-                + "last tab closes the task's browser panel.",
-            inputSchema: object(["tabId": property("string", "The tab to close.")], required: ["tabId"]),
+                + "last tab closes the task's browser panel. " + tabIDNote,
+            inputSchema: object(["tabId": property("string", "The tab to close. An internal id the user never sees.")], required: ["tabId"]),
             readOnly: false,
             destructive: true
         )

@@ -74,6 +74,19 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         }
         XCTAssertTrue(AgentToolCatalog.batchableNames.contains(AgentToolCatalog.tabNew), "a batch can open and switch tabs")
         XCTAssertEqual(AgentToolCatalog.definition(named: AgentToolCatalog.tabList)?.readOnly, true)
+        // Tab ids are the tools' handles: every tool that takes or returns one says the user never sees it, in full
+        // and in the compact form Antigravity gets, since a model may load only one of these tools.
+        for name in AgentToolCatalog.tabToolNames.union([AgentToolCatalog.snapshot]) {
+            guard let tool = AgentToolCatalog.definition(named: name) else { return XCTFail(name) }
+            XCTAssertTrue(tool.description.contains("never sees"), name)
+            XCTAssertTrue(AntigravityCompactTools.compact(tool).description.contains("ever show"), name)
+        }
+        for tool in AgentToolCatalog.browserTools + [VaultToolCatalog.tool] {
+            guard let tabID = tool.inputSchema["properties"]?["tabId"] else { continue }
+            XCTAssertTrue(tabID["description"]?.stringValue?.contains("never sees") == true, tool.name)
+            XCTAssertTrue(AntigravityCompactTools.compact(tool).inputSchema["properties"]?["tabId"]?["description"]?
+                .stringValue?.contains("never shown") == true, tool.name)
+        }
     }
 
     func testListingNewSelectingAndClosingTabs() async throws {
@@ -89,6 +102,7 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         let opened = await run(AgentToolCatalog.tabNew)
         XCTAssertFalse(opened.isError)
         XCTAssertTrue(text(opened).contains("behind the active tab"))
+        XCTAssertTrue(text(opened).hasSuffix(AgentToolCatalog.tabIDNote), "a result that gives a tab id says it is the tools' own")
         let tabs = client.tabs(forSession: task)
         XCTAssertEqual(tabs.count, 2)
         XCTAssertEqual(client.tab(forSession: task)?.id, first.tabID, "background by default")
@@ -100,11 +114,12 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         XCTAssertEqual(list["tabs"]?.arrayValue?.last?["origin"]?.stringValue, "about:blank")
         let closedPanel = text(await run(AgentToolCatalog.tabList))
         XCTAssertTrue(closedPanel.contains("panel is closed"))
+        XCTAssertTrue(closedPanel.hasSuffix(AgentToolCatalog.tabIDNote), closedPanel)
 
         let second = String(tabs[1].id)
         // A result that names a tab gives its origin too: the person sees the page's title and site, never a tab id.
         let selected = await run(AgentToolCatalog.tabSelect, ["tabId": .string(second)])
-        XCTAssertEqual(text(selected), "Tab \(second) (about:blank) is now the active tab.")
+        XCTAssertEqual(text(selected), "tabId \"\(second)\" (about:blank) is now the active tab.")
         XCTAssertTrue(client.tab(forSession: task) === tabs[1])
 
         let foreground = await run(AgentToolCatalog.tabNew, ["foreground": .bool(true)])
@@ -113,27 +128,27 @@ final class BrowserAgentTabToolsTests: XCTestCase {
 
         let closedID = String(client.tabs(forSession: task)[2].id)
         let closed = await run(AgentToolCatalog.tabClose, ["tabId": .string(closedID)])
-        XCTAssertEqual(text(closed), "Closed tab \(closedID) (about:blank). Tab \(second) (about:blank) is now the active tab.")
+        XCTAssertEqual(text(closed), "Closed tabId \"\(closedID)\" (about:blank). tabId \"\(second)\" (about:blank) is now the active tab.")
 
         // A tab that is gone says how it went and lists the task's tabs; no other tab is picked for it.
         let firstID = String(client.tabs(forSession: task)[0].id)
-        let tabsNow = "This task's tabs now: \(firstID) (https://example.com), \(second) (about:blank, active)."
+        let tabsNow = "This task's tabs now: tabId \"\(firstID)\" (https://example.com), tabId \"\(second)\" (about:blank, active)."
         let missing = await run(AgentToolCatalog.tabSelect, ["tabId": .string("999")])
         XCTAssertTrue(missing.isError)
-        XCTAssertEqual(text(missing), "This task has no tab 999, and no tab of this task has had that id since Yardlet started. "
+        XCTAssertEqual(text(missing), "This task has no tabId \"999\", and no tab of this task has had that id since Yardlet started. "
                        + tabsNow)
         XCTAssertEqual(missing.failure, AgentToolFailure(.notFound, retry: .withChanges, details: [
             "tabId": .string("999"), "tabs": .array([.string(firstID), .string(second)])
         ]))
         let gone = await run(AgentToolCatalog.snapshot, ["tabId": .string(closedID)])
-        XCTAssertEqual(text(gone), "Tab \(closedID) is closed: browser_tab_close closed it. " + tabsNow)
+        XCTAssertEqual(text(gone), "tabId \"\(closedID)\" is closed: browser_tab_close closed it. " + tabsNow)
         // The mailbox's panel is no task's: its pages (a sign-in link, an invoice) are not this task's to list or close.
         let otherTasksTab = try client.openTab(forSession: TaskWorkspaceStore.mailID, url: "about:blank", viewport: .offscreenDefault)
         let withMail = try await listing()
         XCTAssertEqual(withMail["tabs"]?.arrayValue?.count, 2, "the agent's list leaves the mailbox's tab out")
         let foreign = await run(AgentToolCatalog.tabClose, ["tabId": .string(String(otherTasksTab.id))])
         XCTAssertTrue(foreign.isError, "another panel's tab is not this task's to close")
-        XCTAssertTrue(text(foreign).hasPrefix("This task has no tab \(otherTasksTab.id)"), text(foreign))
+        XCTAssertTrue(text(foreign).hasPrefix("This task has no tabId \"\(otherTasksTab.id)\""), text(foreign))
         XCTAssertFalse(otherTasksTab.isClosed)
 
         // The browser host ends: a tool that names a tab's old id opens the task's tabs again and reaches that tab
@@ -144,9 +159,9 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         XCTAssertFalse(reopened.isError, text(reopened))
         let now = try XCTUnwrap(client.tabs(forSession: task).first)
         XCTAssertNotEqual(String(now.id), firstID)
-        XCTAssertTrue(text(reopened).hasPrefix("Tab \(firstID) is now tab \(now.id): the browser host ended, and it was opened "
+        XCTAssertTrue(text(reopened).hasPrefix("tabId \"\(firstID)\" is now tabId \"\(now.id)\": the browser host ended, and it was opened "
                                                + "again in its place as the same tab of the task's browser panel."), text(reopened))
-        XCTAssertTrue(text(reopened).contains("Tab \(now.id) (about:blank) is now the active tab"), text(reopened))
+        XCTAssertTrue(text(reopened).contains("tabId \"\(now.id)\" (about:blank) is now the active tab"), text(reopened))
     }
 
     func testAPageToolActsOnTheTabItNames() async throws {
@@ -219,7 +234,7 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         let listed = text(await run(AgentToolCatalog.tabList))
         XCTAssertFalse(listed.contains("passkey dialog"), "the tab tools do not act on a page")
         let consoleResult = text(await run(AgentToolCatalog.consoleMessages))
-        XCTAssertTrue(consoleResult.contains("passkey dialog “패스키 없음” is open over tab \(page.tabID)"), consoleResult)
+        XCTAssertTrue(consoleResult.contains("passkey dialog “패스키 없음” is open over tabId \"\(page.tabID)\""), consoleResult)
         XCTAssertFalse(consoleResult.contains("“패스키”"), "only this task's window: \(consoleResult)")
         XCTAssertTrue(consoleResult.contains("browser_handoff shows the tab to the person"), consoleResult)
         XCTAssertTrue(consoleResult.contains("browser_handle_dialog with accept false"), consoleResult)
@@ -229,14 +244,14 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         let sentBefore = connection.sent.count
         let refusedClick = await run(AgentToolCatalog.click, ["x": .number(10), "y": .number(10)])
         XCTAssertTrue(refusedClick.isError)
-        XCTAssertTrue(text(refusedClick).hasPrefix("The click was not sent to tab \(page.tabID). Chromium's passkey dialog “패스키 없음”"),
+        XCTAssertTrue(text(refusedClick).hasPrefix("The click was not sent to tabId \"\(page.tabID)\". Chromium's passkey dialog “패스키 없음”"),
                       text(refusedClick))
         XCTAssertTrue(text(refusedClick).contains("browser_handle_dialog with accept false closes it"), text(refusedClick))
         XCTAssertTrue(text(refusedClick).contains("browser_handoff shows the tab to the person"), text(refusedClick))
         for (tool, arguments) in [(AgentToolCatalog.type, ["ref": JSONValue.string("@e1"), "text": .string("x")]),
                                   (AgentToolCatalog.pressKey, ["key": .string("Enter")]), (AgentToolCatalog.scroll, [:])] {
             let refused = await run(tool, arguments)
-            XCTAssertTrue(refused.isError && text(refused).contains("was not sent to tab \(page.tabID)"), "\(tool): \(text(refused))")
+            XCTAssertTrue(refused.isError && text(refused).contains("was not sent to tabId \"\(page.tabID)\""), "\(tool): \(text(refused))")
         }
         XCTAssertFalse(inputSent(since: sentBefore), "no input reaches the tab")
         let read = await run(AgentToolCatalog.evaluate, ["function": .string("() => 1")])
@@ -299,7 +314,7 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         let own = try XCTUnwrap(client.tabs(forSession: task).last)
         XCTAssertTrue(client.tab(forSession: task) === person, "the panel keeps the person's tab")
         XCTAssertTrue(client.agentTab(forSession: task) === own)
-        XCTAssertTrue(opened.contains("stays on tab \(person.id) (https://example.com), which the person is using"), opened)
+        XCTAssertTrue(opened.contains("stays on tabId \"\(person.id)\" (https://example.com), which the person is using"), opened)
         connection.sent = []
         let read = await run(AgentToolCatalog.consoleMessages)
         let calls = connection.sent.compactMap { if case .devTools(let tab, _) = $0 { tab } else { nil } }

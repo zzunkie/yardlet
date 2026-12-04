@@ -282,10 +282,10 @@ final class BrowserAgentTools {
                     page = try directory.replace(String(old), for: sessionID)
                     page.workspaceRoots = workspaceRoots(sessionID)
                     replaced = (stuck.map {
-                        "Tab \(old)'s page was not responding (\(Self.describe($0))); the tab was opened again in its "
+                        "The page of tabId \"\(old)\" was not responding (\(Self.describe($0))); the tab was opened again in its "
                             + "place as tabId \"\(page.tabID)\", and the address loaded there."
-                    } ?? "Tab \(old) could not open (\(unopened?.message ?? "")); the tab was opened again in its place as "
-                        + "tabId \"\(page.tabID)\".") + " Calls that name tab \(old) go to tab \(page.tabID)."
+                    } ?? "tabId \"\(old)\" could not open (\(unopened?.message ?? "")); the tab was opened again in its place as "
+                        + "tabId \"\(page.tabID)\".") + " Calls that name tabId \"\(old)\" go to tabId \"\(page.tabID)\"."
                 } catch let error as BrowserAgentToolError {
                     return (error.result(), page)
                 } catch {
@@ -336,44 +336,45 @@ final class BrowserAgentTools {
                 var note = tabs.isEmpty
                     ? "This task has no browser tab yet; browser_navigate or browser_tab_new opens one."
                     : panelOpen
-                    ? "The task's browser panel is open and shows " + (shown.map { "tab \($0.id)" } ?? "a tab")
+                    ? "The task's browser panel is open and shows " + (shown.map { "tabId \"\($0.id)\"" } ?? "a tab")
                         + "; other tabs run in the background."
                     : "The task's browser panel is closed: the pages still work, as background pages, so timing and "
                         + "animation can be off. Prefer browser_snapshot to screenshots for reading them."
                 if let active = tabs.first(where: \.isActive), let shown, active.id != shown.id {
-                    note += " Tools without a tabId act on tab \(active.id), your active tab."
+                    note += " Tools without a tabId act on tabId \"\(active.id)\", your active tab."
                 }
                 if let used = tabs.first(where: { $0.personUse != nil }), let use = used.personUse {
-                    note += " The person is using tab \(used.id) there (\(Self.describe(use)))."
+                    note += " The person is using tabId \"\(used.id)\" there (\(Self.describe(use)))."
                 }
                 let stuck = tabs.filter { !$0.isResponding && $0.crash == nil && $0.openFailure == nil }.map(\.id)
-                let stuckNote = stuck.isEmpty ? "" : "\nNot responding: tab " + stuck.joined(separator: ", tab ")
+                let stuckNote = stuck.isEmpty ? "" : "\nNot responding: " + stuck.map { "tabId \"\($0)\"" }.joined(separator: ", ")
                     + " (its page's renderer does not answer; browser_navigate opens a page again in its place, "
                     + "browser_tab_close closes it)."
-                let crashed = tabs.compactMap { tab in tab.crash.map { "tab \(tab.id) (\($0))" } }
+                let crashed = tabs.compactMap { tab in tab.crash.map { "tabId \"\(tab.id)\" (\($0))" } }
                 let crashNote = crashed.isEmpty ? "" : "\nCrashed: " + crashed.joined(separator: ", ")
                     + " (its page's renderer ended; browser_navigate opens a page again in its place, browser_tab_close closes it)."
-                let unopened = tabs.compactMap { tab in tab.openFailure.map { "tab \(tab.id) (\($0))" } }
+                let unopened = tabs.compactMap { tab in tab.openFailure.map { "tabId \"\(tab.id)\" (\($0))" } }
                 let unopenedNote = unopened.isEmpty ? "" : "\nCould not open: " + unopened.joined(separator: ", ")
                     + " (it has no page; browser_navigate opens it again in its place, browser_tab_close closes it)."
-                return .text(Self.json(listing) + "\n" + note + stuckNote + crashNote + unopenedNote)
+                return .text(Self.json(listing) + "\n" + note + stuckNote + crashNote + unopenedNote
+                    + (tabs.isEmpty ? "" : "\n" + Self.tabIDNote))
             case AgentToolCatalog.tabNew:
                 let foreground = arguments["foreground"]?.boolValue ?? false
                 let tab = try directory.newTab(for: sessionID, foreground: foreground)
                 let where_ = tab.isActive ? Self.activeTabText(directory.personTab(for: sessionID), besides: tab.id, opened: true)
                     : "It opened behind the active tab."
                 return .text(Self.json(.object(["tabId": .string(tab.id), "isActive": .bool(tab.isActive)]))
-                    + "\nOpened a blank tab. \(where_) Load a page with browser_navigate and tabId \"\(tab.id)\".")
+                    + "\nOpened a blank tab. \(where_) Load a page with browser_navigate and tabId \"\(tab.id)\".\n" + Self.tabIDNote)
             case AgentToolCatalog.tabSelect:
                 guard let id = arguments["tabId"]?.stringValue else { throw BrowserAgentToolError("browser_tab_select needs a tabId.") }
                 let tab = try directory.select(id, for: sessionID)
-                return .text("Tab \(tab.id) (\(tab.origin)) "
+                return .text("tabId \"\(tab.id)\" (\(tab.origin)) "
                     + Self.activeTabText(directory.personTab(for: sessionID), besides: tab.id, opened: false))
             case AgentToolCatalog.tabClose:
                 guard let id = arguments["tabId"]?.stringValue else { throw BrowserAgentToolError("browser_tab_close needs a tabId.") }
                 let (closed, active) = try directory.close(id, for: sessionID)
-                let tab = "tab \(closed.id) (\(closed.origin))"
-                return .text(active.map { "Closed \(tab). Tab \($0.id) (\($0.origin)) is now the active tab." }
+                let tab = "tabId \"\(closed.id)\" (\(closed.origin))"
+                return .text(active.map { "Closed \(tab). tabId \"\($0.id)\" (\($0.origin)) is now the active tab." }
                     ?? "Closed \(tab), the task's last tab.")
             default:
                 throw BrowserAgentToolError("Unknown Yardlet tool: \(tool)")
@@ -385,11 +386,14 @@ final class BrowserAgentTools {
         }
     }
 
+    /// Tab ids are handles for the tools; the person sees a tab by its page's title.
+    static let tabIDNote = AgentToolCatalog.tabIDNote
+
     /// Where the agent's active tab stands: shown in the panel, or behind the tab the person keeps there.
     private static func activeTabText(_ person: BrowserAgentTabInfo?, besides id: String, opened: Bool) -> String {
         let subject = opened ? "It is" : "is now"
         guard let person, person.id != id, let use = person.personUse else { return "\(subject) the active tab." }
-        return "\(subject) your active tab: tools without a tabId act on it. The browser panel stays on tab \(person.id) "
+        return "\(subject) your active tab: tools without a tabId act on it. The browser panel stays on tabId \"\(person.id)\" "
             + "(\(person.origin)), which the person is using (\(describe(use)))."
     }
 
@@ -423,7 +427,7 @@ final class BrowserAgentTools {
         if let input = Self.inputTools[tool] {
             let over = browserDialogs(sessionID).own.filter { $0.tab == page.tabID }
             if !over.isEmpty {
-                return .error("The \(input) was not sent to tab \(page.tabID). " + Self.describeBrowserDialog(over)
+                return .error("The \(input) was not sent to tabId \"\(page.tabID)\". " + Self.describeBrowserDialog(over)
                     + " browser_handle_dialog with accept false closes it; " + Self.closeOutcome(over) + ".")
             }
         }
@@ -599,7 +603,7 @@ final class BrowserAgentTools {
         if tool != AgentToolCatalog.navigate, tool != AgentToolCatalog.snapshot, page.snapshotCount > 0,
            let url = page.mainFrameNavigation(since: mark) {
             notices.append("The page went to \(url.isEmpty ? "another document" : url) during this \(tool), so the references of "
-                + "snapshot \(page.snapshotCount) of tab \(page.tabID) no longer apply; browser_snapshot gives new ones.")
+                + "snapshot \(page.snapshotCount) of tabId \"\(page.tabID)\" no longer apply; browser_snapshot gives new ones.")
         }
         let blocked = page.takeBlockedNavigations()
         if !blocked.isEmpty {
@@ -679,13 +683,13 @@ final class BrowserAgentTools {
             + "browser panel shows that tab; browser_handoff shows the tab to the person."] : [])).joined(separator: " ")
     }
 
-    /// "over tab 32", "over tabs 32 and 39".
+    /// `over tabId "32"`, `over tabIds "32" and "39"`.
     private static func over(_ windows: [BrowserChromiumWindow]) -> String {
-        let tabs = Array(Set(windows.compactMap(\.tab))).sorted().map(String.init)
+        let tabs = Array(Set(windows.compactMap(\.tab))).sorted().map { "\"\($0)\"" }
         return switch tabs.count {
         case 0: "over the browser"
-        case 1: "over tab \(tabs[0])"
-        default: "over tabs \(tabs.dropLast().joined(separator: ", ")) and \(tabs.last!)"
+        case 1: "over tabId \(tabs[0])"
+        default: "over tabIds \(tabs.dropLast().joined(separator: ", ")) and \(tabs.last!)"
         }
     }
 
@@ -1002,8 +1006,8 @@ final class BrowserAgentTools {
             guard let scoped = BrowserAgentSnapshot.render(scope, in: read.frames, maximumLength: renderLimit,
                                                            hidden: hidden, scrub: scrub, named: named,
                                                            nextNumber: rendered.nextNumber) else {
-                throw BrowserAgentToolError("\(scopeRef) has left the page since snapshot \(page.snapshotCount) of tab "
-                    + "\(page.tabID). browser_snapshot without ref gives the current references.",
+                throw BrowserAgentToolError("\(scopeRef) has left the page since snapshot \(page.snapshotCount) of "
+                    + "tabId \"\(page.tabID)\". browser_snapshot without ref gives the current references.",
                     Self.missingReference(scopeRef, on: page))
             }
             rendered.refs.merge(scoped.refs) { _, inPart in inPart }
@@ -1030,7 +1034,7 @@ final class BrowserAgentTools {
         }
         page.replaceRefs(rendered.refs, frameOwners: read.owners, eventMark: mark, nextNumber: rendered.nextNumber)
         let location = try await pageLocation(page)
-        return .text("Page URL: \(location.url)\nPage title: \(location.title)\nSnapshot \(page.snapshotCount) of tab \(page.tabID)"
+        return .text("Page URL: \(location.url)\nPage title: \(location.title)\nSnapshot \(page.snapshotCount) of tabId \"\(page.tabID)\""
             + "\(part)\n\n\(rendered.text)")
     }
 
@@ -1897,7 +1901,7 @@ final class BrowserAgentTools {
         }
         guard let dialog = page.answerDialog(accept: accept, text: arguments["promptText"]?.stringValue) else {
             // Another task's window, or one whose tab is not known, is not this task's to close.
-            throw BrowserAgentToolError("No JavaScript dialog is open in tab \(page.tabID)." + (unknownTab.isEmpty ? ""
+            throw BrowserAgentToolError("No JavaScript dialog is open in tabId \"\(page.tabID)\"." + (unknownTab.isEmpty ? ""
                 : " " + Self.describeUnknownTabDialog(unknownTab) + " browser_handle_dialog does not close it."),
                 AgentToolFailure(.notFound, retry: .withChanges, details: ["tabId": .string(String(page.tabID))]))
         }
@@ -1913,7 +1917,7 @@ final class BrowserAgentTools {
             try? await Task.sleep(for: .milliseconds(50))
         }
         guard let chooser = page.fileDialog else {
-            throw BrowserAgentToolError("No file chooser is open in tab \(page.tabID), and none opened within "
+            throw BrowserAgentToolError("No file chooser is open in tabId \"\(page.tabID)\", and none opened within "
                 + "\(Self.format(Double(fileChooserWait.components.seconds))) seconds. A click on the page's file input (or "
                 + "the button that opens it) opens one, and that click's result says so; browser_file_upload then answers it.",
                 AgentToolFailure(.notFound, retry: .withChanges, details: ["tabId": .string(String(page.tabID))]))
@@ -1964,7 +1968,7 @@ final class BrowserAgentTools {
     /// reference is not in it. For a snapshot of one element's part, they point to a snapshot of the whole page.
     func element(_ ref: String, on page: BrowserAgentPage, scopingSnapshot: Bool = false) throws -> BrowserAgentSnapshot.Ref {
         let normalized = ref.hasPrefix("@") ? ref : "@" + ref
-        let latest = "snapshot \(page.snapshotCount) of tab \(page.tabID)"
+        let latest = "snapshot \(page.snapshotCount) of tabId \"\(page.tabID)\""
         let missing = Self.missingReference(ref, on: page)
         let retake = scopingSnapshot ? "browser_snapshot without ref" : "browser_snapshot"
         if let node = page.refs[normalized] {
@@ -1976,7 +1980,7 @@ final class BrowserAgentTools {
             return node
         }
         if page.snapshotCount == 0 {
-            throw BrowserAgentToolError("There is no snapshot of tab \(page.tabID) yet, so \(ref) means nothing. Call "
+            throw BrowserAgentToolError("There is no snapshot of tabId \"\(page.tabID)\" yet, so \(ref) means nothing. Call "
                 + "\(retake) first and use its references.", missing)
         }
         if page.refsEndedByNavigation {
@@ -1987,7 +1991,7 @@ final class BrowserAgentTools {
             throw BrowserAgentToolError("\(ref) is not in \(latest), the latest: an earlier snapshot gave it to an element "
                 + "that has left the page or is no longer shown. \(retake) gives the current references.", missing)
         }
-        throw BrowserAgentToolError("No snapshot of tab \(page.tabID) gave \(ref): they gave @e1 to @e\(page.nextRefNumber - 1) "
+        throw BrowserAgentToolError("No snapshot of tabId \"\(page.tabID)\" gave \(ref): they gave @e1 to @e\(page.nextRefNumber - 1) "
             + "so far, and \(latest) is the latest." + (scopingSnapshot ? " \(retake) gives the current references." : ""),
             missing)
     }
