@@ -790,7 +790,114 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(request.findsServers, TaskServersPreference.isOn())
     }
 
+    /// The threads a Codex task's own thread started (`spawn_agent`, subagent activity) count for the
+    /// task, read from what the app keeps as the task's state changes; a thread that is a task of its own
+    /// stays that task's.
+    @MainActor
+    func testTheRequestNamesTheThreadsACodexTaskStarted() {
+        let parent = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/w"),
+                                   runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Parent",
+                                   providerSessionID: "root")
+        let child = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/w"),
+                                  runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Child",
+                                  providerSessionID: "Own-Task")
+        let model = AppModel(store: SessionStore(sessions: [parent, child]),
+                             runtimeSelections: RuntimeSelectionStore(discoversRuntimes: false),
+                             restoresIndexOnLaunch: false)
+        func item(_ id: String, _ content: CodexItemContent) -> CodexItemState {
+            CodexItemState(id: id, lifecycle: .completed, content: content, raw: .null)
+        }
+        func turn(_ id: String, _ items: [CodexItemState]) -> CodexTurnState {
+            CodexTurnState(id: id, status: .completed, itemsView: .full, items: items, raw: .null)
+        }
+        func state(_ turns: [CodexTurnState]) -> CodexTaskState {
+            CodexTaskState(thread: CodexThreadState(id: "root", preview: "", status: .idle, turns: turns, raw: .null))
+        }
+        let spawn = turn("t1", [item("a", .collaboration(CodexCollaborationItem(
+            tool: "spawnAgent", status: "completed", senderThreadID: "root", receiverThreadIDs: ["Worker-A", "own-task"],
+            prompt: nil, model: nil, reasoningEffort: nil, agentStates: [:])))])
+        model.codexPresentations[parent.id] = state([spawn])
+        XCTAssertEqual(model.taskResourceRequest().codexThreads,
+                       ["root": parent.id, "own-task": child.id, "worker-a": parent.id])
+
+        let activity = turn("t2", [item("b", .subagentActivity(CodexSubagentActivityItem(
+            agentThreadID: "worker-b", agentPath: "/explorer", kind: "started")))])
+        model.codexPresentations[parent.id] = state([spawn, activity])
+        XCTAssertEqual(model.codexSubagentThreads(of: parent.id), ["worker-a", "own-task", "worker-b"])
+
+        // A state without those turns no longer names their threads.
+        model.codexPresentations[parent.id] = state([activity])
+        XCTAssertEqual(model.taskResourceRequest().codexThreads,
+                       ["root": parent.id, "own-task": child.id, "worker-b": parent.id])
+        model.codexPresentations[parent.id] = nil
+        XCTAssertEqual(model.codexSubagentThreads(of: parent.id), [])
+    }
+
     // MARK: - The real process table
+
+    /// `KERN_PROCARGS2` as the kernel lays it out: the argument count, the executable's path and its
+    /// padding, the arguments, the environment, an empty string. A process whose shorter title zeroed
+    /// the rest of its arguments' space, and an empty argument, both leave the environment readable.
+    func testTheProcessArgumentsBufferGivesTheEnvironment() {
+        func buffer(_ count: Int32, _ strings: [String], padding: Int = 0) -> [UInt8] {
+            var bytes = withUnsafeBytes(of: count.littleEndian) { Array($0) }
+            for (index, string) in strings.enumerated() {
+                bytes += Array(string.utf8) + [0]
+                if index == 0 { bytes += [0, 0, 0] }           // the executable's path padding
+            }
+            return bytes + [0] + Array(repeating: 0, count: padding)
+        }
+        let names: Set<String> = ["CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"]
+        let plain = buffer(2, ["/usr/local/bin/node", "node", "server.js", "HOME=/Users/a", "CODEX_THREAD_ID=t-1"])
+        XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: plain), ["CODEX_THREAD_ID": "t-1"])
+
+        // `next-server (v16)` written over `node …/next start --port 3000`: three arguments, the first
+        // the title, the other two empty, then the zeros the rest of their space became.
+        var titled = withUnsafeBytes(of: Int32(3).littleEndian) { Array($0) }
+        titled += Array("/usr/local/bin/node".utf8) + [0, 0, 0, 0]
+        let original = "node /app/node_modules/.bin/next start".utf8.count + 1
+        let title = Array("next-server (v16)".utf8)
+        titled += title + Array(repeating: 0, count: original - title.count)
+        titled += Array("CODEX_THREAD_ID=t-2".utf8) + [0] + Array("ANTIGRAVITY_CONVERSATION_ID=c-2".utf8) + [0, 0]
+        XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: titled),
+                       ["CODEX_THREAD_ID": "t-2", "ANTIGRAVITY_CONVERSATION_ID": "c-2"])
+
+        // An empty argument is one NUL, and the environment right after it is read from its start.
+        let empty = buffer(3, ["/bin/sh", "sh", "", "x", "CODEX_THREAD_ID=t-3"])
+        XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: empty), ["CODEX_THREAD_ID": "t-3"])
+        let lastEmpty = buffer(2, ["/bin/sh", "sh", "", "ANTIGRAVITY_CONVERSATION_ID=c-3"])
+        XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: lastEmpty),
+                       ["ANTIGRAVITY_CONVERSATION_ID": "c-3"])
+
+        // The empty string after the environment ends it: what follows is not read.
+        let ended = buffer(1, ["/bin/sh", "sh", "HOME=/"]) + Array("CODEX_THREAD_ID=after".utf8) + [0]
+        XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: ended), [:])
+        XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: [1, 0]), [:])
+    }
+
+    /// The live table reads a real process's environment past an empty argument and past the zeros a
+    /// shorter `process.title` leaves (as `next-server` sets it). Node runs both: macOS leaves the
+    /// environment out of a platform binary's arguments, such as `/bin/sh`'s.
+    func testTheLiveTableReadsTheEnvironmentOfARetitledProcess() throws {
+        let path = (ProcessInfo.processInfo.environment["PATH"] ?? "") + ":/opt/homebrew/bin:/usr/local/bin"
+        let node = path.split(separator: ":").map { "\($0)/node" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        guard let node else { throw XCTSkip("Node is not installed") }
+        let table = LiveProcessTable()
+        let script = "if (process.argv.includes('retitle')) process.title = 'srv'; console.log('ready'); setTimeout(() => {}, 30000)"
+        for arguments in [["", "plain"], ["retitle", "a-long-argument-the-title-is-shorter-than"]] {
+            let process = Process()
+            process.executableURL = URL(filePath: node)
+            process.arguments = ["-e", script, "--"] + arguments
+            process.environment = ["CODEX_THREAD_ID": "live-thread"]
+            let output = Pipe()
+            process.standardOutput = output
+            try process.run()
+            defer { process.terminate() }
+            _ = output.fileHandleForReading.availableData       // "ready": the title is set
+            XCTAssertEqual(table.environment(["CODEX_THREAD_ID"], of: process.processIdentifier),
+                           ["CODEX_THREAD_ID": "live-thread"], "\(arguments)")
+        }
+    }
 
     /// The live table reads CPU in nanoseconds (the Mach timebase converted), the footprint, and
     /// the parent of each process.

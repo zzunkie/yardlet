@@ -8004,6 +8004,12 @@ final class AppModel {
         if codexRailStates[id] != state { codexRailStates[id] = state }
     }
 
+    /// The child threads the task's Codex thread started or spoke to, lowercased (`CodexRailStates`),
+    /// kept as its state changes, so reading them walks no turns.
+    func codexSubagentThreads(of id: UUID) -> Set<String> {
+        codexRailReads.subagentThreads(of: id)
+    }
+
     /// A Codex thread's newest turn usage, kept when it changed. The table calls this on every change
     /// to the task's state, streaming included, so it compares before it saves.
     private func keepCodexTokenUsage(for id: UUID) {

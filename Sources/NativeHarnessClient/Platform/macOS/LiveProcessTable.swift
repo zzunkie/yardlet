@@ -105,15 +105,28 @@ struct LiveProcessTable: ProcessTableReading {
         return host == 0 || host >> 24 == 127
     }
 
-    /// Reads the process's arguments and environment (`KERN_PROCARGS2`, as `ps -E` does): the
-    /// argument count, the executable's path, the arguments, then the environment, each ending in a
-    /// NUL. One system call; only a process of the same user can be read.
+    /// Reads the process's arguments and environment (`KERN_PROCARGS2`, as `ps -E` does) and picks
+    /// `names` out of the environment (`environment(_:inProcessArguments:)`). One system call; only a
+    /// process of the same user can be read.
     func environment(_ names: Set<String>, of processID: Int32) -> [String: String] {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, processID]
         var size = 0
         guard !names.isEmpty, sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [:] }
         var buffer = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [:] }
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return [:] }
+        buffer.removeLast(buffer.count - min(size, buffer.count))
+        return Self.environment(names, inProcessArguments: buffer)
+    }
+
+    /// The values of `names` in a `KERN_PROCARGS2` buffer: the argument count, the executable's path
+    /// and the NULs that pad it, the arguments, then the environment, each string ending in a NUL and
+    /// an empty string ending the environment. A process that set a title shorter than its arguments
+    /// (Node's `process.title`, as `next-server` does) wrote it over them and zeroed the rest, so
+    /// counting its arguments leaves NULs before the environment; they are skipped. An empty argument
+    /// is still one NUL, which counting takes.
+    static func environment(_ names: Set<String>, inProcessArguments buffer: [UInt8]) -> [String: String] {
+        let size = buffer.count
+        guard !names.isEmpty, size > MemoryLayout<Int32>.size else { return [:] }
         let argumentCount = buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
         var index = MemoryLayout<Int32>.size
         // The executable's path and the NULs that pad it.
@@ -123,6 +136,8 @@ struct LiveProcessTable: ProcessTableReading {
             while index < size, buffer[index] != 0 { index += 1 }
             index += 1
         }
+        // What a shorter title left of the arguments' space.
+        while index < size, buffer[index] == 0 { index += 1 }
         var values: [String: String] = [:]
         while index < size, values.count < names.count {
             let start = index

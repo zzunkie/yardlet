@@ -160,8 +160,8 @@ extension AppModel {
     /// What a resource sample needs from the app: each task's bash-mode shell, the Claude tasks
     /// whose conversation another app may run, with the config folder each one's account reads
     /// (`isHeldElsewhere` reads the same folder), each Codex task's thread and Antigravity task's
-    /// conversation and the running subagents', which tell a shared host's commands apart by task,
-    /// and whether to find the tasks' servers.
+    /// conversation, the threads a Codex task's thread started, and the running subagents', which tell
+    /// a shared host's commands apart by task, and whether to find the tasks' servers.
     func taskResourceRequest() -> TaskResourceRequest {
         var request = TaskResourceRequest(shells: taskShells.processIDs())
         guard !usesVisualFixture else { return request }
@@ -174,6 +174,13 @@ extension AppModel {
                 request.codexThreads[conversation] = session.id
             } else {
                 request.antigravityConversations[conversation] = session.id
+            }
+        }
+        // The threads a Codex task's own thread started (`spawn_agent`) count for it, unless a thread is a
+        // task of its own.
+        for session in store.sessions where session.harness == .codex {
+            for thread in codexSubagentThreads(of: session.id) where request.codexThreads[thread] == nil {
+                request.codexThreads[thread] = session.id
             }
         }
         for run in sessionTools.runs.values where !run.state.isFinished {
