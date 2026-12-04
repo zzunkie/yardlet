@@ -325,10 +325,12 @@ section 5.3).
   `typedUsername` script share the same extraction logic to find the username field beside a password field.
   A field with `autocomplete="username"` is taken first, even when hidden (a two-step flow's previous page may leave
   one). Among the visible text, email or tel fields before the password, the extraction skips non-account autocomplete
-  values (`one-time-code`, `cc-*`, address, name, `bday`, `transaction-*`), code fields, search fields
-  (`type="search"`, `role="searchbox"` or a search-related word in the field's identifiers), and wallet fields. Of the
-  remaining candidates, it prefers an email field, then one whose identifiers match the username pattern, then the
-  nearest text field.
+  values (`one-time-code`, `cc-*`, address, `bday`, `transaction-*`), code fields (detected with the full code field
+  tests in all three contexts), search fields (`type="search"`, `role="searchbox"` or a search-related word in the
+  field's identifiers), and non-account wallet fields (card, address, postal code, country and organization fields;
+  `name` and `tel` autocomplete values are kept when the field's identifiers match the username pattern; email wallet
+  fields are never excluded). Of the remaining candidates, it prefers an email field, then one whose identifiers
+  match the username pattern, then the nearest text field.
 - Cards and addresses fill only the main frame's document (section 18): they have no sites to bind a frame to.
 - When an item named explicitly is refused because it belongs to another site, that is a phishing sign, so Yardlet sends
   a notification (section 6.3), naming the page that is not the item's: the field's own, or a page around its frame (the
@@ -460,7 +462,7 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
 
 - **Save bar:** when the person submits a sign-in form in the panel (the password field holds a value the person
   typed, and then the page navigates or the form disappears; section 15.2 says what counts as sending), a bar above the
-  page asks "Save the password for github.com?" (or "Save the password for user@example.com on github.com?" when the extraction found a username) "[Not for This Site] [Save] ×". If the password differs from an existing
+  page asks "Save the password for github.com? [Not for This Site] [Save] ×" (or "Save the password for user@example.com on github.com?" when the extraction found a username). If the password differs from an existing
   item, it asks to update it instead ("Update the saved password of dev for github.com?", section 17). Values the agent
   filled do not trigger it. The × closes the bar and remembers nothing; "Not for This Site" stops offers for the site.
   Detection is done by a listener in Yardlet's own isolated world, only on pages with a password field, and the value
@@ -597,9 +599,9 @@ imports an authenticator app's export.
   the vault, it shows the setup bar. The default target is the site's item whose username matches the QR's account
   (case-insensitive); failing that, the site's only item when the account is empty or the item has no username;
   failing that, a new item for the site. When no target matches and the account is known, the bar names it
-  ("Save the two-factor code for ada@example.test on github.com?"). When a target is chosen, the bar names it
-  with its username ("Save the two-factor code for github.com in “GitHub · ada”?"). With several items, [Save] saves to the
-  default target, and the arrow beside it picks another item or "New Item". After saving, if the page has a code field
+  (“Save the two-factor code for ada@example.test on github.com?”). When a target is chosen, the bar names it
+  with its username (“Save the two-factor code for github.com in “GitHub · ada”?”). When the site has items, [Save] saves
+  to the default target, and the arrow beside it picks another item or “New Item”. After saving, if the page has a code field
   (the field asking for the first code to finish setup), the new code is filled right away. The code bar does not show
   on a setup page (that field belongs to the new code). An `otpauth:` link on the page is taken through the same bar.
   An agent that fills the first code of a setup the vault does not hold gets the same bar for the person first (section

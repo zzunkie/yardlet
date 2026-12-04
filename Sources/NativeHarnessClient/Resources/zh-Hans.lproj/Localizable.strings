@@ -2939,8 +2939,8 @@
 "Import %lld two-factor codes?" = "要导入 %lld 个双重认证验证码吗？";
 "Save the two-factor code for %@?" = "要保存 %@ 的双重认证验证码吗？";
 "Save the two-factor code for %@ on %@?" = "要保存 %@ 在 %@ 上的双重认证验证码吗？";
-"Replace the two-factor code in “%@” with this one?" = "要用此验证码替换”%@”中的双重认证验证码吗？";
-"Save the two-factor code for %@ in “%@”?" = "要将 %@ 的双重认证验证码保存在”%@”中吗？";
+"Replace the two-factor code in “%@” with this one?" = "要用此验证码替换“%@”中的双重认证验证码吗？";
+"Save the two-factor code for %@ in “%@”?" = "要将 %@ 的双重认证验证码保存在“%@”中吗？";
 "Save the two-factor code the agent set up for %@?" = "要保存代理为 %@ 设置的双重认证验证码吗？";
 "Save the two-factor code the agent set up for %@ on %@?" = "要保存代理为 %@ 在 %@ 上设置的双重认证验证码吗？";
 "Save the two-factor code the agent set up for %@ in “%@”?" = "要将代理为 %@ 设置的双重认证验证码保存在“%@”中吗？";

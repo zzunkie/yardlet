@@ -26,11 +26,7 @@ struct OneTimeCodeSetup: Equatable, Sendable {
             if label.hasPrefix("/") { label.removeFirst() }
             let (prefix, rest) = split(label)
             let issuer = components.queryItems?.first { $0.name.lowercased() == "issuer" }?.value ?? ""
-            let account = prefix.isEmpty || issuer.isEmpty
-                || prefix.caseInsensitiveCompare(issuer) == .orderedSame ? rest : label
-            let finalIssuer = issuer.isEmpty ? prefix : issuer
-            let finalAccount = !account.isEmpty && !finalIssuer.isEmpty
-                && account.caseInsensitiveCompare(finalIssuer) == .orderedSame ? "" : account
+            let (finalIssuer, finalAccount) = cleanLabel(prefix: prefix, rest: rest, issuer: issuer, fullLabel: label)
             return ([OneTimeCodeSetup(secret: secret, issuer: finalIssuer, account: finalAccount)], 0)
         case "otpauth-migration":
             guard let data = components.queryItems?.first(where: { $0.name == "data" })?.value,
@@ -39,6 +35,20 @@ struct OneTimeCodeSetup: Equatable, Sendable {
         default:
             return ([], 0)
         }
+    }
+
+    /// The issuer and account from a label's prefix, rest, issuer parameter, and full label text.
+    /// A prefix that matches the issuer (case-insensitive) is not part of the account; an account
+    /// that duplicates the issuer is cleared so the service name does not become a saved username.
+    private static func cleanLabel(prefix: String, rest: String, issuer: String, fullLabel: String)
+        -> (issuer: String, account: String) {
+        let account = prefix.isEmpty || issuer.isEmpty
+            || prefix.caseInsensitiveCompare(issuer) == .orderedSame ? rest : fullLabel
+        let finalIssuer = issuer.isEmpty ? prefix : issuer
+        let trimmedAccount = account.trimmingCharacters(in: .whitespaces)
+        let finalAccount = !trimmedAccount.isEmpty && !finalIssuer.isEmpty
+            && trimmedAccount.caseInsensitiveCompare(finalIssuer) == .orderedSame ? "" : trimmedAccount
+        return (finalIssuer, finalAccount)
     }
 
     /// "Issuer:account" as labels write it; a label without the colon is the account.
@@ -84,12 +94,10 @@ struct OneTimeCodeSetup: Equatable, Sendable {
                 unsupported += 1
                 continue
             }
-            // The name is "issuer:account" or the account; a prefix other than the issuer is part of the account.
             let (prefix, rest) = split(name)
-            let account = prefix.isEmpty || issuer.isEmpty
-                || prefix.caseInsensitiveCompare(issuer) == .orderedSame ? rest : name
+            let (finalIssuer, finalAccount) = cleanLabel(prefix: prefix, rest: rest, issuer: issuer, fullLabel: name)
             setups.append(OneTimeCodeSetup(secret: OneTimeCodeSecret(key: secret, digits: digits, algorithm: algorithm),
-                                           issuer: issuer.isEmpty ? prefix : issuer, account: account))
+                                           issuer: finalIssuer, account: finalAccount))
         }
         return (setups, unsupported)
     }
@@ -183,8 +191,9 @@ extension VaultCenter {
         return false
     }
 
-    /// The item a site's new code goes into: the site's item for the code's account, else the site's
-    /// only item. Nil means a new item for the site.
+    /// The item a site's new code goes into: the site's item whose username matches the code's account
+    /// (case-insensitive), else the site's only item when the account is empty or the item has no username.
+    /// Nil when no item matches or the only item's username differs from the code's account.
     func oneTimeCodeTarget(for setup: OneTimeCodeSetup, origin: String) -> VaultItem? {
         let here = items(for: origin)
         let account = setup.account

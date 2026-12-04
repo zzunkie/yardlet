@@ -2284,11 +2284,11 @@ struct BrowserVaultSetupBar: View {
             return offer.ask == nil ? L10n.format("Save the two-factor code for %@?", host)
                 : L10n.format("Save the two-factor code the agent set up for %@?", host)
         }
-        if target.hasOneTimeCode {
-            return offer.ask == nil ? L10n.format("Replace the two-factor code in “%@” with this one?", target.name)
-                : L10n.format("Replace the two-factor code in “%@” with the one the agent set up?", target.name)
-        }
         let targetLabel = target.username.isEmpty ? target.name : "\(target.name) \u{00B7} \(target.username)"
+        if target.hasOneTimeCode {
+            return offer.ask == nil ? L10n.format("Replace the two-factor code in “%@” with this one?", targetLabel)
+                : L10n.format("Replace the two-factor code in “%@” with the one the agent set up?", targetLabel)
+        }
         return offer.ask == nil ? L10n.format("Save the two-factor code for %@ in “%@”?", host, targetLabel)
             : L10n.format("Save the two-factor code the agent set up for %@ in “%@”?", host, targetLabel)
     }

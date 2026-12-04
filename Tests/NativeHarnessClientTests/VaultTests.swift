@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CoreImage.CIFilterBuiltins
 import Foundation
+import JavaScriptCore
 import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
@@ -361,10 +362,26 @@ final class VaultTests: XCTestCase {
             XCTAssertEqual(grant.item.id, item.id)
         }
 
-
-        // A code whose account does not match the site's only item is not auto-targeted to it.
-        let differentSetup = OneTimeCodeSetup(secret: key, issuer: "Instagram", account: "unknown@example.test")
-        XCTAssertNil(center.oneTimeCodeTarget(for: differentSetup, origin: "https://www.instagram.com"))
+        // oneTimeCodeTarget on a site with exactly one item.
+        let solo = VaultItem(name: "solo.test", sites: ["solo.test"], username: "ada@solo.test", hasPassword: true)
+        try await center.save(solo, secret: VaultSecret(password: "correct horse"))
+        // (a) Different non-empty account and username → nil.
+        XCTAssertNil(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Solo", account: "other@solo.test"),
+                                               origin: "https://solo.test"))
+        // (b) Empty account → returns the one item.
+        XCTAssertEqual(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Solo", account: ""),
+                                                origin: "https://solo.test")?.id, solo.id)
+        // (c) Item with empty username → returns the one item regardless of account.
+        let blankUser = VaultItem(name: "blank.test", sites: ["blank.test"], username: "", hasPassword: true)
+        try await center.save(blankUser, secret: VaultSecret(password: "correct horse"))
+        XCTAssertEqual(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Blank", account: "someone"),
+                                                origin: "https://blank.test")?.id, blankUser.id)
+        // (d) Case-insensitive match → returns the one item.
+        XCTAssertEqual(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Solo", account: "ADA@SOLO.TEST"),
+                                                origin: "https://solo.test")?.id, solo.id)
+        // (e) Zero items on a site → nil.
+        XCTAssertNil(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "None", account: ""),
+                                               origin: "https://nowhere.test"))
 
         // A code brought in later finds the sign-in already saved.
         let setup = OneTimeCodeSetup(secret: OneTimeCodeSecret(key: Data("another-test-key-000".utf8)), issuer: "Instagram",
@@ -945,6 +962,144 @@ final class VaultTests: XCTestCase {
         signIn.disarm()
         await signIn.settled()
         XCTAssertEqual(cdp.params(of: "WebAuthn.removeVirtualAuthenticator").last?["authenticatorId"], .string("auth-3"))
+    }
+
+    /// The username extraction helper (`bestUsernameField`) picks the right field across sign-in,
+    /// sign-up and password-change forms, evaluated in JavaScriptCore with a minimal DOM mock.
+    func testBestUsernameFieldExtraction() async throws {
+        let context = try XCTUnwrap(JSContext())
+        context.exceptionHandler = { _, ex in XCTFail(ex?.toString() ?? "JS exception") }
+
+        // Minimal DOM mock: Element hierarchy, checkVisibility, and input properties bestUsernameField reads.
+        context.evaluateScript("""
+            function Element() {}
+            Element.prototype.checkVisibility = function() { return true; };
+            function HTMLInputElement() {}
+            HTMLInputElement.prototype = Object.create(Element.prototype);
+            HTMLInputElement.prototype.constructor = HTMLInputElement;
+            function HTMLSelectElement() {}
+            HTMLSelectElement.prototype = Object.create(Element.prototype);
+            function HTMLTextAreaElement() {}
+            HTMLTextAreaElement.prototype = Object.create(Element.prototype);
+            var document = {
+              querySelectorAll: () => [],
+              getElementById: () => null,
+              body: { innerText: '' },
+              documentElement: {}
+            };
+            var window = { __yardletWasPassword: { has: () => false, add: () => {}, delete: () => false } };
+            var getComputedStyle = () => ({ visibility: 'visible', display: 'block', opacity: '1' });
+            function makeInput(props) {
+              var el = Object.create(HTMLInputElement.prototype);
+              el.type = props.type || 'text';
+              el.name = props.name || '';
+              el.id = props.id || '';
+              el.value = props.value || '';
+              el.placeholder = props.placeholder || '';
+              el.disabled = false;
+              el.readOnly = false;
+              el.inputMode = props.inputMode || '';
+              el.maxLength = props.maxLength || -1;
+              el.minLength = props.minLength || -1;
+              el.form = null;
+              el.labels = [];
+              el.getAttribute = function(a) {
+                if (a === 'autocomplete') return props.autocomplete || '';
+                if (a === 'aria-label') return props.ariaLabel || '';
+                if (a === 'aria-labelledby') return '';
+                if (a === 'role') return props.role || '';
+                if (a === 'name') return el.name;
+                if (a === 'passwordrules') return '';
+                return null;
+              };
+              el.getBoundingClientRect = function() {
+                return props.hidden ? { width: 0, height: 0 } : { width: 200, height: 30, top: 0, left: 0, bottom: 30, right: 200 };
+              };
+              el.closest = function() { return null; };
+              el.isConnected = true;
+              el.parentElement = null;
+              el.textContent = '';
+              return el;
+            }
+            """)
+
+        // Load the shared script blocks that bestUsernameField depends on.
+        let scripts = VaultPageScripts.newPasswordTests
+            + "\n" + VaultPageScripts.codeFieldTests
+            + "\n" + VaultPageScripts.walletFieldTests
+            + "\n" + VaultPageScripts.usernameExtractionHelper
+
+        context.evaluateScript(scripts)
+        XCTAssertNil(context.exception, "Loading scripts: \(context.exception?.toString() ?? "")")
+
+        // Helper: build a form (array of inputs), call bestUsernameField, return the picked field's name.
+        context.evaluateScript("""
+            function testForm(inputs) {
+              var fields = inputs.map(makeInput);
+              var passIdx = -1;
+              for (var i = fields.length - 1; i >= 0; i--) {
+                if (fields[i].type === 'password') { passIdx = i; break; }
+              }
+              var result = bestUsernameField(fields, passIdx);
+              return result ? result.name : null;
+            }
+            """)
+        XCTAssertNil(context.exception, "testForm helper: \(context.exception?.toString() ?? "")")
+
+        let test = { (inputs: [[String: Any]], expected: String?, label: String) in
+            let arr = context.objectForKeyedSubscript("testForm")
+            let result = arr?.call(withArguments: [inputs])
+            if let expected {
+                XCTAssertEqual(result?.toString(), expected, label)
+            } else {
+                XCTAssertTrue(result?.isNull == true || result?.toString() == "null"
+                    || result?.isUndefined == true, "\(label): expected null, got \(result?.toString() ?? "?")")
+            }
+        }
+
+        // 1. Email login: type=email picked.
+        test([["type": "email", "name": "email", "value": "ada@test.com"],
+              ["type": "password", "name": "pw", "value": "pass"]], "email", "email login")
+
+        // 2. autocomplete="email" login.
+        test([["type": "text", "name": "user", "autocomplete": "email", "value": "ada@test.com"],
+              ["type": "password", "name": "pw", "value": "pass"]], "user", "autocomplete email login")
+
+        // 3. Account name login: name contains "account".
+        test([["type": "text", "name": "accountName", "value": "ada"],
+              ["type": "password", "name": "pw", "value": "pass"]], "accountName", "account name login")
+
+        // 4. Sign-up (email → full_name → phone → otp_code → password): email picked, otp/phone skipped.
+        test([["type": "email", "name": "email", "value": "ada@test.com"],
+              ["type": "text", "name": "full_name", "autocomplete": "name", "value": "Ada"],
+              ["type": "tel", "name": "phone", "autocomplete": "tel", "value": "010-0000-0000"],
+              ["type": "text", "name": "otp_code", "autocomplete": "one-time-code", "value": "123456"],
+              ["type": "password", "name": "pw", "value": "pass"]], "email", "sign-up email over otp and phone")
+
+        // 5. Korean sign-up labels (이메일 → 이름 → 휴대폰 → 인증번호 → 비밀번호): email picked.
+        test([["type": "email", "name": "email_field", "ariaLabel": "이메일", "value": "ada@test.com"],
+              ["type": "text", "name": "name_field", "autocomplete": "name", "ariaLabel": "이름", "value": "에이다"],
+              ["type": "tel", "name": "phone_field", "autocomplete": "tel", "ariaLabel": "휴대폰", "value": "010-0000-0000"],
+              ["type": "text", "name": "code_field", "ariaLabel": "인증번호", "value": "998877"],
+              ["type": "password", "name": "pw", "value": "pass"]], "email_field", "Korean sign-up")
+
+        // 6. nickname → email → password: email preferred over nickname.
+        test([["type": "text", "name": "nickname", "value": "nicky"],
+              ["type": "email", "name": "email", "value": "ada@test.com"],
+              ["type": "password", "name": "pw", "value": "pass"]], "email", "email preferred over nickname")
+
+        // 7. Password reset with only a search box and a verification code before the password → null.
+        test([["type": "search", "name": "search", "value": "find something", "role": "searchbox"],
+              ["type": "text", "name": "verification_code", "autocomplete": "one-time-code", "value": "123456"],
+              ["type": "password", "name": "pw", "value": "newpass"]], nil, "password reset skips search and otp")
+
+        // 8. Two-step login with hidden autocomplete="username": picks the hidden field.
+        test([["type": "hidden", "name": "saved_user", "autocomplete": "username", "value": "ada@test.com", "hidden": true],
+              ["type": "password", "name": "pw", "value": "pass"]], "saved_user", "hidden autocomplete=username")
+
+        // 9. Single text field login (no hint): falls back to the nearest text field.
+        test([["type": "text", "name": "login_field", "value": "ada"],
+              ["type": "password", "name": "pw", "value": "pass"]], "login_field", "single text field fallback")
     }
 }
 

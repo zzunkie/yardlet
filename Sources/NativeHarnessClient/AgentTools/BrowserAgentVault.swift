@@ -827,25 +827,39 @@ enum VaultPageScripts {
                .concat(Array.from(e.labels || []).map(l => l.textContent)).join(' ')
                .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ');
           const nonAccountAC = /^(one-time-code|cc-|given-name|family-name|additional-name|nickname|organization|postal-code|street-address|address-|country|country-name|bday|sex|new-password|current-password|transaction-)/;
-          const nameAC = /^(name|tel)$/;
+          const nameAC = /^(name|tel(-.+)?)$/;
           const searchWords = /\b(search|query|filter|find|lookup)\b|검색|필터|찾기/i;
+          const usernameP = /user|e\s?mail|login|account|아이디|이메일|계정/i;
+          const nonAccountWallet = /^(cc-|street-address|address-|postal-code|country|organization|given-name|family-name|additional-name|nickname)/;
           const candidates = fields.slice(0, beforeIndex).reverse().filter(e => {
             if (!tt.includes(e.type) || !e.value || isPasswordField(e)) return false;
-            const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-            if (r.width <= 0 || r.height <= 0 || s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false;
+            const r = e.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return false;
+            if (typeof e.checkVisibility === 'function') {
+              if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+            } else {
+              const s = getComputedStyle(e);
+              if (s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false;
+            }
             const ac = autocompleteOf(e);
-            if (ac.some(t => nonAccountAC.test(t) || nameAC.test(t))) return false;
+            if (ac.some(t => nonAccountAC.test(t))) return false;
+            if (ac.some(t => nameAC.test(t)) && !usernameP.test(uw(e))) return false;
             if (typeof isCodeField === 'function' && isCodeField(e)) return false;
             const w = uw(e);
             if (typeof otherCodeNames !== 'undefined' && otherCodeNames.test(w)) return false;
             if (e.type === 'search' || e.getAttribute('role') === 'searchbox' || searchWords.test(w)) return false;
-            if (typeof walletKind === 'function' && walletKind(e)) return false;
+            if (typeof walletKind === 'function') {
+              const wk = walletKind(e);
+              if (wk && wk !== 'email') {
+                if (nonAccountWallet.test(wk)) return false;
+                if (/^(name|tel(-.+)?)$/.test(wk) && !usernameP.test(uw(e))) return false;
+              }
+            }
             return true;
           });
           if (!candidates.length) return null;
           const emailF = candidates.find(e => e.type === 'email' || autocompleteOf(e).some(t => t === 'email'));
           if (emailF) return emailF;
-          const usernameP = /user|e\s?mail|login|account|아이디|이메일|계정/i;
           const named = candidates.find(e => usernameP.test(uw(e)));
           return named || candidates[0];
         };
@@ -940,32 +954,15 @@ enum VaultPageScripts {
     /// person's own ID).
     static let typedUsername = """
         (() => {
-          const textTypes = ['text', 'email', 'tel', ''];
+          \(newPasswordTests)
+          \(codeFieldTests)
+          \(walletFieldTests)
+          \(usernameExtractionHelper)
           const fields = Array.from(document.querySelectorAll('input'));
-          const pass = fields.filter(e => e.type === 'password').pop();
-          const explicit = fields.find(e => (textTypes.includes(e.type) || e.type === 'hidden')
-            && (e.autocomplete || '').toLowerCase().split(/\\s+/).includes('username') && e.value);
-          if (explicit) return explicit.value;
+          const pass = fields.filter(e => isPasswordField(e)).pop();
           if (!pass) return '';
-          const nonAccountAC = /^(one-time-code|cc-|given-name|family-name|name|additional-name|nickname|organization|tel|postal-code|street-address|address-|country|country-name|bday|sex|new-password|current-password|transaction-)/;
-          const searchWords = /\\b(search|query|filter|find|lookup)\\b|검색|필터|찾기/i;
-          const words = e => ' ' + [e.name, e.id, e.placeholder, e.getAttribute('aria-label')].join(' ')
-            .replace(/(\\p{Ll})(\\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ') + ' ';
-          const candidates = fields.slice(0, fields.indexOf(pass)).reverse().filter(e => {
-            if (!textTypes.includes(e.type) || !e.value || e.type === 'password') return false;
-            const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-            if (r.width <= 0 || r.height <= 0 || s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false;
-            const ac = (e.autocomplete || '').toLowerCase().split(/\\s+/);
-            if (ac.some(t => nonAccountAC.test(t))) return false;
-            if (e.type === 'search' || e.getAttribute('role') === 'searchbox' || searchWords.test(words(e))) return false;
-            return true;
-          });
-          if (!candidates.length) return '';
-          const emailF = candidates.find(e => e.type === 'email' || (e.autocomplete || '').toLowerCase().split(/\\s+/).includes('email'));
-          if (emailF) return emailF.value;
-          const usernameP = /user|e\\s?mail|login|account|아이디|이메일|계정/i;
-          const named = candidates.find(e => usernameP.test(words(e)));
-          return (named || candidates[0]).value;
+          const user = bestUsernameField(fields, fields.indexOf(pass));
+          return user ? user.value : '';
         })()
         """
 
@@ -986,6 +983,8 @@ enum VaultPageScripts {
     static let newPasswordContext = """
         function() {
           \(newPasswordTests)
+          \(codeFieldTests)
+          \(walletFieldTests)
           \(usernameExtractionHelper)
           const target = this;
           if (!(target instanceof HTMLInputElement) || target.type !== 'password') return { isPassword: false };
