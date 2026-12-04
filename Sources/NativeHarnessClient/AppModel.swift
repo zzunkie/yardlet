@@ -194,8 +194,6 @@ final class AppModel {
     private(set) var instructionSourcesBySessionID: [UUID: [String]] = [:]
     private(set) var openingSideChats = Set<UUID>()
     private var forkingSessions = Set<UUID>()
-    /// The saved session each new fork's runtime forks as it starts (`forkAgentSession`).
-    @ObservationIgnored private var agentForkSources: [UUID: String] = [:]
     private var restartingSessions = Set<UUID>()
     /// Codex tasks whose link to the task they were started from is being saved.
     @ObservationIgnored private var linkingCodexParents = Set<UUID>()
@@ -3926,9 +3924,23 @@ final class AppModel {
             transcriptBuilders[child.id] = TranscriptBuilder(
                 entries: transcriptBuilders[source.id]?.entries ?? transcriptBySessionID[source.id] ?? [])
             publishTranscript(for: child.id)
-            agentForkSources[child.id] = providerID
-            defer { agentForkSources.removeValue(forKey: child.id) }
-            try await attach(child, resumesExistingSession: false)
+            // The adapter the child's runtime starts on forks the source's session in place of a new one.
+            let adapter = await registryAdapter(for: child)
+            guard let forking = adapter as? any HarnessSessionForkOnStartConfiguring else {
+                throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
+            }
+            try await forking.setForkedProviderSessionID(providerID, for: child.id)
+            do {
+                try await attach(child, resumesExistingSession: false)
+            } catch {
+                try? await forking.setForkedProviderSessionID(nil, for: child.id)
+                throw error
+            }
+            // A runtime changed meanwhile started an ordinary new session, which is no fork.
+            guard (adaptersBySessionID[child.id] as AnyObject?) === (adapter as AnyObject) else {
+                await detachRuntime(of: child.id, reason: .taskRemoved)?.value
+                throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
+            }
             guard matchingSession(source) != nil, let started = store.sessions.first(where: { $0.id == child.id }) else {
                 await detachRuntime(of: child.id, reason: .taskRemoved)?.value
                 try? await discardSession(id: child.id)
@@ -7002,12 +7014,6 @@ final class AppModel {
                     workspaceURL: session.workspaceURL
                 )
             } else {
-                if let forkSource = agentForkSources[session.id] {
-                    guard let configurable = adapter as? any HarnessSessionForkOnStartConfiguring else {
-                        throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
-                    }
-                    try await configurable.setForkedProviderSessionID(forkSource, for: session.id)
-                }
                 handle = try await adapter.createSession(
                     CreateHarnessSessionRequest(
                         localSessionID: session.id,
