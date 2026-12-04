@@ -40,8 +40,8 @@ several agents and accounts every day, and it is shared for anyone who doesn't h
   them its tools when it starts them. Quit it or remove it, and each agent, its sign-in and its
   sessions are as they were, ready in the original app or CLI (see [Uninstall](#uninstall)).
 - **Several accounts.** Register more than one account per provider and start a task on the one
-  with quota left; Yardlet shows each account's session and weekly limits, and the tokens the agents'
-  own transcripts on your Mac record, by day, model, project and task (see [Token usage](docs/TOKEN_USAGE.md)).
+  with quota left; Yardlet shows each account's session and weekly limits, plus token usage read from
+  the agents' own transcripts on your Mac, by day, model, project and task (see [Token usage](docs/TOKEN_USAGE.md)).
 - **Review the work.** Diffs of the last turn, file restore and fork, a pull request tab with checks
   through your own `gh`, a terminal, and a files pane next to the conversation.
   Local file previews include images (including animation), PDFs, and movies and audio supported by macOS.
@@ -51,9 +51,9 @@ several agents and accounts every day, and it is shared for anyone who doesn't h
   with one sign-in. A connector set up once is offered to the agents you run, and can be turned off
   per task.
 - **Built-in browser.** A Chromium panel the agents can drive through browser tools while you watch.
-- **iOS simulators, Android emulators and Android devices.** A Simulator tab in the side panel shows a simulator
-  of your own Xcode, an emulator of your own Android SDK or a phone its adb reaches live and takes your clicks,
-  trackpad and keys, without opening Simulator.app or an emulator window (see [Simulators](docs/SIMULATOR.md)).
+- **iOS simulators, Android emulators and Android devices.** A Simulator tab in the side panel shows your
+  Xcode simulator, your Android SDK emulator or any phone reachable via adb live, and forwards your clicks,
+  trackpad and keyboard input without opening Simulator.app or an emulator window (see [Simulators](docs/SIMULATOR.md)).
 - **Personal agents.** Chat with your existing ChatGPT dots alongside coding tasks, with saved drafts
   and native file previews. The account stays with its Codex runtime; no browser needs to stay open
   (see [Personal agents](docs/PERSONAL_AGENTS.md) for current limits).
@@ -76,8 +76,8 @@ and turning it off undoes it.
 
 - **Send now in Antigravity tasks (experimental)** (Settings > General): a message sent while an
   Antigravity task works reaches it at its next step. While it is on, Yardlet adds a plugin folder under
-  `~/.gemini/config/plugins/` that `agy` reads in every conversation, also outside Yardlet; turning it
-  off removes the folder, which removing Yardlet alone does not.
+  `~/.gemini/config/plugins/` that `agy` reads in every conversation, including outside Yardlet; turning it
+  off removes the folder, whereas removing Yardlet alone does not.
 - **Keep tasks working with the lid closed** (Settings > General): registers a helper that runs as root
   and keeps the Mac awake with its lid closed while tasks work (see [Permissions](#permissions)). Turn
   it off before removing Yardlet, as macOS keeps an app's background item after the app is deleted.
@@ -133,8 +133,8 @@ working with the lid closed** is on, turn it off first: macOS keeps an app's bac
 the app is deleted. It has nothing left to run then, and you can also turn Yardlet off in **System
 Settings > General > Login Items & Extensions**. Turn off **Send now in Antigravity tasks
 (experimental)** too if it is on, which removes its plugin folder from `~/.gemini/config/plugins/`.
-Passwords saved in Yardlet can be kept first with **Export** in **Settings > Passwords**: an encrypted
-backup Yardlet imports again, or a CSV file for another password manager (passkeys stay behind). To
+To keep passwords saved in Yardlet, use **Export** in **Settings > Passwords** first: an encrypted
+backup that Yardlet can re-import, or a CSV file for another password manager (passkeys are not exported). To
 remove Yardlet's own data as well:
 
 - `~/.yardlet` (task list, drafts, reading state) and `~/Library/Application Support/Yardlet`
@@ -150,14 +150,16 @@ remove Yardlet's own data as well:
 ## Privacy
 
 Yardlet has no analytics: the app collects and sends no usage data, and no server receives your work.
-Task metadata, drafts and reading caches live under `~/.yardlet`; agent sessions stay in each agent's own store. If you pair a phone
-or another Mac with the remote and it is away from your network, its end-to-end encrypted messages pass
+Task metadata, drafts and reading caches live under `~/.yardlet`; agent sessions stay in each agent's own store.
+
+If you pair a phone or another Mac with the remote and it is away from your network, its end-to-end encrypted messages pass
 through Yardlet's relay at `relay.yardlet.app`, which cannot read them and stores none
 ([relay/README.md](relay/README.md)). The Mac also reaches the same relay at `yardlet-relay-pages.pages.dev`, which
-is often nearer, and keeps whichever answers first. Connector sign-ins are kept in the
+is often closer, and keeps whichever answers first. Connector sign-ins are kept in the
 macOS Keychain, and connector calls go straight from your Mac to the service. What an agent reads
-through a connector is sent to that agent's provider under your account with it. The daily update
-check asks `yardlet.app` for the appcast with Yardlet's and Sparkle's versions in its user agent and
+through a connector is sent to that agent's provider under your account with it.
+
+The daily update check asks `yardlet.app` for the appcast with Yardlet's and Sparkle's versions in its user agent and
 sends no system profile; updates download from GitHub Releases. On their side, Yardlet's servers count
 what reaches them anyway, anonymously: relay connections and pushes, remote sign-ins and registered Macs,
 update checks by Yardlet version and architecture, and downloads through `dl.yardlet.app` by link and
@@ -166,13 +168,13 @@ architecture. The counts hold no IP address, device, account, room or message
 privately to the Yardlet team by email, with what the window shows it will include (the app version and
 screen, and for a problem report the macOS version, agent and error code) and the reply address if you
 give one; the relay forwards it, keeps no copy and stores no IP address
-([relay/README.md](relay/README.md#feedback)). When Yardlet's main thread stays
-busy for more than 250 ms, it writes the time and the stack (function names only) to
+([relay/README.md](relay/README.md#feedback)).
+
+When Yardlet's main thread stays busy for more than 250 ms, it writes the time and the stack (function names only) to
 `~/Library/Logs/Yardlet/hangs.log`, with earlier entries in `hangs.1.log` to `hangs.4.log`, kept to
 about 20 MB in all and sent nowhere;
 `defaults write com.zzunkie.yardlet Yardlet.debug.hangLog -bool NO` turns it off from the next
-launch. See the
-[privacy policy](https://yardlet.app/privacy.html).
+launch. See the [privacy policy](https://yardlet.app/privacy.html).
 
 ## Permissions
 
@@ -206,7 +208,7 @@ Four helpers in the app bundle do work outside the main process:
   it checks against its own signature, and runs only what the Yardlet that started it asks for.
 - **The lid helper** runs only while **Settings > General > Keep tasks working with the lid closed**
   is on, which it is not by default. It is a launch daemon that runs as root, because the system
-  setting that keeps a Mac awake with its lid closed needs it. It turns that setting on only while
+  setting that keeps a Mac awake with its lid closed requires root. It turns that setting on only while
   tasks are working, and puts it back when they finish, when Yardlet quits or crashes, and whenever
   the Mac starts. Turning the option off unregisters the helper.
 
@@ -218,8 +220,8 @@ Four helpers in the app bundle do work outside the main process:
   macOS 15 and 26 every night and when a change touches how the bundle is built, but those Macs have
   only a virtual GPU, on which the built-in browser often stops before it draws. If you use Yardlet
   on an Intel Mac, please tell us how it goes, especially if the built-in browser closes or stays
-  blank: a
-  [bug report](../../issues/new?template=bug_report.yml) with "Intel" chosen, or a note in
+  blank: open a
+  [bug report](../../issues/new?template=bug_report.yml) with "Intel" selected, or leave a note in
   [Discussions](../../discussions).
 - On Intel Macs the built-in browser plays no H.264 video or AAC audio, such as many sites' MP4
   videos; WebM video (VP9, AV1) plays. The Intel version uses CEF's own Chromium build, which leaves
@@ -291,13 +293,14 @@ Staging verifies the bundle and copies it to `~/Library/Application Support/Yard
 it never touches the installed app. Install Update… asks for confirmation, quits Yardlet through the
 normal quit path (which warns about running tasks), and a detached installer swaps the bundle once the
 app has exited, keeps the previous one in `Updates/Previous`, and reopens Yardlet. Tasks, drafts and
-history live outside the bundle. The installer log is `Updates/install.log`. Install Update… goes forward, or to
-another build with the same build number (`CFBundleVersion`): a staged build with a lower one than the installed app
-is refused when it is staged, when it would be offered, and again by the installer. To go back to an earlier build,
-replace the app yourself; the previous bundle is in `Updates/Previous`. While tasks run, Install Update…
-also offers **Restart When Tasks Finish**: Yardlet waits until no task or subagent has run for a few seconds, checks
-that the staged build is still the one chosen, and installs through the same quit; the Yardlet menu shows the wait
-and **Cancel Update** ends it.
+history live outside the bundle. The installer log is `Updates/install.log`.
+
+Install Update… moves forward, or to another build with the same build number (`CFBundleVersion`): a staged
+build with a lower one than the installed app is refused when it is staged, when it would be offered, and
+again by the installer. To go back to an earlier build, replace the app yourself; the previous bundle is in
+`Updates/Previous`. While tasks run, Install Update… also offers **Restart When Tasks Finish**: Yardlet
+waits until no task or subagent has run for a few seconds, checks that the staged build is still the one
+chosen, and installs through the same quit; the Yardlet menu shows the wait and **Cancel Update** ends it.
 
 Yardlet shows a staged build without being asked, as the Claude app shows a downloaded update: **Restart to
 update** above the account button at the bottom of the sidebar, and the same line above Quit in the menu bar
@@ -329,13 +332,14 @@ test suite's benchmarks, compared with the previous run on the same Mac. See
 [docs/PERFORMANCE_BENCH.md](docs/PERFORMANCE_BENCH.md).
 
 `./scripts/simulator-qa/run-check.sh` checks the simulator host (the helper that shows and drives iOS
-simulators) against a simulator it makes for the run, boots without a window and deletes afterwards, also
+simulators) against a simulator it makes for the run, boots without a window and deletes afterwards, even
 when the check fails. It needs Xcode with an iOS simulator runtime and leaves other simulators alone.
 `./scripts/simulator-qa/run-panel-check.sh` checks the Simulator tab the same way in a QA copy of the app
 launched in the background, and calls the agents' simulator tools through that copy's `yardlet-mcp`
 ([docs/SIMULATOR.md](docs/SIMULATOR.md), "Checking it").
+
 `./scripts/simulator-qa/run-android-check.sh` and `./scripts/simulator-qa/run-android-panel-check.sh` check the
-Android screen and the Simulator tab with an Android emulator, with an AVD they make in a folder of their own and
+Android screen and the Simulator tab with an Android emulator, using an AVD they create in a folder of their own and
 delete afterwards (the panel check also connects it over `adb connect`, as a device on the network); they need the
 Android SDK with an installed system image and leave other emulators, devices and the adb server alone.
 `./scripts/simulator-qa/run-android-install-check.sh` installs the Android SDK for real through the tab into a temporary
@@ -433,7 +437,7 @@ YARDLET_SIGNING_IDENTITY="Developer ID Application: <name> (<team>)" ./scripts/b
   build there) starts from a copy in the temporary folder, so macOS asks for no folder access. The
   helper never calls `AXIsProcessTrusted`, which would list it under Accessibility in Privacy & Security.
   It runs in a sandbox that `sandbox-exec` applies as it starts (`SimulatorHostSandbox`): it reads only its
-  own bundle, the Xcode, CoreSimulator and the simulator runtimes, writes only Metal's shader cache, reaches
+  own bundle, Xcode, CoreSimulator and the simulator runtimes, writes only Metal's shader cache, reaches
   only Yardlet's surface port beyond Apple's base profile, and has no network.
 - A Developer ID identity signs with a secure timestamp (Apple's timestamp server); other identities,
   such as Apple Development for local checks, sign without one unless `YARDLET_SIGNING_TIMESTAMP=1`.
@@ -469,9 +473,11 @@ default `https://yardlet.app/appcast.xml`, and the same address with `-x86_64` b
 and the public key, notarizes the app and its disk image with `notarize.sh` (`Yardlet-<version>.dmg`,
 and `Yardlet-<version>-x86_64.dmg` for Intel), and runs Sparkle's `generate_appcast`, which signs the
 image with the EdDSA key and writes that architecture's appcast with the download under the GitHub
-release `v<version>`. It checks that every executable in each image is of its architecture, that the
+release `v<version>`.
+
+It then checks that every executable in each image matches its architecture, that the
 browser host holds the profile and Touch ID's keychain groups, and that the key built into the app
-accepts the signature, then prints the publishing steps: the GitHub release with both images as a
+accepts the signature, before printing the publishing steps: the GitHub release with both images as a
 draft; the "Check a release's disk images" workflow (`.github/workflows/release-check.yml`), in which
 macOS 15 and 26 open the draft's images and start the app and its browser host; publishing the draft
 once that passes; both appcasts on the site; and the Homebrew cask's two hashes. Everything lands in
