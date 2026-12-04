@@ -1650,8 +1650,9 @@ private final class BrowserHostQARunner {
         // on the right side of a 1920x1080 display. The QA window sits offscreen (QABackground), so
         // without this the select popup test would not exercise the screen-rect path that matters.
         let viewW = view.bounds.width, viewH = view.bounds.height
-        var onScreenViewport = BrowserViewport(width: viewW, height: viewH, scale: 2,
-                                               screenX: 800, screenY: 100)
+        let currentScale = view.viewport.scale
+        var onScreenViewport = BrowserViewport(width: max(1, viewW.rounded()), height: max(1, viewH.rounded()),
+                                               scale: currentScale, screenX: 800, screenY: 100)
         onScreenViewport.screenRectX = 0
         onScreenViewport.screenRectY = 0
         onScreenViewport.screenRectW = 1920
@@ -1661,21 +1662,19 @@ private final class BrowserHostQARunner {
         onScreenViewport.availableRectW = 1920
         onScreenViewport.availableRectH = 1055
         controller.tab?.send(.resize(tab: tabID, viewport: onScreenViewport))
-        try await Task.sleep(for: .milliseconds(300))
 
         // The fix's contract: Chromium's window.screen reflects the monitor we sent, not the view's size.
+        let screenApplied = await waitUntilAsync(.seconds(3)) {
+            let raw = (try? await self.evaluate(controller, "screen.width + 'x' + screen.height")) ?? ""
+            return raw == "1920x1080"
+        }
         let screenInfo = (try? await evaluate(controller, """
             JSON.stringify({sw: screen.width, sh: screen.height, aw: screen.availWidth, ah: screen.availHeight})
             """)) ?? ""
         let viewSize = "\(Int(viewW))×\(Int(viewH))"
-        let parsed = try? JSONSerialization.jsonObject(with: Data(screenInfo.utf8)) as? [String: Any]
-        let screenWidth = parsed?["sw"] as? Int ?? 0
-        let screenHeight = parsed?["sh"] as? Int ?? 0
-        let chromiumScreenSize = "\(screenWidth)×\(screenHeight)"
-        let screenMatchesMonitor = screenWidth == 1920 && screenHeight == 1080
         check("select-popup: screen info reflects the monitor, not the view",
-              screenMatchesMonitor,
-              "Chromium screen \(chromiumScreenSize), view \(viewSize), monitor 1920×1080, raw \(screenInfo)")
+              screenApplied,
+              "view \(viewSize), monitor 1920×1080, raw \(screenInfo)")
 
         // (a) Top-level <select>: click to open, capture the popup rect, pick an option.
         let before = (try? await evaluate(controller, "document.getElementById('color').value")) ?? ""
@@ -1736,6 +1735,12 @@ private final class BrowserHostQARunner {
             let iframeOpenedRect = view.popupRect
             capturePanel(view, named: "select-popup-iframe-open.png")
             let iframeRectStr = iframeOpenedRect.map { "(\($0.x), \($0.y), \($0.width)×\($0.height))" } ?? "none"
+
+            let iframePopupInBounds = iframeOpenedRect.map { $0.x >= 0 && $0.y >= 0
+                && $0.x + $0.width <= viewW + 1 && $0.y + $0.height <= viewH + 100 } ?? false
+            check("select-popup: iframe popup opens within the view",
+                  iframePopupOpened && iframePopupInBounds,
+                  "popupRect \(iframeRectStr), view \(viewSize)")
 
             if let popup = iframeOpenedRect {
                 let itemHeight = popup.height / 3
