@@ -65,6 +65,7 @@
 "ACP request timed out" = "ACP 请求超时";
 "ACP session is not attached" = "ACP 会话未附加";
 "ACP session/new response is missing sessionId" = "ACP session/new 响应缺少 sessionId";
+"ACP session/fork response is missing sessionId" = "ACP session/fork 响应缺少 sessionId";
 "ACP transport cannot restart after being stopped" = "ACP 传输停止后无法重启";
 "ACP permission action is not available" = "ACP 权限操作不可用";
 "Claude Code transport ended unexpectedly" = "Claude Code 传输意外终止";
@@ -346,6 +347,7 @@
 "%@ adapter is not implemented yet for %@" = "%2$@ 的 %1$@ 适配器尚未实现";
 "Yardlet no longer supports %@." = "Yardlet 已不再支持 %@。";
 "%@ does not advertise ACP session loading" = "%@ 未声明支持 ACP 会话加载";
+"%@ does not advertise ACP session forking" = "%@ 未声明支持 ACP 会话分叉";
 "%@ does not list its conversations over ACP" = "%@ 未通过 ACP 列出其对话";
 "… earlier terminal output trimmed …\n" = "… 更早的终端输出已截断 …\n";
 "Codex App Server" = "Codex App Server";

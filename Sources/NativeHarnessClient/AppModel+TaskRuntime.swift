@@ -35,12 +35,17 @@ extension AppModel {
                             environmentScope: session.environmentScope, connection: session.connection)
     }
 
-    /// The same for the task as recorded, to remember by what was learned of a runtime (`canBranch`).
-    /// It names a runtime without looking for its file, so a view may ask on every draw; nothing is
+    /// The same, to remember by what was learned of a runtime (`canBranch`): the CLI is the harness's
+    /// runtime as last found (`RuntimeSelectionStore.knownURL`), so a view may ask on every draw, and a
+    /// task that recorded an earlier CLI reads what the runtime it starts with answered. Nothing is
     /// started or looked up in the registry with it.
-    func recordedRuntimeKey(of session: SessionRecord) -> HarnessRegistry.Key {
-        HarnessRegistry.Key(harness: session.harness, executableURL: session.runtimeExecutableURL,
-                            environmentScope: session.environmentScope, connection: session.connection)
+    func branchKey(of session: SessionRecord) -> HarnessRegistry.Key {
+        guard let known = runtimeSelections.knownURL(for: session.harness) else {
+            return HarnessRegistry.Key(harness: session.harness, executableURL: session.runtimeExecutableURL,
+                                       environmentScope: session.environmentScope, connection: session.connection)
+        }
+        return HarnessRegistry.Key(harness: session.harness, executableURL: known,
+                                   environmentScope: session.environmentScope, connection: session.connection)
     }
 
     /// The adapter the registry keeps for the task's runtime, storage and account: the one the task

@@ -720,6 +720,7 @@ actor YHPProviderCompatibilityAdapter:
     HarnessImageInputReporting,
     HarnessSubtaskControlling,
     HarnessSessionForkConfiguring,
+    HarnessSessionForkOnStartConfiguring,
     HarnessNewSessionConfiguring,
     HarnessConversationQuiescing,
     HarnessFileRewinding,
@@ -734,8 +735,11 @@ actor YHPProviderCompatibilityAdapter:
 {
     nonisolated let kind: HarnessKind
     nonisolated let protocolManifest: HarnessAdapterManifest
-    /// The wrapped adapter's answer: the fork source it needs at launch crosses this wrapper to it.
-    nonisolated let sessionBranchMethod: HarnessSessionBranchMethod?
+    /// The wrapped adapter's answer, read as it is asked: an ACP agent's comes with its `initialize`.
+    /// The fork source it needs at launch crosses this wrapper to it.
+    nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { sessionBranching?.sessionBranchMethod }
+    nonisolated var knowsSessionBranchMethod: Bool { sessionBranching?.knowsSessionBranchMethod ?? true }
+    private nonisolated let sessionBranching: (any HarnessSessionBranching)?
 
     private let core: YHPCompatibilityAdapter
     /// Launch flags, extra roots, the Yardlet MCP server (`--mcp-config`, ACP `mcpServers`) and
@@ -747,6 +751,7 @@ actor YHPProviderCompatibilityAdapter:
     private let imageInputReporting: (any HarnessImageInputReporting)?
     private let subtaskControlling: (any HarnessSubtaskControlling)?
     private let sessionForkConfiguring: (any HarnessSessionForkConfiguring)?
+    private let sessionForkOnStartConfiguring: (any HarnessSessionForkOnStartConfiguring)?
     private let newSessionConfiguring: (any HarnessNewSessionConfiguring)?
     private let conversationQuiescing: (any HarnessConversationQuiescing)?
     private let fileRewinding: (any HarnessFileRewinding)?
@@ -781,12 +786,13 @@ actor YHPProviderCompatibilityAdapter:
     ) {
         self.kind = adapter.kind
         self.protocolManifest = manifest
-        self.sessionBranchMethod = (adapter as? any HarnessSessionBranching)?.sessionBranchMethod
+        self.sessionBranching = adapter as? any HarnessSessionBranching
         self.modelCatalogReporting = adapter as? any HarnessModelCatalogReporting
         self.launchFacets = WrappedAdapterLaunchFacets(wrapping: adapter)
         self.imageInputReporting = adapter as? any HarnessImageInputReporting
         self.subtaskControlling = adapter as? any HarnessSubtaskControlling
         self.sessionForkConfiguring = adapter as? any HarnessSessionForkConfiguring
+        self.sessionForkOnStartConfiguring = adapter as? any HarnessSessionForkOnStartConfiguring
         self.newSessionConfiguring = adapter as? any HarnessNewSessionConfiguring
         self.conversationQuiescing = adapter as? any HarnessConversationQuiescing
         self.fileRewinding = adapter as? any HarnessFileRewinding
@@ -871,6 +877,14 @@ actor YHPProviderCompatibilityAdapter:
             throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
         }
         try await sessionForkConfiguring.setSessionForkSource(source, for: localSessionID)
+    }
+
+    func setForkedProviderSessionID(_ providerSessionID: String?, for localSessionID: UUID) async throws {
+        guard let sessionForkOnStartConfiguring else {
+            if providerSessionID == nil { return }
+            throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
+        }
+        try await sessionForkOnStartConfiguring.setForkedProviderSessionID(providerSessionID, for: localSessionID)
     }
 
     func requireReadyForRewind(in session: HarnessSessionHandle) async throws {

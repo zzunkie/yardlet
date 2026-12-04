@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 actor ACPAdapter:
     HarnessAdapter,
@@ -11,7 +12,9 @@ actor ACPAdapter:
     HarnessModelCatalogReporting,
     HarnessInterruptedTurnContinuing,
     HarnessLaunchOptionConfiguring,
-    HarnessFollowUpQueueing {
+    HarnessFollowUpQueueing,
+    HarnessSessionBranching,
+    HarnessSessionForkOnStartConfiguring {
     private struct PermissionContext: Sendable {
         let localSessionID: UUID
         /// The process that asked, which takes the answer.
@@ -57,6 +60,11 @@ actor ACPAdapter:
     private let capabilityProjector = ACPCapabilityProjector()
 
     private var canLoadSession = false
+    /// Whether the agent's latest `initialize` answer offered `session/fork`, nil until a process has
+    /// answered; read without isolation (`sessionBranchMethod`), so a task's fork shows once one has.
+    private let advertisesSessionFork = Mutex<Bool?>(nil)
+    /// The saved session each task forks as it starts (`setForkedProviderSessionID`), until it does.
+    private var forkSourceByLocalSessionID: [UUID: String] = [:]
     private var answersWithoutSignIn = false
     /// The agent's `initialize` answer on stdio MCP servers; ACP makes them mandatory.
     private var acceptsStdioMCPServers = true
@@ -188,6 +196,16 @@ actor ACPAdapter:
         return [server.acpServer]
     }
 
+    nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? {
+        advertisesSessionFork.withLock { $0 } == true ? .agentSession : nil
+    }
+
+    nonisolated var knowsSessionBranchMethod: Bool { advertisesSessionFork.withLock { $0 } != nil }
+
+    func setForkedProviderSessionID(_ providerSessionID: String?, for localSessionID: UUID) {
+        forkSourceByLocalSessionID[localSessionID] = providerSessionID
+    }
+
     /// What this agent answered for `promptCapabilities.image` during `initialize`, or nil while
     /// the handshake has not happened. The value belongs to the connection, so every session on
     /// this adapter reads the same answer.
@@ -232,6 +250,8 @@ actor ACPAdapter:
 
     func createSession(_ request: CreateHarnessSessionRequest) async throws
         -> HarnessSessionHandle {
+        // A fork is set up for one start: a later start of the same task is an ordinary one.
+        let forkSource = forkSourceByLocalSessionID.removeValue(forKey: request.localSessionID)
         let lane = beginOpening(request.localSessionID, in: request.workspaceURL)
         defer { openingLaneByLocalSessionID.removeValue(forKey: request.localSessionID) }
         let transport = try await ensureInitialized(
@@ -241,19 +261,33 @@ actor ACPAdapter:
         )
         do {
             let id = takeRequestID()
-            let result = try await transport.request(
-                ACPProtocol.newSession(
+            let message: JSONValue
+            if let forkSource {
+                guard advertisesSessionFork.withLock({ $0 }) == true else {
+                    throw HarnessAdapterError.capabilityUnavailable(
+                        L10n.format("%@ does not advertise ACP session forking", kind.displayName))
+                }
+                // The forked conversation keeps the instructions it was started with, as a loaded one does.
+                message = ACPProtocol.forkSession(
+                    id: id,
+                    providerSessionID: forkSource,
+                    workspaceURL: request.workspaceURL,
+                    mcpServers: mcpServers(for: request.localSessionID),
+                    meta: sessionMeta(for: request.localSessionID, loading: true)
+                )
+            } else {
+                message = ACPProtocol.newSession(
                     id: id,
                     workspaceURL: request.workspaceURL,
                     mcpServers: mcpServers(for: request.localSessionID),
                     meta: sessionMeta(for: request.localSessionID, loading: false)
-                ),
-                id: id
-            )
-            guard let providerSessionID = result["sessionId"]?.stringValue else {
-                throw HarnessAdapterError.invalidProviderEvent(
-                    L10n.string("ACP session/new response is missing sessionId")
                 )
+            }
+            let result = try await transport.request(message, id: id)
+            guard let providerSessionID = result["sessionId"]?.stringValue else {
+                throw HarnessAdapterError.invalidProviderEvent(forkSource == nil
+                    ? L10n.string("ACP session/new response is missing sessionId")
+                    : L10n.string("ACP session/fork response is missing sessionId"))
             }
             let handle = HarnessSessionHandle(
                 harness: kind,
@@ -673,6 +707,7 @@ actor ACPAdapter:
         yardletInstructionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         antigravityPermissionModeByLocalSessionID.removeValue(forKey: session.localSessionID)
         antigravityModelsByLocalSessionID.removeValue(forKey: session.localSessionID)
+        forkSourceByLocalSessionID.removeValue(forKey: session.localSessionID)
         return wasOpen
     }
 
@@ -772,6 +807,8 @@ actor ACPAdapter:
                 throw HarnessAdapterError.processExited(code: -1, message: "ACP transport stopped")
             }
             canLoadSession = result["agentCapabilities"]?["loadSession"]?.boolValue == true
+            let forks = ACPProtocol.advertisesSessionFork(agentCapabilities: result["agentCapabilities"])
+            advertisesSessionFork.withLock { $0 = forks }
             answersWithoutSignIn = ACPProtocol.answersWithoutSignIn(
                 kind, agentCapabilities: result["agentCapabilities"])
             processes[lane]?.canCloseSession = result["agentCapabilities"]?["sessionCapabilities"]?["close"]?
