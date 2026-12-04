@@ -49,6 +49,25 @@ final class BrowserHostProtocolTests: XCTestCase {
         XCTAssertEqual(BrowserHostEvent.hidden(tab: 4).tab, 4)
     }
 
+    func testTheViewportCarriesTheMonitorRectWhenOnScreen() throws {
+        let viewport = BrowserViewport(
+            width: 400, height: 300, scale: 2, screenX: 800, screenY: 100,
+            screenRectX: 0, screenRectY: 0, screenRectW: 1920, screenRectH: 1080,
+            availableRectX: 0, availableRectY: 25, availableRectW: 1920, availableRectH: 985
+        )
+        let encoded = try json(viewport)
+        XCTAssert(encoded.contains(#""screenRectW":1920"#))
+        XCTAssert(encoded.contains(#""availableRectY":25"#))
+        let decoded = try JSONDecoder().decode(BrowserViewport.self, from: Data(encoded.utf8))
+        XCTAssertEqual(decoded.screenRectW, 1920)
+        XCTAssertEqual(decoded.screenRectH, 1080)
+        XCTAssertEqual(decoded.availableRectY, 25)
+        XCTAssertEqual(decoded.availableRectH, 985)
+
+        let offscreen = BrowserViewport.offscreenDefault
+        XCTAssertNil(offscreen.screenRectW, "a tab with no panel omits the monitor rect")
+    }
+
     func testProductCommandsAndEventsKeepTheWireShape() throws {
         XCTAssertEqual(try json(BrowserHostCommand.zoom(tab: 1, action: .zoomIn)), #"{"zoom":{"action":"zoomIn","tab":1}}"#)
         XCTAssertEqual(try json(BrowserHostCommand.fileDialogResult(tab: 1, dialog: 5, paths: nil)),

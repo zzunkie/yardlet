@@ -346,15 +346,31 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     var viewport: BrowserViewport {
         let scale = emulatedScale ?? window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         var screenX = 0.0, screenY = 0.0
+        var screenRectX: Double?, screenRectY: Double?, screenRectW: Double?, screenRectH: Double?
+        var availRectX: Double?, availRectY: Double?, availRectW: Double?, availRectH: Double?
         let page = pageFrame
         if let window, let screen = window.screen ?? NSScreen.main {
             let onScreen = window.convertToScreen(convert(CGRect(origin: page.origin, size: bounds.size), to: nil))
             screenX = onScreen.minX
             screenY = screen.frame.maxY - onScreen.maxY
+            let sf = screen.frame
+            screenRectX = sf.minX
+            screenRectY = 0
+            screenRectW = sf.width
+            screenRectH = sf.height
+            let vf = screen.visibleFrame
+            availRectX = vf.minX
+            availRectY = sf.maxY - vf.maxY
+            availRectW = vf.width
+            availRectH = vf.height
         }
         let size = emulatedSize ?? bounds.size
         return BrowserViewport(width: max(1, size.width.rounded()), height: max(1, size.height.rounded()),
                                scale: scale, screenX: screenX, screenY: screenY,
+                               screenRectX: screenRectX, screenRectY: screenRectY,
+                               screenRectW: screenRectW, screenRectH: screenRectH,
+                               availableRectX: availRectX, availableRectY: availRectY,
+                               availableRectW: availRectW, availableRectH: availRectH,
                                framesPerSecond: window?.screen.map { max(1, $0.maximumFramesPerSecond) })
     }
 

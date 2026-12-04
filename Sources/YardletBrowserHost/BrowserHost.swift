@@ -162,7 +162,11 @@ final class BrowserHost {
                 viewportChanges[tab] = (DispatchTime.now().uptimeNanoseconds, width, height, scale)
             }
             yardlet_cef_set_viewport(Int32(tab), width, height, scale, number(viewport["screenX"]),
-                                     number(viewport["screenY"]), frameRate(viewport))
+                                     number(viewport["screenY"]), frameRate(viewport),
+                                     number(viewport["screenRectX"]), number(viewport["screenRectY"]),
+                                     number(viewport["screenRectW"]), number(viewport["screenRectH"]),
+                                     number(viewport["availableRectX"]), number(viewport["availableRectY"]),
+                                     number(viewport["availableRectW"]), number(viewport["availableRectH"]))
         case "openBlockedPopup":
             guard let popupTab = fields["popupTab"] as? Int else { return }
             guard blockedPopupSources[popupTab]?.opener == tab else { return }

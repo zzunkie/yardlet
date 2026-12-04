@@ -155,6 +155,8 @@ typedef struct {
     /// the person (or a reload for the agent) can wait or end the renderer.
     cef_unresponsive_process_callback_t *unresponsive;
     double width, height, scale, screenX, screenY;
+    double screenRectX, screenRectY, screenRectW, screenRectH;
+    double availableRectX, availableRectY, availableRectW, availableRectH;
     /// When the view's size or scale last changed (CLOCK_MONOTONIC seconds), for the frames captured across it.
     double resizedAt;
     /// View frames held back as a resize's letterbox (is_resize_letterbox), and whether the last one held back has
@@ -770,9 +772,20 @@ static int CEF_CALLBACK render_get_screen_info(cef_render_handler_t *self, cef_b
     info->device_scale_factor = slot ? (float)slot->scale : 1.0f;
     info->depth = 24;
     info->depth_per_component = 8;
-    info->rect.width = slot ? (int)slot->width : 1;
-    info->rect.height = slot ? (int)slot->height : 1;
-    info->available_rect = info->rect;
+    if (slot && slot->screenRectW >= 1) {
+        info->rect.x = (int)slot->screenRectX;
+        info->rect.y = (int)slot->screenRectY;
+        info->rect.width = (int)slot->screenRectW;
+        info->rect.height = (int)slot->screenRectH;
+        info->available_rect.x = (int)slot->availableRectX;
+        info->available_rect.y = (int)slot->availableRectY;
+        info->available_rect.width = (int)slot->availableRectW;
+        info->available_rect.height = (int)slot->availableRectH;
+    } else {
+        info->rect.width = slot ? (int)slot->width : 1;
+        info->rect.height = slot ? (int)slot->height : 1;
+        info->available_rect = info->rect;
+    }
     YARDLET_RELEASE(browser);
     return 1;
 }
@@ -2886,22 +2899,36 @@ int yardlet_cef_create_browser(int tab, const char *url, double width, double he
 }
 
 void yardlet_cef_set_viewport(int tab, double width, double height, double scale, double screen_x,
-                              double screen_y, int frame_rate) {
+                              double screen_y, int frame_rate,
+                              double screen_rect_x, double screen_rect_y,
+                              double screen_rect_w, double screen_rect_h,
+                              double available_rect_x, double available_rect_y,
+                              double available_rect_w, double available_rect_h) {
     BrowserSlot *slot = slot_for_tab(tab);
     if (slot == NULL) return;
     int scale_changed = slot->scale != scale;
     int size_changed = slot->width != width || slot->height != height;
     int rate_changed = frame_rate > 0 && slot->frameRate != frame_rate;
+    int screen_changed = slot->screenRectW != screen_rect_w || slot->screenRectH != screen_rect_h
+                      || slot->screenRectX != screen_rect_x || slot->screenRectY != screen_rect_y;
     if (size_changed || scale_changed) slot->resizedAt = monotonic_seconds();
     slot->width = width;
     slot->height = height;
     slot->scale = scale;
     slot->screenX = screen_x;
     slot->screenY = screen_y;
+    slot->screenRectX = screen_rect_x;
+    slot->screenRectY = screen_rect_y;
+    slot->screenRectW = screen_rect_w;
+    slot->screenRectH = screen_rect_h;
+    slot->availableRectX = available_rect_x;
+    slot->availableRectY = available_rect_y;
+    slot->availableRectW = available_rect_w;
+    slot->availableRectH = available_rect_h;
     if (rate_changed) slot->frameRate = frame_rate;
     cef_browser_host_t *host = host_for_tab(tab);
     if (host == NULL) return;
-    if (scale_changed) host->notify_screen_info_changed(host);
+    if (scale_changed || screen_changed) host->notify_screen_info_changed(host);
     // The panel moved to a display with another refresh rate: paint one frame per refresh there.
     if (rate_changed) host->set_windowless_frame_rate(host, frame_rate);
     // A move alone changes only where popups and IME windows go; the page needs no relayout.
