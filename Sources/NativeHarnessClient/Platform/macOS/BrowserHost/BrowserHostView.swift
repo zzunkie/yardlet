@@ -487,6 +487,12 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportViewportIfChanged() }
         })
+        // A display configuration change (dock resize, resolution switch) can change the available rect
+        // without moving the window or changing its screen.
+        windowObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
+                                                  queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportViewportIfChanged() }
+        })
         // Secure keyboard entry follows the key window: another window, a sheet, another app.
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             windowObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
@@ -528,14 +534,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         // view is laid out in a window (a task's kept views make a panel for a handoff out of the window).
         guard window != nil, !bounds.isEmpty else { return }
         let viewport = viewport
-        guard viewport.width != lastViewport?.width || viewport.height != lastViewport?.height
-                || viewport.scale != lastViewport?.scale || viewport.framesPerSecond != lastViewport?.framesPerSecond
-                || viewport.screenX != lastViewport?.screenX || viewport.screenY != lastViewport?.screenY
-                || viewport.screenRectX != lastViewport?.screenRectX || viewport.screenRectY != lastViewport?.screenRectY
-                || viewport.screenRectW != lastViewport?.screenRectW || viewport.screenRectH != lastViewport?.screenRectH
-                || viewport.availableRectX != lastViewport?.availableRectX || viewport.availableRectY != lastViewport?.availableRectY
-                || viewport.availableRectW != lastViewport?.availableRectW || viewport.availableRectH != lastViewport?.availableRectH
-        else { return }
+        guard viewport != lastViewport else { return }
         lastViewport = viewport
         onViewportChange?(viewport)
         if let tabID { sendCommand?(.resize(tab: tabID, viewport: viewport)) }

@@ -772,18 +772,24 @@ static int CEF_CALLBACK render_get_screen_info(cef_render_handler_t *self, cef_b
     info->device_scale_factor = slot ? (float)slot->scale : 1.0f;
     info->depth = 24;
     info->depth_per_component = 8;
-    if (slot && slot->screenRectW >= 1) {
+    if (slot && slot->screenRectW >= 1 && slot->screenRectH >= 1) {
         info->rect.x = (int)slot->screenRectX;
         info->rect.y = (int)slot->screenRectY;
         info->rect.width = (int)slot->screenRectW;
         info->rect.height = (int)slot->screenRectH;
-        info->available_rect.x = (int)slot->availableRectX;
-        info->available_rect.y = (int)slot->availableRectY;
-        info->available_rect.width = (int)slot->availableRectW;
-        info->available_rect.height = (int)slot->availableRectH;
+        if (slot->availableRectW >= 1 && slot->availableRectH >= 1) {
+            info->available_rect.x = (int)slot->availableRectX;
+            info->available_rect.y = (int)slot->availableRectY;
+            info->available_rect.width = (int)slot->availableRectW;
+            info->available_rect.height = (int)slot->availableRectH;
+        } else {
+            info->available_rect = info->rect;
+        }
     } else {
-        info->rect.width = slot ? (int)slot->width : 1;
-        info->rect.height = slot ? (int)slot->height : 1;
+        info->rect.x = 0;
+        info->rect.y = 0;
+        info->rect.width = slot && slot->width >= 1 ? (int)slot->width : 1;
+        info->rect.height = slot && slot->height >= 1 ? (int)slot->height : 1;
         info->available_rect = info->rect;
     }
     YARDLET_RELEASE(browser);

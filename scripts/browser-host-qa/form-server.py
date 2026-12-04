@@ -1908,7 +1908,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith('/select-test/frame'):
             payload = SELECT_FRAME.encode()
         elif self.path.startswith('/select-test'):
-            other = 'http://localhost:%d' % server.server_port
+            host = self.headers.get('Host', '').split(':')[0]
+            other_host = '127.0.0.1' if host == 'localhost' else 'localhost'
+            other = 'http://%s:%d' % (other_host, server.server_port)
             payload = (SELECT_TEST + '\n<h2>Cross-origin iframe</h2>\n'
                        '<iframe id="select-iframe" src="' + other + '/select-test/frame" '
                        'style="width:320px;height:120px;border:1px solid #999"></iframe>\n'
