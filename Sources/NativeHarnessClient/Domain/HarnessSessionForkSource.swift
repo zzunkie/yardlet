@@ -45,9 +45,16 @@ enum HarnessSessionBranchMethod: Equatable, Sendable {
 /// Optional native-branch surface (B12). AppModel reads it from the adapter a task runs on, not
 /// from the harness name. An adapter that does not conform, or answers `nil`, has no native fork:
 /// its side chat starts from a reading snapshot, and its task offers no fork. An ACP adapter
-/// answers once one of its processes has advertised `sessionCapabilities.fork`, and nil before.
+/// answers once one of its processes has answered `initialize` (`knowsSessionBranchMethod`).
 protocol HarnessSessionBranching: Actor {
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { get }
+    /// Whether `sessionBranchMethod` is the adapter's answer yet: false for an ACP adapter none of
+    /// whose processes has answered `initialize`, whose nil is no answer.
+    nonisolated var knowsSessionBranchMethod: Bool { get }
+}
+
+extension HarnessSessionBranching {
+    nonisolated var knowsSessionBranchMethod: Bool { true }
 }
 
 /// Where `AppModel.branch` opens the new conversation: its own task in the sidebar, which is

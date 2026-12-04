@@ -738,6 +738,7 @@ actor YHPProviderCompatibilityAdapter:
     /// The wrapped adapter's answer, read as it is asked: an ACP agent's comes with its `initialize`.
     /// The fork source it needs at launch crosses this wrapper to it.
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { sessionBranching?.sessionBranchMethod }
+    nonisolated var knowsSessionBranchMethod: Bool { sessionBranching?.knowsSessionBranchMethod ?? true }
     private nonisolated let sessionBranching: (any HarnessSessionBranching)?
 
     private let core: YHPCompatibilityAdapter

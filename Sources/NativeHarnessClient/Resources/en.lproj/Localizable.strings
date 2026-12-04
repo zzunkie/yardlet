@@ -65,6 +65,7 @@
 "ACP request timed out" = "ACP request timed out";
 "ACP session is not attached" = "ACP session is not attached";
 "ACP session/new response is missing sessionId" = "ACP session/new response is missing sessionId";
+"ACP session/fork response is missing sessionId" = "ACP session/fork response is missing sessionId";
 "ACP transport cannot restart after being stopped" = "ACP transport cannot restart after being stopped";
 "ACP permission action is not available" = "ACP permission action is not available";
 "Claude Code transport ended unexpectedly" = "Claude Code transport ended unexpectedly";

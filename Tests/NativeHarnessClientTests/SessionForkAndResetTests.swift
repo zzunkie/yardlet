@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 import XCTest
 @testable import NativeHarnessClient
 
@@ -331,10 +332,7 @@ final class SessionForkAndResetTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.ACPFork.\(UUID())").resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        // The runtime's probe reads its version; the transport stands in for the process itself.
-        let executable = root.appending(path: "fake-kimi")
-        try Data("#!/bin/sh\necho 'kimi 1.0.0'\n".utf8).write(to: executable)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        let executable = try Self.fakeKimi(in: root)
         let parent = SessionRecord(harness: .kimiCode, workspaceURL: root, runtimeExecutableURL: executable,
                                    title: "Original", providerSessionID: "saved-session")
         for advertisesFork in [true, false] {
@@ -371,6 +369,112 @@ final class SessionForkAndResetTests: XCTestCase {
             }
             await model.shutdown()
         }
+    }
+
+    /// What an ACP runtime answered of its fork outlasts the adapter that answered: after the task that
+    /// taught it ends and the registry makes a new adapter that has not met the agent yet, another task
+    /// still forks, from its own saved session, even one that recorded an earlier CLI and was never asked
+    /// before. A fork resumes its own session later rather than forking again, and another CLI is asked
+    /// afresh.
+    func testAnACPForkOutlastsTheRuntimeThatTaughtItAndFollowsTheCLI() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.ACPFork.\(UUID())").resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = try Self.fakeKimi(in: root)
+        let transports = Mutex<[FakeACPTransport]>([])
+        let registry = HarnessRegistry { _, _ in
+            let transport = FakeACPTransport(advertisesFork: true)
+            transports.withLock { $0.append(transport) }
+            return ACPAdapter(kind: .kimiCode, executableURL: executable, transportFactory: { transport })
+        }
+        let teacher = SessionRecord(harness: .kimiCode, workspaceURL: root, runtimeExecutableURL: executable,
+                                    title: "Teacher", providerSessionID: "saved-a")
+        let other = SessionRecord(harness: .kimiCode, workspaceURL: root, runtimeExecutableURL: URL(filePath: "/old/fake-kimi"),
+                                  title: "Other", providerSessionID: "saved-b")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("Yardlet.ACPFork.Test")))
+        let model = AppModel(store: SessionStore(sessions: [teacher, other], repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults), registry: registry,
+            transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+            sessionTitleResolver: { _ in nil }, restoresIndexOnLaunch: false)
+        model.runtimeSelections.select(executable, for: .kimiCode)
+
+        try await model.attach(teacher, resumesExistingSession: true)
+        XCTAssertTrue(model.canBranch(other), "Learned from the runtime the task starts with, though it was never asked")
+        await model.detachRuntime(of: teacher.id, reason: .memorySaver)?.value
+        await model.registry.invalidate(harness: .kimiCode)
+        XCTAssertTrue(model.canBranch(other))
+
+        let forkResult = await model.branch(other)
+        let forked = try XCTUnwrap(forkResult)
+        let sideResult = await model.branch(other, placement: .sidePanel)
+        let side = try XCTUnwrap(sideResult)
+        let fresh = try XCTUnwrap(transports.withLock { $0.last })
+        let forks = await fresh.requestValues.filter { $0["method"]?.stringValue == "session/fork" }
+        XCTAssertEqual(forks.compactMap { $0["params"]?["sessionId"]?.stringValue }, ["saved-b", "saved-b"])
+        XCTAssertTrue(model.isAttached(side.id))
+        let forkedID = try XCTUnwrap(model.store.sessions.first { $0.id == forked.id }?.providerSessionID)
+
+        // Started again, the fork loads its own session.
+        await model.detachRuntime(of: forked.id, reason: .memorySaver)?.value
+        let saved = try XCTUnwrap(model.store.sessions.first { $0.id == forked.id })
+        try await model.attach(saved, resumesExistingSession: true)
+        let loads = await fresh.requestValues.filter { $0["method"]?.stringValue == "session/load" }
+        XCTAssertEqual(loads.last?["params"]?["sessionId"]?.stringValue, forkedID)
+        let forksAfter = await fresh.requestValues.filter { $0["method"]?.stringValue == "session/fork" }
+        XCTAssertEqual(forksAfter.count, 2)
+
+        await model.harnessRuntimeChanged(.kimiCode)
+        XCTAssertFalse(model.canBranch(other), "Another CLI answers for itself")
+        await model.shutdown()
+    }
+
+    /// A fork the agent refuses says why on its task and leaves no task, conversation or connector scope
+    /// behind, and no ordinary new session in its place; a task with no saved session has none to fork.
+    func testAnACPForkTheAgentRefusesLeavesNothingBehind() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.ACPFork.\(UUID())").resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = try Self.fakeKimi(in: root)
+        let transport = FakeACPTransport(advertisesFork: true, refusesFork: true)
+        let adapter = ACPAdapter(kind: .kimiCode, executableURL: executable, transportFactory: { transport })
+        let parent = SessionRecord(harness: .kimiCode, workspaceURL: root, runtimeExecutableURL: executable,
+                                   title: "Original", providerSessionID: "saved-session")
+        let unsaved = SessionRecord(harness: .kimiCode, workspaceURL: root, runtimeExecutableURL: executable, title: "New")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("Yardlet.ACPFork.Test")))
+        let model = AppModel(store: SessionStore(sessions: [parent, unsaved], repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults), registry: HarnessRegistry { _, _ in adapter },
+            transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+            sessionTitleResolver: { _ in nil }, restoresIndexOnLaunch: false)
+        try await model.attach(parent, resumesExistingSession: true)
+        XCTAssertTrue(model.canBranch(parent))
+        XCTAssertFalse(model.canBranch(unsaved))
+
+        let forkResult = await model.branch(parent)
+        XCTAssertNil(forkResult)
+        let sideResult = await model.branch(parent, placement: .sidePanel)
+        XCTAssertNil(sideResult)
+        XCTAssertTrue(model.errorBySessionID[parent.id]?.contains("Session not found: saved-session") == true)
+        XCTAssertTrue(model.sideChatErrors[parent.id]?.contains("Session not found: saved-session") == true)
+        let left = Set([parent.id, unsaved.id])
+        XCTAssertEqual(Set(model.store.sessions.map(\.id)), left)
+        XCTAssertTrue(Set(model.transcriptBySessionID.dictionary.keys).isSubset(of: left))
+        XCTAssertTrue(Set(model.connectorScopeBySessionID.keys).isSubset(of: left))
+        let written = await transport.writtenMethods
+        XCTAssertEqual(written.filter { $0 == "session/fork" }.count, 2)
+        XCTAssertFalse(written.contains("session/new"), "A refused fork is not replaced by an empty session")
+
+        let unsavedResult = await model.branch(unsaved)
+        XCTAssertNil(unsavedResult)
+        XCTAssertEqual(model.errorBySessionID[unsaved.id], L10n.string("The saved conversation cannot be forked."))
+        await model.shutdown()
+    }
+
+    /// A stand-in for an ACP CLI, whose version the runtime's probe reads; a transport stands in for its process.
+    private static func fakeKimi(in root: URL) throws -> URL {
+        let executable = root.appending(path: "fake-kimi")
+        try Data("#!/bin/sh\necho 'kimi 1.0.0'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        return executable
     }
 
     /// A side chat opens on a task whose turn is still running, as in the Claude app, through Claude's

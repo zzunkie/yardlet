@@ -361,8 +361,10 @@ in place of `session/new`, so the fork holds the conversation as it was when it 
 workspace of the parent. The new session ID the agent answers is the record's from then on; a later start loads it,
 and the parent's history is not touched. Fork from here stays Claude's and Codex's, since `session/fork` has no turn to
 fork through. Whether an agent forks is learned from its process's `initialize`, so a task offers it once one of that
-runtime's processes has answered; an agent that does not advertise it offers no fork, and its side chat starts from the
-reading snapshot. Reset creates an empty local record with the same project, account and scope. The
+runtime's processes has answered, and goes on offering it after those processes end, until another CLI becomes the
+harness's runtime. A task with no saved session yet has nothing to fork. An agent that does not advertise it offers no
+fork, and its side chat starts from the reading snapshot. A fork the agent refuses leaves no task behind and starts no
+empty session in its place. Reset creates an empty local record with the same project, account and scope. The
 existing ID, history, draft and read state are preserved, and that native session is not cleared. The project/additional
 roots and stored options are kept as well.
 

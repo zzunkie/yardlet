@@ -2041,6 +2041,8 @@ actor FakeACPTransport: ACPTransport {
     private let advertisesClose: Bool
     /// Advertises `sessionCapabilities.fork`, as `agy acp` does from 1.5.23.
     private let advertisesFork: Bool
+    /// Refuses `session/fork` as `agy acp` refuses a session it cannot find.
+    private let refusesFork: Bool
     /// Runs while the transport stops, as a process's end changes what the process table shows.
     private let onStop: (@Sendable () -> Void)?
     private var forkCount = 0
@@ -2066,6 +2068,7 @@ actor FakeACPTransport: ACPTransport {
         exposesAntigravity: Bool = false,
         advertisesClose: Bool = false,
         advertisesFork: Bool = false,
+        refusesFork: Bool = false,
         onStop: (@Sendable () -> Void)? = nil
     ) {
         let pair = AsyncStream<ACPRawFrame>.makeStream()
@@ -2079,6 +2082,7 @@ actor FakeACPTransport: ACPTransport {
         self.exposesAntigravity = exposesAntigravity
         self.advertisesClose = advertisesClose || exposesAntigravity
         self.advertisesFork = advertisesFork
+        self.refusesFork = refusesFork
         self.onStop = onStop
     }
 
@@ -2136,6 +2140,9 @@ actor FakeACPTransport: ACPTransport {
             )])])
         case "session/load":
             return exposesAntigravity ? .object(antigravitySession()) : .object([:])
+        case "session/fork" where refusesFork:
+            throw HarnessAdapterError.invalidProviderEvent(
+                "Session not found: \(value["params"]?["sessionId"]?.stringValue ?? "")")
         case "session/fork":
             forkCount += 1
             var result: [String: JSONValue] = ["sessionId": .string("acp-fork-\(forkCount)")]

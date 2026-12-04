@@ -60,9 +60,9 @@ actor ACPAdapter:
     private let capabilityProjector = ACPCapabilityProjector()
 
     private var canLoadSession = false
-    /// Whether the agent's latest `initialize` answer offered `session/fork`; read without isolation
-    /// (`sessionBranchMethod`), so a task's fork shows once a process has answered.
-    private let advertisesSessionFork = Mutex(false)
+    /// Whether the agent's latest `initialize` answer offered `session/fork`, nil until a process has
+    /// answered; read without isolation (`sessionBranchMethod`), so a task's fork shows once one has.
+    private let advertisesSessionFork = Mutex<Bool?>(nil)
     /// The saved session each task forks as it starts (`setForkedProviderSessionID`), until it does.
     private var forkSourceByLocalSessionID: [UUID: String] = [:]
     private var answersWithoutSignIn = false
@@ -197,8 +197,10 @@ actor ACPAdapter:
     }
 
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? {
-        advertisesSessionFork.withLock { $0 } ? .agentSession : nil
+        advertisesSessionFork.withLock { $0 } == true ? .agentSession : nil
     }
+
+    nonisolated var knowsSessionBranchMethod: Bool { advertisesSessionFork.withLock { $0 } != nil }
 
     func setForkedProviderSessionID(_ providerSessionID: String?, for localSessionID: UUID) {
         forkSourceByLocalSessionID[localSessionID] = providerSessionID
@@ -261,7 +263,7 @@ actor ACPAdapter:
             let id = takeRequestID()
             let message: JSONValue
             if let forkSource {
-                guard advertisesSessionFork.withLock({ $0 }) else {
+                guard advertisesSessionFork.withLock({ $0 }) == true else {
                     throw HarnessAdapterError.capabilityUnavailable(
                         L10n.format("%@ does not advertise ACP session forking", kind.displayName))
                 }
@@ -283,9 +285,9 @@ actor ACPAdapter:
             }
             let result = try await transport.request(message, id: id)
             guard let providerSessionID = result["sessionId"]?.stringValue else {
-                throw HarnessAdapterError.invalidProviderEvent(
-                    L10n.string("ACP session/new response is missing sessionId")
-                )
+                throw HarnessAdapterError.invalidProviderEvent(forkSource == nil
+                    ? L10n.string("ACP session/new response is missing sessionId")
+                    : L10n.string("ACP session/fork response is missing sessionId"))
             }
             let handle = HarnessSessionHandle(
                 harness: kind,

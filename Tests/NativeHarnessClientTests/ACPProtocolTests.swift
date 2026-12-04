@@ -31,6 +31,21 @@ final class ACPProtocolTests: XCTestCase {
         XCTAssertNil(cancel["id"])
     }
 
+    /// Only an object under `sessionCapabilities.fork` offers `session/fork`, as for `close`.
+    func testSessionForkIsOfferedOnlyByAnObject() {
+        func offers(_ fork: JSONValue?) -> Bool {
+            var sessionCapabilities: [String: JSONValue] = ["close": .object([:])]
+            if let fork { sessionCapabilities["fork"] = fork }
+            return ACPProtocol.advertisesSessionFork(agentCapabilities: .object(["sessionCapabilities": .object(sessionCapabilities)]))
+        }
+        XCTAssertTrue(offers(.object([:])))
+        XCTAssertFalse(offers(nil))
+        XCTAssertFalse(offers(.null))
+        XCTAssertFalse(offers(.bool(false)))
+        XCTAssertFalse(ACPProtocol.advertisesSessionFork(agentCapabilities: .object([:])))
+        XCTAssertFalse(ACPProtocol.advertisesSessionFork(agentCapabilities: nil))
+    }
+
     func testProjectsMessageToolAndPlanUpdates() {
         let projector = ACPEventProjector()
         XCTAssertEqual(

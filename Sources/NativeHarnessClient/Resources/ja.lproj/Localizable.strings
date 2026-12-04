@@ -65,6 +65,7 @@
 "ACP request timed out" = "ACP リクエストがタイムアウトしました";
 "ACP session is not attached" = "ACP セッションがアタッチされていません";
 "ACP session/new response is missing sessionId" = "ACP session/new の応答に sessionId がありません";
+"ACP session/fork response is missing sessionId" = "ACP の session/fork 応答に sessionId がありません";
 "ACP transport cannot restart after being stopped" = "停止した後に ACP トランスポートを再起動することはできません";
 "ACP permission action is not available" = "ACP 権限アクションは利用できません";
 "Claude Code transport ended unexpectedly" = "Claude Code トランスポートが予期せず終了しました";

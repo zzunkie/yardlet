@@ -65,6 +65,7 @@
 "ACP request timed out" = "ACP 요청 시간이 초과되었습니다";
 "ACP session is not attached" = "ACP 세션이 연결되지 않았습니다";
 "ACP session/new response is missing sessionId" = "ACP 새 세션 응답에 sessionId가 없습니다";
+"ACP session/fork response is missing sessionId" = "ACP 세션 분기 응답에 sessionId가 없습니다";
 "ACP transport cannot restart after being stopped" = "중지된 ACP 전송 계층을 다시 시작할 수 없습니다";
 "ACP permission action is not available" = "ACP 권한 동작을 사용할 수 없습니다";
 "Claude Code transport ended unexpectedly" = "Claude Code 연결이 예기치 않게 끊겼습니다";
