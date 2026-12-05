@@ -1437,6 +1437,7 @@ public actor RemoteServer {
         }
         let request = envelope.request
         guard isExpectedTerminalAcknowledgement(request, on: id)
+                || isExpectedTabFrameAcknowledgement(request, on: id)
                 || connections[id]?.limiter.admit(isCommand: request.isCommand, isTabTraffic: request.isTabTraffic,
                                                  isTerminalTraffic: request.isTerminalTraffic, now: now()) == true else {
             respond(.failure(envelope.id, RemoteError(.rateLimited)), to: id)

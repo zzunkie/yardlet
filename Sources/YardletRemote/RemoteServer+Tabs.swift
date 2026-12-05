@@ -68,6 +68,17 @@ struct RemoteServerTabs {
     var inputs: [UUID: Task<Void, Never>] = [:]
     /// How many of each connection's inputs wait or run, at most `maxPendingTabInputs`.
     var pendingInputs: [UUID: Int] = [:]
+    /// Each connection's open scroll slot: later scrolls merge into it so the bridge sees one scroll for a burst. A
+    /// non-scroll input closes the slot, so a scroll after it starts a new one and runs in its own queue position.
+    struct PendingScroll {
+        var input: RemoteTabInput
+        var merged: [(requestID: String, device: String?, taskID: String)]
+        static let mergeLimit = 128
+    }
+    var scrollSlots: [Int: PendingScroll] = [:]
+    /// The connection's slot that still accepts merges (the tail); nil when a non-scroll closed it.
+    var tailScrollSlot: [UUID: Int] = [:]
+    var nextScrollSlot = 0
     /// When each `tabInput` audit line was last written, by device, task, input kind and result.
     var auditedInputs: [String: Date] = [:]
     var auditedWatches: [String: Date] = [:]
@@ -83,6 +94,17 @@ struct RemoteServerTabs {
 /// paints, and is sized, as before.
 extension RemoteServer {
     static let inputAuditWindow: TimeInterval = 60
+
+    /// Acknowledging a frame the server sent cannot create more work than the frame itself; invalid, duplicate or foreign
+    /// acknowledgements keep the normal traffic budget, as the terminal pattern does.
+    func isExpectedTabFrameAcknowledgement(_ request: RemoteRequest, on connection: UUID) -> Bool {
+        guard case let .tabFrameAck(taskID, tabID, frame) = request,
+              let watch = tabs.watches[connection], watch.taskID == taskID, watch.tabID == tabID,
+              watch.permit.isValid,
+              let flow = tabs.flows[connection],
+              flow.unacknowledged.contains(where: { $0.frame == frame }) else { return false }
+        return true
+    }
 
     func watchTab(_ requestID: String, taskID: String, tabID: String?, maxWidth: Int?, maxHeight: Int?,
                   viewport: RemoteTabViewport?, listOnly: Bool = false, framesInFlight: Int = 1, on id: UUID) async {
@@ -107,7 +129,7 @@ extension RemoteServer {
         let chosen = listOnly ? nil : tabID ?? listed.first(where: { $0.active == true })?.tabId ?? listed.first?.tabId
         let previous = tabs.watches[id]
         let sameTab = previous.map { $0.taskID == taskID && $0.tabID == chosen && chosen != nil } ?? false
-        if !sameTab { previous?.permit.revoke() }
+        if !sameTab { previous?.permit.revoke(); tabs.tailScrollSlot[id] = nil }
         let generation = tabs.generation + 1
         let activity = tabs.activity + 1
         tabs.generation = generation
@@ -175,28 +197,76 @@ extension RemoteServer {
         tabs.activity = activity
         tabs.watches[id]?.activity = activity
         Task { await self.reportWatchedTabs() }
+        // Consecutive scrolls that queue behind earlier input merge into one slot: the bridge sees a single scroll for
+        // the burst, all merged requests answered with the bridge's actual result once it runs. Because merging does not
+        // add a queue task, it is checked before the pending-input limit so continuous scrolls are not rate-limited when
+        // the queue is full. A non-scroll input closes the slot; a scroll after it starts its own slot in queue order.
+        if input.kind == .scroll, let slot = tabs.tailScrollSlot[id], var pending = tabs.scrollSlots[slot] {
+            let candidate = RemoteTabInput(kind: .scroll, x: input.x, y: input.y,
+                                           deltaX: (pending.input.deltaX ?? 0) + (input.deltaX ?? 0),
+                                           deltaY: (pending.input.deltaY ?? 0) + (input.deltaY ?? 0),
+                                           modifiers: input.modifiers)
+            if pending.input.modifiers == input.modifiers,
+               pending.merged.count < RemoteServerTabs.PendingScroll.mergeLimit,
+               candidate.problem == nil || ((candidate.deltaX ?? 0) == 0 && (candidate.deltaY ?? 0) == 0) {
+                pending.input = candidate
+                pending.merged.append((requestID: requestID, device: device, taskID: taskID))
+                tabs.scrollSlots[slot] = pending
+                return
+            }
+        }
         // Input waiting behind a slow page is bounded too, beside the messages the connection may hold (§7).
         guard tabs.pendingInputs[id, default: 0] < RemoteProtocol.maxPendingTabInputs else {
             respond(.failure(requestID, RemoteError(.rateLimited, "Too much input waits for the page")), to: id)
             auditInput(device: device, task: taskID, kind: input.kind.rawValue, result: RemoteErrorCode.rateLimited.rawValue)
             return
         }
+        if input.kind != .scroll { tabs.tailScrollSlot[id] = nil }
+        var scrollSlot: Int? = nil
+        if input.kind == .scroll {
+            let slot = tabs.nextScrollSlot
+            tabs.nextScrollSlot += 1
+            tabs.scrollSlots[slot] = RemoteServerTabs.PendingScroll(input: input, merged: [])
+            tabs.tailScrollSlot[id] = slot
+            scrollSlot = slot
+        }
         tabs.pendingInputs[id, default: 0] += 1
         let earlier = tabs.inputs[id]
         tabs.inputs[id] = Task { [weak self] in
             await earlier?.value
-            await self?.performTabInput(requestID, taskID: taskID, tabID: tabID, input: input, permit: permit,
-                                        device: device, on: id)
+            await self?.performTabInput(requestID, taskID: taskID, tabID: tabID, input: input,
+                                        scrollSlot: scrollSlot, permit: permit, device: device, on: id)
         }
     }
 
     private func performTabInput(_ requestID: String, taskID: String, tabID: String, input: RemoteTabInput,
-                                 permit: RemoteTabPermit, device: String?, on id: UUID) async {
+                                 scrollSlot: Int?, permit: RemoteTabPermit, device: String?, on id: UUID) async {
         defer { if let left = tabs.pendingInputs[id] { tabs.pendingInputs[id] = left > 1 ? left - 1 : nil } }
-        let error = permit.isValid ? await bridge.tabInput(taskID: taskID, tabID: tabID, input: input, permit: permit)
-            : RemoteError(.notAllowed, "The watch ended")
-        respond(error.map { .failure(requestID, $0) } ?? RemoteResponse(re: requestID), to: id)
-        auditInput(device: device, task: taskID, kind: input.kind.rawValue, result: error?.code.rawValue ?? "ok")
+        let dispatched: RemoteTabInput
+        var mergedRequests: [(requestID: String, device: String?, taskID: String)] = []
+        if let scrollSlot, let pending = tabs.scrollSlots.removeValue(forKey: scrollSlot) {
+            if tabs.tailScrollSlot[id] == scrollSlot { tabs.tailScrollSlot[id] = nil }
+            dispatched = pending.input
+            mergedRequests = pending.merged
+        } else {
+            dispatched = input
+        }
+        let error: RemoteError?
+        if !permit.isValid {
+            error = RemoteError(.notAllowed, "The watch ended")
+        } else if dispatched.kind == .scroll, (dispatched.deltaX ?? 0) == 0, (dispatched.deltaY ?? 0) == 0 {
+            error = nil
+        } else {
+            error = await bridge.tabInput(taskID: taskID, tabID: tabID, input: dispatched, permit: permit)
+        }
+        let response = error.map { RemoteResponse.failure(requestID, $0) } ?? RemoteResponse(re: requestID)
+        let result = error?.code.rawValue ?? "ok"
+        respond(response, to: id)
+        auditInput(device: device, task: taskID, kind: input.kind.rawValue, result: result)
+        for merged in mergedRequests {
+            respond(error.map { .failure(merged.requestID, $0) } ?? RemoteResponse(re: merged.requestID), to: id)
+            auditInput(device: merged.device, task: merged.taskID, kind: RemoteTabInput.Kind.scroll.rawValue, result: result)
+        }
         // What the input does shows soon: the next look comes the short interval after the last one began, at once when
         // that has passed, rather than after a wait for a picture that stayed the same.
         guard error == nil, tabs.watches[id]?.tabID == tabID, var flow = tabs.flows[id] else { return }
@@ -215,6 +285,7 @@ extension RemoteServer {
     func endTabWatch(on id: UUID, closing: Bool = true) {
         let watch = tabs.watches.removeValue(forKey: id)
         watch?.permit.revoke()
+        tabs.tailScrollSlot[id] = nil
         tabs.flows[id]?.timer?.cancel()
         tabs.flows[id]?.timer = nil
         if closing {
@@ -376,6 +447,7 @@ extension RemoteServer {
             if let tabID = watch.tabID, !listed.contains(where: { $0.tabId == tabID }) {
                 watch.permit.revoke()
                 tabs.watches[id]?.tabID = nil
+                tabs.tailScrollSlot[id] = nil
                 tabs.flows[id]?.timer?.cancel()
                 tabs.flows[id]?.timer = nil
                 watchesChanged = true
