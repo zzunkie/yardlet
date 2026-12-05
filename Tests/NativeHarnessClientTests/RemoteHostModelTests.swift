@@ -1505,8 +1505,9 @@ final class RemoteHostModelTests: XCTestCase {
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 25)
         XCTAssertEqual(sent.count, 1, "within cooldown nothing else goes yet")
 
-        // Wait for the cooldown flush and the idle check that ends the loop.
-        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown * 2 + .milliseconds(20))
+        // Wait for the cooldown flush and the idle check that ends the loop: CI runners can be slower, so the margin
+        // is generous enough that both loop iterations (the flush and the idle exit) finish.
+        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(sent.count, 2, "cooldown flush sent the accumulated delta")
         XCTAssertEqual(sent[1].deltaY, 75, "50 + 25 added up")
 
@@ -1521,7 +1522,7 @@ final class RemoteHostModelTests: XCTestCase {
         // Hide drops the pending scroll and cancels the loop.
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 300)
         browser.hide()
-        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown * 2 + .milliseconds(20))
+        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 3, "hide dropped the pending scroll")
     }
 
@@ -1545,7 +1546,7 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(sent.count, 1, "leading edge")
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 200)
         browser.select("tab2")
-        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown * 2 + .milliseconds(20))
+        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 1, "select dropped the pending scroll")
     }
 
