@@ -98,9 +98,10 @@ final class RemoteRailTests: XCTestCase {
         XCTAssertEqual(railCount.value, 1)
     }
 
-    /// `withObservationTracking` is one-shot: each onChange fires once, schedules a 500 ms debounce,
-    /// then re-registers after the re-read. Rapid observable changes within the debounce window
-    /// each cancel the previous debounce, so only the final one's re-read runs — exactly 1 notification.
+    /// `withObservationTracking` is one-shot: the first change disarms tracking (`watching = false`)
+    /// and schedules a single 500 ms debounce; tracking only re-registers when that debounced re-read
+    /// runs. Rapid observable changes during the debounce window therefore coalesce into that single
+    /// re-read and produce exactly 1 notification.
     func testRapidObservableChangesCoalesceThroughDebounce() async throws {
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-coalesce"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Coalesce")
@@ -123,8 +124,8 @@ final class RemoteRailTests: XCTestCase {
         bridge.railStates[session.id]?.lastFacts = stale
 
         // Fire 5 observable changes in rapid succession within the 500 ms debounce window.
-        // Each onChange (one-shot) fires, cancels the previous debounce, and schedules a new one.
-        // Only the last debounce survives to trigger a re-read.
+        // The first change fires the one-shot onChange and schedules one 500 ms debounce; subsequent
+        // changes occur while tracking is disarmed and are absorbed into that single debounced re-read.
         let statuses: [SessionStatus] = [.running, .waitingForApproval, .running, .ready, .running]
         for status in statuses {
             try await model.store.updateSession(id: session.id, status: status)
