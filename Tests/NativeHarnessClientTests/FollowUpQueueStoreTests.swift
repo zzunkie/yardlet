@@ -312,18 +312,21 @@ final class FollowUpQueueStoreTests: XCTestCase {
         item.draft = CodexComposerDraft(inputs: [.text(taskText)])
         XCTAssertTrue(item.isFromAnotherTask)
 
-        item.draft = CodexComposerDraft(inputs: [.text("Back to normal")])
+        // Sub-mutation on the value type also triggers didSet.
+        item.draft.inputs = [.text("Back to normal")]
         XCTAssertFalse(item.isFromAnotherTask)
     }
 
-    func testEditTextResyncsCachedIsFromAnotherTask() {
+    func testEditTextResyncsCachedIsFromAnotherTask() throws {
         let (store, _, _) = makeStore()
         let itemID = queue("Person message", in: store)
-        XCTAssertFalse(store.queue(for: task).first(where: { $0.id == itemID })!.isFromAnotherTask)
+        let before = try XCTUnwrap(store.queue(for: task).first(where: { $0.id == itemID }))
+        XCTAssertFalse(before.isFromAnotherTask)
 
         let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
         store.editText(itemID, in: task, text: taskText)
-        XCTAssertTrue(store.queue(for: task).first(where: { $0.id == itemID })!.isFromAnotherTask)
+        let after = try XCTUnwrap(store.queue(for: task).first(where: { $0.id == itemID }))
+        XCTAssertTrue(after.isFromAnotherTask)
     }
 
     func testCustomEquatableDistinguishesByField() {

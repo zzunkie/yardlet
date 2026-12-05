@@ -551,14 +551,12 @@ static int CEF_CALLBACK client_on_process_message_received(cef_client_t *self, c
 }
 
 /// scheme://host[:port] from a full URL, or "" for opaque origins (data:, about:, file:, blob: …).
-/// The caller frees the result.
+/// The caller frees the result; NULL on allocation failure.
 static char *origin_of_url(const char *url) {
     if (url == NULL || *url == '\0') return strdup("");
     const char *sep = strstr(url, "://");
     if (sep == NULL) return strdup("");
     size_t scheme_len = (size_t)(sep - url);
-    if (scheme_len < 2) return strdup("");
-    // Only hierarchical schemes have a meaningful origin.
     int hierarchical = (scheme_len == 4 && strncasecmp(url, "http", 4) == 0)
         || (scheme_len == 5 && strncasecmp(url, "https", 5) == 0)
         || (scheme_len == 3 && strncasecmp(url, "ftp", 3) == 0)
@@ -567,12 +565,21 @@ static char *origin_of_url(const char *url) {
     if (!hierarchical) return strdup("");
     const char *authority = sep + 3;
     const char *end = authority;
-    while (*end != '\0' && *end != '/' && *end != '?' && *end != '#') end++;
-    size_t total = (size_t)(end - url);
-    char *result = malloc(total + 1);
-    if (result == NULL) return strdup("");
-    memcpy(result, url, total);
-    result[total] = '\0';
+    while (*end != '\0' && *end != '/' && *end != '\\' && *end != '?' && *end != '#') end++;
+    // Strip userinfo (user:pass@) — find the last @ before the path.
+    const char *host = authority;
+    for (const char *p = authority; p < end; p++) {
+        if (*p == '@') host = p + 1;
+    }
+    if (host == end || *host == ':') return strdup("");
+    // scheme + "://" + host..end
+    size_t prefix = scheme_len + 3;
+    size_t hostlen = (size_t)(end - host);
+    char *result = malloc(prefix + hostlen + 1);
+    if (result == NULL) return NULL;
+    memcpy(result, url, prefix);
+    memcpy(result + prefix, host, hostlen);
+    result[prefix + hostlen] = '\0';
     return result;
 }
 
@@ -1872,7 +1879,7 @@ static int CEF_CALLBACK jsdialog_on_before_unload_dialog(cef_jsdialog_handler_t 
     YARDLET_RELEASE(main);
     char *origin = origin_of_url(page_utf8);
     free(page_utf8);
-    g_callbacks.javaScriptDialog(tab_of(browser), pending->id, 3, message, "", origin, is_reload);
+    g_callbacks.javaScriptDialog(tab_of(browser), pending->id, 3, message, "", origin ? origin : "", is_reload);
     free(origin);
     free(message);
     YARDLET_RELEASE(browser);
