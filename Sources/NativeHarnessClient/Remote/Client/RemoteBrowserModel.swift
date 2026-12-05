@@ -233,6 +233,7 @@ final class RemoteBrowserModel {
 
     private func watch(_ tabID: String?) {
         guard let taskID else { return }
+        if tabID != self.tabID { dropScroll() }
         watchRevision += 1
         let revision = watchRevision
         panelResize?.cancel()
@@ -245,10 +246,9 @@ final class RemoteBrowserModel {
                 self.tabs = response.tabs ?? []
                 self.remember(self.tabs, for: taskID)
                 self.isListed = true
-                if self.tabID != response.tabId { self.frame = nil }
+                if self.tabID != response.tabId { self.dropScroll(); self.frame = nil }
                 self.tabID = response.tabId
             } else if response.error?.code == .notFound, tabID != nil {
-                // The tab closed meanwhile: the host's front tab.
                 self.watch(nil)
             } else {
                 self.isListed = true
@@ -410,7 +410,7 @@ final class RemoteBrowserModel {
         let pending = scroll
         scroll = (x, y, (pending?.deltaX ?? 0) + deltaX, (pending?.deltaY ?? 0) + deltaY)
         guard scrollFlush == nil else { return }
-        flushScroll()
+        guard flushScroll() else { return }
         scrollFlush = Task { [weak self] in
             while true {
                 try? await Task.sleep(for: Self.scrollCooldown)

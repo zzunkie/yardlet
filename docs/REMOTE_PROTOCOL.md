@@ -2047,8 +2047,11 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
     is two clicks, the second with `clickCount` 2; a drag of one finger on the page is `scroll` (the finger's movement in
     picture pixels times that factor, sign reversed), unless the person chose to drag (`mouse`). Send the first
     scroll at once and then at most about 25 a second, adding up the deltas between; the host coalesces
-    consecutive scrolls that queue behind slower input, and a non-scroll input between two scrolls keeps
-    the boundary: the scroll before it, the non-scroll, and the scroll after it each dispatch in order.
+    consecutive scrolls that queue behind slower input into one slot, responding to every merged request with
+    the bridge's actual result once the slot runs. Scrolls merge only when their modifiers match, the slot
+    has not reached its merge limit, and the merged delta passes validation (or cancels to zero, which skips
+    the bridge call). A non-scroll input between two scrolls keeps the boundary: the scroll before it, the
+    non-scroll, and the scroll after it each dispatch in order.
   - Typing goes through a text field of the phone's own: send committed text as `text` (an input method's composing
     text stays on the phone until committed), and the keyboard's Return, Backspace and Tab as `key`. While the watched
     tab's `passwordField` is true, mask that field, turn off suggestions and learning, and keep nothing of what was

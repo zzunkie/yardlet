@@ -1882,8 +1882,8 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(reached, 1, "nothing queued behind it went on")
     }
 
-    /// Consecutive scrolls that queue behind a slow input merge into one bridge call; a non-scroll input between them
-    /// keeps the boundary so each side of the boundary dispatches in order (§15.25).
+    /// Consecutive scrolls that queue behind a slow input merge into one bridge call, and every merged request is
+    /// answered with the bridge's actual result once the slot runs (§15.25).
     func testConsecutiveScrollsQueuedBehindSlowInputMerge() async throws {
         let harness = try await ServerHarness()
         let phone = try await harness.authenticatedPhone()
@@ -1897,14 +1897,12 @@ final class RemoteServerTests: XCTestCase {
         await harness.send(#"{"id":"s2","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":20}}"#, on: phone)
         await harness.send(#"{"id":"s3","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":30}}"#, on: phone)
 
-        // The merged scrolls are answered at once.
-        let s2ok = try await phone.response("s2").ok
-        XCTAssertTrue(s2ok, "a merged scroll is answered immediately")
-        let s3ok = try await phone.response("s3").ok
-        XCTAssertTrue(s3ok)
-
-        // Wait for the click and the single merged scroll to reach the bridge.
+        // Merged responses are deferred until the slot runs; wait for the bridge call, then check all responses.
         try await waitUntilAsync { await harness.bridge.tabInputs.count == 2 }
+        let s2 = try await phone.response("s2")
+        let s3 = try await phone.response("s3")
+        XCTAssertTrue(s2.ok, "merged scroll answered with the bridge result")
+        XCTAssertTrue(s3.ok)
         let inputs = await harness.bridge.tabInputs
         XCTAssertEqual(inputs.count, 2, "three scrolls merged into one")
         XCTAssertEqual(inputs[0].kind, .click)
@@ -1912,8 +1910,8 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(inputs[1].deltaY, 60, "deltas added up: 10 + 20 + 30")
     }
 
-    /// A non-scroll input between scrolls breaks the merge: the scroll before it, the non-scroll, and the scroll after
-    /// it each dispatch in order, and a later scroll never merges into the slot before the boundary (§15.25).
+    /// A slow input, then scroll→scroll→click→scroll→scroll: the click sits between the two scroll groups, each group
+    /// merges internally but not across the boundary, and every merged request is answered once its slot runs (§15.25).
     func testNonScrollInputBreaksScrollMerge() async throws {
         let harness = try await ServerHarness()
         let phone = try await harness.authenticatedPhone()
@@ -1921,18 +1919,23 @@ final class RemoteServerTests: XCTestCase {
         _ = try await phone.response("w")
         await harness.bridge.setDelays(input: .milliseconds(500))
 
-        // scroll → click → scroll: the click must sit between the two scrolls on the bridge.
+        // slow → s1 → s2 → click → s3 → s4
+        await harness.send(#"{"id":"slow","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
         await harness.send(#"{"id":"s1","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":10}}"#, on: phone)
-        await harness.send(#"{"id":"c","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
         await harness.send(#"{"id":"s2","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":20}}"#, on: phone)
+        await harness.send(#"{"id":"c","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":2,"y":2}}"#, on: phone)
+        await harness.send(#"{"id":"s3","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":30}}"#, on: phone)
+        await harness.send(#"{"id":"s4","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":40}}"#, on: phone)
 
-        try await waitUntilAsync { await harness.bridge.tabInputs.count == 3 }
+        // 4 bridge calls: slow click, merged s1+s2, click, merged s3+s4.
+        try await waitUntilAsync { await harness.bridge.tabInputs.count == 4 }
         let inputs = await harness.bridge.tabInputs
-        XCTAssertEqual(inputs[0].kind, .scroll, "first scroll before the click")
-        XCTAssertEqual(inputs[0].deltaY, 10)
-        XCTAssertEqual(inputs[1].kind, .click, "click in the middle")
-        XCTAssertEqual(inputs[2].kind, .scroll, "second scroll after the click")
-        XCTAssertEqual(inputs[2].deltaY, 20, "not merged into the first scroll")
+        XCTAssertEqual(inputs[0].kind, .click)
+        XCTAssertEqual(inputs[1].kind, .scroll)
+        XCTAssertEqual(inputs[1].deltaY, 30, "s1 + s2 merged: 10 + 20")
+        XCTAssertEqual(inputs[2].kind, .click, "click boundary kept")
+        XCTAssertEqual(inputs[3].kind, .scroll)
+        XCTAssertEqual(inputs[3].deltaY, 70, "s3 + s4 merged: 30 + 40")
     }
 
     /// Switching tabs clears the scroll merge slot: a scroll for the old tab does not reach the new tab (§15.25).
@@ -1959,8 +1962,84 @@ final class RemoteServerTests: XCTestCase {
         try await waitUntilAsync { await harness.bridge.tabInputs.count >= 2 }
         let inputs = await harness.bridge.tabInputs
         let scrolls = inputs.filter { $0.kind == .scroll }
-        // The old tab's scroll ran under its revoked permit; the new tab's 50 is a separate slot.
         XCTAssertTrue(scrolls.contains { $0.deltaY == 50 }, "the new tab got its own scroll")
+    }
+
+    /// A valid `tabFrameAck` for a frame the host sent does not consume a rate-limiter token; an ack for a frame the
+    /// host did not send does consume one (§7, §15.25).
+    func testTabFrameAckExemptionFromRateLimit() async throws {
+        let harness = try await ServerHarness()
+        let phone = try await harness.authenticatedPhone()
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A","tabId":"T1"}"#, on: phone)
+        _ = try await phone.response("w")
+        let frame = try await phone.event(.tabFrame)
+
+        // A valid ack for the frame the host sent: should not consume a tab-bucket token.
+        let validFrame = frame.frame!
+        for i in 0..<5 {
+            await harness.send(#"{"id":"va\#(i)","type":"tabFrameAck","taskId":"A","tabId":"T1","frame":\#(validFrame)}"#, on: phone)
+        }
+        // No rate-limit error: the acks are exempted.
+
+        // An ack for a frame the host never sent: consumes a token and can eventually be rate-limited.
+        let bogusFrame = validFrame + 999
+        await harness.send(#"{"id":"bad","type":"tabFrameAck","taskId":"A","tabId":"T1","frame":\#(bogusFrame)}"#, on: phone)
+        // The bogus ack should still go through (60 token bucket is not exhausted by one), but it uses the tab bucket.
+        // Send enough to exhaust the tab bucket.
+        for i in 0..<65 {
+            await harness.send(#"{"id":"b\#(i)","type":"tabFrameAck","taskId":"A","tabId":"T1","frame":\#(bogusFrame + i)}"#, on: phone)
+        }
+        let last = try await phone.response("b64")
+        XCTAssertEqual(last.error?.code, .rateLimited, "bogus acks consume rate-limit tokens")
+    }
+
+    /// Scrolls with different modifiers do not merge: each dispatches as its own bridge call (§15.25).
+    func testScrollsWithDifferentModifiersDoNotMerge() async throws {
+        let harness = try await ServerHarness()
+        let phone = try await harness.authenticatedPhone()
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A"}"#, on: phone)
+        _ = try await phone.response("w")
+        await harness.bridge.setDelays(input: .milliseconds(500))
+
+        // A slow click to hold the queue, then shift-scroll and plain scroll.
+        await harness.send(#"{"id":"c","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
+        await harness.send(#"{"id":"s1","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":10,"modifiers":["shift"]}}"#, on: phone)
+        await harness.send(#"{"id":"s2","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":20}}"#, on: phone)
+
+        try await waitUntilAsync { await harness.bridge.tabInputs.count == 3 }
+        let inputs = await harness.bridge.tabInputs
+        XCTAssertEqual(inputs[1].modifiers, ["shift"])
+        XCTAssertEqual(inputs[1].deltaY, 10, "shift scroll not merged with plain scroll")
+        XCTAssertNil(inputs[2].modifiers)
+        XCTAssertEqual(inputs[2].deltaY, 20)
+    }
+
+    /// Scrolls whose deltas cancel to zero skip the bridge call and succeed (§15.25).
+    func testScrollMergeCancellingToZeroSkipsBridgeCall() async throws {
+        let harness = try await ServerHarness()
+        let phone = try await harness.authenticatedPhone()
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A"}"#, on: phone)
+        _ = try await phone.response("w")
+        await harness.bridge.setDelays(input: .seconds(1))
+
+        // A slow click, then two scrolls that cancel each other out.
+        await harness.send(#"{"id":"c","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
+        await harness.send(#"{"id":"s1","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":100}}"#, on: phone)
+        await harness.send(#"{"id":"s2","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":-100}}"#, on: phone)
+
+        // Wait for the click to finish; the zero-delta scroll should not reach the bridge.
+        try await waitUntilAsync { await harness.bridge.tabInputs.count >= 1 }
+        // Give time for the zero-delta scroll slot to run.
+        try await Task.sleep(for: .milliseconds(200))
+        let inputs = await harness.bridge.tabInputs
+        XCTAssertEqual(inputs.count, 1, "zero-delta scroll did not call the bridge")
+        XCTAssertEqual(inputs[0].kind, .click)
+
+        // Both scroll requests should have succeeded.
+        let s1 = try await phone.response("s1")
+        let s2 = try await phone.response("s2")
+        XCTAssertTrue(s1.ok, "original scroll answered with success")
+        XCTAssertTrue(s2.ok, "merged scroll answered with success")
     }
 
     /// A watch that asks for two frames in flight gets the next frame before the last one is acknowledged, never a third;

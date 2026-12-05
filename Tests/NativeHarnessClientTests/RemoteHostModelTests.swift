@@ -1550,6 +1550,59 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 1, "select dropped the pending scroll")
     }
 
+    /// A sub-pixel first scroll (which rounds to zero) does not start the cooldown loop: it fires nothing and the next
+    /// scroll with enough delta fires on the leading edge.
+    func testSubPixelFirstScrollDoesNotStartCooldown() async throws {
+        let browser = RemoteBrowserModel()
+        var sent: [RemoteTabInput] = []
+        var pending: [(RemoteRequest, ((RemoteResponse) -> Void)?)] = []
+        browser.send = { pending.append(($0, $1)) }
+        browser.show(taskID: "task", tabID: "tab")
+        var initial = RemoteResponse(re: "w")
+        initial.tabId = "tab"
+        initial.tabs = [RemoteBrowserTab(tabId: "tab")]
+        pending.last?.1?(initial)
+        browser.send = { request, callback in
+            if case let .tabInput(_, _, input) = request { sent.append(input) }
+            callback?(RemoteResponse(re: "ok"))
+        }
+
+        // Sub-pixel scroll: rounds to zero, should not start cooldown or send anything.
+        browser.scroll(x: 10, y: 10, deltaX: 0.3, deltaY: 0.4)
+        XCTAssertEqual(sent.count, 0, "sub-pixel scroll rounds to zero and fires nothing")
+
+        // A second scroll with enough delta fires on the leading edge, not after a cooldown.
+        browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 100)
+        XCTAssertEqual(sent.count, 1, "next scroll fires on the leading edge")
+        XCTAssertEqual(sent[0].deltaY, 100)
+    }
+
+    /// Showing the same task with a different tab drops the pending scroll from the previous tab.
+    func testShowSameTaskOtherTabDropsScroll() async throws {
+        let browser = RemoteBrowserModel()
+        var sent: [RemoteTabInput] = []
+        var pending: [(RemoteRequest, ((RemoteResponse) -> Void)?)] = []
+        browser.send = { pending.append(($0, $1)) }
+        browser.show(taskID: "task", tabID: "tab1")
+        var initial = RemoteResponse(re: "w")
+        initial.tabId = "tab1"
+        initial.tabs = [RemoteBrowserTab(tabId: "tab1"), RemoteBrowserTab(tabId: "tab2")]
+        pending.last?.1?(initial)
+        browser.send = { request, callback in
+            if case let .tabInput(_, _, input) = request { sent.append(input) }
+            callback?(RemoteResponse(re: "ok"))
+        }
+
+        browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 100)
+        XCTAssertEqual(sent.count, 1, "leading edge")
+        browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 200)
+
+        // Show the same task but a different tab: the pending scroll from tab1 is dropped.
+        browser.show(taskID: "task", tabID: "tab2")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 1, "show(sameTask, otherTab) dropped the pending scroll")
+    }
+
     /// The tab lays out at the panel's size, a desktop page at any width, and takes a new size once the panel rests.
     func testTheBrowserPanelAsksForItsOwnSize() async throws {
         let browser = RemoteBrowserModel()
