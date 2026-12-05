@@ -550,6 +550,32 @@ static int CEF_CALLBACK client_on_process_message_received(cef_client_t *self, c
     return handled;
 }
 
+/// scheme://host[:port] from a full URL, or "" for opaque origins (data:, about:, file:, blob: …).
+/// The caller frees the result.
+static char *origin_of_url(const char *url) {
+    if (url == NULL || *url == '\0') return strdup("");
+    const char *sep = strstr(url, "://");
+    if (sep == NULL) return strdup("");
+    size_t scheme_len = (size_t)(sep - url);
+    if (scheme_len < 2) return strdup("");
+    // Only hierarchical schemes have a meaningful origin.
+    int hierarchical = (scheme_len == 4 && strncasecmp(url, "http", 4) == 0)
+        || (scheme_len == 5 && strncasecmp(url, "https", 5) == 0)
+        || (scheme_len == 3 && strncasecmp(url, "ftp", 3) == 0)
+        || (scheme_len == 2 && strncasecmp(url, "ws", 2) == 0)
+        || (scheme_len == 3 && strncasecmp(url, "wss", 3) == 0);
+    if (!hierarchical) return strdup("");
+    const char *authority = sep + 3;
+    const char *end = authority;
+    while (*end != '\0' && *end != '/' && *end != '?' && *end != '#') end++;
+    size_t total = (size_t)(end - url);
+    char *result = malloc(total + 1);
+    if (result == NULL) return strdup("");
+    memcpy(result, url, total);
+    result[total] = '\0';
+    return result;
+}
+
 // MARK: - URL policy (BrowserURLPolicy.swift keeps the same list)
 
 static int url_is_allowed(const char *url) {
@@ -1839,11 +1865,13 @@ static int CEF_CALLBACK jsdialog_on_before_unload_dialog(cef_jsdialog_handler_t 
     pending->callback = callback;
     if (slot) slot->leaveDialog = pending->id;
     char *message = copy_string(message_text);
-    cef_frame_t *main = browser->get_main_frame(browser);
+    cef_frame_t *main = browser ? browser->get_main_frame(browser) : NULL;
     cef_string_userfree_t page_url = main ? main->get_url(main) : NULL;
-    char *origin = page_url ? copy_string(page_url) : strdup("");
+    char *page_utf8 = page_url ? copy_string(page_url) : NULL;
     if (page_url) p_cef_string_userfree_utf16_free(page_url);
     YARDLET_RELEASE(main);
+    char *origin = origin_of_url(page_utf8);
+    free(page_utf8);
     g_callbacks.javaScriptDialog(tab_of(browser), pending->id, 3, message, "", origin, is_reload);
     free(origin);
     free(message);

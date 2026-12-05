@@ -2915,24 +2915,35 @@ final class BrowserAgentToolsTests: XCTestCase {
     func testDescribeDialogWithOriginIncludesIt() {
         let dialog = BrowserJavaScriptDialog(id: 1, kind: .alert, message: "Hello",
                                              defaultPrompt: "", origin: "https://example.com", isReload: false)
-        let text = BrowserAgentTools.describe(dialog)
-        XCTAssertTrue(text.contains("from https://example.com"), text)
-        XCTAssertTrue(text.contains("is open:"), text)
+        XCTAssertEqual(BrowserAgentTools.describe(dialog),
+                       "A JavaScript alert dialog from https://example.com is open: \u{201C}Hello\u{201D}.")
+    }
+
+    func testDescribeDialogWithTrimmedOrigin() {
+        let dialog = BrowserJavaScriptDialog(id: 1, kind: .alert, message: "Hi",
+                                             defaultPrompt: "", origin: "  https://example.com  ", isReload: false)
+        XCTAssertEqual(BrowserAgentTools.describe(dialog),
+                       "A JavaScript alert dialog from https://example.com is open: \u{201C}Hi\u{201D}.")
     }
 
     func testDescribeDialogWithEmptyOriginOmitsFromClause() {
         let dialog = BrowserJavaScriptDialog(id: 2, kind: .beforeUnload, message: "Leave?",
                                              defaultPrompt: "", origin: "", isReload: false)
-        let text = BrowserAgentTools.describe(dialog)
-        XCTAssertTrue(text.hasPrefix("A JavaScript leave-page dialog is open:"), text)
-        XCTAssertFalse(text.contains("from "), text)
+        XCTAssertEqual(BrowserAgentTools.describe(dialog),
+                       "A JavaScript leave-page dialog is open: \u{201C}Leave?\u{201D}.")
     }
 
     func testDescribeDialogWithWhitespaceOnlyOriginOmitsFromClause() {
         let dialog = BrowserJavaScriptDialog(id: 3, kind: .confirm, message: "OK?",
                                              defaultPrompt: "", origin: "   ", isReload: false)
         let text = BrowserAgentTools.describe(dialog)
-        XCTAssertFalse(text.contains("from "), text)
-        XCTAssertTrue(text.contains("dialog is open:"), text)
+        XCTAssertEqual(text, "A JavaScript confirm dialog is open: \u{201C}OK?\u{201D}.")
+    }
+
+    func testDescribePromptDialogWithDefaultPromptAndEmptyOrigin() {
+        let dialog = BrowserJavaScriptDialog(id: 4, kind: .prompt, message: "Name?",
+                                             defaultPrompt: "Guest", origin: "", isReload: false)
+        XCTAssertEqual(BrowserAgentTools.describe(dialog),
+                       "A JavaScript prompt dialog is open: \u{201C}Name?\u{201D}. Default text: \u{201C}Guest\u{201D}.")
     }
 }

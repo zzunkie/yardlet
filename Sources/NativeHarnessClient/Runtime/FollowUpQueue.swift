@@ -66,7 +66,7 @@ enum QueuedFollowUpState: String, Codable, Equatable, Sendable {
 /// had, so a queue saved by an earlier launch reads as it was (plan A8).
 struct QueuedFollowUp: Identifiable, Sendable {
     let id: UUID
-    var draft: CodexComposerDraft
+    var draft: CodexComposerDraft { didSet { _isFromAnotherTask = TaskMessage.parse(draft.text) != nil } }
     let enqueuedAt: Date
     var state: QueuedFollowUpState
     var failureMessage: String?
@@ -79,7 +79,7 @@ struct QueuedFollowUp: Identifiable, Sendable {
     /// (`AppModel.steerInOrder`). Nil for a queued message, and left out of the saved shape then.
     var steered: Bool?
 
-    /// Cached at creation and decode; not encoded or compared.
+    /// Cached at creation, decode, and draft updates; not encoded or compared.
     private var _isFromAnotherTask: Bool
 
     private enum CodingKeys: String, CodingKey {

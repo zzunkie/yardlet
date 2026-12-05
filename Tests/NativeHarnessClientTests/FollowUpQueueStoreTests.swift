@@ -263,19 +263,7 @@ final class FollowUpQueueStoreTests: XCTestCase {
                        "↩ \(L10n.string("Send when this turn ends"))")
     }
 
-    // MARK: - Helpers
-
-    private func makeStore(
-        keyPrefix: String? = "queue."
-    ) -> (FollowUpQueueStore, UserDefaultsCodexQueueRepository, UserDefaults) {
-        let suiteName = testDefaultsSuite("FollowUpQueueStoreTests")
-        let defaults = UserDefaults(suiteName: suiteName)!
-        let repository = keyPrefix.map { UserDefaultsCodexQueueRepository(defaults: defaults, keyPrefix: $0) }
-            ?? UserDefaultsCodexQueueRepository(defaults: defaults)
-        return (FollowUpQueueStore(repository: repository), repository, defaults)
-    }
-
-    func testIsFromAnotherTaskIsCachedAndSurvivesRoundTrip() {
+    func testIsFromAnotherTaskIsCachedAndSurvivesRoundTrip() throws {
         let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
         let fromTask = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text(taskText)]))
         let fromPerson = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("Hello")]))
@@ -292,8 +280,8 @@ final class FollowUpQueueStoreTests: XCTestCase {
         XCTAssertTrue(failed.isListedInComposer)
 
         // Round-trip through JSON preserves the cached value.
-        let encoded = try! JSONEncoder().encode([fromTask, fromPerson])
-        let decoded = try! JSONDecoder().decode([QueuedFollowUp].self, from: encoded)
+        let encoded = try JSONEncoder().encode([fromTask, fromPerson])
+        let decoded = try JSONDecoder().decode([QueuedFollowUp].self, from: encoded)
         XCTAssertEqual(decoded.count, 2)
         XCTAssertTrue(decoded[0].isFromAnotherTask)
         XCTAssertFalse(decoded[1].isFromAnotherTask)
@@ -314,6 +302,65 @@ final class FollowUpQueueStoreTests: XCTestCase {
         XCTAssertFalse(items[1].isFromAnotherTask)
         XCTAssertFalse(items[0].isListedInComposer)
         XCTAssertTrue(items[1].isListedInComposer)
+    }
+
+    func testDraftMutationResyncsCachedIsFromAnotherTask() {
+        let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
+        var item = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("Hello")]))
+        XCTAssertFalse(item.isFromAnotherTask)
+
+        item.draft = CodexComposerDraft(inputs: [.text(taskText)])
+        XCTAssertTrue(item.isFromAnotherTask)
+
+        item.draft = CodexComposerDraft(inputs: [.text("Back to normal")])
+        XCTAssertFalse(item.isFromAnotherTask)
+    }
+
+    func testEditTextResyncsCachedIsFromAnotherTask() {
+        let (store, _, _) = makeStore()
+        let itemID = queue("Person message", in: store)
+        XCTAssertFalse(store.queue(for: task).first(where: { $0.id == itemID })!.isFromAnotherTask)
+
+        let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
+        store.editText(itemID, in: task, text: taskText)
+        XCTAssertTrue(store.queue(for: task).first(where: { $0.id == itemID })!.isFromAnotherTask)
+    }
+
+    func testCustomEquatableDistinguishesByField() {
+        let a = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("A")]))
+        var b = QueuedFollowUp(id: a.id, draft: CodexComposerDraft(inputs: [.text("A")]),
+                               enqueuedAt: a.enqueuedAt, state: .pending)
+        XCTAssertEqual(a, b)
+
+        b.state = .failed
+        XCTAssertNotEqual(a, b)
+    }
+
+    func testSteeredTrueSurvivesRoundTrip() throws {
+        var item = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("Go")]), steered: true)
+        XCTAssertEqual(item.steered, true)
+
+        let encoded = try JSONEncoder().encode(item)
+        let decoded = try JSONDecoder().decode(QueuedFollowUp.self, from: encoded)
+        XCTAssertEqual(decoded.steered, true)
+        XCTAssertEqual(decoded, item)
+
+        item.steered = nil
+        let encoded2 = try JSONEncoder().encode(item)
+        let decoded2 = try JSONDecoder().decode(QueuedFollowUp.self, from: encoded2)
+        XCTAssertNil(decoded2.steered)
+    }
+
+    // MARK: - Helpers
+
+    private func makeStore(
+        keyPrefix: String? = "queue."
+    ) -> (FollowUpQueueStore, UserDefaultsCodexQueueRepository, UserDefaults) {
+        let suiteName = testDefaultsSuite("FollowUpQueueStoreTests")
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let repository = keyPrefix.map { UserDefaultsCodexQueueRepository(defaults: defaults, keyPrefix: $0) }
+            ?? UserDefaultsCodexQueueRepository(defaults: defaults)
+        return (FollowUpQueueStore(repository: repository), repository, defaults)
     }
 
     @discardableResult
