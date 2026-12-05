@@ -9,9 +9,14 @@
 
 *このドキュメントは日本語訳です。更新の遅れや内容の差異がある場合は、[英語版の README](../../README.md) を正として参照してください。*
 
-軽量・非侵襲で多機能な Agentic Development Environment（ADE）兼コーディングエージェントマルチプレクサです。Yardlet は、Codex、Claude Code、OpenCode、Antigravity CLI など普段使っている本物のエージェント CLI を、プロジェクトとタスクをまとめた 1 つのウィンドウで並べて動かせるネイティブ macOS アプリです。各エージェント自身のエージェントループ、サインイン状態、セッション履歴をそのまま使います。
+**軽量・非侵襲で多機能な Mac 向け ADE。**
+Yardlet は、Codex、Claude Code、OpenCode、Antigravity CLI など普段使っている本物のエージェント CLI を、プロジェクトとタスクをまとめた 1 つのウィンドウで並べて動かせるネイティブ macOS 向け Agentic Development Environment（ADE）兼コーディングエージェントマルチプレクサです。各エージェント自身のループ、サインイン状態、セッション履歴をそのまま維持し、デフォルトではフックもラッパーも挟まず、各エージェントの設定ファイルにも一切書き込みません（[デフォルトでオフの設定](#デフォルトでオフの設定)を参照してください）。
 
-デフォルトでは独自のエージェント層を挟みません。フックもラッパーも不要で、各エージェントの設定ファイルには一切書き込みません。それ以上に踏み込む一部のオプションは、手動でオンにするまでオフのままです（[デフォルトでオフの設定](#デフォルトでオフの設定)を参照してください）。
+```sh
+brew install --cask zzunkie/tap/yardlet
+```
+
+[Mac 版をダウンロード（Apple シリコン）](https://dl.yardlet.app/readme/arm64) · [Intel（.dmg）](https://dl.yardlet.app/readme/x86_64) · [Web サイト（yardlet.app）](https://yardlet.app/ja/) · [リリース](https://github.com/zzunkie/yardlet/releases/latest)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">

@@ -9,8 +9,14 @@
 
 > 이 문서는 [영문 README](../../README.md)의 한국어 번역입니다. 최신 변경이 아직 반영되지 않았다면 영문 README를 기준으로 확인하세요.
 
-가볍고, 순정 그대로 쓰면서도 다재다능한 에이전트 개발 환경(ADE, Agentic Development Environment)이자 코딩 에이전트 멀티플렉서입니다. Yardlet은 Codex, Claude Code, OpenCode, Antigravity CLI처럼 이미 쓰고 있는 실제 에이전트 CLI를 프로젝트와 작업이 모인 창 하나에서 나란히 실행하는 네이티브 macOS 앱입니다. 에이전트 루프, 로그인, 세션 기록은 에이전트마다 원래 그대로 남습니다.
-기본적으로 자체 에이전트 계층을 덧씌우지 않습니다. 훅이나 명령 래퍼를 쓰지 않고, 에이전트 설정 파일에도 아무것도 쓰지 않습니다. 이 범위를 넘어서는 옵션 몇 가지는 직접 켤 때까지 꺼져 있습니다([기본값으로 꺼진 기능](#기본값으로-꺼진-기능) 참고).
+**가볍고, 순정 그대로 쓰면서도 다재다능한 Mac용 ADE.**
+Yardlet은 Codex, Claude Code, OpenCode, Antigravity CLI처럼 이미 쓰고 있는 실제 에이전트 CLI를 프로젝트와 작업이 모인 창 하나에서 나란히 실행하는 네이티브 macOS 에이전트 개발 환경(ADE, Agentic Development Environment)이자 코딩 에이전트 멀티플렉서입니다. 에이전트마다 원래의 루프, 로그인, 세션 기록을 그대로 유지하며, 기본적으로 훅이나 명령 래퍼를 쓰지 않고 에이전트 설정 파일에도 아무것도 쓰지 않습니다([기본값으로 꺼진 기능](#기본값으로-꺼진-기능) 참고).
+
+```sh
+brew install --cask zzunkie/tap/yardlet
+```
+
+[Mac용 다운로드 (Apple Silicon)](https://dl.yardlet.app/readme/arm64) · [Intel (.dmg)](https://dl.yardlet.app/readme/x86_64) · [웹사이트 (yardlet.app)](https://yardlet.app/ko/) · [릴리스](https://github.com/zzunkie/yardlet/releases/latest)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
