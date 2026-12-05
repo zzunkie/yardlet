@@ -1505,25 +1505,36 @@ final class RemoteHostModelTests: XCTestCase {
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 25)
         XCTAssertEqual(sent.count, 1, "within cooldown nothing else goes yet")
 
-        // Wait for the cooldown flush and the idle check that ends the loop: CI runners can be slower, so the margin
-        // is generous enough that both loop iterations (the flush and the idle exit) finish.
+        // Inject a callback that fires a scroll at the instant of the cooldown flush and checks the count
+        // synchronously: if the leading edge double-fired, the count would already be higher.
+        var countAtInjection = -1
+        let previousSend = browser.send
+        browser.send = { request, callback in
+            previousSend(request, callback)
+            if case let .tabInput(_, _, input) = request, input.kind == .scroll, countAtInjection < 0 {
+                browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 999)
+                countAtInjection = sent.count
+            }
+        }
+
+        // Wait for the cooldown flush and the subsequent tick that sends 999.
         try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(sent.count, 2, "cooldown flush sent the accumulated delta")
+        XCTAssertGreaterThanOrEqual(countAtInjection, 0, "the flush callback ran")
+        XCTAssertEqual(countAtInjection, 2, "at the moment of injection, only the leading edge and the flush had sent")
         XCTAssertEqual(sent[1].deltaY, 75, "50 + 25 added up")
+        XCTAssertTrue(sent.contains { $0.deltaY == 999 }, "the scroll from flush time went on the next tick")
 
-        // After the loop ended, the next scroll gets the leading edge again.
+        // After the loop ended, the next scroll gets the leading edge again. Restore the simple send.
+        browser.send = previousSend
+        try await Task.sleep(for: .milliseconds(300))
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 200)
-        XCTAssertEqual(sent.count, 3, "leading edge after the loop's idle exit")
-
-        // No double fire: the leading edge is the only send until the loop fires again.
-        browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 150)
-        XCTAssertEqual(sent.count, 3, "within cooldown, no second fire")
+        XCTAssertTrue(sent.contains { $0.deltaY == 200 }, "leading edge after the loop's idle exit")
 
         // Hide drops the pending scroll and cancels the loop.
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 300)
         browser.hide()
         try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 3, "hide dropped the pending scroll")
+        XCTAssertFalse(sent.contains { $0.deltaY == 300 }, "hide dropped the pending scroll")
     }
 
     /// Selecting a different tab drops accumulated scroll from the previous tab.

@@ -214,7 +214,6 @@ extension RemoteServer {
                 tabs.scrollSlots[slot] = pending
                 return
             }
-            tabs.tailScrollSlot[id] = nil
         }
         // Input waiting behind a slow page is bounded too, beside the messages the connection may hold (§7).
         guard tabs.pendingInputs[id, default: 0] < RemoteProtocol.maxPendingTabInputs else {
