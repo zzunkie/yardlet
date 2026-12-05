@@ -514,10 +514,10 @@ struct ACPEventProjector: Sendable {
         )
     }
 
-    /// Whether a title names an `update_steps` tool call, for wording: `"update_steps"` or
-    /// `"Run update_steps"` as Antigravity titles the call.
+    /// Whether a title names an `update_steps` tool call: `"update_steps"` or `"Run update_steps"`
+    /// as Antigravity titles the call.
     static func isUpdateStepsByTitle(_ title: String) -> Bool {
-        title == "update_steps" || title.hasSuffix(" update_steps")
+        title == "update_steps" || title == "Run update_steps"
     }
 
     /// Whether an ACP tool call carries `update_steps` with a steps array in its `rawInput`.
@@ -526,16 +526,27 @@ struct ACPEventProjector: Sendable {
         return update["rawInput"]?["steps"]?.arrayValue != nil
     }
 
+    /// Whether an ACP tool call state represents an `update_steps` call, checking both title and
+    /// kind (empty or `"other"`), so unrelated calls such as `"Read update_steps"` are not matched.
+    static func isUpdateStepsActivity(_ activity: HarnessActivity) -> Bool {
+        guard isUpdateStepsByTitle(activity.title) else { return false }
+        return activity.kind.isEmpty || activity.kind.lowercased() == "other"
+    }
+
     /// Converts the `rawInput` of an `update_steps` tool call to plan text that
-    /// `ConversationPlan.parse` reads as `[status] title` lines.
+    /// `ConversationPlan.parse` reads as `[status] title` lines. Empty or whitespace-only titles
+    /// are skipped, and all Unicode line breaks (including `\r\n`, NEL, LS, PS) are flattened.
     static func planFromUpdateSteps(_ rawInput: JSONValue) -> String? {
         guard let steps = rawInput["steps"]?.arrayValue else { return nil }
         let lines = steps.compactMap { step -> String? in
             guard let title = step["title"]?.stringValue else { return nil }
+            let clean = title.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            guard !clean.isEmpty else { return nil }
             let status = step["status"]?.stringValue ?? "pending"
             let normalized = status == "done" ? "completed" : status
-            let clean = title.replacingOccurrences(of: "\n", with: " ")
-                .replacingOccurrences(of: "\r", with: " ")
             return "[\(normalized)] \(clean)"
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")

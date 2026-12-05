@@ -359,7 +359,8 @@ enum ConversationLineWording {
                     phase: phase, localize: localize
                 )
             }
-            if ACPEventProjector.isUpdateStepsByTitle(tool.name) {
+            if ACPEventProjector.isUpdateStepsByTitle(tool.name),
+               kind.isEmpty || kind.lowercased() == "other" {
                 return markingStop(
                     ConversationLineWords(verb: localize("claude.todos.\(claudeState(phase))")),
                     phase: phase, localize: localize
@@ -385,8 +386,13 @@ enum ConversationLineWording {
     /// Whether a failed call's line already says it failed (Claude Code's "Failed to edit"), so the line
     /// does not mark it failed a second time.
     static func saysFailure(_ tool: ConversationTool, phase: ConversationItemPhase, harness: HarnessKind) -> Bool {
-        phase == .failed && harness == .claudeCode && tool.kind.wordedLines == nil
-            && claudeTool(tool, phase: phase, localize: { $0 }) != nil
+        guard phase == .failed else { return false }
+        if harness == .claudeCode, tool.kind.wordedLines == nil,
+           claudeTool(tool, phase: phase, localize: { $0 }) != nil { return true }
+        if case let .activity(kind) = tool.kind,
+           ACPEventProjector.isUpdateStepsByTitle(tool.name),
+           kind.isEmpty || kind.lowercased() == "other" { return true }
+        return false
     }
 
     /// A title that already says what its kind does, as ACP agents word theirs ("Read `README.md`" or

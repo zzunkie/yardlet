@@ -1033,7 +1033,8 @@ actor ACPAdapter:
                 activities[localSessionID, default: [:]][toolCallID] = state
                 recordActivityLifecycle(toolCallID, status: state.status, for: localSessionID)
                 emit(state.payload(isStart: updateKind == "tool_call"), for: localSessionID, rawData: frame.data)
-                if updateKind == "tool_call", ACPEventProjector.isUpdateSteps(update) {
+                if ACPEventProjector.isUpdateStepsActivity(state.activity),
+                   let steps = update["rawInput"]?["steps"]?.arrayValue, !steps.isEmpty {
                     updateStepsInputs[localSessionID, default: [:]][toolCallID] = update["rawInput"] ?? .null
                 }
                 if state.status == .completed,

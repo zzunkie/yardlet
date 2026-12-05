@@ -114,63 +114,173 @@ struct ACPToolCallStateTests {
         }
         #expect(activity.outcome == .failed)
     }
-    @Test func updateStepsProjectorFlowProducesPlanOnCompletion() throws {
-        let projector = ACPEventProjector()
-        let toolCallUpdate: JSONValue = .object([
-            "sessionUpdate": .string("tool_call"),
-            "toolCallId": .string("steps-1"),
-            "title": .string("Run update_steps"),
-            "kind": .string("other"),
-            "rawInput": .object(["steps": .array([
-                .object(["title": .string("Build"), "status": .string("done")]),
-                .object(["title": .string("Test"), "status": .string("in_progress")]),
-                .object(["title": .string("Deploy"), "status": .string("pending")])
-            ])])
-        ])
-        #expect(ACPEventProjector.isUpdateSteps(toolCallUpdate))
-        var state = try #require(projector.toolCall(from: toolCallUpdate))
+    // MARK: - update_steps adapter integration tests
 
-        let completionUpdate: JSONValue = .object([
-            "sessionUpdate": .string("tool_call_update"),
-            "toolCallId": .string("steps-1"),
-            "status": .string("completed")
-        ])
-        #expect(!ACPEventProjector.isUpdateSteps(completionUpdate))
-        state = try #require(projector.toolCall(from: completionUpdate, previous: state))
-        #expect(state.status == .completed)
-
-        let plan = try #require(ACPEventProjector.planFromUpdateSteps(toolCallUpdate["rawInput"]!))
-        let parsed = ConversationPlan.parse(plan)
-        #expect(parsed.steps.count == 3)
+    @Test func updateStepsToolCallThenCompletedPatchEmitsPlan() async throws {
+        let transport = UpdateStepsTransport(scenario: .startThenComplete)
+        let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/unused"), transportFactory: { transport })
+        let payloads = try await collectPayloads(adapter: adapter)
+        let plans = payloads.compactMap { payload -> String? in
+            if case let .planUpdated(text) = payload { return text } else { return nil }
+        }
+        #expect(plans.count == 1)
+        let parsed = ConversationPlan.parse(try #require(plans.first))
+        #expect(parsed.steps.count == 2)
         #expect(parsed.completedCount == 1)
+        #expect(parsed.steps[0].status == .completed)
+        #expect(parsed.steps[1].status == .inProgress)
     }
 
-    @Test func failedUpdateStepsDoesNotProducePlan() throws {
-        let projector = ACPEventProjector()
-        let toolCall: JSONValue = .object([
-            "sessionUpdate": .string("tool_call"),
-            "toolCallId": .string("steps-fail"),
-            "title": .string("Run update_steps"),
-            "kind": .string("other"),
-            "status": .string("failed"),
-            "rawInput": .object(["steps": .array([
-                .object(["title": .string("Build"), "status": .string("done")])
-            ])])
-        ])
-        let state = try #require(projector.toolCall(from: toolCall))
-        #expect(state.status == .failed)
+    @Test func singleCompletedUpdateStepsFrameEmitsPlan() async throws {
+        let transport = UpdateStepsTransport(scenario: .singleCompleted)
+        let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/unused"), transportFactory: { transport })
+        let payloads = try await collectPayloads(adapter: adapter)
+        let plans = payloads.compactMap { payload -> String? in
+            if case let .planUpdated(text) = payload { return text } else { return nil }
+        }
+        #expect(plans.count == 1)
     }
 
-    @Test func unrelatedToolCallDoesNotTriggerUpdateSteps() {
-        #expect(!ACPEventProjector.isUpdateSteps(.object([
-            "title": .string("Read file"),
-            "kind": .string("read"),
-            "rawInput": .object(["path": .string("/tmp/file.txt")])
-        ])))
-        #expect(!ACPEventProjector.isUpdateSteps(.object([
-            "title": .string("Run update_steps"),
-            "rawInput": .object(["command": .string("ls")])
-        ])))
+    @Test func updateStepsPatchWithNewRawInputEmitsUpdatedPlan() async throws {
+        let transport = UpdateStepsTransport(scenario: .patchWithNewRawInput)
+        let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/unused"), transportFactory: { transport })
+        let payloads = try await collectPayloads(adapter: adapter)
+        let plans = payloads.compactMap { payload -> String? in
+            if case let .planUpdated(text) = payload { return text } else { return nil }
+        }
+        #expect(plans.count == 1)
+        let parsed = ConversationPlan.parse(try #require(plans.first))
+        #expect(parsed.completedCount == 2, "The updated rawInput has both steps done")
+    }
+
+    @Test func duplicateCompletedPatchDoesNotEmitDuplicatePlan() async throws {
+        let transport = UpdateStepsTransport(scenario: .duplicateCompleted)
+        let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/unused"), transportFactory: { transport })
+        let payloads = try await collectPayloads(adapter: adapter)
+        let plans = payloads.compactMap { payload -> String? in
+            if case let .planUpdated(text) = payload { return text } else { return nil }
+        }
+        #expect(plans.count == 1, "Second completed patch must not emit a duplicate plan")
+    }
+
+    @Test func failedUpdateStepsDoesNotEmitPlan() async throws {
+        for scenario: UpdateStepsTransport.Scenario in [.singleFailed, .pendingThenFailed] {
+            let transport = UpdateStepsTransport(scenario: scenario)
+            let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/unused"), transportFactory: { transport })
+            let payloads = try await collectPayloads(adapter: adapter)
+            let plans = payloads.filter { if case .planUpdated = $0 { true } else { false } }
+            #expect(plans.isEmpty, "Failed update_steps must not emit a plan (\(scenario))")
+        }
+    }
+
+    private func collectPayloads(adapter: ACPAdapter) async throws -> [HarnessEventPayload] {
+        let session = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: FileManager.default.temporaryDirectory, initialPrompt: nil
+        ))
+        let events = await adapter.events(for: session)
+        try await adapter.send("fixture", to: session)
+        do {
+            let payloads = try await withThrowingTaskGroup(of: [HarnessEventPayload].self) { group in
+                group.addTask {
+                    var payloads: [HarnessEventPayload] = []
+                    for await event in events {
+                        payloads.append(event.payload)
+                        if event.payload == .turnCompleted { return payloads }
+                    }
+                    return payloads
+                }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(2))
+                    throw CancellationError()
+                }
+                defer { group.cancelAll() }
+                return try #require(await group.next())
+            }
+            await adapter.close(session)
+            return payloads
+        } catch {
+            await adapter.close(session)
+            throw error
+        }
+    }
+}
+
+private actor UpdateStepsTransport: ACPTransport {
+    enum Scenario: Sendable { case startThenComplete, singleCompleted, patchWithNewRawInput, duplicateCompleted, singleFailed, pendingThenFailed }
+    private let scenario: Scenario
+    private let channel = AsyncStream<ACPRawFrame>.makeStream()
+    init(scenario: Scenario) { self.scenario = scenario }
+    func start(_ configuration: ACPLaunchConfiguration) {}
+    func send(_ value: JSONValue) {}
+    func messages() -> AsyncStream<ACPRawFrame> { channel.stream }
+    func stop() { channel.continuation.finish() }
+
+    private static let stepsV1: JSONValue = .array([
+        .object(["title": .string("Build"), "status": .string("done")]),
+        .object(["title": .string("Test"), "status": .string("in_progress")])
+    ])
+    private static let stepsV2: JSONValue = .array([
+        .object(["title": .string("Build"), "status": .string("done")]),
+        .object(["title": .string("Test"), "status": .string("done")])
+    ])
+
+    func request(_ value: JSONValue, id: Int64) throws -> JSONValue {
+        switch value["method"]?.stringValue {
+        case "initialize":
+            return .object(["protocolVersion": .integer(1), "agentCapabilities": .object([:])])
+        case "session/new":
+            return .object(["sessionId": .string("fixture")])
+        case "session/prompt":
+            switch scenario {
+            case .startThenComplete:
+                yield(["sessionUpdate": .string("tool_call"), "toolCallId": .string("us-1"),
+                       "title": .string("Run update_steps"), "kind": .string("other"),
+                       "rawInput": .object(["steps": Self.stepsV1])])
+                yield(["sessionUpdate": .string("tool_call_update"), "toolCallId": .string("us-1"),
+                       "status": .string("completed")])
+            case .singleCompleted:
+                yield(["sessionUpdate": .string("tool_call"), "toolCallId": .string("us-1"),
+                       "title": .string("Run update_steps"), "kind": .string("other"),
+                       "status": .string("completed"),
+                       "rawInput": .object(["steps": Self.stepsV1])])
+            case .patchWithNewRawInput:
+                yield(["sessionUpdate": .string("tool_call"), "toolCallId": .string("us-1"),
+                       "title": .string("Run update_steps"), "kind": .string("other"),
+                       "rawInput": .object(["steps": Self.stepsV1])])
+                yield(["sessionUpdate": .string("tool_call_update"), "toolCallId": .string("us-1"),
+                       "status": .string("completed"),
+                       "rawInput": .object(["steps": Self.stepsV2])])
+            case .duplicateCompleted:
+                yield(["sessionUpdate": .string("tool_call"), "toolCallId": .string("us-1"),
+                       "title": .string("Run update_steps"), "kind": .string("other"),
+                       "status": .string("completed"),
+                       "rawInput": .object(["steps": Self.stepsV1])])
+                yield(["sessionUpdate": .string("tool_call_update"), "toolCallId": .string("us-1"),
+                       "status": .string("completed")])
+            case .singleFailed:
+                yield(["sessionUpdate": .string("tool_call"), "toolCallId": .string("us-1"),
+                       "title": .string("Run update_steps"), "kind": .string("other"),
+                       "status": .string("failed"),
+                       "rawInput": .object(["steps": Self.stepsV1])])
+            case .pendingThenFailed:
+                yield(["sessionUpdate": .string("tool_call"), "toolCallId": .string("us-1"),
+                       "title": .string("Run update_steps"), "kind": .string("other"),
+                       "rawInput": .object(["steps": Self.stepsV1])])
+                yield(["sessionUpdate": .string("tool_call_update"), "toolCallId": .string("us-1"),
+                       "status": .string("failed")])
+            }
+            return .object(["stopReason": .string("end_turn")])
+        default:
+            return .object([:])
+        }
+    }
+
+    private func yield(_ fields: [String: JSONValue]) {
+        let update = fields.merging([:]) { current, _ in current }
+        let frame: JSONValue = .object(["method": .string("session/update"), "params": .object([
+            "sessionId": .string("fixture"), "update": .object(update)
+        ])])
+        channel.continuation.yield(ACPRawFrame(value: frame, data: (try? JSONEncoder().encode(frame)) ?? Data()))
     }
 }
 
