@@ -441,7 +441,7 @@ struct PromptComposer: View {
     /// which keep their size so a long message never pushes them out of view.
     private func queueChip(_ item: CodexQueuedSubmission, chip: ComposerQueueChip, at index: Int) -> some View {
         ComposerQueueRow(title: ComposerQueueChip.title(of: item.draft), failed: item.state == .failed,
-                         fromTask: TaskMessage.parse(item.draft.text) != nil, chip: chip,
+                         fromTask: item.isFromAnotherTask, chip: chip,
                          moveUp: { actions.moveQueued?(item.id, index - 1) },
                          moveDown: { actions.moveQueued?(item.id, index + 1) },
                          retry: { actions.retryQueued?(item.id) },

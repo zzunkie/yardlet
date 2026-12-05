@@ -754,7 +754,9 @@ final class BrowserAgentTools {
 
     static func describe(_ dialog: BrowserJavaScriptDialog) -> String {
         let kind = dialog.kind == .beforeUnload ? "leave-page" : dialog.kind.rawValue
-        var text = "A JavaScript \(kind) dialog from \(dialog.origin) is open: “\(dialog.message)”."
+        let trimmedOrigin = dialog.origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        let originClause = trimmedOrigin.isEmpty ? "" : " from \(trimmedOrigin)"
+        var text = "A JavaScript \(kind) dialog\(originClause) is open: “\(dialog.message)”."
         if dialog.kind == .prompt, !dialog.defaultPrompt.isEmpty { text += " Default text: “\(dialog.defaultPrompt)”." }
         return text
     }
