@@ -110,6 +110,9 @@ actor ACPAdapter:
     /// the agent did has followed it. A prompt that ends there failed with its words; a step after it
     /// shows it as the words it was.
     private var heldNotices: [UUID: HeldNotice] = [:]
+    /// Antigravity `update_steps`: the `rawInput` stored from the initial tool_call, keyed by
+    /// session then tool call ID, so a successful completion can emit `.planUpdated`.
+    private var updateStepsInputs: [UUID: [String: JSONValue]] = [:]
     /// Antigravity with "Send now in Antigravity tasks" on: where its hook finds messages for a running turn
     /// (`AntigravityLiveSteer`), and what each task's running prompt was left; nil for the other agents.
     private let liveSteer: AntigravityLiveSteer?
@@ -693,6 +696,7 @@ actor ACPAdapter:
         agentTurnFollowers.removeValue(forKey: session.localSessionID)
         redeliveries.removeValue(forKey: session.localSessionID)
         heldNotices.removeValue(forKey: session.localSessionID)
+        updateStepsInputs.removeValue(forKey: session.localSessionID)
         permissions = permissions.filter { $0.value.localSessionID != session.localSessionID }
         activities.removeValue(forKey: session.localSessionID)
         terminalActivityOrder.removeValue(forKey: session.localSessionID)
@@ -1029,6 +1033,16 @@ actor ACPAdapter:
                 activities[localSessionID, default: [:]][toolCallID] = state
                 recordActivityLifecycle(toolCallID, status: state.status, for: localSessionID)
                 emit(state.payload(isStart: updateKind == "tool_call"), for: localSessionID, rawData: frame.data)
+                if updateKind == "tool_call", ACPEventProjector.isUpdateSteps(update) {
+                    updateStepsInputs[localSessionID, default: [:]][toolCallID] = update["rawInput"] ?? .null
+                }
+                if state.status == .completed,
+                   let rawInput = updateStepsInputs[localSessionID]?.removeValue(forKey: toolCallID),
+                   let plan = ACPEventProjector.planFromUpdateSteps(rawInput) {
+                    emit(.planUpdated(plan), for: localSessionID, rawData: frame.data)
+                } else if state.status == .failed {
+                    updateStepsInputs[localSessionID]?.removeValue(forKey: toolCallID)
+                }
             }
             return
         }

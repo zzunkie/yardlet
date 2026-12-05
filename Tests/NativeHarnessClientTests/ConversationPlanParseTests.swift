@@ -80,6 +80,17 @@ final class ConversationPlanParseTests: XCTestCase {
         }
     }
 
+    func testDoneStatusIsRecognizedAsCompleted() {
+        XCTAssertEqual(
+            ConversationPlan.parse("[done] Build\n[in_progress] Test\n[pending] Deploy"),
+            steps(nil, [
+                ("plan:plan:0", "Build", .completed),
+                ("plan:plan:1", "Test", .inProgress),
+                ("plan:plan:2", "Deploy", .pending)
+            ])
+        )
+    }
+
     func testParseLeavesTheSourceToTheProjection() {
         XCTAssertNil(ConversationPlan.parse("☐ One").source)
     }

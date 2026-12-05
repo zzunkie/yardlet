@@ -114,6 +114,64 @@ struct ACPToolCallStateTests {
         }
         #expect(activity.outcome == .failed)
     }
+    @Test func updateStepsProjectorFlowProducesPlanOnCompletion() throws {
+        let projector = ACPEventProjector()
+        let toolCallUpdate: JSONValue = .object([
+            "sessionUpdate": .string("tool_call"),
+            "toolCallId": .string("steps-1"),
+            "title": .string("Run update_steps"),
+            "kind": .string("other"),
+            "rawInput": .object(["steps": .array([
+                .object(["title": .string("Build"), "status": .string("done")]),
+                .object(["title": .string("Test"), "status": .string("in_progress")]),
+                .object(["title": .string("Deploy"), "status": .string("pending")])
+            ])])
+        ])
+        #expect(ACPEventProjector.isUpdateSteps(toolCallUpdate))
+        var state = try #require(projector.toolCall(from: toolCallUpdate))
+
+        let completionUpdate: JSONValue = .object([
+            "sessionUpdate": .string("tool_call_update"),
+            "toolCallId": .string("steps-1"),
+            "status": .string("completed")
+        ])
+        #expect(!ACPEventProjector.isUpdateSteps(completionUpdate))
+        state = try #require(projector.toolCall(from: completionUpdate, previous: state))
+        #expect(state.status == .completed)
+
+        let plan = try #require(ACPEventProjector.planFromUpdateSteps(toolCallUpdate["rawInput"]!))
+        let parsed = ConversationPlan.parse(plan)
+        #expect(parsed.steps.count == 3)
+        #expect(parsed.completedCount == 1)
+    }
+
+    @Test func failedUpdateStepsDoesNotProducePlan() throws {
+        let projector = ACPEventProjector()
+        let toolCall: JSONValue = .object([
+            "sessionUpdate": .string("tool_call"),
+            "toolCallId": .string("steps-fail"),
+            "title": .string("Run update_steps"),
+            "kind": .string("other"),
+            "status": .string("failed"),
+            "rawInput": .object(["steps": .array([
+                .object(["title": .string("Build"), "status": .string("done")])
+            ])])
+        ])
+        let state = try #require(projector.toolCall(from: toolCall))
+        #expect(state.status == .failed)
+    }
+
+    @Test func unrelatedToolCallDoesNotTriggerUpdateSteps() {
+        #expect(!ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Read file"),
+            "kind": .string("read"),
+            "rawInput": .object(["path": .string("/tmp/file.txt")])
+        ])))
+        #expect(!ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Run update_steps"),
+            "rawInput": .object(["command": .string("ls")])
+        ])))
+    }
 }
 
 private actor ToolPatchTransport: ACPTransport {

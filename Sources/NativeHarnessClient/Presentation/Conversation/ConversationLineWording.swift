@@ -359,6 +359,12 @@ enum ConversationLineWording {
                     phase: phase, localize: localize
                 )
             }
+            if ACPEventProjector.isUpdateStepsByTitle(tool.name) {
+                return markingStop(
+                    ConversationLineWords(verb: localize("claude.todos.\(claudeState(phase))")),
+                    phase: phase, localize: localize
+                )
+            }
             if let words = titleSaying(kind, tool.name) { return words }
         }
         let subject = tool.name.isEmpty || tool.name == verb ? "" : relative(tool.name, to: workspaceURL)

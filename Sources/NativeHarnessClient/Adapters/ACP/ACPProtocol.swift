@@ -514,6 +514,33 @@ struct ACPEventProjector: Sendable {
         )
     }
 
+    /// Whether a title names an `update_steps` tool call, for wording: `"update_steps"` or
+    /// `"Run update_steps"` as Antigravity titles the call.
+    static func isUpdateStepsByTitle(_ title: String) -> Bool {
+        title == "update_steps" || title.hasSuffix(" update_steps")
+    }
+
+    /// Whether an ACP tool call carries `update_steps` with a steps array in its `rawInput`.
+    static func isUpdateSteps(_ update: JSONValue) -> Bool {
+        guard isUpdateStepsByTitle(update["title"]?.stringValue ?? "") else { return false }
+        return update["rawInput"]?["steps"]?.arrayValue != nil
+    }
+
+    /// Converts the `rawInput` of an `update_steps` tool call to plan text that
+    /// `ConversationPlan.parse` reads as `[status] title` lines.
+    static func planFromUpdateSteps(_ rawInput: JSONValue) -> String? {
+        guard let steps = rawInput["steps"]?.arrayValue else { return nil }
+        let lines = steps.compactMap { step -> String? in
+            guard let title = step["title"]?.stringValue else { return nil }
+            let status = step["status"]?.stringValue ?? "pending"
+            let normalized = status == "done" ? "completed" : status
+            let clean = title.replacingOccurrences(of: "\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+            return "[\(normalized)] \(clean)"
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
     private func detail(from update: JSONValue) -> String? {
         if let command = update["rawInput"]?["command"]?.stringValue {
             return command

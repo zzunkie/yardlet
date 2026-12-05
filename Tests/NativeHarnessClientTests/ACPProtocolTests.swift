@@ -180,6 +180,57 @@ final class ACPProtocolTests: XCTestCase {
         )
     }
 
+    func testIsUpdateStepsDetectsStepsToolCallAndRejectsOthers() {
+        XCTAssertTrue(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Run update_steps"),
+            "rawInput": .object(["steps": .array([
+                .object(["title": .string("Build"), "status": .string("done")])
+            ])])
+        ])))
+        XCTAssertTrue(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("update_steps"),
+            "rawInput": .object(["steps": .array([])])
+        ])))
+        XCTAssertFalse(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Run other_tool"),
+            "rawInput": .object(["steps": .array([])])
+        ])))
+        XCTAssertFalse(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Run update_steps"),
+            "rawInput": .object(["command": .string("ls")])
+        ])))
+    }
+
+    func testPlanFromUpdateStepsNormalizesStatusAndNewlines() {
+        let plan = ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([
+                .object(["title": .string("Build the project"), "status": .string("done")]),
+                .object(["title": .string("Run tests"), "status": .string("in_progress")]),
+                .object(["title": .string("Deploy"), "status": .string("pending")]),
+                .object(["title": .string("Skipped step"), "status": .string("skipped")]),
+                .object(["title": .string("Broken\nstep"), "status": .string("failed")])
+            ])
+        ]))
+        XCTAssertEqual(plan, "[completed] Build the project\n[in_progress] Run tests\n[pending] Deploy\n[skipped] Skipped step\n[failed] Broken step")
+
+        let parsed = ConversationPlan.parse(plan!)
+        XCTAssertEqual(parsed.steps.count, 5)
+        XCTAssertEqual(parsed.completedCount, 1)
+        XCTAssertEqual(parsed.steps[0].status, .completed)
+        XCTAssertEqual(parsed.steps[1].status, .inProgress)
+        XCTAssertEqual(parsed.steps[2].status, .pending)
+        XCTAssertEqual(parsed.steps[3].status, .unknown("skipped"))
+        XCTAssertEqual(parsed.steps[4].status, .unknown("failed"))
+    }
+
+    func testPlanFromUpdateStepsReturnsNilForEmptyOrMissing() {
+        XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object(["steps": .array([])])))
+        XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object(["other": .string("value")])))
+        XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([.object(["status": .string("done")])])
+        ])))
+    }
+
     private func grokSessionResult() -> JSONValue {
         .object([
             "sessionId": .string("grok-session"),
