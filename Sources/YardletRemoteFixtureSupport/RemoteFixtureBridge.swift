@@ -289,6 +289,7 @@ public actor RemoteFixtureBridge: RemoteBridge {
     }
 
     public func setWatchedTasks(_ taskIDs: Set<String>) {}
+    public func setWatchedRailTasks(_ taskIDs: Set<String>) {}
 
     public func perform(_ command: RemoteCommand) async -> RemoteError? {
         switch command {
