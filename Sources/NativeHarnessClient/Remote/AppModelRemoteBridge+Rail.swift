@@ -134,7 +134,6 @@ extension AppModelRemoteBridge {
     /// Re-read the rail and notify only when it differs from the last answer, following the
     /// `settingsMayHaveChanged` pattern.
     func railMayHaveChanged(_ id: UUID) {
-        guard let answered = railStates[id]?.lastFacts else { return }
         guard watchedRails.contains(id) else {
             if let state = railStates.removeValue(forKey: id) {
                 state.timer?.cancel()
@@ -143,6 +142,7 @@ extension AppModelRemoteBridge {
             }
             return
         }
+        guard let answered = railStates[id]?.lastFacts else { return }
         let taskID = id.uuidString
         railStates[id]?.reread?.cancel()
         railStates[id]?.reread = Task { @MainActor [weak self] in

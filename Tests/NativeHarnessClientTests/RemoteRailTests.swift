@@ -98,8 +98,9 @@ final class RemoteRailTests: XCTestCase {
         XCTAssertEqual(railCount.value, 1)
     }
 
-    /// Rapid observable changes coalesce through the 500 ms debounce: each onChange cancels the
-    /// previous debounce, and only the last one's re-read runs.
+    /// `withObservationTracking` is one-shot: each onChange fires once, schedules a 500 ms debounce,
+    /// then re-registers after the re-read. Rapid observable changes within the debounce window
+    /// each cancel the previous debounce, so only the final one's re-read runs — exactly 1 notification.
     func testRapidObservableChangesCoalesceThroughDebounce() async throws {
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-coalesce"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Coalesce")
@@ -116,23 +117,31 @@ final class RemoteRailTests: XCTestCase {
         await bridge.setWatchedRailTasks(Set([id]))
         _ = await bridge.taskRail(taskID: id)
 
-        // Make lastFacts stale so eventual re-read finds a difference.
+        // Make lastFacts stale so the eventual re-read finds a difference.
         var stale = bridge.railStates[session.id]?.lastFacts ?? RemoteRailFacts()
         stale.folderName = "__stale__"
         bridge.railStates[session.id]?.lastFacts = stale
 
-        // Fire two observable changes in quick succession within the debounce window.
-        try await model.store.updateSession(id: session.id, status: .running)
-        // Small yield so the first onChange task runs and schedules its debounce.
-        try await Task.sleep(for: .milliseconds(50))
-        try await model.store.updateSession(id: session.id, status: .waitingForApproval)
-
-        try await waitUntil(message: "At least one notification after rapid changes") {
-            railCount.value >= 1
+        // Fire 5 observable changes in rapid succession within the 500 ms debounce window.
+        // Each onChange (one-shot) fires, cancels the previous debounce, and schedules a new one.
+        // Only the last debounce survives to trigger a re-read.
+        let statuses: [SessionStatus] = [.running, .waitingForApproval, .running, .ready, .running]
+        for status in statuses {
+            try await model.store.updateSession(id: session.id, status: status)
+            try await Task.sleep(for: .milliseconds(30))
         }
-        // After debounce settles, at most 2 (one per observation cycle), never N.
-        try await Task.sleep(for: .milliseconds(800))
-        XCTAssertLessThanOrEqual(railCount.value, 2)
+
+        // Right after the burst: debounce should be pending, no notification yet.
+        XCTAssertNotNil(bridge.railStates[session.id]?.debounce, "Debounce should be pending during the window")
+        XCTAssertEqual(railCount.value, 0, "No notification should fire while debounce is pending")
+
+        // Wait for the single coalesced notification.
+        try await waitUntil(message: "Exactly one coalesced notification after debounce") {
+            railCount.value == 1
+        }
+        // 700 ms more to confirm no additional notification arrives.
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(railCount.value, 1, "Only one notification from the coalesced burst")
     }
 
     /// An unwatched task's `taskRail` returns `.success` with computed facts but leaves no residual
@@ -186,8 +195,8 @@ final class RemoteRailTests: XCTestCase {
                            "State key should change after session status change")
     }
 
-    /// `railAction` calls `invalidateRailCaches` and fires `changeHandler` immediately. Verifies
-    /// through the actual action path, not direct invalidation.
+    /// `railAction` invalidates caches, cancels a pending debounce, and fires `changeHandler`
+    /// immediately. The cancelled debounce must not produce a second notification afterwards.
     func testRailActionInvalidatesCachesAndNotifiesImmediately() async throws {
         let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/rail-action-cache"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "ActionCache")
@@ -205,9 +214,17 @@ final class RemoteRailTests: XCTestCase {
         XCTAssertNotNil(bridge.railStates[session.id]?.terminalCache)
         let genBefore = bridge.railStates[session.id]?.cacheGeneration ?? 0
 
-        // railAction calls invalidateRailCaches + changeHandler on success, but here the action
-        // fails (.notFound) for a foreign target. Use refreshPR which always succeeds.
-        _ = await bridge.railAction(taskID: id, action: "refreshPR", targetID: nil, confirmed: false)
+        // Trigger an observable change to create an active debounce, then make lastFacts stale.
+        try await model.store.updateSession(id: session.id, status: .running)
+        try await waitUntil { bridge.railStates[session.id]?.watching == false }
+        XCTAssertNotNil(bridge.railStates[session.id]?.debounce, "Debounce should be active before action")
+        XCTAssertNotNil(bridge.railStates[session.id]?.terminalCache, "Terminal cache should exist before action")
+        var stale = bridge.railStates[session.id]?.lastFacts ?? RemoteRailFacts()
+        stale.folderName = "__stale__"
+        bridge.railStates[session.id]?.lastFacts = stale
+
+        let error = await bridge.railAction(taskID: id, action: "refreshPR", targetID: nil, confirmed: false)
+        XCTAssertNil(error, "refreshPR should succeed")
         XCTAssertNil(bridge.railStates[session.id]?.terminalCache, "Terminal cache should be cleared by action")
         XCTAssertNil(bridge.railStates[session.id]?.subagentCache, "Subagent cache should be cleared by action")
         XCTAssertNil(bridge.railStates[session.id]?.debounce, "Pending debounce should be cancelled by action")
@@ -215,6 +232,10 @@ final class RemoteRailTests: XCTestCase {
         let genAfter = bridge.railStates[session.id]?.cacheGeneration ?? 0
         XCTAssertGreaterThan(genAfter, genBefore, "cacheGeneration should increment")
         XCTAssertEqual(railCount.value, 1, "changeHandler should fire immediately on action")
+
+        // Wait past the debounce window to confirm the cancelled debounce sends no second notification.
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(railCount.value, 1, "Cancelled debounce must not produce a second notification")
     }
 
     /// Unwatching with an active debounce removes all state and no notification fires, even after
