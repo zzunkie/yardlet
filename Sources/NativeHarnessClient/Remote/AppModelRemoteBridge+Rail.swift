@@ -7,9 +7,11 @@ extension AppModelRemoteBridge {
     func setWatchedRailTasks(_ taskIDs: Set<String>) async {
         watchedRails = Set(taskIDs.compactMap(UUID.init(uuidString:)))
         for id in Array(railStates.keys) where !watchedRails.contains(id) {
-            var state = railStates.removeValue(forKey: id)!
-            state.timer?.cancel()
-            state.debounce?.cancel()
+            if let state = railStates.removeValue(forKey: id) {
+                state.timer?.cancel()
+                state.debounce?.cancel()
+                state.reread?.cancel()
+            }
             model?.pullRequestDetails.hideRemote(taskID: id)
         }
         for id in watchedRails where railStates[id]?.timer == nil {
@@ -29,60 +31,80 @@ extension AppModelRemoteBridge {
     func taskRail(taskID: String) async -> Result<RemoteRailFacts, RemoteError> {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
         let id = session.id
+        let isWatched = watchedRails.contains(id)
         let stateKey = "\(session.workspaceURL.path)|\(session.status)|\(session.completionState)"
-        if railStates[id]?.cache?.key != stateKey {
-            let sources = model.instructionSources(for: session)
-            let git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
-            guard watchedRails.contains(id) else { return .failure(RemoteError(.notFound)) }
-            railStates[id, default: RailState()].cache = (stateKey, git, sources)
+        let capturedGeneration = railStates[id]?.cacheGeneration ?? 0
+
+        // Git and instruction sources — cached per state key when watched.
+        let git: SessionRailGitInfo
+        let sources: TaskInstructionSources
+        if isWatched, let cached = railStates[id]?.cache, cached.key == stateKey {
+            git = cached.git; sources = cached.sources
+        } else {
+            sources = model.instructionSources(for: session)
+            git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
+            if watchedRails.contains(id), railStates[id]?.cacheGeneration == capturedGeneration {
+                railStates[id, default: RailState()].cache = (stateKey, git, sources)
+            }
         }
+
+        // Terminal scan — cached with TTL shorter than timer, keyed by state.
         let terminals: [CodexBackgroundTerminal]
         if session.harness == .codex {
             let running = session.status == .running || railStates[id]?.hasTerminals == true
             let ttl: TimeInterval = running ? 3 : 15
-            if let cached = railStates[id]?.terminalCache, cached.stateKey == stateKey,
+            if isWatched, let cached = railStates[id]?.terminalCache, cached.stateKey == stateKey,
                Date().timeIntervalSince(cached.at) < ttl {
                 terminals = cached.terminals
             } else {
                 let fetched = await model.codexBackgroundTerminals(of: session) ?? []
-                guard watchedRails.contains(id) else { return .failure(RemoteError(.notFound)) }
-                railStates[id, default: RailState()].terminalCache = (Date(), stateKey, fetched)
+                if watchedRails.contains(id), railStates[id]?.cacheGeneration == capturedGeneration {
+                    railStates[id, default: RailState()].terminalCache = (Date(), stateKey, fetched)
+                }
                 terminals = fetched
             }
         } else { terminals = [] }
+
+        // Subagent scan — same caching strategy.
         let antigravitySubagents: [AntigravityConversationStore.Subagent]
         if session.harness == .antigravityCLI {
             let running = session.status == .running || railStates[id]?.hasTerminals == true
             let ttl: TimeInterval = running ? 3 : 15
-            if let cached = railStates[id]?.subagentCache, cached.stateKey == stateKey,
+            if isWatched, let cached = railStates[id]?.subagentCache, cached.stateKey == stateKey,
                Date().timeIntervalSince(cached.at) < ttl {
                 antigravitySubagents = cached.subagents
             } else {
                 let fetched = await model.antigravitySubagents(of: session)
-                guard watchedRails.contains(id) else { return .failure(RemoteError(.notFound)) }
-                railStates[id, default: RailState()].subagentCache = (Date(), stateKey, fetched)
+                if watchedRails.contains(id), railStates[id]?.cacheGeneration == capturedGeneration {
+                    railStates[id, default: RailState()].subagentCache = (Date(), stateKey, fetched)
+                }
                 antigravitySubagents = fetched
             }
         } else { antigravitySubagents = [] }
-        guard let current = self.session(taskID), watchedRails.contains(current.id) else {
-            return .failure(RemoteError(.notFound))
-        }
+
+        guard let current = self.session(taskID) else { return .failure(RemoteError(.notFound)) }
+        let currentIsWatched = watchedRails.contains(current.id)
         let hasActiveWork = !terminals.isEmpty || antigravitySubagents.contains { $0.status == .running }
-        railStates[current.id, default: RailState()].hasTerminals = hasActiveWork
-        if let pr = model.pullRequests.pullRequest(for: current.id) {
-            model.pullRequestDetails.showRemote(taskID: current.id, pullRequest: pr, folder: current.workspaceURL)
-        } else { model.pullRequestDetails.hideRemote(taskID: current.id) }
+
+        // Side effects only when watched.
+        if currentIsWatched {
+            railStates[current.id, default: RailState()].hasTerminals = hasActiveWork
+            if let pr = model.pullRequests.pullRequest(for: current.id) {
+                model.pullRequestDetails.showRemote(taskID: current.id, pullRequest: pr, folder: current.workspaceURL)
+            } else { model.pullRequestDetails.hideRemote(taskID: current.id) }
+        }
         let agentCalls = railStates[current.id]?.agentCalls ?? SessionRailAgents.Calls()
-        railStates[current.id, default: RailState()].agentCalls = agentCalls
+        if currentIsWatched { railStates[current.id, default: RailState()].agentCalls = agentCalls }
+
         let read = { [self] in
             guard let latest = self.session(taskID) else { return RemoteRailFacts() }
-            return Self.railFacts(session: latest, model: model, git: railStates[latest.id]?.cache?.git,
+            return Self.railFacts(session: latest, model: model, git: git,
                                   terminals: terminals, antigravitySubagents: antigravitySubagents,
-                                  instructionSources: railStates[latest.id]?.cache?.sources,
-                                  agentCalls: agentCalls)
+                                  instructionSources: sources, agentCalls: agentCalls)
         }
+
         let facts: RemoteRailFacts
-        if railStates[current.id]?.watching != true {
+        if currentIsWatched, railStates[current.id]?.watching != true {
             railStates[current.id, default: RailState()].watching = true
             let currentID = current.id
             facts = withObservationTracking(read) { [weak self] in
@@ -100,23 +122,27 @@ extension AppModelRemoteBridge {
                 }
             }
         } else { facts = read() }
-        railStates[current.id, default: RailState()].lastFacts = facts
+
+        if currentIsWatched {
+            railStates[current.id, default: RailState()].lastFacts = facts
+        }
         return .success(facts)
     }
 
     /// Re-read the rail and notify only when it differs from the last answer, following the
-    /// `answeredSettings` / `answeredComposer` pattern.
+    /// `settingsMayHaveChanged` pattern.
     func railMayHaveChanged(_ id: UUID) {
-        railStates[id]?.watching = false
         guard let answered = railStates[id]?.lastFacts else { return }
         guard watchedRails.contains(id) else {
             railStates[id] = nil
             return
         }
         let taskID = id.uuidString
-        Task { @MainActor [weak self] in
+        railStates[id]?.reread?.cancel()
+        railStates[id]?.reread = Task { @MainActor [weak self] in
             guard let self else { return }
             let result = await self.taskRail(taskID: taskID)
+            guard !Task.isCancelled, self.watchedRails.contains(id) else { return }
             if case let .success(newFacts) = result, newFacts != answered {
                 self.changeHandler?(.taskRail(taskID))
             }
@@ -127,8 +153,11 @@ extension AppModelRemoteBridge {
     func invalidateRailCaches(for id: UUID) {
         railStates[id]?.terminalCache = nil
         railStates[id]?.subagentCache = nil
+        railStates[id]?.cacheGeneration += 1
         railStates[id]?.debounce?.cancel()
         railStates[id]?.debounce = nil
+        railStates[id]?.reread?.cancel()
+        railStates[id]?.reread = nil
     }
 
     static func railFacts(session: SessionRecord, model: AppModel, git: SessionRailGitInfo?,
@@ -150,7 +179,6 @@ extension AppModelRemoteBridge {
         let roots = [session.workspaceURL] + session.additionalRoots.map { URL(filePath: $0) }
         var sources = instructionSources ?? TaskInstructionSources(origin: .detected, paths: [])
         sources.paths = sources.paths.filter { path in roots.contains { RemoteFileReader.relativePath(path, in: $0) != nil } }
-        // The task's place as the host's own rail names it: its project, Chats for a chat, else its folder.
         let content = SessionRailContent.make(
             session: session, projectName: model.projects.displayName(for: session),
             instructionSources: sources, git: git, options: options, connectors: nil, account: account,

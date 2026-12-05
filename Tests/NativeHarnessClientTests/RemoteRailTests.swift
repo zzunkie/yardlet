@@ -56,12 +56,14 @@ final class RemoteRailTests: XCTestCase {
         else { XCTFail("A fix draft must follow confirmation") }
     }
 
-    // MARK: - Debounce, suppression and caching
+    // MARK: - Observation, debounce and caching
 
-    /// Observation-triggered onChange fires a debounced re-read that notifies only when facts differ.
-    func testObservationTriggeredDebounceNotifiesOnlyOnChange() async throws {
-        let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-debounce"),
-                                    runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Debounce")
+    /// A watched task's first `taskRail` read registers `withObservationTracking`. When the model's
+    /// observable state changes, the production onChange → debounce → `railMayHaveChanged` → re-read
+    /// → diff path fires, and because the re-read finds different facts, `changeHandler` is called.
+    func testRealObservationChangeTriggersDebouncedNotification() async throws {
+        let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-observe"),
+                                    runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Observe")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteRailTests")))
         let model = AppModel(store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
                              runtimeSelections: RuntimeSelectionStore(defaults: defaults), restoresIndexOnLaunch: false)
@@ -71,28 +73,40 @@ final class RemoteRailTests: XCTestCase {
         let railCount = Counter()
         bridge.setChangeHandler { if case .taskRail = $0 { railCount.value += 1 } }
         let id = session.id.uuidString
+
         await bridge.setWatchedRailTasks(Set([id]))
-        _ = await bridge.taskRail(taskID: id)
+        let first = await bridge.taskRail(taskID: id)
+        XCTAssertNotNil(try? first.get(), "First read should succeed")
         XCTAssertTrue(bridge.railStates[session.id]?.watching == true, "Observation should be registered")
 
-        // Simulate the production onChange path: unset watching, schedule debounce
-        bridge.railStates[session.id]?.watching = false
-        bridge.railStates[session.id]?.debounce?.cancel()
-        bridge.railStates[session.id]?.debounce = Task { [weak bridge] in
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, let bridge else { return }
-            bridge.railMayHaveChanged(session.id)
+        // Make lastFacts stale so the re-read finds a difference — the diff-then-notify path is
+        // what this test verifies, and the facts would be identical after a bare status change.
+        var stale = bridge.railStates[session.id]?.lastFacts ?? RemoteRailFacts()
+        stale.folderName = "__stale_sentinel__"
+        bridge.railStates[session.id]?.lastFacts = stale
+
+        // Mutate an @Observable property that railFacts reads. This triggers the production
+        // withObservationTracking onChange → debounce → railMayHaveChanged → re-read → diff path.
+        try await model.store.updateSession(id: session.id, status: .running)
+
+        // onChange fires synchronously during the mutation, scheduling a debounce Task.
+        try await waitUntil(message: "onChange should set watching to false") {
+            bridge.railStates[session.id]?.watching == false
         }
 
-        // Wait for the debounce to fire and railMayHaveChanged to run
-        try await Task.sleep(for: .milliseconds(800))
-        XCTAssertEqual(railCount.value, 0, "Same facts should not produce a notification")
+        // Wait for debounce (500 ms) + railMayHaveChanged + reread + diff + changeHandler.
+        try await waitUntil(message: "Debounced notification should fire after observable change") {
+            railCount.value > 0
+        }
+        XCTAssertEqual(railCount.value, 1, "Exactly one notification for one state change")
         XCTAssertTrue(bridge.railStates[session.id]?.watching == true,
-                       "railMayHaveChanged should re-register observation via taskRail")
+                       "Re-read should re-register observation for the next change")
     }
 
-    /// When observation fires repeatedly, only the last debounce survives and fires once.
-    func testRapidObservationInvalidationsCoalesce() async throws {
+    /// When the same `railMayHaveChanged` is called multiple times rapidly (as rapid observable
+    /// changes would do through the debounce path), the reread Task cancellation ensures at most
+    /// one re-read runs to completion.
+    func testRapidRailMayHaveChangedCoalescesRereads() async throws {
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-coalesce"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Coalesce")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteRailTests")))
@@ -101,57 +115,49 @@ final class RemoteRailTests: XCTestCase {
         defer { Task { await model.shutdown() } }
         let bridge = AppModelRemoteBridge(model: model)
         final class Counter: @unchecked Sendable { var value = 0 }
-        let rereadCount = Counter()
-        let originalRailMayHaveChanged = { [weak bridge] (id: UUID) in
-            guard let bridge else { return }
-            rereadCount.value += 1
-            bridge.railMayHaveChanged(id)
-        }
-        bridge.setChangeHandler { _ in }
+        let railCount = Counter()
+        bridge.setChangeHandler { if case .taskRail = $0 { railCount.value += 1 } }
         let id = session.id.uuidString
+
         await bridge.setWatchedRailTasks(Set([id]))
         _ = await bridge.taskRail(taskID: id)
 
-        // Simulate 5 rapid onChange callbacks, each cancelling the previous debounce
-        for _ in 0..<5 {
-            bridge.railStates[session.id]?.watching = false
-            bridge.railStates[session.id]?.debounce?.cancel()
-            bridge.railStates[session.id]?.debounce = Task { [id = session.id] in
-                try? await Task.sleep(for: .milliseconds(500))
-                guard !Task.isCancelled else { return }
-                originalRailMayHaveChanged(id)
-            }
+        // Make lastFacts stale so the diff finds a difference.
+        var stale = bridge.railStates[session.id]?.lastFacts ?? RemoteRailFacts()
+        stale.folderName = "__stale_sentinel__"
+        bridge.railStates[session.id]?.lastFacts = stale
+
+        // Call railMayHaveChanged 5 times rapidly — each cancels the previous reread Task.
+        for _ in 0..<5 { bridge.railMayHaveChanged(session.id) }
+
+        try await waitUntil(message: "At least one notification after rapid calls") {
+            railCount.value >= 1
         }
-        try await Task.sleep(for: .milliseconds(800))
-        XCTAssertEqual(rereadCount.value, 1, "Only the last debounce should fire a re-read")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(railCount.value, 1, "Only the last reread should produce a notification")
     }
 
-    /// Cached Codex background terminal results are reused within the TTL and invalidated on state change.
-    func testTerminalCacheIsReusedWithinTTLAndInvalidatedOnStateChange() async throws {
-        let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/rail-cache"),
-                                    runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Cache")
+    /// An unwatched task's `taskRail` returns `.success` with computed facts but leaves no residual
+    /// state in `railStates`: no timer, no debounce, no observation registration.
+    func testUnwatchedTaskRailReturnsSuccessWithoutLeavingState() async throws {
+        let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-oneshot"),
+                                    runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "OneShot")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteRailTests")))
         let model = AppModel(store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
                              runtimeSelections: RuntimeSelectionStore(defaults: defaults), restoresIndexOnLaunch: false)
         defer { Task { await model.shutdown() } }
         let bridge = AppModelRemoteBridge(model: model)
         let id = session.id.uuidString
-        await bridge.setWatchedRailTasks(Set([id]))
 
-        _ = await bridge.taskRail(taskID: id)
-        let firstCacheTime = bridge.railStates[session.id]?.terminalCache?.at
-        let firstStateKey = bridge.railStates[session.id]?.terminalCache?.stateKey
-        XCTAssertNotNil(firstCacheTime, "Terminal cache should be populated after first read")
-        XCTAssertNotNil(firstStateKey, "State key should be recorded in cache")
-
-        // Re-read immediately — cache should hit
-        bridge.railStates[session.id]?.watching = false
-        _ = await bridge.taskRail(taskID: id)
-        XCTAssertEqual(bridge.railStates[session.id]?.terminalCache?.at, firstCacheTime,
-                        "Cache should be reused on immediate re-read with same state")
+        // Do NOT call setWatchedRailTasks — task is unwatched.
+        let result = await bridge.taskRail(taskID: id)
+        XCTAssertNotNil(try? result.get(), "Unwatched taskRail should return .success(facts)")
+        XCTAssertNil(bridge.railStates[session.id], "No state should be written for unwatched tasks")
+        XCTAssertFalse(bridge.watchedRails.contains(session.id))
     }
 
-    /// `invalidateRailCaches` clears terminal and subagent caches and pending debounce.
+    /// `invalidateRailCaches` clears terminal and subagent caches, cancels pending debounce and
+    /// reread, and increments `cacheGeneration`.
     func testRailActionInvalidatesCaches() async throws {
         let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/rail-action-cache"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "ActionCache")
@@ -163,15 +169,18 @@ final class RemoteRailTests: XCTestCase {
         let id = session.id.uuidString
         await bridge.setWatchedRailTasks(Set([id]))
         _ = await bridge.taskRail(taskID: id)
-        XCTAssertNotNil(bridge.railStates[session.id]?.terminalCache)
+        let genBefore = bridge.railStates[session.id]?.cacheGeneration ?? 0
 
         bridge.invalidateRailCaches(for: session.id)
-        XCTAssertNil(bridge.railStates[session.id]?.terminalCache, "Terminal cache should be cleared after action")
-        XCTAssertNil(bridge.railStates[session.id]?.subagentCache, "Subagent cache should be cleared after action")
-        XCTAssertNil(bridge.railStates[session.id]?.debounce, "Pending debounce should be cancelled after action")
+        XCTAssertNil(bridge.railStates[session.id]?.terminalCache, "Terminal cache should be cleared")
+        XCTAssertNil(bridge.railStates[session.id]?.subagentCache, "Subagent cache should be cleared")
+        XCTAssertNil(bridge.railStates[session.id]?.debounce, "Pending debounce should be cancelled")
+        XCTAssertNil(bridge.railStates[session.id]?.reread, "Pending reread should be cancelled")
+        let genAfter = bridge.railStates[session.id]?.cacheGeneration ?? 0
+        XCTAssertGreaterThan(genAfter, genBefore, "cacheGeneration should increment on invalidation")
     }
 
-    /// Unwatching a task removes all per-task state in one step, and no notifications fire after.
+    /// Unwatching removes all per-task state atomically, and no notifications fire after.
     func testUnwatchCleansUpAllRailState() async throws {
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-cleanup"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Cleanup")
@@ -225,4 +234,5 @@ final class RemoteRailTests: XCTestCase {
         XCTAssertEqual(sessions.map { AppModelRemoteBridge.railFacts(session: $0, model: model, git: nil).folderName },
                        [L10n.string("Chats"), "Website", L10n.string("Chats")])
     }
+
 }

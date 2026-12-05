@@ -58,11 +58,13 @@ final class AppModelRemoteBridge: RemoteBridge {
     struct RailState {
         var timer: Task<Void, Never>?
         var debounce: Task<Void, Never>?
+        var reread: Task<Void, Never>?
         var cache: (key: String, git: SessionRailGitInfo, sources: TaskInstructionSources)?
         var agentCalls: SessionRailAgents.Calls = .init()
         var lastFacts: RemoteRailFacts?
         var watching = false
         var hasTerminals = false
+        var cacheGeneration: UInt64 = 0
         var terminalCache: (at: Date, stateKey: String, terminals: [CodexBackgroundTerminal])?
         var subagentCache: (at: Date, stateKey: String, subagents: [AntigravityConversationStore.Subagent])?
     }
