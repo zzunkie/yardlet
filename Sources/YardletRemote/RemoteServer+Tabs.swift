@@ -68,9 +68,12 @@ struct RemoteServerTabs {
     var inputs: [UUID: Task<Void, Never>] = [:]
     /// How many of each connection's inputs wait or run, at most `maxPendingTabInputs`.
     var pendingInputs: [UUID: Int] = [:]
-    /// A scroll waiting to run: later scrolls merge into it, their request IDs answered at once, so the bridge sees one
-    /// scroll for a burst.
-    var pendingScroll: [UUID: RemoteTabInput] = [:]
+    /// Each connection's open scroll slot: later scrolls merge into it so the bridge sees one scroll for a burst. A
+    /// non-scroll input closes the slot, so a scroll after it starts a new one and runs in its own queue position.
+    var scrollSlots: [Int: RemoteTabInput] = [:]
+    /// The connection's slot that still accepts merges (the tail); nil when a non-scroll closed it.
+    var tailScrollSlot: [UUID: Int] = [:]
+    var nextScrollSlot = 0
     /// When each `tabInput` audit line was last written, by device, task, input kind and result.
     var auditedInputs: [String: Date] = [:]
     var auditedWatches: [String: Date] = [:]
@@ -86,6 +89,17 @@ struct RemoteServerTabs {
 /// paints, and is sized, as before.
 extension RemoteServer {
     static let inputAuditWindow: TimeInterval = 60
+
+    /// Acknowledging a frame the server sent cannot create more work than the frame itself; invalid, duplicate or foreign
+    /// acknowledgements keep the normal traffic budget, as the terminal pattern does.
+    func isExpectedTabFrameAcknowledgement(_ request: RemoteRequest, on connection: UUID) -> Bool {
+        guard case let .tabFrameAck(taskID, tabID, frame) = request,
+              let watch = tabs.watches[connection], watch.taskID == taskID, watch.tabID == tabID,
+              watch.permit.isValid,
+              let flow = tabs.flows[connection],
+              flow.unacknowledged.contains(where: { $0.frame == frame }) else { return false }
+        return true
+    }
 
     func watchTab(_ requestID: String, taskID: String, tabID: String?, maxWidth: Int?, maxHeight: Int?,
                   viewport: RemoteTabViewport?, listOnly: Bool = false, framesInFlight: Int = 1, on id: UUID) async {
@@ -110,7 +124,7 @@ extension RemoteServer {
         let chosen = listOnly ? nil : tabID ?? listed.first(where: { $0.active == true })?.tabId ?? listed.first?.tabId
         let previous = tabs.watches[id]
         let sameTab = previous.map { $0.taskID == taskID && $0.tabID == chosen && chosen != nil } ?? false
-        if !sameTab { previous?.permit.revoke() }
+        if !sameTab { previous?.permit.revoke(); tabs.tailScrollSlot[id] = nil }
         let generation = tabs.generation + 1
         let activity = tabs.activity + 1
         tabs.generation = generation
@@ -185,30 +199,41 @@ extension RemoteServer {
             return
         }
         // Consecutive scrolls that queue behind earlier input merge into one: the bridge sees a single scroll for the
-        // burst, the merged ones answered at once so the client is not held up.
-        if input.kind == .scroll, let pending = tabs.pendingScroll[id] {
-            tabs.pendingScroll[id] = RemoteTabInput(kind: .scroll, x: input.x, y: input.y,
+        // burst, the merged ones answered at once so the client is not held up. A non-scroll input closes the slot so a
+        // scroll after it starts its own slot and runs in queue order.
+        if input.kind == .scroll, let slot = tabs.tailScrollSlot[id], tabs.scrollSlots[slot] != nil {
+            let pending = tabs.scrollSlots[slot]!
+            tabs.scrollSlots[slot] = RemoteTabInput(kind: .scroll, x: input.x, y: input.y,
                                                     deltaX: (pending.deltaX ?? 0) + (input.deltaX ?? 0),
                                                     deltaY: (pending.deltaY ?? 0) + (input.deltaY ?? 0))
             respond(RemoteResponse(re: requestID), to: id)
             auditInput(device: device, task: taskID, kind: input.kind.rawValue, result: "ok")
             return
         }
-        if input.kind == .scroll { tabs.pendingScroll[id] = input }
+        if input.kind != .scroll { tabs.tailScrollSlot[id] = nil }
+        var scrollSlot: Int? = nil
+        if input.kind == .scroll {
+            let slot = tabs.nextScrollSlot
+            tabs.nextScrollSlot += 1
+            tabs.scrollSlots[slot] = input
+            tabs.tailScrollSlot[id] = slot
+            scrollSlot = slot
+        }
         tabs.pendingInputs[id, default: 0] += 1
         let earlier = tabs.inputs[id]
         tabs.inputs[id] = Task { [weak self] in
             await earlier?.value
-            await self?.performTabInput(requestID, taskID: taskID, tabID: tabID, input: input, permit: permit,
-                                        device: device, on: id)
+            await self?.performTabInput(requestID, taskID: taskID, tabID: tabID, input: input,
+                                        scrollSlot: scrollSlot, permit: permit, device: device, on: id)
         }
     }
 
     private func performTabInput(_ requestID: String, taskID: String, tabID: String, input: RemoteTabInput,
-                                 permit: RemoteTabPermit, device: String?, on id: UUID) async {
+                                 scrollSlot: Int?, permit: RemoteTabPermit, device: String?, on id: UUID) async {
         defer { if let left = tabs.pendingInputs[id] { tabs.pendingInputs[id] = left > 1 ? left - 1 : nil } }
         let dispatched: RemoteTabInput
-        if input.kind == .scroll, let merged = tabs.pendingScroll.removeValue(forKey: id) {
+        if let scrollSlot, let merged = tabs.scrollSlots.removeValue(forKey: scrollSlot) {
+            if tabs.tailScrollSlot[id] == scrollSlot { tabs.tailScrollSlot[id] = nil }
             dispatched = merged
         } else {
             dispatched = input
@@ -235,7 +260,7 @@ extension RemoteServer {
     func endTabWatch(on id: UUID, closing: Bool = true) {
         let watch = tabs.watches.removeValue(forKey: id)
         watch?.permit.revoke()
-        tabs.pendingScroll[id] = nil
+        tabs.tailScrollSlot[id] = nil
         tabs.flows[id]?.timer?.cancel()
         tabs.flows[id]?.timer = nil
         if closing {
@@ -397,6 +422,7 @@ extension RemoteServer {
             if let tabID = watch.tabID, !listed.contains(where: { $0.tabId == tabID }) {
                 watch.permit.revoke()
                 tabs.watches[id]?.tabID = nil
+                tabs.tailScrollSlot[id] = nil
                 tabs.flows[id]?.timer?.cancel()
                 tabs.flows[id]?.timer = nil
                 watchesChanged = true

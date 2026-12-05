@@ -1470,7 +1470,7 @@ final class RemoteHostModelTests: XCTestCase {
     }
 
     /// The first scroll is sent on the leading edge without waiting; further scrolls within the cooldown add up and flush
-    /// once; a tab switch drops accumulated scrolls.
+    /// once; the loop runs until a full idle cooldown with nothing to send; hide drops accumulated scrolls.
     func testScrollSendsOnTheLeadingEdgeThenFlushesCooldown() async throws {
         let browser = RemoteBrowserModel()
         var sent: [RemoteTabInput] = []
@@ -1505,17 +1505,48 @@ final class RemoteHostModelTests: XCTestCase {
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 25)
         XCTAssertEqual(sent.count, 1, "within cooldown nothing else goes yet")
 
-        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown + .milliseconds(20))
+        // Wait for the cooldown flush and the idle check that ends the loop.
+        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown * 2 + .milliseconds(20))
         XCTAssertEqual(sent.count, 2, "cooldown flush sent the accumulated delta")
         XCTAssertEqual(sent[1].deltaY, 75, "50 + 25 added up")
 
-        // Dropping: a tab switch clears accumulated scroll.
+        // After the loop ended, the next scroll gets the leading edge again.
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 200)
-        XCTAssertEqual(sent.count, 3, "leading edge again after the cooldown ended")
+        XCTAssertEqual(sent.count, 3, "leading edge after the loop's idle exit")
+
+        // No double fire: the leading edge is the only send until the loop fires again.
+        browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 150)
+        XCTAssertEqual(sent.count, 3, "within cooldown, no second fire")
+
+        // Hide drops the pending scroll and cancels the loop.
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 300)
         browser.hide()
-        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown + .milliseconds(20))
+        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown * 2 + .milliseconds(20))
         XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 3, "hide dropped the pending scroll")
+    }
+
+    /// Selecting a different tab drops accumulated scroll from the previous tab.
+    func testSelectDropsScrollForPreviousTab() async throws {
+        let browser = RemoteBrowserModel()
+        var sent: [RemoteTabInput] = []
+        var pending: [(RemoteRequest, ((RemoteResponse) -> Void)?)] = []
+        browser.send = { pending.append(($0, $1)) }
+        browser.show(taskID: "task", tabID: "tab1")
+        var initial = RemoteResponse(re: "w")
+        initial.tabId = "tab1"
+        initial.tabs = [RemoteBrowserTab(tabId: "tab1"), RemoteBrowserTab(tabId: "tab2")]
+        pending.last?.1?(initial)
+        browser.send = { request, callback in
+            if case let .tabInput(_, _, input) = request { sent.append(input) }
+            callback?(RemoteResponse(re: "ok"))
+        }
+
+        browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 100)
+        XCTAssertEqual(sent.count, 1, "leading edge")
+        browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 200)
+        browser.select("tab2")
+        try await Task.sleep(for: RemoteBrowserModel.scrollCooldown * 2 + .milliseconds(20))
+        XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 1, "select dropped the pending scroll")
     }
 
     /// The tab lays out at the panel's size, a desktop page at any width, and takes a new size once the panel rests.

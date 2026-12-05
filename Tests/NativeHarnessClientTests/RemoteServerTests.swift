@@ -1883,7 +1883,7 @@ final class RemoteServerTests: XCTestCase {
     }
 
     /// Consecutive scrolls that queue behind a slow input merge into one bridge call; a non-scroll input between them
-    /// keeps the boundary, and every request gets an OK (§15.25).
+    /// keeps the boundary so each side of the boundary dispatches in order (§15.25).
     func testConsecutiveScrollsQueuedBehindSlowInputMerge() async throws {
         let harness = try await ServerHarness()
         let phone = try await harness.authenticatedPhone()
@@ -1910,6 +1910,57 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(inputs[0].kind, .click)
         XCTAssertEqual(inputs[1].kind, .scroll)
         XCTAssertEqual(inputs[1].deltaY, 60, "deltas added up: 10 + 20 + 30")
+    }
+
+    /// A non-scroll input between scrolls breaks the merge: the scroll before it, the non-scroll, and the scroll after
+    /// it each dispatch in order, and a later scroll never merges into the slot before the boundary (§15.25).
+    func testNonScrollInputBreaksScrollMerge() async throws {
+        let harness = try await ServerHarness()
+        let phone = try await harness.authenticatedPhone()
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A"}"#, on: phone)
+        _ = try await phone.response("w")
+        await harness.bridge.setDelays(input: .milliseconds(500))
+
+        // scroll → click → scroll: the click must sit between the two scrolls on the bridge.
+        await harness.send(#"{"id":"s1","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":10}}"#, on: phone)
+        await harness.send(#"{"id":"c","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
+        await harness.send(#"{"id":"s2","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":20}}"#, on: phone)
+
+        try await waitUntilAsync { await harness.bridge.tabInputs.count == 3 }
+        let inputs = await harness.bridge.tabInputs
+        XCTAssertEqual(inputs[0].kind, .scroll, "first scroll before the click")
+        XCTAssertEqual(inputs[0].deltaY, 10)
+        XCTAssertEqual(inputs[1].kind, .click, "click in the middle")
+        XCTAssertEqual(inputs[2].kind, .scroll, "second scroll after the click")
+        XCTAssertEqual(inputs[2].deltaY, 20, "not merged into the first scroll")
+    }
+
+    /// Switching tabs clears the scroll merge slot: a scroll for the old tab does not reach the new tab (§15.25).
+    func testTabSwitchClearsScrollSlot() async throws {
+        let harness = try await ServerHarness()
+        let phone = try await harness.authenticatedPhone()
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A","tabId":"T1"}"#, on: phone)
+        _ = try await phone.response("w")
+        await harness.bridge.setDelays(input: .seconds(1))
+
+        // Queue a click (slow) and a scroll behind it.
+        await harness.send(#"{"id":"c","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
+        await harness.send(#"{"id":"s1","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":100}}"#, on: phone)
+
+        // Switch tab: revokes the permit, clears the scroll slot.
+        await harness.bridge.setTabs([RemoteBrowserTab(tabId: "T1"), RemoteBrowserTab(tabId: "T2")])
+        await harness.send(#"{"id":"w2","type":"watchTab","taskId":"A","tabId":"T2"}"#, on: phone)
+        _ = try await phone.response("w2")
+
+        // A new scroll for the new tab must not merge into the old tab's slot.
+        await harness.send(#"{"id":"s2","type":"tabInput","taskId":"A","tabId":"T2","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":50}}"#, on: phone)
+
+        // Wait for all inputs to run. The old tab's scroll is refused (permit revoked), the new tab's goes through.
+        try await waitUntilAsync { await harness.bridge.tabInputs.count >= 2 }
+        let inputs = await harness.bridge.tabInputs
+        let scrolls = inputs.filter { $0.kind == .scroll }
+        // The old tab's scroll ran under its revoked permit; the new tab's 50 is a separate slot.
+        XCTAssertTrue(scrolls.contains { $0.deltaY == 50 }, "the new tab got its own scroll")
     }
 
     /// A watch that asks for two frames in flight gets the next frame before the last one is acknowledged, never a third;

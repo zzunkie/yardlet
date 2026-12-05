@@ -145,6 +145,7 @@ final class RemoteBrowserModel {
     func show(taskID: String, tabID: String? = nil) {
         selectionRevision += 1
         if self.taskID != taskID {
+            dropScroll()
             tabs = rememberedTabs[taskID]?.tabs ?? []
             self.tabID = nil
             isListed = false
@@ -156,6 +157,7 @@ final class RemoteBrowserModel {
     }
 
     func hide() {
+        dropScroll()
         selectionRevision += 1
         watchRevision += 1
         guard let taskID else { return }
@@ -171,6 +173,7 @@ final class RemoteBrowserModel {
     /// Watches the task's tab again after a new connection: what the panel showed, or its host's front tab; with the
     /// panel on none, the list of the task the window shows.
     func rewatch() {
+        dropScroll()
         // A Take control whose answer the old connection lost: the host's list says again whether the agent holds it.
         takenTabID = nil
         if taskID != nil { watch(tabID) } else { followList(ending: nil) }
@@ -203,6 +206,7 @@ final class RemoteBrowserModel {
     func select(_ tabID: String) {
         selectionRevision += 1
         guard tabID != self.tabID else { return }
+        dropScroll()
         watch(tabID)
     }
 
@@ -381,7 +385,11 @@ final class RemoteBrowserModel {
             if [.click, .key, .text].contains(input.kind) || input.action == "down" { heldPresses &+= 1 }
             return
         }
-        if input.kind != .scroll { flushScroll() }
+        if input.kind != .scroll {
+            flushScroll()
+            scrollFlush?.cancel()
+            scrollFlush = nil
+        }
         send(.tabInput(taskID: taskID, tabID: tabID, input: input)) { [weak self] response in
             guard let self, !response.ok else { return }
             // The agent took the tab as the input went: its hold says so.
@@ -392,19 +400,25 @@ final class RemoteBrowserModel {
 
     /// Scroll cooldown matching the host's frame interval: short enough to feel responsive over a ~67 ms link, long
     /// enough that a 25 fps host keeps up without queueing.
-    nonisolated static let scrollCooldown: Duration = .milliseconds(36)
+    nonisolated static let scrollCooldown: Duration = .milliseconds(40)
 
     /// A wheel's movement, sent on the leading edge and then at most once every cooldown, the deltas between added up.
+    /// The cooldown loop runs until a full period passes with nothing to send, so the leading edge fires only after an
+    /// idle gap, never right after a cooldown flush.
     func scroll(x: Double, y: Double, deltaX: Double, deltaY: Double) {
-        guard !isAgentHolding else { return }
+        guard !isAgentHolding, taskID != nil, tabID != nil else { return }
         let pending = scroll
         scroll = (x, y, (pending?.deltaX ?? 0) + deltaX, (pending?.deltaY ?? 0) + deltaY)
-        if scrollFlush == nil {
-            flushScroll()
-            scrollFlush = Task { [weak self] in
+        guard scrollFlush == nil else { return }
+        flushScroll()
+        scrollFlush = Task { [weak self] in
+            while true {
                 try? await Task.sleep(for: Self.scrollCooldown)
-                self?.scrollFlush = nil
-                self?.flushScroll()
+                guard !Task.isCancelled, let self else { return }
+                guard self.flushScroll() else {
+                    self.scrollFlush = nil
+                    return
+                }
             }
         }
     }
@@ -415,15 +429,14 @@ final class RemoteBrowserModel {
         scrollFlush = nil
     }
 
-    private func flushScroll() {
-        guard let pending = scroll else { return }
-        scrollFlush?.cancel()
-        scrollFlush = nil
+    @discardableResult
+    private func flushScroll() -> Bool {
+        guard let pending = scroll else { return false }
         let deltaX = pending.deltaX.rounded(), deltaY = pending.deltaY.rounded()
-        // What is under a whole pixel stays for the next movement: the host refuses a scroll of nothing.
         scroll = (pending.x, pending.y, pending.deltaX - deltaX, pending.deltaY - deltaY)
-        guard deltaX != 0 || deltaY != 0 else { return }
+        guard deltaX != 0 || deltaY != 0 else { return false }
         input(RemoteTabInput(kind: .scroll, x: pending.x, y: pending.y, deltaX: deltaX, deltaY: deltaY))
+        return true
     }
 
     static func refusal(_ error: RemoteError?, host: String) -> String {

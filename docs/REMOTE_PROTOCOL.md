@@ -515,7 +515,9 @@ The provider's notices beside the turn (a model reroute, a warning) and context 
   `answerApproval`, `stopTurn`, `markRead`): a burst of 10, then one per 3 s. Over the limit a request
   gets `rateLimited` and is dropped; 20 in a row closes the connection (4429). File reads have a byte budget per
   device besides (§15.22). A browser tab's requests (`watchTab`, `unwatchTab`, `tabFrameAck`, `tabInput`, §15.25) have a
-  bucket of their own instead: a burst of 60, then 30 per second.
+  bucket of their own instead: a burst of 60, then 30 per second. A matching `tabFrameAck` for a frame the
+  connection's watch is awaiting is exempt, as the terminal acknowledgement is; invalid, duplicate and foreign
+  acknowledgements still consume the tab bucket.
 - IDs a request carries: `taskId`, `projectId`, `scheduleId`, `accountId` and `tabId` at most 64 bytes; `requestId`,
   `itemId`, `suggestionId` and `choice` at most 256. A longer one is `badRequest`.
 - The Mac sends no message over 8 MiB (§13.2): a response that would be larger is answered `tooLarge` instead.
@@ -2044,8 +2046,9 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
     point of the picture is `click` at that point times `viewportWidth / width` (the same factor both ways); a double tap
     is two clicks, the second with `clickCount` 2; a drag of one finger on the page is `scroll` (the finger's movement in
     picture pixels times that factor, sign reversed), unless the person chose to drag (`mouse`). Send the first
-    scroll at once and then at most about 25–30 a second, adding up the deltas between; the host coalesces
-    consecutive scrolls that queue behind slower input.
+    scroll at once and then at most about 25 a second, adding up the deltas between; the host coalesces
+    consecutive scrolls that queue behind slower input, and a non-scroll input between two scrolls keeps
+    the boundary: the scroll before it, the non-scroll, and the scroll after it each dispatch in order.
   - Typing goes through a text field of the phone's own: send committed text as `text` (an input method's composing
     text stays on the phone until committed), and the keyboard's Return, Backspace and Tab as `key`. While the watched
     tab's `passwordField` is true, mask that field, turn off suggestions and learning, and keep nothing of what was
