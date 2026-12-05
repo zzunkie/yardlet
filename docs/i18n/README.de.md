@@ -9,7 +9,14 @@
 
 *Hinweis: Falls diese Übersetzung stellenweise hinter dem aktuellen Stand zurückbleibt, gilt die [englische README](../../README.md).*
 
-Schlanke, unaufdringliche und vielseitige Agentic Development Environment (ADE) und Coding-Agent-Multiplexer. Yardlet ist eine native macOS-App, die die echten Agent-CLIs ausführt, die du bereits nutzt (Codex, Claude Code, OpenCode, Antigravity CLI und weitere), nebeneinander in einem gemeinsamen Fenster für Projekte und Aufgaben. Jeder Agent behält seinen eigenen Agent-Loop, sein Login und seinen Sitzungsverlauf. Standardmäßig fügt Yardlet keine eigene Agent-Schicht hinzu: keine Hooks, keine Wrapper um die Agent-Befehle und keine Änderungen an ihren Einstellungen. Die wenigen Optionen, die weiter gehen, bleiben ausgeschaltet, bis du sie aktivierst (siehe [Standardmäßig deaktiviert](#standardmäßig-deaktiviert)).
+**Schlanke, unaufdringliche und vielseitige ADE für den Mac.**
+Yardlet ist eine native macOS-ADE (Agentic Development Environment) und ein Coding-Agent-Multiplexer, der die echten Agent-CLIs, die du bereits nutzt (Codex, Claude Code, OpenCode, Antigravity CLI und weitere), nebeneinander in einem gemeinsamen Fenster für Projekte und Aufgaben ausführt. Jeder Agent behält seinen eigenen Loop, sein Login und seinen Sitzungsverlauf, standardmäßig ohne Hooks, ohne Wrapper um die Agent-Befehle und ohne Änderungen an ihren Einstellungen (siehe [Standardmäßig deaktiviert](#standardmäßig-deaktiviert)).
+
+```sh
+brew install --cask zzunkie/tap/yardlet
+```
+
+[Für Mac laden (Apple Silicon)](https://dl.yardlet.app/readme/arm64) · [Intel (.dmg)](https://dl.yardlet.app/readme/x86_64) · [Website (yardlet.app)](https://yardlet.app/de/) · [Releases](https://github.com/zzunkie/yardlet/releases/latest)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">

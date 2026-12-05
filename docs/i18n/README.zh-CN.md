@@ -9,7 +9,14 @@
 
 > 若本翻译滞后于最新内容，请以[英文 README](../../README.md)为准。
 
-轻量、无侵入、功能完备的代理式开发环境（ADE）与编程代理多路复用器。Yardlet 是一款原生 macOS 应用，在同一个按项目与任务组织的窗口中并行运行你已在使用的真实代理 CLI（Codex、Claude Code、OpenCode、Antigravity CLI 等），每个代理都保留原有的代理循环、登录态与会话历史。默认情况下，Yardlet 不会额外套一层代理：无需 Hook、无需命令包装器，也不向代理的配置文件写入任何内容。少数超出这一边界的选项默认关闭，仅在你主动开启时生效（参见[默认关闭的选项](#默认关闭的选项)）。
+**轻量、无侵入、功能完备的 Mac 端 ADE。**
+Yardlet 是一款原生 macOS 代理式开发环境（ADE）与编程代理多路复用器，在同一个按项目与任务组织的窗口中并行运行你已在使用的真实代理 CLI（Codex、Claude Code、OpenCode、Antigravity CLI 等）。每个代理都保留原有的代理循环、登录态与会话历史，默认不加 Hook、不套命令包装器，也不向代理的配置文件写入任何内容（参见[默认关闭的选项](#默认关闭的选项)）。
+
+```sh
+brew install --cask zzunkie/tap/yardlet
+```
+
+[下载 Mac 版（Apple 芯片）](https://dl.yardlet.app/readme/arm64) · [Intel（.dmg）](https://dl.yardlet.app/readme/x86_64) · [官网（yardlet.app）](https://yardlet.app/zh-Hans/) · [发布版本](https://github.com/zzunkie/yardlet/releases/latest)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
