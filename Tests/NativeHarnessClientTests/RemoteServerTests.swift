@@ -1882,6 +1882,36 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(reached, 1, "nothing queued behind it went on")
     }
 
+    /// Consecutive scrolls that queue behind a slow input merge into one bridge call; a non-scroll input between them
+    /// keeps the boundary, and every request gets an OK (§15.25).
+    func testConsecutiveScrollsQueuedBehindSlowInputMerge() async throws {
+        let harness = try await ServerHarness()
+        let phone = try await harness.authenticatedPhone()
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A"}"#, on: phone)
+        _ = try await phone.response("w")
+        await harness.bridge.setDelays(input: .seconds(2))
+
+        // A click holds the queue; three scrolls arrive while it runs.
+        await harness.send(#"{"id":"c","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
+        await harness.send(#"{"id":"s1","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":10}}"#, on: phone)
+        await harness.send(#"{"id":"s2","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":20}}"#, on: phone)
+        await harness.send(#"{"id":"s3","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"scroll","x":5,"y":5,"deltaX":0,"deltaY":30}}"#, on: phone)
+
+        // The merged scrolls are answered at once.
+        let s2ok = try await phone.response("s2").ok
+        XCTAssertTrue(s2ok, "a merged scroll is answered immediately")
+        let s3ok = try await phone.response("s3").ok
+        XCTAssertTrue(s3ok)
+
+        // Wait for the click and the single merged scroll to reach the bridge.
+        try await waitUntilAsync { await harness.bridge.tabInputs.count == 2 }
+        let inputs = await harness.bridge.tabInputs
+        XCTAssertEqual(inputs.count, 2, "three scrolls merged into one")
+        XCTAssertEqual(inputs[0].kind, .click)
+        XCTAssertEqual(inputs[1].kind, .scroll)
+        XCTAssertEqual(inputs[1].deltaY, 60, "deltas added up: 10 + 20 + 30")
+    }
+
     /// A watch that asks for two frames in flight gets the next frame before the last one is acknowledged, never a third;
     /// an acknowledgement makes room again (§15.25).
     func testAWatchCanHaveTwoFramesInFlight() async throws {

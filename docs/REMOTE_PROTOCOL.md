@@ -2043,8 +2043,9 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   - Draw the frame fitted to the screen, keeping its shape, and let the person zoom and pan the picture. A tap at a
     point of the picture is `click` at that point times `viewportWidth / width` (the same factor both ways); a double tap
     is two clicks, the second with `clickCount` 2; a drag of one finger on the page is `scroll` (the finger's movement in
-    picture pixels times that factor, sign reversed), unless the person chose to drag (`mouse`). Send scrolls at most
-    about ten a second, adding up the deltas between.
+    picture pixels times that factor, sign reversed), unless the person chose to drag (`mouse`). Send the first
+    scroll at once and then at most about 25–30 a second, adding up the deltas between; the host coalesces
+    consecutive scrolls that queue behind slower input.
   - Typing goes through a text field of the phone's own: send committed text as `text` (an input method's composing
     text stays on the phone until committed), and the keyboard's Return, Backspace and Tab as `key`. While the watched
     tab's `passwordField` is true, mask that field, turn off suggestions and learning, and keep nothing of what was

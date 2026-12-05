@@ -390,16 +390,22 @@ final class RemoteBrowserModel {
         }
     }
 
-    /// A wheel's movement, sent at most ten times a second, the deltas between added up.
+    /// Scroll cooldown matching the host's frame interval: short enough to feel responsive over a ~67 ms link, long
+    /// enough that a 25 fps host keeps up without queueing.
+    nonisolated static let scrollCooldown: Duration = .milliseconds(36)
+
+    /// A wheel's movement, sent on the leading edge and then at most once every cooldown, the deltas between added up.
     func scroll(x: Double, y: Double, deltaX: Double, deltaY: Double) {
         guard !isAgentHolding else { return }
         let pending = scroll
         scroll = (x, y, (pending?.deltaX ?? 0) + deltaX, (pending?.deltaY ?? 0) + deltaY)
-        guard scrollFlush == nil else { return }
-        scrollFlush = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(100))
-            self?.scrollFlush = nil
-            self?.flushScroll()
+        if scrollFlush == nil {
+            flushScroll()
+            scrollFlush = Task { [weak self] in
+                try? await Task.sleep(for: Self.scrollCooldown)
+                self?.scrollFlush = nil
+                self?.flushScroll()
+            }
         }
     }
 
