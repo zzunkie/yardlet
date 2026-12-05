@@ -63,7 +63,7 @@ extension ConversationPlan {
 
     private static func bracketStatus(_ status: String) -> StepStatus {
         switch status.trimmingCharacters(in: .whitespaces).lowercased() {
-        case "completed", "x": .completed
+        case "completed", "done", "x": .completed
         case "in_progress", "inprogress", "~": .inProgress
         case "pending", "": .pending
         default: .unknown(status)

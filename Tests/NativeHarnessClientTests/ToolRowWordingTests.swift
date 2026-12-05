@@ -585,6 +585,39 @@ final class ToolRowWordingTests: XCTestCase {
                                                     workspaceURL: nil, localize: en).text,
                        "Read README.md")
     }
+
+    // MARK: - update_steps wording and saysFailure
+
+    func testUpdateStepsWordingAndSaysFailure() {
+        let steps = ConversationTool(kind: .activity("other"), name: "Run update_steps")
+        XCTAssertEqual(ConversationLineWording.tool(steps, phase: .running, harness: .antigravityCLI,
+                                                    workspaceURL: nil, localize: en).text,
+                       "Updating todos")
+        XCTAssertEqual(ConversationLineWording.tool(steps, phase: .completed, harness: .antigravityCLI,
+                                                    workspaceURL: nil, localize: en).text,
+                       "Updated todos")
+        XCTAssertEqual(ConversationLineWording.tool(steps, phase: .failed, harness: .antigravityCLI,
+                                                    workspaceURL: nil, localize: en).text,
+                       "Failed to update todos")
+        let bare = ConversationTool(kind: .activity("other"), name: "update_steps")
+        XCTAssertEqual(ConversationLineWording.tool(bare, phase: .completed, harness: .antigravityCLI,
+                                                    workspaceURL: nil, localize: en).text,
+                       "Updated todos")
+
+        // saysFailure returns true for failed update_steps, preventing double failure marks.
+        XCTAssertTrue(ConversationLineWording.saysFailure(steps, phase: .failed, harness: .antigravityCLI))
+        XCTAssertFalse(ConversationLineWording.saysFailure(steps, phase: .completed, harness: .antigravityCLI))
+
+        // Unrelated tools with names ending in "update_steps" do not match.
+        for (kind, name) in [("read", "Read update_steps"), ("execute", "Execute rg update_steps"), ("edit", "Edit update_steps")] {
+            let tool = ConversationTool(kind: .activity(kind), name: name)
+            XCTAssertNotEqual(ConversationLineWording.tool(tool, phase: .completed, harness: .antigravityCLI,
+                                                           workspaceURL: nil, localize: en).text,
+                              "Updated todos", "\(name) must not read as 'Updated todos'")
+            XCTAssertFalse(ConversationLineWording.saysFailure(tool, phase: .failed, harness: .antigravityCLI),
+                           "\(name) must not say failure")
+        }
+    }
 }
 
 private extension ConversationItem {

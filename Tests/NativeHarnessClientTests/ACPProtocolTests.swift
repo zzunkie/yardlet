@@ -180,6 +180,107 @@ final class ACPProtocolTests: XCTestCase {
         )
     }
 
+    func testIsUpdateStepsDetectsStepsToolCallAndRejectsOthers() {
+        XCTAssertTrue(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Run update_steps"),
+            "rawInput": .object(["steps": .array([
+                .object(["title": .string("Build"), "status": .string("done")])
+            ])])
+        ])))
+        XCTAssertTrue(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("update_steps"),
+            "rawInput": .object(["steps": .array([])])
+        ])))
+        XCTAssertFalse(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Run other_tool"),
+            "rawInput": .object(["steps": .array([])])
+        ])))
+        XCTAssertFalse(ACPEventProjector.isUpdateSteps(.object([
+            "title": .string("Run update_steps"),
+            "rawInput": .object(["command": .string("ls")])
+        ])))
+        // Suffix matches that are NOT "Run update_steps" must not match.
+        XCTAssertFalse(ACPEventProjector.isUpdateStepsByTitle("Read update_steps"))
+        XCTAssertFalse(ACPEventProjector.isUpdateStepsByTitle("Execute rg update_steps"))
+        XCTAssertFalse(ACPEventProjector.isUpdateStepsByTitle("Edit update_steps"))
+    }
+
+    func testIsUpdateStepsActivityChecksKind() {
+        XCTAssertTrue(ACPEventProjector.isUpdateStepsActivity(
+            HarnessActivity(id: "1", kind: "other", title: "Run update_steps")))
+        XCTAssertTrue(ACPEventProjector.isUpdateStepsActivity(
+            HarnessActivity(id: "2", kind: "", title: "update_steps")))
+        XCTAssertFalse(ACPEventProjector.isUpdateStepsActivity(
+            HarnessActivity(id: "3", kind: "read", title: "Read update_steps")))
+        XCTAssertFalse(ACPEventProjector.isUpdateStepsActivity(
+            HarnessActivity(id: "4", kind: "execute", title: "Run update_steps")))
+    }
+
+    func testPlanFromUpdateStepsNormalizesStatusAndNewlines() {
+        let plan = ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([
+                .object(["title": .string("Build the project"), "status": .string("done")]),
+                .object(["title": .string("Run tests"), "status": .string("in_progress")]),
+                .object(["title": .string("Deploy"), "status": .string("pending")]),
+                .object(["title": .string("Skipped step"), "status": .string("skipped")]),
+                .object(["title": .string("Broken\nstep"), "status": .string("failed")])
+            ])
+        ]))
+        XCTAssertEqual(plan, "[completed] Build the project\n[in_progress] Run tests\n[pending] Deploy\n[skipped] Skipped step\n[failed] Broken step")
+
+        let parsed = ConversationPlan.parse(plan!)
+        XCTAssertEqual(parsed.steps.count, 5)
+        XCTAssertEqual(parsed.completedCount, 1)
+        XCTAssertEqual(parsed.steps[0].status, .completed)
+        XCTAssertEqual(parsed.steps[1].status, .inProgress)
+        XCTAssertEqual(parsed.steps[2].status, .pending)
+        XCTAssertEqual(parsed.steps[3].status, .unknown("skipped"))
+        XCTAssertEqual(parsed.steps[4].status, .unknown("failed"))
+    }
+
+    func testPlanFromUpdateStepsReturnsNilForEmptyOrMissing() {
+        XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object(["steps": .array([])])))
+        XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object(["other": .string("value")])))
+        XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([.object(["status": .string("done")])])
+        ])))
+    }
+
+    func testPlanFromUpdateStepsSkipsBlankTitlesAndHandlesUnicodeLineBreaks() {
+        // Empty and whitespace-only titles are skipped, not emitted as "[pending] ".
+        XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([
+                .object(["title": .string(""), "status": .string("pending")]),
+                .object(["title": .string("   "), "status": .string("done")])
+            ])
+        ])), "All-blank titles should produce nil")
+        // Mixed: blank title skipped, valid title kept.
+        let mixed = ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([
+                .object(["title": .string(""), "status": .string("pending")]),
+                .object(["title": .string("Build"), "status": .string("done")])
+            ])
+        ]))
+        XCTAssertEqual(mixed, "[completed] Build")
+        // \r\n becomes a single space, not two.
+        let crlf = ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([.object(["title": .string("Build\r\nthe project"), "status": .string("pending")])])
+        ]))
+        XCTAssertEqual(crlf, "[pending] Build the project")
+        // Unicode line breaks: NEL (\u{0085}), LS (\u{2028}), PS (\u{2029}).
+        let unicode = ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([.object(["title": .string("A\u{0085}B\u{2028}C\u{2029}D"), "status": .string("done")])])
+        ]))
+        XCTAssertEqual(unicode, "[completed] A B C D")
+        // Brackets in a title are preserved as content.
+        let brackets = ACPEventProjector.planFromUpdateSteps(.object([
+            "steps": .array([.object(["title": .string("Fix [bug] in parser"), "status": .string("in_progress")])])
+        ]))
+        XCTAssertNotNil(brackets)
+        let parsed = ConversationPlan.parse(brackets!)
+        XCTAssertEqual(parsed.steps.first?.text, "Fix [bug] in parser")
+    }
+
     private func grokSessionResult() -> JSONValue {
         .object([
             "sessionId": .string("grok-session"),
