@@ -53,13 +53,20 @@ final class AppModelRemoteBridge: RemoteBridge {
     private var watchesSchedules = false
     /// Each followed task's settings as `taskSettings` last answered them (§15.23), and the tasks whose settings are
     /// watched until they change; one watch per task, since every read reads the same properties.
-    var railHasTerminals: Set<UUID> = []
     var watchedRails: Set<UUID> = []
-    var railWatches: Set<UUID> = []
-    var railCache: [UUID: (key: String, git: SessionRailGitInfo, sources: TaskInstructionSources)] = [:]
-    /// The `run_agent` calls each watched rail read, so a read reads only the calls that changed.
-    var railAgentCalls: [UUID: SessionRailAgents.Calls] = [:]
-    var railTimers: [UUID: Task<Void, Never>] = [:]
+    /// Per-task rail state: everything a watched rail keeps, removed in one step on unwatch.
+    struct RailState {
+        var timer: Task<Void, Never>?
+        var debounce: Task<Void, Never>?
+        var cache: (key: String, git: SessionRailGitInfo, sources: TaskInstructionSources)?
+        var agentCalls: SessionRailAgents.Calls = .init()
+        var lastFacts: RemoteRailFacts?
+        var watching = false
+        var hasTerminals = false
+        var terminalCache: (at: Date, stateKey: String, terminals: [CodexBackgroundTerminal])?
+        var subagentCache: (at: Date, stateKey: String, subagents: [AntigravityConversationStore.Subagent])?
+    }
+    var railStates: [UUID: RailState] = [:]
     var remoteFilePreviews: [String: FileRewindPreview] = [:]
     var answeredSettings: [UUID: [RemoteSetting]] = [:]
     var watchesSettings: Set<UUID> = []
