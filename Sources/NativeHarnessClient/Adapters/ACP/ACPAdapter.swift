@@ -110,8 +110,8 @@ actor ACPAdapter:
     /// the agent did has followed it. A prompt that ends there failed with its words; a step after it
     /// shows it as the words it was.
     private var heldNotices: [UUID: HeldNotice] = [:]
-    /// Antigravity `update_steps`: the `rawInput` stored from the initial tool_call, keyed by
-    /// session then tool call ID, so a successful completion can emit `.planUpdated`.
+    /// Antigravity `update_steps`: the latest `rawInput` carrying a `steps` array, keyed by session
+    /// then tool call ID, so a successful first completion can emit `.planUpdated`.
     private var updateStepsInputs: [UUID: [String: JSONValue]] = [:]
     /// Antigravity with "Send now in Antigravity tasks" on: where its hook finds messages for a running turn
     /// (`AntigravityLiveSteer`), and what each task's running prompt was left; nil for the other agents.
@@ -1028,19 +1028,30 @@ actor ACPAdapter:
 
         if ["tool_call", "tool_call_update"].contains(updateKind),
            let toolCallID = update["toolCallId"]?.stringValue {
+            if updateKind == "tool_call" {
+                updateStepsInputs[localSessionID]?.removeValue(forKey: toolCallID)
+            }
             let previous = updateKind == "tool_call" ? nil : activities[localSessionID]?[toolCallID]
             if let state = projector.toolCall(from: update, previous: previous) {
                 activities[localSessionID, default: [:]][toolCallID] = state
                 recordActivityLifecycle(toolCallID, status: state.status, for: localSessionID)
                 emit(state.payload(isStart: updateKind == "tool_call"), for: localSessionID, rawData: frame.data)
-                if ACPEventProjector.isUpdateStepsActivity(state.activity),
-                   let steps = update["rawInput"]?["steps"]?.arrayValue, !steps.isEmpty {
-                    updateStepsInputs[localSessionID, default: [:]][toolCallID] = update["rawInput"] ?? .null
+                let wasCompleted = previous?.status == .completed
+                if !wasCompleted,
+                   state.status != .failed,
+                   ACPEventProjector.isUpdateStepsActivity(state.activity),
+                   let rawInput = update["rawInput"],
+                   rawInput["steps"]?.arrayValue != nil {
+                    updateStepsInputs[localSessionID, default: [:]][toolCallID] = rawInput
                 }
-                if state.status == .completed,
-                   let rawInput = updateStepsInputs[localSessionID]?.removeValue(forKey: toolCallID),
-                   let plan = ACPEventProjector.planFromUpdateSteps(rawInput) {
-                    emit(.planUpdated(plan), for: localSessionID, rawData: frame.data)
+                if state.status == .completed {
+                    let rawInput = updateStepsInputs[localSessionID]?.removeValue(forKey: toolCallID)
+                    if !wasCompleted,
+                       ACPEventProjector.isUpdateStepsActivity(state.activity),
+                       let rawInput,
+                       let plan = ACPEventProjector.planFromUpdateSteps(rawInput) {
+                        emit(.planUpdated(plan), for: localSessionID, rawData: frame.data)
+                    }
                 } else if state.status == .failed {
                     updateStepsInputs[localSessionID]?.removeValue(forKey: toolCallID)
                 }

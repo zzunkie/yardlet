@@ -520,9 +520,11 @@ struct ACPEventProjector: Sendable {
         title == "update_steps" || title == "Run update_steps"
     }
 
-    /// Whether an ACP tool call carries `update_steps` with a steps array in its `rawInput`.
+    /// Whether an ACP tool call event carries `update_steps` with a steps array in its `rawInput`.
     static func isUpdateSteps(_ update: JSONValue) -> Bool {
         guard isUpdateStepsByTitle(update["title"]?.stringValue ?? "") else { return false }
+        let kind = update["kind"]?.stringValue ?? ""
+        guard kind.isEmpty || kind.lowercased() == "other" else { return false }
         return update["rawInput"]?["steps"]?.arrayValue != nil
     }
 
