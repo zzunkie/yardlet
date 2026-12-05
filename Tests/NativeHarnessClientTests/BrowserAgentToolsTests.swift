@@ -2909,4 +2909,30 @@ final class BrowserAgentToolsTests: XCTestCase {
         let next = await run(AgentToolCatalog.consoleMessages)
         XCTAssertFalse(next.content.contains { if case .text(let text) = $0 { text.contains("opened") } else { false } }, "said once")
     }
+
+    // MARK: - Dialog description
+
+    func testDescribeDialogWithOriginIncludesIt() {
+        let dialog = BrowserJavaScriptDialog(id: 1, kind: .alert, message: "Hello",
+                                             defaultPrompt: "", origin: "https://example.com", isReload: false)
+        let text = BrowserAgentTools.describe(dialog)
+        XCTAssertTrue(text.contains("from https://example.com"), text)
+        XCTAssertTrue(text.contains("is open:"), text)
+    }
+
+    func testDescribeDialogWithEmptyOriginOmitsFromClause() {
+        let dialog = BrowserJavaScriptDialog(id: 2, kind: .beforeUnload, message: "Leave?",
+                                             defaultPrompt: "", origin: "", isReload: false)
+        let text = BrowserAgentTools.describe(dialog)
+        XCTAssertTrue(text.hasPrefix("A JavaScript leave-page dialog is open:"), text)
+        XCTAssertFalse(text.contains("from "), text)
+    }
+
+    func testDescribeDialogWithWhitespaceOnlyOriginOmitsFromClause() {
+        let dialog = BrowserJavaScriptDialog(id: 3, kind: .confirm, message: "OK?",
+                                             defaultPrompt: "", origin: "   ", isReload: false)
+        let text = BrowserAgentTools.describe(dialog)
+        XCTAssertFalse(text.contains("from "), text)
+        XCTAssertTrue(text.contains("dialog is open:"), text)
+    }
 }

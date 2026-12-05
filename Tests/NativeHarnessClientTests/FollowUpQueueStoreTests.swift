@@ -275,6 +275,47 @@ final class FollowUpQueueStoreTests: XCTestCase {
         return (FollowUpQueueStore(repository: repository), repository, defaults)
     }
 
+    func testIsFromAnotherTaskIsCachedAndSurvivesRoundTrip() {
+        let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
+        let fromTask = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text(taskText)]))
+        let fromPerson = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("Hello")]))
+
+        XCTAssertTrue(fromTask.isFromAnotherTask)
+        XCTAssertFalse(fromTask.isListedInComposer)
+        XCTAssertFalse(fromPerson.isFromAnotherTask)
+        XCTAssertTrue(fromPerson.isListedInComposer)
+
+        // A failed task message IS listed so the person can retry it.
+        var failed = fromTask
+        failed.state = .failed
+        XCTAssertTrue(failed.isFromAnotherTask)
+        XCTAssertTrue(failed.isListedInComposer)
+
+        // Round-trip through JSON preserves the cached value.
+        let encoded = try! JSONEncoder().encode([fromTask, fromPerson])
+        let decoded = try! JSONDecoder().decode([QueuedFollowUp].self, from: encoded)
+        XCTAssertEqual(decoded.count, 2)
+        XCTAssertTrue(decoded[0].isFromAnotherTask)
+        XCTAssertFalse(decoded[1].isFromAnotherTask)
+        XCTAssertEqual(decoded, [fromTask, fromPerson])
+    }
+
+    func testIsFromAnotherTaskSurvivesSaveAndLoad() {
+        let (store, repository, _) = makeStore()
+        let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Done").text(in: .yardlet)
+        queue(taskText, in: store)
+        queue("person message", in: store)
+
+        let reloaded = FollowUpQueueStore(repository: repository)
+        reloaded.load(for: [task])
+        let items = reloaded.queue(for: task)
+        XCTAssertEqual(items.count, 2)
+        XCTAssertTrue(items[0].isFromAnotherTask)
+        XCTAssertFalse(items[1].isFromAnotherTask)
+        XCTAssertFalse(items[0].isListedInComposer)
+        XCTAssertTrue(items[1].isListedInComposer)
+    }
+
     @discardableResult
     private func queue(_ text: String, in store: FollowUpQueueStore) -> UUID {
         let item = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text(text)]))

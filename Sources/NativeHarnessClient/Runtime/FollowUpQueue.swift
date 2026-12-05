@@ -64,7 +64,7 @@ enum QueuedFollowUpState: String, Codable, Equatable, Sendable {
 
 /// One message in a task's follow-up queue. The saved form is the one Codex's queue has always
 /// had, so a queue saved by an earlier launch reads as it was (plan A8).
-struct QueuedFollowUp: Codable, Equatable, Identifiable, Sendable {
+struct QueuedFollowUp: Identifiable, Sendable {
     let id: UUID
     var draft: CodexComposerDraft
     let enqueuedAt: Date
@@ -78,6 +78,13 @@ struct QueuedFollowUp: Codable, Equatable, Identifiable, Sendable {
     /// is written into the next running turn in its place, ahead of anything sent after it
     /// (`AppModel.steerInOrder`). Nil for a queued message, and left out of the saved shape then.
     var steered: Bool?
+
+    /// Cached at creation and decode; not encoded or compared.
+    private var _isFromAnotherTask: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, draft, enqueuedAt, state, failureMessage, providerMessageID, steered
+    }
 
     init(
         id: UUID = UUID(),
@@ -95,6 +102,7 @@ struct QueuedFollowUp: Codable, Equatable, Identifiable, Sendable {
         self.failureMessage = failureMessage
         self.providerMessageID = providerMessageID
         self.steered = steered
+        self._isFromAnotherTask = TaskMessage.parse(draft.text) != nil
     }
 
     /// Yardlet holds it, on its way into the running turn.
@@ -103,7 +111,7 @@ struct QueuedFollowUp: Codable, Equatable, Identifiable, Sendable {
     /// Another task sent it (`TaskMessage`). It waits in the queue as the person's messages do, but it
     /// is not the person's to manage: the composer lists only the person's, and a pause holds the
     /// queue only while one of theirs waits.
-    var isFromAnotherTask: Bool { TaskMessage.parse(draft.text) != nil }
+    var isFromAnotherTask: Bool { _isFromAnotherTask }
 
     /// A row above the composer: the person's message, or another task's that could not be sent, which
     /// nothing sends again unless the person retries it (a schedule's run whose task did not start).
@@ -120,6 +128,39 @@ struct QueuedFollowUp: Codable, Equatable, Identifiable, Sendable {
         held.providerMessageID = nil
         held.steered = true
         return held
+    }
+}
+
+extension QueuedFollowUp: Codable {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        draft = try container.decode(CodexComposerDraft.self, forKey: .draft)
+        enqueuedAt = try container.decode(Date.self, forKey: .enqueuedAt)
+        state = try container.decode(QueuedFollowUpState.self, forKey: .state)
+        failureMessage = try container.decodeIfPresent(String.self, forKey: .failureMessage)
+        providerMessageID = try container.decodeIfPresent(String.self, forKey: .providerMessageID)
+        steered = try container.decodeIfPresent(Bool.self, forKey: .steered)
+        _isFromAnotherTask = TaskMessage.parse(draft.text) != nil
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(draft, forKey: .draft)
+        try container.encode(enqueuedAt, forKey: .enqueuedAt)
+        try container.encode(state, forKey: .state)
+        try container.encodeIfPresent(failureMessage, forKey: .failureMessage)
+        try container.encodeIfPresent(providerMessageID, forKey: .providerMessageID)
+        try container.encodeIfPresent(steered, forKey: .steered)
+    }
+}
+
+extension QueuedFollowUp: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.draft == rhs.draft && lhs.enqueuedAt == rhs.enqueuedAt
+            && lhs.state == rhs.state && lhs.failureMessage == rhs.failureMessage
+            && lhs.providerMessageID == rhs.providerMessageID && lhs.steered == rhs.steered
     }
 }
 

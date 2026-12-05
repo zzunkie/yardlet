@@ -1839,7 +1839,13 @@ static int CEF_CALLBACK jsdialog_on_before_unload_dialog(cef_jsdialog_handler_t 
     pending->callback = callback;
     if (slot) slot->leaveDialog = pending->id;
     char *message = copy_string(message_text);
-    g_callbacks.javaScriptDialog(tab_of(browser), pending->id, 3, message, "", "", is_reload);
+    cef_frame_t *main = browser->get_main_frame(browser);
+    cef_string_userfree_t page_url = main ? main->get_url(main) : NULL;
+    char *origin = page_url ? copy_string(page_url) : strdup("");
+    if (page_url) p_cef_string_userfree_utf16_free(page_url);
+    YARDLET_RELEASE(main);
+    g_callbacks.javaScriptDialog(tab_of(browser), pending->id, 3, message, "", origin, is_reload);
+    free(origin);
     free(message);
     YARDLET_RELEASE(browser);
     return 1;
