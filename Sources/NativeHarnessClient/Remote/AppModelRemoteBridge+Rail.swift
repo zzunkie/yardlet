@@ -86,15 +86,17 @@ extension AppModelRemoteBridge {
         let currentIsWatched = watchedRails.contains(current.id)
         let hasActiveWork = !terminals.isEmpty || antigravitySubagents.contains { $0.status == .running }
 
-        // Side effects only when watched.
-        if currentIsWatched {
+        // Side effects only when watched and not stale (a pending taskRail from before an
+        // invalidateRailCaches must not write back old values).
+        let notStale = currentIsWatched && railStates[current.id]?.cacheGeneration == capturedGeneration
+        if notStale {
             railStates[current.id, default: RailState()].hasTerminals = hasActiveWork
             if let pr = model.pullRequests.pullRequest(for: current.id) {
                 model.pullRequestDetails.showRemote(taskID: current.id, pullRequest: pr, folder: current.workspaceURL)
             } else { model.pullRequestDetails.hideRemote(taskID: current.id) }
         }
         let agentCalls = railStates[current.id]?.agentCalls ?? SessionRailAgents.Calls()
-        if currentIsWatched { railStates[current.id, default: RailState()].agentCalls = agentCalls }
+        if notStale { railStates[current.id, default: RailState()].agentCalls = agentCalls }
 
         let read = { [self] in
             guard let latest = self.session(taskID) else { return RemoteRailFacts() }
@@ -104,7 +106,7 @@ extension AppModelRemoteBridge {
         }
 
         let facts: RemoteRailFacts
-        if currentIsWatched, railStates[current.id]?.watching != true {
+        if notStale, railStates[current.id]?.watching != true {
             railStates[current.id, default: RailState()].watching = true
             let currentID = current.id
             facts = withObservationTracking(read) { [weak self] in
@@ -123,7 +125,7 @@ extension AppModelRemoteBridge {
             }
         } else { facts = read() }
 
-        if currentIsWatched {
+        if notStale, !Task.isCancelled {
             railStates[current.id, default: RailState()].lastFacts = facts
         }
         return .success(facts)
@@ -134,13 +136,17 @@ extension AppModelRemoteBridge {
     func railMayHaveChanged(_ id: UUID) {
         guard let answered = railStates[id]?.lastFacts else { return }
         guard watchedRails.contains(id) else {
-            railStates[id] = nil
+            if let state = railStates.removeValue(forKey: id) {
+                state.timer?.cancel()
+                state.debounce?.cancel()
+                state.reread?.cancel()
+            }
             return
         }
         let taskID = id.uuidString
         railStates[id]?.reread?.cancel()
         railStates[id]?.reread = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             let result = await self.taskRail(taskID: taskID)
             guard !Task.isCancelled, self.watchedRails.contains(id) else { return }
             if case let .success(newFacts) = result, newFacts != answered {
