@@ -192,13 +192,13 @@ import YardletRemote
         let old = try account("a1b2c3d4-0000-4000-8000-000000000002", name: "owner@example.test",
                               organization: personal, short: 22)
         let new = try account("new", name: "Claude Code account 6", organization: personal, short: 22)
-        _ = try account("team", name: "owner@example.test", organization: "Example Team", short: 61)
-        XCTAssertEqual(store.taskMoveTargets(for: old), [new], "The team organization is another account")
+        let team = try account("team", name: "owner@example.test", organization: "Example Team", short: 61)
+        store.recordSubscriptionPayment(required: true, for: old)
+        XCTAssertEqual(store.taskMoveTargets(for: old), [new, team])
 
-        let choices = store.choices(for: [.claudeCode])
-        let target = try XCTUnwrap(choices.first { $0.connection == new })
+        let targets = store.taskMoveTargets(for: old)
         let request = AccountRemovalSheet.Request(connection: old,
-            targets: [.init(connection: new, title: AccountGroupProjection.memberTitle(target, among: choices))],
+            targets: targets.map { .init(connection: $0, title: store.displayName(of: $0)) },
             tasks: AccountTaskCount(listed: 10, archived: 122, working: 2))
         let sheetSize = NSSize(width: 520, height: 400)
         for capture in try WindowlessRender.hostedInBothAppearances("move-sheet", in: directory, size: sheetSize, content: { appearance in
@@ -210,9 +210,25 @@ import YardletRemote
             XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
         }
 
+        let session = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: root.appending(path: "claude"),
+            title: "Task", connection: old)
+        let options = UsageLimitAccounts(session: session, store: store,
+            runtimeSelections: RuntimeSelectionStore(discoversRuntimes: false), others: targets)
+        let notices = TaskProviderNotices(canContinue: true, accounts: { options })
+        let message = "Claude Code can't use your Claude subscription · Pay or renew at https://claude.ai/settings/billing"
+        let cardSize = NSSize(width: 485, height: 225)
+        for capture in try WindowlessRender.hostedInBothAppearances("payment-error", in: directory, size: cardSize, content: { appearance in
+            TranscriptErrorCard(harness: .claudeCode, message: message, recoverable: true,
+                onRetry: {}, onShowHarnessSettings: {}, providerNotices: notices)
+                .padding(12).frame(width: cardSize.width, height: cardSize.height, alignment: .top)
+                .background(ParityTheme.canvas).environment(\.colorScheme, appearance.colorScheme)
+        }) {
+            XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
+        }
+
         store.noteTaskMove(AccountTaskMove(target: new, waiting: 2, isConfirmed: true), for: old.id)
         let runtime = RuntimeSelectionStore(discoversRuntimes: false)
-        let size = NSSize(width: 629, height: 420)
+        let size = NSSize(width: 629, height: 740)
         for capture in try WindowlessRender.hostedInBothAppearances("move-waiting", in: directory, size: size, content: { appearance in
             AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in },
                 onConnect: { _ in }, onAdd: { _ in }, onShare: { _ in }, onRemove: { _, _ in },

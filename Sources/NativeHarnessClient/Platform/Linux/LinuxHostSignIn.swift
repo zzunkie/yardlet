@@ -112,7 +112,7 @@ final class LinuxHostSignIn {
 
     private func reread(_ harness: HarnessKind) async {
         guard let choice = account(harness) else { return }
-        await model.connections.check(choice, policy: .restart, runtimeSelections: model.runtimeSelections)
+        await model.connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: model.runtimeSelections)
     }
 }
 

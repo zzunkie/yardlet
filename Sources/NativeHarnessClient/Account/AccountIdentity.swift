@@ -144,7 +144,7 @@ enum AccountIdentityProjection {
             return L10n.string(AccountConnectionPresentation.usesProviderLanguage(snapshot.harness)
                 ? "Provider not connected" : "Not signed in")
         case .unavailable: return L10n.string("Runtime unavailable")
-        case .signedIn, .unknown, .actionRequired: return L10n.string("Default login")
+        case .signedIn, .unknown, .actionRequired, .paymentRequired: return L10n.string("Default login")
         }
     }
 }

@@ -47,7 +47,7 @@ extension AppModelRemoteBridge {
                 await model.connections.check(
                     defaultsOf: harnesses,
                     savedOf: harnesses,
-                    policy: .refresh,
+                    policy: .refresh, rechecksSubscription: true,
                     runtimeSelections: model.runtimeSelections
                 )
             }

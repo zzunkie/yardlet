@@ -106,7 +106,7 @@ overwrites the original file. A new account folder is 0700.
 
 `account-snapshots.json` in the same folder holds the latest lookup results, so the account list shows
 them as soon as it opens. For each connection ID (`native:<harness>` for the default sign-in) it keeps only whether the
-account is signed in (`signedIn`/`signedOut`), the account name, organization and plan line that the CLI reported, the
+account is signed in or needs subscription payment (`signedIn`/`signedOut`/`paymentRequired`), the account name, organization and plan line that the CLI reported, the
 limit rows (name, used ratio, display text, reset time and kind of evidence) and the lookup time. It keeps no tokens,
 credentials, account folder paths, CLI output or per-task token usage. It uses atomic write and 0600, encoded and
 written off the main thread with Yardlet's other small state files (`StateFileWriter`); a Claude session's limit
@@ -222,6 +222,13 @@ schedule lists, the scratch folders' path, and the bundled CLI it can run.
   **Continue with** that account, which moves the task as the task menu does. Its details keep the CLI's words, the
   sidebar's help and the notification say the same as the card, and the account is read again. A key the CLI rejects
   ("Fix external API key") stays a plain error: a sign-in does not fix it.
+- **A Claude subscription needs payment.** When a turn reports that Claude Code cannot use the subscription or that a
+  payment is past due, Settings › Harness Accounts shows **Subscription payment required** beside the account's name
+  and organization. New tasks and automatic assignment skip that account, even if its usage reads 0%. Yardlet remembers
+  the refusal across launches and background sign-in checks. Refreshing the account list or signing in again lets a
+  confirmed login try again. A successful turn on that account also clears the refusal. The error card keeps the CLI's
+  billing link. When another signed-in account shares the conversation history, **Continue with another account**
+  switches the task and asks Claude to continue the same conversation.
 - **After a sign-in.** The first reading of a login as signed in after any other (`ProviderConnectionStore.onSignedIn`)
   makes it usable at once. A saved account replaces a default login that is signed out, or a Claude one that could not
   be confirmed, as the account new tasks start on; a choice the person made stands. A CLI that found no login keeps
@@ -597,14 +604,13 @@ account's folder.
   scope. The confirmation is short: "The login and its folder stay. The N tasks on this account go on in that folder as
   before." N counts archived tasks too, since they keep the binding as well. This is the only removal for a Session
   Switch folder.
-- **Moving the tasks first:** when a Claude account with tasks has another saved folder signed in to the
-  same account, Remove from List opens a sheet (`Views/AccountRemovalSheet.swift`) instead of the confirmation, as account
-  tools offer to hand a removed account's work to another account. It chooses between moving the tasks to that folder
-  (the default, with a picker when there are several) and leaving them in this one (Remove from List as above). A folder
-  qualifies when its last reading is signed in with the same address and organization as the account's (the same key the
-  list groups accounts by; another organization has its own limits) and its `projects` resolve to the same folder
-  (`ProviderConnectionStore.taskMoveTargets`). **Move and Remove** (`AppModel.moveTasks(from:to:)`) first asks the
-  target folder's own CLI `auth status` and goes on only when it reports signed in to that address and organization.
+- **Moving the tasks first:** When another saved, signed-in Claude account shares the source's `projects` directory,
+  **Remove from List** offers to move all tasks there or leave them in the current folder. Folders signed in to the
+  same address and organization appear first, followed by other eligible accounts in list order. A signed-out
+  account, one awaiting subscription payment, and a folder with separate history are ineligible.
+  **Move and Remove** checks the destination's own CLI with `auth status`. Its address and organization must match
+  the selected destination. A changed login stops the move. A continue armed for the source's quota reset follows
+  the task only between folders of the same account.
   Then each task changes as **Choose account** changes one: the binding alone changes, and the provider session ID,
   scope and history stay. Archived tasks move too and stay archived. A listed task that had a runtime gets it back under
   the target's login with the same session ID; one without starts there at its next turn. A task waits while the memory

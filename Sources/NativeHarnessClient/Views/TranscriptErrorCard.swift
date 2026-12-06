@@ -11,16 +11,20 @@ struct TranscriptErrorCard: View {
     var onShowHarnessSettings: (() -> Void)? = nil
     /// The sign-in a card for a missing sign-in offers, in place of the harness's settings.
     var signIn: ConversationSignIn? = nil
+    var providerNotices: TaskProviderNotices? = nil
     @State private var showsDetails = false
     @Environment(\.yardletReportProblem) private var reportProblem
     @Environment(\.yardletSendFeedback) private var sendFeedback
     @Environment(\.yardletFeedbackSurface) private var feedbackSurface
 
-    private var asksToSignIn: Bool { ProviderSignIn.asksToSignIn(message) }
+    private var asksToSignIn: Bool {
+        !ProviderSignIn.needsSubscriptionPayment(message, harness: harness) && ProviderSignIn.asksToSignIn(message)
+    }
     private var offeredSignIn: ConversationSignIn? { asksToSignIn ? signIn : nil }
 
     var body: some View {
-        let summary = TranscriptRecoveryProjection.errorCardSummary(message)
+        let recovery = providerNotices?.paymentRecovery(for: message, harness: harness)
+        let summary = TranscriptRecoveryProjection.errorCardSummary(message, harness: harness)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle")
@@ -38,12 +42,20 @@ struct TranscriptErrorCard: View {
             }
             // Buttons, as the Codex app draws its Retry: a bare label here read as a heading.
             if onRetry != nil || onEditRequest != nil || onShowHarnessSettings != nil || offeredSignIn != nil
-                || sendFeedback != nil {
+                || recovery != nil || sendFeedback != nil {
                 ControlRowLayout(spacing: 8, rowSpacing: 8) {
-                    recoveryActions
+                    recoveryActions(recovery)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+            }
+            if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) {
+                if message.contains("https://claude.ai/settings/billing"), let url = URL(string: "https://claude.ai/settings/billing") {
+                    Link("claude.ai/settings/billing", destination: url).font(.callout)
+                }
+                if let failure = providerNotices?.switchError {
+                    Text(failure).font(.caption).foregroundStyle(.secondary)
+                }
             }
             DisclosureGroup(L10n.string("Error details"), isExpanded: $showsDetails) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -77,6 +89,11 @@ struct TranscriptErrorCard: View {
             }
             .font(.caption)
         }
+        .task(id: providerNotices?.canContinue) {
+            if providerNotices?.canContinue == true, ProviderSignIn.needsSubscriptionPayment(message, harness: harness) {
+                await providerNotices?.refreshAccounts()
+            }
+        }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.red.opacity(0.035), in: RoundedRectangle(cornerRadius: 11))
@@ -84,7 +101,12 @@ struct TranscriptErrorCard: View {
     }
 
     @ViewBuilder
-    private var recoveryActions: some View {
+    private func recoveryActions(_ recovery: (name: String, resume: @MainActor () -> Void)?) -> some View {
+        if let recovery {
+            Button(L10n.string("Continue with another account"), action: recovery.resume)
+                .help(L10n.format("Continue with %@", recovery.name))
+                .parityPointer()
+        }
         if let offeredSignIn {
             Button(L10n.string("Sign in"), action: offeredSignIn.signIn)
                 .parityProminentButton()

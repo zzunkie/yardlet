@@ -200,8 +200,9 @@ struct AccountTaskMove: Equatable {
     let target: ProviderConnection
     var waiting = 0
     var failure: String?
-    /// The target's own CLI reported the same account.
+    /// The target's own CLI reported its expected account.
     var isConfirmed = false
+    var expectedAccount: String? = nil
 
     /// Confirmed and not failed: until the account leaves the list, new tasks start on the target
     /// instead (`ProviderConnectionStore.startConnection`), and a quit leaves the move to the next launch.
@@ -218,7 +219,7 @@ struct AccountTaskCount: Equatable {
 }
 
 enum ProviderConnectionError: LocalizedError {
-    case invalidBinding, unreadableStore, signedOut
+    case invalidBinding, unreadableStore, signedOut, paymentRequired
     /// The harness (named) could not sign an account out, so nothing was deleted.
     case signOutFailed(String)
     var errorDescription: String? {
@@ -226,6 +227,7 @@ enum ProviderConnectionError: LocalizedError {
         case .signOutFailed(let harness): L10n.format("%@ could not sign out, so nothing was deleted.", harness)
         case .invalidBinding: L10n.string("This account connection is not valid for the selected harness.")
         case .unreadableStore: L10n.string("Saved connections could not be read. Existing data has been preserved.")
+        case .paymentRequired: AccountAuthState.paymentRequired.displayName
         case .signedOut: L10n.string("This account is not signed in. Sign in from Accounts, then choose it again.")
         }
     }
@@ -451,11 +453,27 @@ final class ProviderConnectionStore {
     /// reading forgotten, all but the account it named. A check that could not finish keeps the
     /// last signed-in reading on screen, marked as not checked; a missing runtime is shown as it is.
     private func accept(_ snapshot: HarnessAccountSnapshot, key: String,
-                        current: HarnessAccountSnapshot?) -> HarnessAccountSnapshot {
+                        current: HarnessAccountSnapshot?, rechecksSubscription: Bool = false) -> HarnessAccountSnapshot {
+        var snapshot = snapshot
+        // Auth status can confirm the login while its subscription is still unusable.
+        if snapshot.state == .signedIn, !rechecksSubscription, let entry = cache.entries[key],
+           entry.state == .paymentRequired {
+            let reported = RememberedAccount(label: snapshot.accountLabel, organization: snapshot.accountOrganization)
+            func differs(_ old: String?, _ new: String?) -> Bool {
+                guard let old, let new else { return false }
+                return old.caseInsensitiveCompare(new) != .orderedSame
+            }
+            if !differs(entry.accountLabel, reported?.label), !differs(entry.accountOrganization, reported?.organization) {
+                snapshot.accountLabel = reported?.label ?? entry.accountLabel
+                snapshot.accountOrganization = reported?.organization ?? entry.accountOrganization
+                snapshot.state = .paymentRequired
+                snapshot.detail = snapshot.state.displayName
+            }
+        }
         let shown: HarnessAccountSnapshot
         switch snapshot.state {
-        case .signedIn, .signedOut:
-            let usageFailed = snapshot.state == .signedIn && snapshot.usageProbeFailed == true
+        case .signedIn, .signedOut, .paymentRequired:
+            let usageFailed = snapshot.state != .signedOut && snapshot.usageProbeFailed == true
             if usageFailed,
                let current, current.state == .signedIn, current.accountLabel == snapshot.accountLabel,
                current.accountOrganization == snapshot.accountOrganization,
@@ -467,7 +485,7 @@ final class ProviderConnectionStore {
             readingStatus[key] = usageFailed ? .checkFailed : .current
             cache.remember(shown, key: key)
         case .unknown:
-            if let current, current.state == .signedIn {
+            if let current, current.state == .signedIn || current.state == .paymentRequired {
                 readingStatus[key] = .checkFailed
                 shown = current
             } else {
@@ -475,8 +493,8 @@ final class ProviderConnectionStore {
                 shown = snapshot
             }
         case .actionRequired:
-            // Its reading is forgotten; the account it named is kept to name it.
-            cache.remember(snapshot, key: key)
+            // A missing folder cannot establish that the subscription works again.
+            if cache.entries[key]?.state != .paymentRequired { cache.remember(snapshot, key: key) }
             readingStatus[key] = .current
             shown = snapshot
         case .unavailable:
@@ -680,20 +698,28 @@ final class ProviderConnectionStore {
 
     // MARK: - Moving an account's tasks
 
-    /// The saved accounts `connection`'s tasks can move to before it leaves the list: other folders
-    /// signed in to the same account (the same address and organization, as the list groups them;
-    /// another organization has its own limits) whose conversations are the same folder's, so each
-    /// task goes on with its own history (`TaskAccountSwitch`). An account being moved itself is no
-    /// target.
+    /// Signed-in accounts sharing the same projects directory, with duplicate logins first.
     func taskMoveTargets(for connection: ProviderConnection) -> [ProviderConnection] {
-        guard TaskAccountSwitch.supports(connection.harness),
-              let account = AccountIdentityProjection.accountKey(snapshot: snapshots[connection.id]) else { return [] }
-        return connections.filter { target in
-            target.id != connection.id && target.harness == connection.harness && taskMoves[target.id] == nil
-                && snapshots[target.id]?.state == .signedIn
-                && AccountIdentityProjection.accountKey(snapshot: snapshots[target.id]) == account
-                && ClaudeConversationStorage.isShared(connection, target)
+        let source = accountKey(for: connection)
+        var duplicates: [ProviderConnection] = []
+        var others: [ProviderConnection] = []
+        for target in connections where canMoveTasks(from: connection, to: target) {
+            guard let key = accountKey(for: target) else { continue }
+            if key == source { duplicates.append(target) } else { others.append(target) }
         }
+        return duplicates + others
+    }
+
+    func canMoveTasks(from source: ProviderConnection, to target: ProviderConnection) -> Bool {
+        TaskAccountSwitch.supports(source.harness) && source.id != target.id && source.harness == target.harness
+            && taskMoves[target.id] == nil && snapshots[target.id]?.state == .signedIn
+            && ClaudeConversationStorage.isShared(source, target)
+    }
+
+    func accountKey(for connection: ProviderConnection) -> String? {
+        if let key = AccountIdentityProjection.accountKey(snapshot: snapshots[connection.id]) { return key }
+        let last = cache.entries[connection.id]?.knownAccount
+        return AccountIdentityProjection.accountKey(label: last?.label, organization: last?.organization)
     }
 
     /// Whether a login a Claude CLI reported just now is the account `connection` was last read as.
@@ -705,11 +731,11 @@ final class ProviderConnectionStore {
                                                     organization: reported.groupingOrganization) == account
     }
 
-    /// Moves an account's tasks to `target` once its CLI confirmed the same account. From now on new
+    /// Moves an account's tasks to `target` once its CLI confirmed the destination account. From now on new
     /// tasks start there instead: the account is no choice for one (`choices(for:)`), and the new-task
     /// choice moves to `target`.
-    func beginTaskMove(from source: ProviderConnection, to target: ProviderConnection) {
-        noteTaskMove(AccountTaskMove(target: target, isConfirmed: true), for: source.id)
+    func beginTaskMove(from source: ProviderConnection, to target: ProviderConnection, expectedAccount: String) {
+        noteTaskMove(AccountTaskMove(target: target, isConfirmed: true, expectedAccount: expectedAccount), for: source.id)
         if selection[source.harness] == source.id { selection[source.harness] = target.id }
     }
 
@@ -725,15 +751,15 @@ final class ProviderConnectionStore {
     func isMovingAway(_ connection: ProviderConnection) -> Bool { taskMoves[connection.id]?.isUnderway == true }
 
     /// The account a new task chosen to start on `connection` starts on: the folder its tasks are
-    /// moving to, which is signed in to the same account and keeps the same conversations.
+    /// moving to, which keeps the same conversations.
     func startConnection(_ connection: ProviderConnection?) -> ProviderConnection? {
         guard let connection, let move = taskMoves[connection.id], move.isUnderway else { return connection }
         return move.target
     }
 
     /// Each move underway: its account and target, by connection ID.
-    private var movesUnderway: [String: String] {
-        taskMoves.filter(\.value.isUnderway).mapValues(\.target.id)
+    private var movesUnderway: [String: [String: String]] {
+        taskMoves.filter(\.value.isUnderway).mapValues { ["target": $0.target.id, "account": $0.expectedAccount].compactMapValues { $0 } }
     }
 
     /// Keeps the moves underway, so one a quit cut off goes on at the next launch
@@ -748,10 +774,15 @@ final class ProviderConnectionStore {
     /// The moves the last launch left underway. One whose account or target left the list meanwhile
     /// is over.
     private func restoreTaskMoves() {
-        guard !readFailed, let saved = defaults?.dictionary(forKey: Self.taskMovesKey) as? [String: String] else { return }
-        for (source, target) in saved where connections.contains(where: { $0.id == source }) {
-            guard let target = connections.first(where: { $0.id == target }) else { continue }
-            taskMoves[source] = AccountTaskMove(target: target, isConfirmed: true)
+        guard !readFailed, let saved = defaults?.dictionary(forKey: Self.taskMovesKey) else { return }
+        for (id, value) in saved {
+            let move = value as? [String: String]
+            guard let source = connections.first(where: { $0.id == id }),
+                  let targetID = move?["target"] ?? value as? String,
+                  let target = connections.first(where: { $0.id == targetID }) else { continue }
+            // Older versions could only move between folders of the source's own account.
+            let expected = move?["account"] ?? accountKey(for: source)
+            taskMoves[id] = AccountTaskMove(target: target, isConfirmed: true, expectedAccount: expected)
         }
         if taskMoves.count != saved.count { saveTaskMoves() }
     }
@@ -799,10 +830,33 @@ final class ProviderConnectionStore {
         apply(snapshot, for: connection)
     }
 
-    private func apply(_ snapshot: HarnessAccountSnapshot, for connection: ProviderConnection) {
+    private func apply(_ snapshot: HarnessAccountSnapshot, for connection: ProviderConnection, rechecksSubscription: Bool = false) {
         let before = snapshots[connection.id]?.state
-        snapshots[connection.id] = accept(snapshot, key: connection.id, current: snapshots[connection.id])
+        snapshots[connection.id] = accept(snapshot, key: connection.id, current: snapshots[connection.id],
+                                          rechecksSubscription: rechecksSubscription)
         announceSignIn(of: connection, harness: connection.harness, before: before, reading: snapshots[connection.id])
+    }
+
+    /// A Claude turn can report billing even before the first account lookup finishes.
+    func recordSubscriptionPayment(required: Bool, for connection: ProviderConnection?) {
+        let key = connection?.id ?? AccountChoice.nativeID(for: .claudeCode)
+        let current = snapshot(for: .claudeCode, connection: connection)
+        // A second refusal also invalidates an explicit recheck that is still in flight.
+        if required { supersede(key) }
+        guard (current?.state == .paymentRequired) != required else { return }
+        let known = cache.entries[key]?.knownAccount
+        var reading = current ?? HarnessAccountSnapshot(id: key, harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: nil, detail: "", credentialOwner: HarnessKind.claudeCode.displayName,
+            checkedAt: Date(), usage: [], canLogin: false, canLogout: false)
+        if reading.accountLabel == nil {
+            reading.accountLabel = known?.label
+            reading.accountOrganization = known?.organization
+        }
+        reading.state = required ? .paymentRequired : .signedIn
+        reading.detail = required ? reading.state.displayName : ProviderSignIn.signedInDetail(.claudeCode)
+        if !required { supersede(key) }
+        if let connection { apply(reading, for: connection, rechecksSubscription: true) }
+        else { applyDefault(reading, rechecksSubscription: true) }
     }
 
     /// A Claude session's own plan-limit report, applied to the account it runs under so the
@@ -966,10 +1020,11 @@ final class ProviderConnectionStore {
         return true
     }
 
-    private func applyDefault(_ snapshot: HarnessAccountSnapshot) {
+    private func applyDefault(_ snapshot: HarnessAccountSnapshot, rechecksSubscription: Bool = false) {
         let key = AccountSnapshotCache.defaultKey(for: snapshot.harness)
         let before = defaultSnapshots[snapshot.harness]?.state
-        defaultSnapshots[snapshot.harness] = accept(snapshot, key: key, current: defaultSnapshots[snapshot.harness])
+        defaultSnapshots[snapshot.harness] = accept(snapshot, key: key, current: defaultSnapshots[snapshot.harness],
+                                                    rechecksSubscription: rechecksSubscription)
         announceSignIn(of: nil, harness: snapshot.harness, before: before, reading: defaultSnapshots[snapshot.harness])
     }
 
@@ -977,10 +1032,10 @@ final class ProviderConnectionStore {
     /// that finished ahead of the first check): the tasks that failed without it can go on.
     private func announceSignIn(of connection: ProviderConnection?, harness: HarnessKind,
                                 before: AccountAuthState?, reading: HarnessAccountSnapshot?) {
-        guard reading?.state == .signedIn else { return }
+        guard reading?.state == .signedIn || reading?.state == .paymentRequired else { return }
         // The sign-in is the next task's at once, not after the next check of the list.
         replaceSignedOutDefaultSelection(for: harness)
-        guard before != .signedIn else { return }
+        guard reading?.state == .signedIn, before != .signedIn, before != .paymentRequired else { return }
         onSignedIn?(harness, connection, before == nil)
     }
 
@@ -1061,7 +1116,7 @@ final class ProviderConnectionStore {
                     harness: harness,
                     providerID: remote.providerId,
                     state: state,
-                    accountLabel: state == .signedIn ? remote.name : nil,
+                    accountLabel: state == .signedIn || state == .paymentRequired ? remote.name : nil,
                     accountOrganization: remote.organization,
                     accountPlan: remote.plan,
                     detail: remote.detail ?? "",
@@ -1130,7 +1185,8 @@ final class ProviderConnectionStore {
             return
         }
         await check(defaultsOf: [harness], savedOf: [], runtimeSelections: runtimeSelections)
-        if selection[harness] == nil, defaultSnapshots[harness]?.state == .signedOut, !connections(for: harness).isEmpty {
+        let state = snapshot(for: harness, connection: selected(for: harness))?.state
+        if state == .paymentRequired || (selection[harness] == nil && state == .signedOut), !connections(for: harness).isEmpty {
             await check(defaultsOf: [], savedOf: [harness], runtimeSelections: runtimeSelections)
         }
     }
@@ -1144,7 +1200,7 @@ final class ProviderConnectionStore {
     /// check is already running waits for that check instead of starting another process.
     func check(defaultsOf defaultHarnesses: [HarnessKind]? = nil, savedOf savedHarnesses: [HarnessKind]? = nil,
                connectionIDs: Set<String>? = nil, policy: AccountCheckPolicy = .ifStale,
-               runtimeSelections: RuntimeSelectionStore) async {
+               rechecksSubscription: Bool = false, runtimeSelections: RuntimeSelectionStore) async {
         if let onRemoteCheck {
             let catalog = HarnessCatalog.builtIns.map(\.id)
             let harnesses = Set(defaultHarnesses ?? catalog).union(savedHarnesses ?? catalog)
@@ -1160,21 +1216,23 @@ final class ProviderConnectionStore {
         var running: [Task<Void, Never>] = []
         for harness in defaults {
             guard let descriptor = HarnessCatalog.descriptor(for: harness) else { continue }
-            let task = schedule(AccountSnapshotCache.defaultKey(for: harness), policy: policy) { isLatest in
+            let retry = rechecksSubscription && defaultSnapshots[harness]?.state == .paymentRequired
+            let task = schedule(AccountSnapshotCache.defaultKey(for: harness), policy: retry ? .restart : policy) { isLatest in
                 let executable = runtimeSelections.selectedURL(for: harness)
                 let snapshot = await self.readDefault(descriptor, executableURL: executable)
                 guard isLatest(), runtimeSelections.selectedURL(for: harness) == executable else { return }
-                self.applyDefault(snapshot)
+                self.applyDefault(snapshot, rechecksSubscription: retry && snapshot.usageProbeFailed != true)
             }
             if let task { running.append(task) }
         }
         // Each saved account is checked by its own CLI process, so they run side by side.
         for connection in connections where saved.contains(connection.harness)
             && (connectionIDs?.contains(connection.id) ?? true) {
-            let task = schedule(connection.id, policy: policy) { isLatest in
+            let retry = rechecksSubscription && snapshots[connection.id]?.state == .paymentRequired
+            let task = schedule(connection.id, policy: retry ? .restart : policy) { isLatest in
                 let value = await self.read(connection, executableURL: runtimeSelections.selectedURL(for: connection.harness))
                 guard isLatest(), self.connections.contains(connection) else { return }
-                self.apply(value, for: connection)
+                self.apply(value, for: connection, rechecksSubscription: retry && value.usageProbeFailed != true)
             }
             if let task { running.append(task) }
         }
@@ -1302,21 +1360,25 @@ final class ProviderConnectionStore {
 
     // MARK: - Usage resets
 
+    func snapshot(for harness: HarnessKind, connection: ProviderConnection?) -> HarnessAccountSnapshot? {
+        connection.map { snapshots[$0.id] } ?? defaultSnapshots[harness]
+    }
+
     /// The account a task runs under, as its row in an account list shows it.
     func choice(for harness: HarnessKind, connection: ProviderConnection?) -> AccountChoice {
         let saved = connection.map { connection in connections.first { $0.id == connection.id } ?? connection }
         return AccountChoice(harness: harness, connection: saved,
-            snapshot: saved.map { snapshots[$0.id] } ?? defaultSnapshots[harness],
+            snapshot: snapshot(for: harness, connection: saved),
             known: knownAccounts[saved?.id ?? AccountChoice.nativeID(for: harness)])
     }
 
     /// Checks the one account `choice` names.
-    func check(_ choice: AccountChoice, policy: AccountCheckPolicy = .ifStale,
+    func check(_ choice: AccountChoice, policy: AccountCheckPolicy = .ifStale, rechecksSubscription: Bool = false,
                runtimeSelections: RuntimeSelectionStore) async {
         await check(defaultsOf: choice.connection == nil ? [choice.harness] : [],
             savedOf: choice.connection == nil ? [] : [choice.harness],
             connectionIDs: Set(choice.connection.map { [$0.id] } ?? []), policy: policy,
-            runtimeSelections: runtimeSelections)
+            rechecksSubscription: rechecksSubscription, runtimeSelections: runtimeSelections)
     }
 
     /// The person uses one reset of `choice`'s plan limits, after confirming it: the harness's own
@@ -1379,10 +1441,17 @@ final class ProviderConnectionStore {
     /// account is signed in, nor on a Claude default login whose status could not be confirmed:
     /// `claude auth status` covers every way the CLI can sign in, so a default login it cannot vouch
     /// for is no account to prefer over one it can. The saved account with the most limit left
-    /// becomes the choice; an explicit choice is never replaced.
+    /// becomes the choice. A Claude subscription refusal also replaces a saved selection that cannot run.
     func replaceSignedOutDefaultSelection(for harness: HarnessKind) {
-        guard selection[harness] == nil, let state = defaultSnapshots[harness]?.state,
-              state == .signedOut || (state == .unknown && harness == .claudeCode) else { return }
+        let selectedState = snapshot(for: harness, connection: selected(for: harness))?.state
+        let needsPayment = selectedState == .paymentRequired
+        guard needsPayment || (selection[harness] == nil &&
+            (selectedState == .signedOut || (selectedState == .unknown && harness == .claudeCode))) else { return }
+        if needsPayment, defaultSnapshots[harness]?.state == .signedIn,
+           readingStatus[AccountChoice.nativeID(for: harness)] == .current {
+            selection[harness] = nil
+            return
+        }
         var best: (connection: ProviderConnection, left: Double)?
         // Only a sign-in a check confirmed in this run counts; a remembered one may have ended since.
         for connection in connections(for: harness) where snapshots[connection.id]?.state == .signedIn

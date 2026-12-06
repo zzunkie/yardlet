@@ -22,6 +22,18 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
         SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: shellBusy)
     }
 
+    func testOnlyClaudeSubscriptionRefusalsIndicatePaymentIsRequired() {
+        for refusal in ["Claude Code can’t use your Claude subscription", "Your payment is past due",
+                        "Subscription has expired. Pay or renew at https://claude.ai/settings/billing"] {
+            XCTAssertTrue(ProviderSignIn.needsSubscriptionPayment(refusal, harness: .claudeCode))
+            XCTAssertFalse(ProviderSignIn.needsSubscriptionPayment(refusal, harness: .codex))
+        }
+        for transient in ["Unable to fetch subscription: timeout", "Connection refused: https://claude.ai/settings/billing",
+                          "Checking subscription at https://claude.ai/settings/billing: ECONNRESET", "API Error: 529 overloaded"] {
+            XCTAssertFalse(ProviderSignIn.needsSubscriptionPayment(transient, harness: .claudeCode))
+        }
+    }
+
     func testEachTaskStatusHasItsOwnRowState() {
         // Waiting: an approval unless the turn asked a question; a Codex question keeps the turn running.
         XCTAssertEqual(status(task(.waitingForApproval)), .awaitingApproval)

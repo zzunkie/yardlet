@@ -56,7 +56,11 @@ struct ConversationTurnOffers: Equatable, Sendable {
                         actions.providerNotices != nil, actions.rewind != nil, actions.runInTerminal != nil,
                         actions.signIn != nil, actions.signIn?.moveTo != nil]
         self.drawsLimitCard = drawsLimitCard
-        let notices = drawsLimitCard ? actions.providerNotices : nil
+        let billing: Bool
+        if turn.actions.canRetry, case let .error(error)? = turn.outcome {
+            billing = ProviderSignIn.needsSubscriptionPayment(error.message, harness: context.harness)
+        } else { billing = false }
+        let notices = drawsLimitCard || billing ? actions.providerNotices : nil
         limitCardEntryID = drawsLimitCard ? context.limitCardEntryID : nil
         autoContinueResetsAt = notices?.autoContinueResetsAt
         canContinue = notices?.canContinue ?? false
@@ -530,7 +534,8 @@ struct ConversationTurnView: View, Equatable {
                 recoverable: error.isRecoverable,
                 onRetry: retry, onEditRequest: isTurnOutcome ? editFailedRequest : nil,
                 onShowHarnessSettings: error.entryID == nil ? nil : context.actions.showHarnessSettings,
-                signIn: isTurnOutcome ? context.actions.signIn : nil
+                signIn: isTurnOutcome ? context.actions.signIn : nil,
+                providerNotices: isTurnOutcome && turn.actions.canRetry ? context.actions.providerNotices : nil
             )
         case let .usageLimit(limit, entryID):
             // Only the card the task continues from offers to continue, under another account or

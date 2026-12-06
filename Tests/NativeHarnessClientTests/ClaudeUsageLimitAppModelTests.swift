@@ -6,6 +6,53 @@ import XCTest
 /// continuing under another account that shares the history, the automatic continue once the
 /// limit resets, and the retry and warning lines while the task runs.
 @MainActor final class ClaudeUsageLimitAppModelTests: XCTestCase {
+    func testBillingRefusalSkipsTheAccountAndTheCardContinuesOnSharedHistory() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        model.runtimeSelections.select(fixture.cli, for: .claudeCode)
+        read(fixture.first, used: 0, in: model)
+        read(fixture.next, used: 0.4, in: model)
+        model.connections.selection[.claudeCode] = fixture.first.id
+        let created = await model.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
+            runtimeExecutableURL: fixture.cli, title: "Billing", connection: fixture.first)
+        let task = try XCTUnwrap(created)
+        let transport = try XCTUnwrap(fixture.transports.all.first)
+        let message = "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at https://claude.ai/settings/billing"
+        let refusal: JSONValue = .object(["type": .string("result"), "subtype": .string("success"),
+            "is_error": .bool(true), "result": .string(message), "session_id": .string("s")])
+        await transport.emit(refusal)
+        func blocked() -> Bool {
+            model.store.sessions.first?.status == .failed && model.connections.snapshots[fixture.first.id]?.state == .paymentRequired
+        }
+        try await waitUntil { blocked() }
+        XCTAssertEqual(model.automaticStart(harness: .claudeCode, model: nil, now: Date())?.connection, fixture.next)
+        XCTAssertEqual(model.connections.selected(for: .claudeCode), fixture.next)
+        read(fixture.first, used: 0, in: model)
+        XCTAssertTrue(blocked(), "A signed-in usage reading cannot clear the turn's refusal")
+        let notices = try XCTUnwrap(model.providerNotices(for: try XCTUnwrap(model.store.sessions.first)))
+        XCTAssertNil(notices.paymentRecovery(for: "Timed out while checking subscription at https://claude.ai/settings/billing",
+                                            harness: .claudeCode))
+        XCTAssertFalse(ProviderSignIn.needsSubscriptionPayment(message, harness: .codex))
+
+        // A real successful result on the original account clears the refusal. The error result's
+        // own turnCompleted did not. A later refusal can still be recovered from the error card.
+        await model.send(HarnessUserInput(text: "Try again"), to: task)
+        await transport.emit(try json(#"{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s"}"#))
+        try await waitUntil { model.connections.snapshots[fixture.first.id]?.state == .signedIn }
+        await transport.emit(refusal)
+        try await waitUntil { blocked() }
+        let failed = try XCTUnwrap(model.store.sessions.first)
+        let recovery = try XCTUnwrap(model.providerNotices(for: failed)?.paymentRecovery(for: message, harness: .claudeCode))
+        recovery.resume()
+        try await waitUntil {
+            guard let last = fixture.transports.all.last, last !== transport else { return false }
+            return await last.sentValues.contains { $0["message"]?["content"]?.stringValue?.contains("continue from where you left off") == true }
+        }
+        XCTAssertEqual(model.store.sessions.first?.connection, fixture.next)
+        XCTAssertEqual(model.store.sessions.first?.providerSessionID, task.providerSessionID)
+        XCTAssertEqual(model.connections.snapshots[fixture.first.id]?.state, .paymentRequired)
+    }
+
     func testContinuingUnderAnotherAccountSwitchesThenAsksClaudeToPickUp() async throws {
         let fixture = try makeFixture()
         let model = fixture.model

@@ -27,7 +27,7 @@ public struct RemoteTaskAction: Codable, Equatable, Sendable {
 extension RemoteAccount {
     /// Presentation only. A state introduced by a newer host is unavailable to this client.
     public enum State: String, Codable, Sendable {
-        case signedIn, signedOut, actionRequired, unavailable, unknown
+        case signedIn, signedOut, paymentRequired, actionRequired, unavailable, unknown
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()

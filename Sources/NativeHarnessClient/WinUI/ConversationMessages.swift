@@ -224,12 +224,12 @@ enum ConversationMessages {
     /// what to do next, the actions the turn offers (`signIn` placed where they go, Retry, and Edit request, which puts
     /// the request back in the composer without sending it), and the whole error under "Error details" with its copy.
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
-                          editRequest: (@MainActor () -> Void)? = nil, signIn: SignInRow?) -> UIElement {
+                          editRequest: (@MainActor () -> Void)? = nil, signIn: SignInRow?, notices: TaskProviderNotices? = nil) -> UIElement {
         let heading = ConversationStyle.text(
             TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
             size: ConversationStyle.calloutSize, semibold: true
         )
-        let summary = ConversationStyle.text(TranscriptRecoveryProjection.errorCardSummary(error.message),
+        let summary = ConversationStyle.text(TranscriptRecoveryProjection.errorCardSummary(error.message, harness: harness),
                                              size: ConversationStyle.calloutSize, tone: .secondary)
         let words = StackPanel()
         words.spacing = 5
@@ -254,6 +254,9 @@ enum ConversationMessages {
         card.children.append(top)
         if let signIn { signIn.place(in: card) }
         var buttons: [UIElement] = []
+        if let recovery = notices?.paymentRecovery(for: error.message, harness: harness) {
+            buttons.append(ConversationStyle.grayButton(L10n.string("Continue with another account"), action: recovery.resume))
+        }
         if let retry { buttons.append(ConversationStyle.grayButton(L10n.string("Retry"), action: retry)) }
         if let editRequest {
             let edit = ConversationStyle.grayButton(L10n.string("Edit request"), action: editRequest)

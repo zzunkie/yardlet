@@ -280,8 +280,8 @@ import XCTest
         XCTAssertEqual(saved(), "400000")
     }
 
-    /// An account's tasks, archived ones too, move to another folder signed in to the same account (the
-    /// same address and organization) that keeps the same conversations, each with its own provider
+    /// An account's tasks, archived ones too, move to another signed-in account sharing the same
+    /// conversations, each with its own provider
     /// session; a task in a turn moves as soon as the turn ends, and only then does the account leave the
     /// list. Meanwhile new tasks, the agent that names the account and its schedules start on the target.
     /// A folder whose CLI reports another account takes nothing, not even new tasks.
@@ -290,7 +290,9 @@ import XCTest
         let projects = shared.appending(path: "projects")
         try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
         let owner = #"{"loggedIn":true,"email":"owner@example.test","orgName":"owner@example.test's Organization"}"#
-        let old = try account(linkingTo: projects, login: owner), new = try account(linkingTo: projects, login: owner)
+        let old = try account(linkingTo: projects, login: owner)
+        let new = try account(linkingTo: projects, login: #"{"loggedIn":true,"email":"new@example.test","orgName":"Example Team"}"#)
+        let inactive = try account(linkingTo: projects, login: owner), out = try account(linkingTo: projects, login: owner)
         let team = try account(linkingTo: projects,
             login: #"{"loggedIn":true,"email":"owner@example.test","orgName":"Example Team"}"#)
         let impostor = try account(linkingTo: projects, login: #"{"loggedIn":true,"email":"other@example.test"}"#)
@@ -304,16 +306,18 @@ import XCTest
         // Every folder keeps the default login's conversations, so automatic assignment uses it.
         connections.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": shared.path]
         // The impostor's folder was last read as the owner's; its CLI now reports another address.
-        for (home, organization) in [(old, "owner@example.test's Organization"), (new, "owner@example.test's Organization"),
+        for (home, organization) in [(old, "owner@example.test's Organization"), (new, "Example Team"),
                                      (team, "Example Team"), (impostor, "owner@example.test's Organization"),
-                                     (separate, "owner@example.test's Organization")] {
+                                     (inactive, "Example Team"), (out, "Example Team"), (separate, "Example Team")] {
             try connections.save(connection(home))
             connections.publish(HarnessAccountSnapshot(id: home.lastPathComponent, harness: .claudeCode, providerID: nil,
-                state: .signedIn, accountLabel: "owner@example.test", accountOrganization: organization, detail: "",
+                state: home == out ? .signedOut : .signedIn, accountLabel: home == new ? "new@example.test" : "owner@example.test",
+                accountOrganization: organization, detail: "",
                 credentialOwner: "", checkedAt: Date(), usage: [], canLogin: false, canLogout: true), for: connection(home))
         }
-        XCTAssertEqual(connections.taskMoveTargets(for: connection(old)), [connection(new), connection(impostor)],
-            "Another organization and a folder with its own conversations are no targets")
+        connections.recordSubscriptionPayment(required: true, for: connection(inactive))
+        XCTAssertEqual(connections.taskMoveTargets(for: connection(old)), [connection(impostor), connection(new), connection(team)],
+            "Same login first, then other active accounts sharing the same history")
 
         func record(_ title: String, on home: URL) -> SessionRecord {
             SessionRecord(harness: .claudeCode, workspaceURL: shared, runtimeExecutableURL: cli, title: title,
@@ -348,7 +352,7 @@ import XCTest
 
         await model.moveTasks(from: connection(old), to: connection(impostor))
         XCTAssertNotNil(connections.taskMoves[connection(old).id]?.failure)
-        XCTAssertEqual(model.accountTasks(on: connection(old)).total, 4, "Nothing moves to another account's login")
+        XCTAssertEqual(model.accountTasks(on: connection(old)).total, 4, "Nothing moves to an unexpected login")
         XCTAssertEqual(connections.selection[.claudeCode], connection(old).id, "Nor do new tasks")
         XCTAssertTrue(automaticChoices().contains(connection(old).id))
         XCTAssertEqual(model.scheduledTasks.schedules.first?.destination.accountID, connection(old).id)

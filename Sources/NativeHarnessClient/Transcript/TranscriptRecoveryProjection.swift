@@ -5,21 +5,25 @@ enum TranscriptRecoveryProjection {
     /// An error card's heading: the plain heading of a known failure category (`title`), else that the harness
     /// isn't signed in, or that it could not complete the request.
     static func errorCardTitle(_ title: String?, message: String, harness: HarnessKind) -> String {
-        title ?? (ProviderSignIn.asksToSignIn(message) ? L10n.format("%@ isn't signed in", harness.displayName)
+        if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) { return AccountAuthState.paymentRequired.displayName }
+        return title ?? (ProviderSignIn.asksToSignIn(message) ? L10n.format("%@ isn't signed in", harness.displayName)
             : L10n.format("%@ could not complete the request", harness.displayName))
     }
 
     /// An error card that offers Retry: every error a task's turn ended on, but a missing sign-in, whose
     /// card offers Sign in instead. A plan limit is its own entry and card.
-    static func offersRetry(_ content: TranscriptEntryContent) -> Bool {
+    static func offersRetry(_ content: TranscriptEntryContent, harness: HarnessKind) -> Bool {
         guard case let .error(message, _, _) = content else { return false }
-        return !ProviderSignIn.asksToSignIn(message)
+        return ProviderSignIn.needsSubscriptionPayment(message, harness: harness) || !ProviderSignIn.asksToSignIn(message)
     }
 
     /// The line under an error card's heading: for a missing sign-in what to do next, which the heading already
     /// names, else the error's summary.
-    static func errorCardSummary(_ message: String) -> String {
-        ProviderSignIn.asksToSignIn(message) ? ProviderSignIn.nextStep : errorSummary(message)
+    static func errorCardSummary(_ message: String, harness: HarnessKind) -> String {
+        if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) {
+            return L10n.string("After paying or renewing your subscription, you can retry this request.")
+        }
+        return ProviderSignIn.asksToSignIn(message) ? ProviderSignIn.nextStep : errorSummary(message)
     }
 
     static func errorSummary(_ message: String) -> String {

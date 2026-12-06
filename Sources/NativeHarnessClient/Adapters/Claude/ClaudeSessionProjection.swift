@@ -186,7 +186,11 @@ struct ClaudeSessionProjection: Sendable {
                     toolInputs.removeValue(forKey: completed.id)
                 }
 
-            case .error where frame["type"]?.stringValue == "result":
+            case let .error(message, _, _) where frame["type"]?.stringValue == "result":
+                if ProviderSignIn.needsSubscriptionPayment(message, harness: .claudeCode) {
+                    result.append(payload)
+                    continue
+                }
                 // The limit card already stands for this failure. A rejection the CLI reported
                 // without its own limit message becomes that card instead of a generic error.
                 if turnLimit != nil { continue }
