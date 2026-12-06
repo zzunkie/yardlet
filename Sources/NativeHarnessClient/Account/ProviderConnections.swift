@@ -770,7 +770,10 @@ final class ProviderConnectionStore {
         guard taskMoves[connectionID] != move, connections.contains(where: { $0.id == connectionID }) else { return }
         let underway = movesUnderway
         taskMoves[connectionID] = move
-        if movesUnderway != underway { saveTaskMoves() }
+        if movesUnderway != underway {
+            recentRegistrations[move.target.harness] = nil
+            saveTaskMoves()
+        }
     }
 
     /// Whether new tasks start elsewhere because the account's tasks are moving away.
@@ -1269,7 +1272,10 @@ final class ProviderConnectionStore {
         guard registrationChecks[harness]?.id == check.id else { return }
         registrationChecks[harness] = nil
         recentRegistrations[harness] = (accounts, executable, Date())
-        let ids = [AccountChoice.nativeID(for: harness)] + accounts.map(\.id)
+        let destinations = Set(taskMoves.values.filter(\.isUnderway).map { $0.target.id })
+        let savedIDs = accounts.map(\.id)
+        let ids = [AccountChoice.nativeID(for: harness)] + savedIDs.filter(destinations.contains)
+            + savedIDs.filter { !destinations.contains($0) }
         let owners = AccountRegistration.owners(ids.compactMap { id in readings[id].map { (id, $0) } })
         let keys = Set(ids)
         let updated = duplicateOwners.filter { !keys.contains($0.key) }.merging(owners) { _, new in new }
