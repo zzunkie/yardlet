@@ -1236,6 +1236,9 @@ final class ProviderConnectionStore {
 
     func inspectRegistrations(for harness: HarnessKind, runtimeSelections: RuntimeSelectionStore, restart: Bool = false, useRecent: Bool = false) async {
         guard !isRemoteStore else { return }
+        #if DEBUG
+        guard !usesFixtureSnapshots else { return }
+        #endif
         let accounts = connections(for: harness)
         guard !accounts.isEmpty else { return }
         let executable = runtimeSelections.selectedURL(for: harness)
