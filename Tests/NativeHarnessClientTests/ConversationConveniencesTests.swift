@@ -304,8 +304,9 @@ final class ConversationConveniencesTests: XCTestCase {
             XCTAssertFalse(preview.text.contains("last"))
             let host = makeHost(Message(source: source))
             defer { host.close() }
-            XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Copy table")), "\(host.accessibilityElements())")
             let board = TranscriptClipboard.pasteboard
+            board.clearContents()
+            XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Copy table")), "\(host.accessibilityElements())")
             XCTAssertEqual(board.string(forType: .string), table)
             XCTAssertEqual(board.string(forType: .html), "<table><thead><tr><th>Name</th><th>Value</th></tr></thead>" +
                            "<tbody><tr><td>Start</td><td>first</td></tr><tr><td>End</td><td>last</td></tr></tbody></table>")
