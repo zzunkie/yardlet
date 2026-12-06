@@ -790,7 +790,9 @@ The first read of each connector service asks once per task. A direct call that 
 about counts as that approval. For sensitive actions such as sending mail, editing a file or moving it to
 trash, Google decides when to ask. Yardlet shows Google's Form Elicitation card in the conversation and
 returns your choice. Depending on the action, Google may offer Allow once, Deny, or a 90-day permission
-for a recipient, file, owner or tool.
+for a recipient, file, owner or tool. A task that runs without asking (Bypass permissions, Full access,
+Antigravity bypass) answers Allow once automatically and never selects a 90-day permission; in a task that
+asks the person the card is shown as before.
 
 #### Prompt injection and external content
 

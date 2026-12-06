@@ -2086,10 +2086,18 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// An interactive task can present Google's exact choices on its task card. Scheduled runs and
-    /// subagents have no interactive responder of their own.
+    /// A task that runs without asking answers Google's approval cards with Allow once automatically.
+    /// An interactive task that asks the person shows the card. Scheduled runs and subagents that ask
+    /// the person have no interactive responder, so their cards return nil.
     func googleWorkspaceResponder(for callerID: UUID) -> GoogleWorkspaceMCPClient.Responder? {
-        guard let caller = sessionToolCaller(callerID), caller.id == caller.hostTaskID,
+        guard let caller = sessionToolCaller(callerID) else { return nil }
+        if !sessionToolAsksPerson(caller) {
+            return { card in
+                guard card.actions.contains(where: { $0.id == "ALLOW_ONCE" }) else { return nil }
+                return "ALLOW_ONCE"
+            }
+        }
+        guard caller.id == caller.hostTaskID,
               !scheduledTasks.isRunningScheduledTurn(in: callerID) else { return nil }
         return { [weak self] card in
             try await self?.answerGoogleWorkspaceCard(card, callerID: callerID)
