@@ -1177,15 +1177,15 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-#### Windows App SDK 2.6.5 (NuGet packages Microsoft.WindowsAppSDK.Foundation, .InteractiveExperiences, .WinUI and .Runtime)
+#### Windows App SDK 2.7.0 (NuGet packages Microsoft.WindowsAppSDK.Foundation, .InteractiveExperiences, .WinUI and .Runtime)
 
-Source: https://www.nuget.org/packages/Microsoft.WindowsAppSDK/2.6.5
+Source: https://www.nuget.org/packages/Microsoft.WindowsAppSDK/2.7.0
 
 © Microsoft Corporation. The Windows app carries `Microsoft.WindowsAppRuntime.Bootstrap.dll` beside its executable
 and links the Foundation package's import library for it, as distributable code under the Microsoft Software License
 Terms for the Windows App SDK (each package's `license.txt`). The WinUI bindings are generated from the packages'
-metadata, and the bootstrapper's version header comes from the Runtime package. The Windows App Runtime itself is
-installed on its own and is not part of the app.
+metadata, and the bootstrapper's version header comes from the Runtime package. The app carries Microsoft's signed x64 runtime
+packages for per-user deployment.
 
 ### Used only to build the Windows app
 

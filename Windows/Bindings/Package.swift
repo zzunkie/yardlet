@@ -47,7 +47,7 @@ let package = Package(
         .target(
             name: "CWindowsAppSDK",
             path: "Generated/CWindowsAppSDK",
-            exclude: ["bin", "lib"],
+            exclude: ["bin", "lib", "runtime"],
             linkerSettings: [
                 .linkedLibrary("Microsoft.WindowsAppRuntime.Bootstrap"),
                 .unsafeFlags(["-L", "\(generated)/CWindowsAppSDK/lib"])

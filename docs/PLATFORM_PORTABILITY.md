@@ -405,7 +405,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   windowing layer's, and the window the application still held then ended the process in an abort each time the
   window was closed; the install check fails when the app quits with any exit code but 0.
 - **The WinUI bindings.** [swift-winrt](https://github.com/thebrowsercompany/swift-winrt) generates them from the
-  metadata (.winmd) in Microsoft's NuGet packages (the Windows App SDK 2.6.5's Foundation, InteractiveExperiences and
+  metadata (.winmd) in Microsoft's NuGet packages (the Windows App SDK 2.7.0's Foundation, InteractiveExperiences and
   WinUI, the Windows SDK contracts and WebView2), whose versions and SHA-512 hashes `Windows/Bindings/projections.json`
   pins. From 2.0 the Windows App SDK package only names those it is made of, and a restore from a list of packages
   takes each one named and none it depends on, so the list names each. It projects the types that
@@ -417,7 +417,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the Windows App SDK's Foundation package, and `Windows/scripts/place-bootstrapper.ps1` puts the DLL from the same
   package beside the executable, as the Windows App SDK's build targets do. From 2.0 the bootstrapper matches the
   runtime by its major version alone, so the app also asks for at least the version its bindings were generated from
-  (2.6.5), and the bootstrapper offers to install the runtime when it finds none that new.
+  (2.7.0), and the bootstrapper offers to install the runtime when it finds none that new.
 - **The Windows App Runtime.** An unpackaged WinUI app runs on the Windows App Runtime's packages: the framework it
   starts against, and the Main and Singleton packages and the DDLM beside it. The app carries the x64 packages of the
   release its bindings come from, which `place-bootstrapper.ps1` puts in `WindowsAppRuntime` beside the executable
@@ -433,7 +433,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Singleton's process (`AppNotificationManager::Register` in the Windows App SDK's source). The packages are put in
   place in the installer's hooks ("Installing and updating the Windows app" below) and, for a hook that ran out of
   time or a copy Setup did not install, as the app starts, before the runtime does; with nothing missing that reads
-  four package lists and adds nothing.
+  four package lists and adds nothing. This lets Windows service the shared framework and lets Yardlet use later
+  stable 2.x releases without a downgrade. A self-contained build would instead need to ship and service its own
+  framework files, resources and activation manifest.
+
+  For a launch check over SSH, start the app in the signed-in user's interactive desktop and close its window there.
+  Starting WinUI directly in the SSH service's session 0 can produce a stowed XAML exception (`0xc000027b`) even
+  when the same executable opens with the same framework on the desktop.
 
 On Windows, with Swift 6.4.1 and Visual Studio's C++ tools (swift-winrt is C++). MSVC 14.52 (Visual Studio 18.12)
 and later accept only clang 22 and later in their C++ headers, and Swift 6.4's clang is 21, so the runners' Swift
@@ -497,8 +503,8 @@ environment a task gives it, Codex's home among it, for `initialize` and one pag
 sign-in, and Codex ends at once unless that home is a folder written as Windows writes it
 (`Windows/scripts/check-codex.ps1`). The run
 gathers the app with its resource folder and the Swift runtime beside it, opens what it gathered from another folder with the
-build folder out of reach, and uploads it (`windows-app-bin`) with the Windows App Runtime's packages it puts in place,
-to open on a PC that has no Swift. Last, it packs the app, installs it, updates it and removes it (`Windows/scripts/check-install.ps1`, "Installing
+build folder out of reach, checks that XAML loads from the latest compatible stable runtime or later, and uploads it
+(`windows-app-bin`) with the Windows App Runtime's packages it puts in place, to open on a PC that has no Swift. Last, it packs the app, installs it, updates it and removes it (`Windows/scripts/check-install.ps1`, "Installing
 and updating the Windows app" below), and uploads the first installer it packed (`windows-app-setup`).
 
 **Why the screens are Swift.** Before the app target, the same window (sidebar, conversation, composer) was built in

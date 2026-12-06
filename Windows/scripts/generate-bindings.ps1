@@ -141,8 +141,8 @@ Copy-Item (Join-Path $foundation 'runtimes\win-x64\native\Microsoft.WindowsAppRu
 Copy-Item (Join-Path (Get-Package 'Microsoft.WindowsAppSDK.Runtime') 'tools\MSIX\win10-x64\*') "$bootstrap\runtime"
 # Each package's identity as it installs, read from its own manifest into MSIX.identities, in MSIX.inventory's form
 # (<file>=<package full name>): the inventory names the DDLM and the Singleton by a pattern rather than as they install
-# (Microsoft.WinAppRuntime.DDLM.2.6.5.0-x6, and the Singleton at 8002.6.5.0 for 2.6.5). The publisher ID, one hash of
-# Microsoft's name for every package, is the inventory's.
+# (the DDLM embeds its version in its name and the Singleton has its own major version). The publisher ID comes
+# from the inventory.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $publisherIDs = @{}
 foreach ($line in Get-Content "$bootstrap\runtime\MSIX.inventory") {
