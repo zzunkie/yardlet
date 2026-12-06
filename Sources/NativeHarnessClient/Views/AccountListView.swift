@@ -248,9 +248,8 @@ struct AccountList: View {
     }
 
     private func check(choices: [AccountChoice], policy: AccountCheckPolicy) async {
-        let scope = AccountListProjection.checkScope(mode, choices: choices, manageHarnesses: manageHarnesses)
-        await store.check(defaultsOf: scope.defaults, savedOf: scope.saved, connectionIDs: scope.connectionIDs,
-            policy: policy, rechecksSubscription: policy == .refresh, runtimeSelections: runtimeSelections)
+        await store.checkList(mode, choices: choices, manageHarnesses: manageHarnesses,
+                              policy: policy, rechecksSubscription: policy == .refresh, runtimeSelections: runtimeSelections)
     }
 
     // MARK: Settings filter

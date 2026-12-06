@@ -10,8 +10,8 @@ struct SessionRailActions {
     /// Reads choices a control does not have yet (a detached task's settings, a model list).
     var prepareModels: ((_ hasChoices: Bool) async -> Void)?
     var onPrepareSettings: () async -> Void = {}
-    /// Opens the task's account choice, where the harness can switch accounts.
-    var chooseAccount: (() -> Void)? = nil
+    /// The Settings card's menu items, where the harness can switch accounts.
+    var accountMenu: SessionRailAccountMenu?
     /// The context window's "Compact session".
     var compact: ComposerContextUsageDetails.Compact? = nil
     /// Yardlet's connectors: this task's switches, "Reconnect" and Settings › Connectors.

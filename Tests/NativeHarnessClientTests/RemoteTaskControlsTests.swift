@@ -78,7 +78,8 @@ final class RemoteTaskControlsTests: XCTestCase {
         client.select(.task(taskID))
         try await waitUntil { client.conversations[taskID]?.isLoaded == true }
         host.modelCatalogs.recordCodex([ModelVisibilityFixtures.codexModel("rail-model", efforts: ["low"])], for: nil)
-        let rail = client.railActions(taskID, openChanges: {}, draftFix: { _ in })
+        let rail = client.railActions(taskID, harness: session.harness, openChanges: {}, draftFix: { _ in })
+        XCTAssertNil(rail.accountMenu)
         let prepareModels = try XCTUnwrap(rail.prepareModels)
         await prepareModels(false)
         await prepareModels(true)

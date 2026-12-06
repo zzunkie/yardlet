@@ -159,13 +159,46 @@ final class SessionRailRenderingTests: XCTestCase {
         // and the account's names: a control that keeps its words whole would widen its card past the column.
         var long = claude
         long.settings?.model?.menu.model?.currentValue = "default"
-        long.settings?.accountName = "a.long.account.name@example-company.com"
+        let longName = "development.accounts@example-company.test (International Research and Engineering)"
+        long.settings?.accountName = longName
+        let store = ProviderConnectionStore()
+        store.usesFixtureSnapshots = true
+        var managed = false
+        var cancelled = false
+        let menu = SessionRailAccountMenu.local(session: Self.session(.claudeCode), store: store,
+            runtimes: RuntimeSelectionStore(discoversRuntimes: false, loadsPersistedSelections: false),
+            choose: { _ in XCTFail("No alternative account") }, manage: { managed = true })
+        let empty = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: menu, currentName: longName)
+            .environment(\.taskAccountMove, TaskAccountMoveNotice(accountName: "Pending", cancel: { cancelled = true })))
+        empty.update()
+        XCTAssertEqual(empty.item(withTitle: L10n.string("No other account can continue this task."))?.isEnabled, false)
+        let cancel = try XCTUnwrap(empty.item(withTitle: L10n.string("Cancel account change")))
+        empty.performActionForItem(at: empty.index(of: cancel))
+        let manage = try XCTUnwrap(empty.item(withTitle: L10n.string("Manage accounts")))
+        empty.performActionForItem(at: empty.index(of: manage))
+        XCTAssertTrue(cancelled && managed)
+        let actions = SessionRailActions(accountMenu: menu, pullRequest: SessionRailPullRequestActions())
         let column = SessionRailPlacement.width - 12 - 12 - 24
         for kind in long.cards(Self.preferences().preferences) {
-            let body = SessionRailCardBody(kind: kind, content: long,
-                                           actions: SessionRailActions(chooseAccount: {}, pullRequest: SessionRailPullRequestActions()))
+            let body = SessionRailCardBody(kind: kind, content: long, actions: actions)
             let width = NSHostingController(rootView: body).sizeThatFits(in: CGSize(width: column, height: 2_000)).width
             XCTAssertLessThanOrEqual(width, column, kind.rawValue)
+        }
+
+        let language = Locale.preferredLanguages.first ?? "en"
+        let size = NSSize(width: column, height: 140)
+        for appearance in WindowlessRender.Appearance.allCases {
+            let card = SessionRailCardBody(kind: .settings, content: long, actions: actions)
+                .frame(width: column, height: size.height).background(ParityTheme.canvas)
+                .environment(\.colorScheme, appearance.colorScheme)
+            let host = WindowlessRender.Host(card, size: size, appearance: appearance)
+            defer { host.close() }
+            host.settle()
+            try WindowlessRender.writePNG(try host.capture().bitmap, to:
+                directory.appending(path: "settings-account-\(language)-\(appearance.suffix).png"))
+            XCTAssertTrue(host.accessibilityElements().contains {
+                $0.label == L10n.string("Account") && $0.value == longName && $0.role == "AXMenuButton"
+            }, "\(host.accessibilityElements())")
         }
 
         // The rail is named for assistive apps, and each header says its card and whether it is folded.

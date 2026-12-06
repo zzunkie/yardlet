@@ -50,10 +50,11 @@ struct AccountChoice: Identifiable, Equatable {
     /// The organization beside the address in an account row: a team's name, or "Personal" for
     /// the address's own (`AccountIdentityProjection.organizationTitle`).
     var organizationTitle: String? {
-        guard reportedLabel == nil, let knownLabel else {
-            return AccountIdentityProjection.organizationTitle(snapshot?.accountOrganization, of: snapshot?.accountLabel)
-        }
-        return AccountIdentityProjection.organizationTitle(knownOrganization, of: knownLabel)
+        AccountIdentityProjection.organizationTitle(organization, of: signInEmail)
+    }
+
+    var organization: String? {
+        reportedLabel == nil && knownLabel != nil ? knownOrganization : snapshot?.accountOrganization
     }
     /// How a composer's account control names the account a new task starts on: the account,
     /// or what keeps it from being chosen, or that it is still being checked. A name read from a

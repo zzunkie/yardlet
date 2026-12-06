@@ -27,18 +27,19 @@ The screen flow is in [ACCOUNT_SELECTION_UX.md](ACCOUNT_SELECTION_UX.md).
   setting is kept.
 - Resuming, forking and side chats of a task use the saved account environment together with the native session ID.
   Changing the default account for new tasks does not change the account of existing tasks.
-- Claude Code can switch, from **Choose account** in the task menu, only to an account that uses the same conversation
-  history folder. It is allowed only when the `projects` of the two account folders point, through links,
-  to the same real folder, so the session ID and history location stay the same and no file is moved or copied. Session
-  Switch account folders have this structure (`projects` and the like link to `~/.claude`, and only the sign-in is kept
+- In a Claude Code task, **Settings › Account** in the session rail lists the current account and the accounts it can
+  switch to, with their last reported limits. When there are no alternatives, **Manage accounts** opens Settings ›
+  Harness Accounts. **Choose account** in the task menu opens the account sheet. Both switch only to an account
+  whose `projects` folder resolves to the same conversation history folder. The session ID and history location stay
+  the same and no file is moved or copied. Session Switch account folders have this structure (`projects` and the like link to `~/.claude`, and only the sign-in is kept
   per account). If the CLI of the target account does not confirm the sign-in in `auth status`, the switch does not
   happen. After the switch it reconnects with the same session ID.
 - An account chosen while the task is in a turn or waiting for approval takes effect when that turn ends
   (`AppModel.chooseAccount`), since switching closes the task's CLI. Until then the task keeps working where it is, a
-  line above the composer says "Moving to <account> after this turn" with **Cancel**, and the send key queues what the
-  person sends (the key that sends the other way, ⌘Return by default, still delivers it at Claude's next step). Once the
-  turn has ended (finished, stopped or failed), the switch waits for what moving an account's tasks waits for
-  ("Removing an account" below), except that the messages and shell output Yardlet holds go after the switch instead,
+  line above the composer says "Moving to <account> after this turn" with **Cancel**, the rail menu offers **Cancel
+  account change**, and the send key queues what the person sends (the key that sends the other way, ⌘Return by
+  default, still delivers it at Claude's next step). Once the turn has ended (finished, stopped or failed), the switch
+  waits for what moving an account's tasks waits for ("Removing an account" below), except that the messages and shell output Yardlet holds go after the switch instead,
   on the new account. An account chosen for a task in no
   turn takes effect at once only when nothing of that holds the task; otherwise it waits the same way. While something
   keeps it waiting, the line names it (`AccountMoveBlocker`): "Moving to <account> when its background work ends", or

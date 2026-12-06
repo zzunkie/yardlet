@@ -108,11 +108,9 @@ extension AppModelRemoteBridge {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
         let modeBeforeRead = AccountListMode.switchTask(session)
         let choices = AccountListProjection.choices(modeBeforeRead, store: model.connections)
-        let scope = AccountListProjection.checkScope(modeBeforeRead, choices: choices)
         await RemoteServer.waitAtMost(15) { @MainActor in
-            await model.connections.check(defaultsOf: scope.defaults, savedOf: scope.saved,
-                connectionIDs: scope.connectionIDs, policy: refresh ? .refresh : .ifStale,
-                runtimeSelections: model.runtimeSelections)
+            await model.connections.checkList(modeBeforeRead, choices: choices, policy: refresh ? .refresh : .ifStale,
+                                              runtimeSelections: model.runtimeSelections)
         }
         guard let current = self.session(taskID) else { return .failure(RemoteError(.notFound)) }
         let mode = AccountListMode.switchTask(current)
@@ -182,8 +180,9 @@ extension AppModelRemoteBridge {
             usage: choice.quotas.map(AccountLimitWindow.init(metric:)).map { window in
                 RemoteAccount.Usage(label: window.name, usedPercent: window.remainingPercent.map { Int((100 - $0).rounded()) },
                     resetsAt: window.resetsAt.map(RemoteJSON.milliseconds))
-            }, current: choice.connection == current.connection ? true : nil,
+            }, current: choice.connection?.id == current.connection?.id ? true : nil,
             available: AccountListProjection.canChoose(choice, mode: mode) ? true : nil)
+        account.organization = choice.organization
         account.state = choice.snapshot.flatMap { RemoteAccount.State(rawValue: $0.state.rawValue) }
         account.checkedAt = choice.snapshot.map { RemoteJSON.milliseconds($0.checkedAt) }
         return account

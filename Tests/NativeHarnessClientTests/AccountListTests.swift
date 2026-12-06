@@ -94,6 +94,14 @@ import YardletRemote
         XCTAssertEqual(AccountListProjection.emptyText(.switchTask(alone), choices: choices),
             L10n.string("No other account shares this task's conversation history."))
         XCTAssertTrue(fixture.model.usageLimitAccounts(for: alone).isEmpty)
+        var native = alone
+        native.connection = nil
+        let mode = AccountListMode.switchTask(native)
+        let current = AccountListProjection.choices(mode, store: fixture.store).filter {
+            AccountListProjection.isSelected($0, mode: mode, store: fixture.store)
+        }
+        XCTAssertEqual(current.map(\.id), [AccountChoice.nativeID(for: .claudeCode)])
+        XCTAssertFalse(AccountListProjection.canChoose(try XCTUnwrap(current.first), mode: mode))
     }
 
     // MARK: Settings

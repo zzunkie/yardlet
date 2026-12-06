@@ -107,9 +107,10 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
         let readings = Dictionary(uniqueKeysWithValues: connections.enumerated().map { index, connection in
             (connection.id, HarnessAccountSnapshot(id: connection.id, harness: .claudeCode, providerID: nil,
-                state: index == 2 ? .signedOut : .signedIn, accountLabel: ["primary@example.test", "secondary@example.test", "offline@example.test"][index],
+                state: index == 2 ? .signedOut : .signedIn, accountLabel: ["development.accounts@example-company.test", "secondary@example.test", "offline@example.test"][index],
+                accountOrganization: "International Research and Engineering",
                 detail: "", credentialOwner: "", checkedAt: Date(),
-                usage: index == 2 ? [] : [AccountUsageMetric(id: "session", label: "5-hour", usedFraction: index == 0 ? 0.7 : 0.2,
+                usage: index == 2 ? [] : [AccountUsageMetric(id: "session", label: L10n.format("%.0f hour limit", 5.0), usedFraction: index == 0 ? 0.7 : 0.2,
                     detail: "", resetsAt: Date(timeIntervalSince1970: 2_000_000_000), evidence: .exactQuota)],
                 canLogin: false, canLogout: false))
         })
@@ -163,6 +164,51 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             let menu = try window.contextMenu(forAccessibilityLabel: "\(session.title), \(session.harness.displayName)")
             XCTAssertTrue(try XCTUnwrap(menu.item(withTitle: L10n.string("Choose account…"))).isEnabled)
         }
+        let taskID = session.id.uuidString
+        let remotePicker = try XCTUnwrap(remote.railActions(taskID, harness: mirrored.harness,
+            openChanges: {}, draftFix: { _ in }).accountMenu)
+        let localPicker = SessionRailAccountMenu.local(session: session, store: accountStore, runtimes: host.runtimeSelections,
+            choose: { _ in XCTFail("Reading the local menu must not switch accounts") }, manage: {})
+        let currentName = accountStore.choice(for: .claudeCode, connection: connections[0]).title
+        let otherName = accountStore.choice(for: .claudeCode, connection: connections[1]).title
+        let localMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: localPicker, currentName: currentName))
+        let remoteMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: remotePicker, currentName: currentName))
+        localMenu.update()
+        remoteMenu.update()
+        try await waitUntil { remoteMenu.item(withTitle: otherName) != nil }
+        XCTAssertEqual(localMenu.items.map(\.title), remoteMenu.items.map(\.title))
+        XCTAssertEqual(localMenu.items.map(\.subtitle), remoteMenu.items.map(\.subtitle))
+        XCTAssertEqual(remoteMenu.items.count, 2)
+        XCTAssertEqual(remoteMenu.item(withTitle: currentName)?.state, .on)
+        XCTAssertEqual(remoteMenu.item(withTitle: currentName)?.isEnabled, false)
+        let other = try XCTUnwrap(remoteMenu.item(withTitle: otherName))
+        XCTAssertTrue(other.isEnabled)
+        XCTAssertTrue(other.subtitle?.hasPrefix("International Research and Engineering · ") == true)
+        XCTAssertTrue(other.subtitle?.contains("80%") == true)
+        // AppKit sizes the real menu for both lines and its state column.
+        for item in remoteMenu.items {
+            for (text, fontSize) in [(item.title, CGFloat(13)), (item.subtitle ?? "", CGFloat(11))] {
+                let width = (text as NSString).size(withAttributes: [.font: NSFont.menuFont(ofSize: fontSize)]).width
+                XCTAssertGreaterThan(remoteMenu.size.width, width + NSFont.menuFont(ofSize: 0).pointSize)
+            }
+        }
+        let directory = try WindowlessRender.directory("remote-qa")
+        let lines = MenuLine.lines(remoteMenu.items)
+        let language = Locale.preferredLanguages.first ?? "en"
+        for appearance in WindowlessRender.Appearance.allCases {
+            let panel = MenuPanel(lines: lines, width: nil).fixedSize()
+                .padding(16).background(ParityTheme.canvas).environment(\.colorScheme, appearance.colorScheme)
+            try WindowlessRender.writePNG(try WindowlessRender.image(panel),
+                to: directory.appending(path: "rail-account-menu-\(language)-\(appearance.suffix).png"))
+        }
+
+        remoteMenu.performActionForItem(at: remoteMenu.index(of: other))
+        try await waitUntil { host.accountSwitchesAfterTurn[session.id] == connections[1] }
+        XCTAssertEqual(host.store.sessions.first { $0.id == session.id }?.connection, connections[0])
+        let cancel = L10n.string("Cancel account change")
+        try await waitUntil { remoteMenu.item(withTitle: cancel) != nil }
+        remoteMenu.performActionForItem(at: remoteMenu.indexOfItem(withTitle: cancel))
+        try await waitUntil { host.accountSwitchesAfterTurn[session.id] == nil }
         let localActions = TaskHeaderActions(isAttached: { host.isAttached($0.id) },
             projectMoveOptions: { host.projectMoveOptions(for: $0, visibleProjects: host.projects.projects) }, onChooseAccount: { _ in },
             pullRequest: { host.pullRequests.pullRequest(for: $0.id) })
@@ -206,7 +252,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         try await render("remote-task-actions-accounts", size: NSSize(width: 660, height: 460), titled: false) {
             RemoteTaskAccounts(model: remote, session: mirrored).background(Color(nsColor: .windowBackgroundColor))
         }
-        let directory = try WindowlessRender.directory("remote-qa")
         for surface in ["header", "title-menu", "row-menu", "archive", "accounts"] {
             for appearance in WindowlessRender.Appearance.allCases {
                 let suffix = "task-actions-\(surface)-\(appearance.suffix).png"
