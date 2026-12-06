@@ -292,7 +292,6 @@ final class ProviderConnectionStore {
     private(set) var readingStatus: [String: AccountReadingStatus] = [:]
     /// Accounts this store is checking now, keyed like `AccountChoice.id`.
     private(set) var checkingKeys: Set<String> = []
-    private(set) var verifiedPrincipals = Set<String>()
     private(set) var duplicateOwners: [String: String] = [:]
     private(set) var heldAccountReads: Set<String> = []
     @ObservationIgnored private var recentRegistrations: [HarnessKind: (accounts: [ProviderConnection], runtime: URL?, at: Date)] = [:]
@@ -709,7 +708,6 @@ final class ProviderConnectionStore {
         connections = remaining
         duplicateOwners = duplicateOwners.filter { $0.key != connection.id && $0.value != connection.id }
         heldAccountReads.remove(connection.id)
-        verifiedPrincipals.remove(connection.id)
         supersede(connection.id)
         snapshots[connection.id] = nil
         readingStatus[connection.id] = nil
@@ -1195,7 +1193,6 @@ final class ProviderConnectionStore {
             assignment[remote.id] = remote.automaticAssignment ?? isDefault
         }
 
-        verifiedPrincipals = Set(remoteAccounts.filter { $0.verifiedPrincipal == true }.map(\.id))
         duplicateOwners = remoteAccounts.reduce(into: [:]) { $0[$1.id] = $1.duplicateOf }
         remoteKnownAccounts = knownAccounts
         connections = savedConnections
@@ -1230,7 +1227,6 @@ final class ProviderConnectionStore {
     private func markRegistration(_ choice: AccountChoice) -> AccountChoice {
         var choice = choice
         choice.duplicateOf = duplicateOwners[choice.id]
-        choice.hasVerifiedPrincipal = verifiedPrincipals.contains(choice.id)
         if let owner = choice.duplicateOf {
             let reading = owner == AccountChoice.nativeID(for: choice.harness) ? defaultSnapshots[choice.harness] : snapshots[owner]
             if let reading { choice.snapshot = reading }
@@ -1273,11 +1269,6 @@ final class ProviderConnectionStore {
         let ids = [AccountChoice.nativeID(for: harness)] + accounts.map(\.id)
         let owners = AccountRegistration.owners(ids.compactMap { id in readings[id].map { (id, $0) } })
         let keys = Set(ids)
-        let verified = readings.compactMap { id, reading in
-            if case .principal = reading { return id }
-            return nil as String?
-        }
-        verifiedPrincipals = verifiedPrincipals.subtracting(keys).union(verified)
         let updated = duplicateOwners.filter { !keys.contains($0.key) }.merging(owners) { _, new in new }
         if updated != duplicateOwners {
             duplicateOwners = updated

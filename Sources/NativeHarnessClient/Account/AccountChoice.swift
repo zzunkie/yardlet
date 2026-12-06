@@ -6,7 +6,6 @@ struct AccountChoice: Identifiable, Equatable {
     let harness: HarnessKind
     let connection: ProviderConnection?
     var snapshot: HarnessAccountSnapshot?
-    var hasVerifiedPrincipal = false
     var duplicateOf: String?
 
     static var duplicateGuidance: String {

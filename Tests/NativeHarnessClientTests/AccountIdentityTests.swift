@@ -50,7 +50,7 @@ import XCTest
         try store.save(openCode)
         store.publishDefaults([
             snapshot(.codex, provider: "openai-codex", usage: limits),
-            snapshot(.openCode, provider: "openai-codex", usage: openCodeLimits)
+            snapshot(.openCode, state: .signedOut, email: nil, provider: "openai-codex")
         ])
         store.publish(snapshot(.openCode, id: openCode.id, provider: "openai_codex", usage: openCodeLimits),
             for: openCode)
@@ -61,8 +61,8 @@ import XCTest
         XCTAssertTrue(group.identity.isIdentified)
         XCTAssertEqual(group.identity.provider, "openai-codex", "Spelling differences are not separate providers")
         XCTAssertEqual(group.identity.displayLabel, "owner@example.test")
-        XCTAssertEqual(group.choices.map(\.harness), [.codex, .openCode, .openCode])
-        XCTAssertEqual(group.choices.map(\.connection?.id), [nil, nil, openCode.id],
+        XCTAssertEqual(group.choices.map(\.harness), [.codex, .openCode])
+        XCTAssertEqual(group.choices.map(\.connection?.id), [nil, openCode.id],
             "The account lists its harness connections; it does not replace them")
         XCTAssertEqual(group.usageBlocks.count, 1, "Equal readings collapse into one account usage block")
         let block = try XCTUnwrap(group.usageBlocks.first)
@@ -157,16 +157,18 @@ import XCTest
         // One Claude account signed in through two Session Switch folders, read at different times:
         // the rows and the two readings name their folders where they would read the same.
         let folders = ["4f1c2a8e-3b7d-4e19-9a62-1d8c5b0e7f34", "9b3e6d10-7a45-4c82-b1f9-6e2a0c4d8b57"]
-        let twice = folders.enumerated().map { index, folder in
+        var twice = folders.enumerated().map { index, folder in
             let connection = ProviderConnection(id: folder, name: "owner@example.test", harness: .claudeCode,
                 providerID: nil, homePath: "/tmp/accounts/\(folder)", credentialSelector: nil)
             return AccountChoice(harness: .claudeCode, connection: connection, snapshot: snapshot(.claudeCode, id: folder,
                 usage: [quota(id: "claude:session:", label: "5 hour limit", detail: "", fraction: 0.3 + Double(index) / 10)]))
         }
+        XCTAssertEqual(AccountGroupProjection.groups(from: twice).count, 2)
+        twice[1].duplicateOf = twice[0].id
         let group = try XCTUnwrap(AccountGroupProjection.groups(from: twice).first)
         let named = folders.map { "\(HarnessKind.claudeCode.displayName) · " + L10n.format("Folder %@", String($0.prefix(8))) }
         XCTAssertEqual(twice.map(group.memberTitle), named)
-        XCTAssertEqual(group.usageBlocks.map(\.title), named)
+        XCTAssertEqual(group.usageBlocks.flatMap(\.sources), [named[0]])
         XCTAssertEqual(AccountGroupProjection.groups(from: [twice[0]]).first.map { $0.memberTitle(twice[0]) },
                        HarnessKind.claudeCode.displayName, "One folder needs no folder name")
     }

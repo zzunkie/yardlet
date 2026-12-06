@@ -206,8 +206,8 @@ its Codex credential, including when its notification watch renews it. Signing i
 registration causes Yardlet to compare the slots again. **Remove from List** keeps the folder, the sign-in, and all
 existing task bindings. The existing task-move flow still requires compatible conversation storage and confirmation.
 
-The comparison is host-local. The remote account row can carry the owning slot's Yardlet ID and whether the host
-verified the principal. Older peers can omit both fields. Existing tasks keep their provider session ID and storage
+The comparison is host-local. The remote account row can carry the owning slot's Yardlet ID. Older peers can omit this field.
+Two slots of the same harness with matching display names stay separate until the host establishes a match. Existing tasks keep their provider session ID and storage
 scope, including when the user explicitly resumes a task under a duplicate binding. An independently running vendor
 CLI can still use the sign-in in its own folder.
 

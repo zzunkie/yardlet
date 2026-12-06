@@ -300,7 +300,6 @@ extension AppModelRemoteBridge {
         )
         account.state = snapshot.flatMap { RemoteAccount.State(rawValue: $0.state.rawValue) }
         account.checkedAt = snapshot.map { RemoteJSON.milliseconds($0.checkedAt) }
-        account.verifiedPrincipal = choice.hasVerifiedPrincipal ? true : nil
         account.duplicateOf = choice.duplicateOf
         account.harness = choice.harness.rawValue
         account.connectionName = choice.connection?.name

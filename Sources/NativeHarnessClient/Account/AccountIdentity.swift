@@ -234,8 +234,7 @@ enum AccountGroupProjection {
         var order: [String] = []
         var members: [String: [AccountChoice]] = [:]
         var identities: [String: AccountIdentity] = [:]
-        let identified = choices.filter(\.hasVerifiedPrincipal)
-        let ambiguous = Dictionary(grouping: identified, by: { $0.identity.id }).filter { _, rows in
+        let ambiguous = Dictionary(grouping: choices, by: { $0.identity.id }).filter { _, rows in
             Dictionary(grouping: rows, by: \.harness).values.contains { Set($0.map { $0.duplicateOf ?? $0.id }).count > 1 }
         }
         for choice in choices {
