@@ -449,6 +449,7 @@ final class ConnectorDirectoryTests: XCTestCase {
             tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in throw CancellationError() }, closePage: { _ in })
         )
         broker.connectors = center
+        broker.codeModeSetting = { .off }
         func names(_ task: UUID, scope: ConnectorTaskScope?) async throws -> [String] {
             let launch = try XCTUnwrap(broker.agentToolServer(for: task, workspaceRoots: [], connectorScope: scope))
             let token = try XCTUnwrap(launch.environment[AgentToolEnvironment.token])
@@ -493,6 +494,7 @@ final class ConnectorDirectoryTests: XCTestCase {
             tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in throw CancellationError() }, closePage: { _ in })
         )
         broker.connectors = center
+        broker.codeModeSetting = { .off }
         // The folder registers the same server twice under its own names, as written in its file,
         // and a read-only endpoint on the same host that Yardlet does not serve.
         let servers = [
