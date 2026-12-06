@@ -69,6 +69,7 @@ actor ClaudeAdapter:
     HarnessModelCatalogReporting,
     HarnessSessionBranching,
     HarnessInterruptedTurnContinuing,
+    HarnessCleanLaunchConfiguring,
     HarnessHistoryFreeSessionConfiguring,
     HarnessIdleCompacting {
     private struct PermissionContext: Sendable {
@@ -130,6 +131,7 @@ actor ClaudeAdapter:
     private var yardletInstructionsByLocalSessionID: [UUID: String] = [:]
     /// Sessions the CLI keeps no conversation file for (`run_agent`).
     private var historyFreeSessionIDs = Set<UUID>()
+    private var cleanLaunchIDs = Set<UUID>()
     private var forkSources: [UUID: HarnessSessionForkSource] = [:]
     private var newSessionIDs: [UUID: String] = [:]
     private var initialResponses: [UUID: JSONValue] = [:]
@@ -207,6 +209,12 @@ actor ClaudeAdapter:
     func keepNoHistory(for localSessionID: UUID) -> Bool {
         guard handles[localSessionID] == nil else { return false }
         historyFreeSessionIDs.insert(localSessionID)
+        return true
+    }
+
+    func prepareCleanLaunch(for localSessionID: UUID) -> Bool {
+        guard handles[localSessionID] == nil else { return false }
+        cleanLaunchIDs.insert(localSessionID)
         return true
     }
 
@@ -950,6 +958,7 @@ actor ClaudeAdapter:
                     forkSource: forkSources[handle.localSessionID],
                     permissionMode: permissionModeByLocalSessionID[handle.localSessionID],
                     model: launchModelByLocalSessionID[handle.localSessionID],
+                    clean: cleanLaunchIDs.remove(handle.localSessionID) != nil,
                     keepsNoHistory: historyFreeSessionIDs.contains(handle.localSessionID),
                     appendSystemPrompt: yardletInstructionsByLocalSessionID[handle.localSessionID],
                     settings: launchSettings(for: handle.localSessionID)

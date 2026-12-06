@@ -29,6 +29,9 @@ final class SessionToolTests: XCTestCase {
             "show_project": ["project"], "list_accounts": [], "list_personal_agents": [], "read_personal_agent": ["agent"],
             "read_personal_agent_thread": ["agent", "thread_id"], "list_settings": [], "update_setting": ["id", "value"]
         ]
+        let runSchema = try XCTUnwrap(SessionToolCatalog.tools.first { $0.name == "run_agent" }?.inputSchema)
+        XCTAssertEqual(runSchema["properties"]?["clean"]?["type"], .string("boolean"))
+        XCTAssertEqual(runSchema["properties"]?["clean"]?["default"], .bool(false))
         let readOnly: Set<String> = ["list_tasks", "read_task", "wait_tasks", "list_projects", "list_accounts",
                                      "list_personal_agents", "read_personal_agent", "read_personal_agent_thread",
                                      "list_settings"]
@@ -1726,6 +1729,42 @@ final class SessionToolTests: XCTestCase {
     }
 
     // MARK: - run_agent
+
+    func testCleanAgentRunsAreOptInPerRunAndRefuseUnsupportedHarnesses() async throws {
+        let fixture = try Fixture(callerOptions: [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.plan],
+                                  antigravity: FakeHarnessAdapter(kind: .antigravityCLI))
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        let arguments: [String: Any] = ["harness": "claude-code", "prompt": "Review", "background": true]
+        for harness in ["codex", "antigravity-cli", "opencode"] {
+            let refusal = await call(model, "run_agent", arguments.merging(["harness": harness, "clean": true]) { $1 },
+                                     from: fixture.caller)
+            XCTAssertTrue(refusal.isError && refusal.text.contains("does not support clean runs"), refusal.text)
+        }
+        let bypass = await call(model, "run_agent", arguments.merging([
+            "clean": true, "permissionMode": ClaudePermissionMode.bypassPermissions
+        ]) { $1 }, from: fixture.caller)
+        XCTAssertTrue(bypass.isError)
+        let invalid = await call(model, "run_agent", arguments.merging(["clean": "yes"]) { $1 }, from: fixture.caller)
+        XCTAssertTrue(invalid.isError)
+        XCTAssertTrue(model.sessionTools.runs(hostedBy: fixture.caller.id).isEmpty)
+
+        for clean: Bool? in [true, nil, false] {
+            var input = arguments
+            input["clean"] = clean
+            let before = Set(model.sessionTools.runs(hostedBy: fixture.caller.id).map(\.id))
+            let result = await call(model, "run_agent", input, from: fixture.caller)
+            XCTAssertFalse(result.isError, result.text)
+            let run = try XCTUnwrap(model.sessionTools.runs(hostedBy: fixture.caller.id).first { !before.contains($0.id) })
+            let prepared = await fixture.adapter.cleanLaunches.contains(run.id)
+            let configuredInstructions = await fixture.adapter.instructions.keys.contains(run.id)
+            let mode = await fixture.adapter.launchOptions[run.id]?[ClaudeLaunchOption.permissionMode]
+            XCTAssertEqual(prepared, clean == true)
+            XCTAssertEqual(configuredInstructions, clean != true)
+            XCTAssertEqual(mode, ClaudePermissionMode.plan)
+        }
+        await model.shutdown()
+    }
 
     func testASubagentAnswersInsideTheCallAndKeepsItsConversationWithTheCaller() async throws {
         let fixture = try Fixture()
@@ -4031,7 +4070,7 @@ private extension JSONDecoder {
 
 /// A harness double for the session tools: it records each session's prompts, launch options,
 /// Yardlet instructions, interrupts, answers and closes, and lets a test speak for the harness.
-actor SessionToolAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, HarnessHistoryFreeSessionConfiguring,
+actor SessionToolAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, HarnessCleanLaunchConfiguring, HarnessHistoryFreeSessionConfiguring,
     HarnessYardletInstructionsConfiguring {
     nonisolated let kind: HarnessKind
     private(set) var sent: [UUID: [String]] = [:]
@@ -4039,6 +4078,7 @@ actor SessionToolAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, Harnes
     private(set) var instructions: [UUID: YardletInstructionsDelivery?] = [:]
     /// Sessions asked to keep no history before they were created.
     private(set) var historyFree: Set<UUID> = []
+    private(set) var cleanLaunches: Set<UUID> = []
     private(set) var createdHistoryFree: Set<UUID> = []
     private(set) var interrupts: [UUID] = []
     private(set) var decisions: [String: PermissionDecision] = [:]
@@ -4074,6 +4114,11 @@ actor SessionToolAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, Harnes
                                                                    hasStructuredPermissions: true, hasStructuredActivities: true,
                                                                    hasPlans: false, acceptsImages: false, hasSubagents: false),
                                  fingerprint: "session-tools")
+    }
+
+    func prepareCleanLaunch(for localSessionID: UUID) -> Bool {
+        cleanLaunches.insert(localSessionID)
+        return true
     }
 
     func keepNoHistory(for localSessionID: UUID) -> Bool {

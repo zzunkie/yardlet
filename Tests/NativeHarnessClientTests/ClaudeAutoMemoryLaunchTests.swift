@@ -108,6 +108,40 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
         }
     }
 
+    func testCleanLaunchUsesTheSameAccountAndPermissionThroughTheProductAdapter() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "clean-agent-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let record = root.appending(path: "launch.txt")
+        let executable = try Self.standIn(recordingTo: record, in: root)
+        let account = root.appending(path: "selected-account").path(percentEncoded: false)
+        let wrapped = YHPProviderCompatibilityAdapter(adapter: ClaudeAdapter(executableURL: executable,
+            environmentOverrides: ["CLAUDE_CONFIG_DIR": account, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"]),
+            manifest: HarnessProtocolCompatibilityManifest.claude())
+
+        for clean in [true, false] {
+            let id = UUID()
+            if clean {
+                let prepared = await wrapped.prepareCleanLaunch(for: id)
+                XCTAssertTrue(prepared)
+            }
+            await wrapped.setYardletInstructions(.init(text: "Personal guidance"), for: id)
+            await wrapped.setLaunchOptions([ClaudeLaunchOption.permissionMode: ClaudePermissionMode.plan], for: id)
+            let handle = try await wrapped.createSession(.init(localSessionID: id, workspaceURL: root, initialPrompt: nil))
+            let lines = try String(contentsOf: record, encoding: .utf8).components(separatedBy: "\n")
+            await wrapped.close(handle)
+            let args = lines.filter { $0.hasPrefix("ARG\t") }.map { String($0.dropFirst(4)) }
+            for flag in ["--safe-mode", "--disable-slash-commands", "--strict-mcp-config"] {
+                XCTAssertEqual(args.contains(flag), clean, flag)
+            }
+            XCTAssertEqual(args.contains("--append-system-prompt=Personal guidance"), !clean)
+            XCTAssertFalse(args.contains("--bare"))
+            XCTAssertEqual(args.firstIndex(of: "--permission-mode").map { args[$0 + 1] }, "plan")
+            XCTAssertTrue(lines.contains("ENV\tCLAUDE_CONFIG_DIR\t\(account)"))
+            XCTAssertTrue(lines.contains("ENV\tCLAUDE_CODE_DISABLE_AUTO_MEMORY\t\(clean ? "1" : "0")"))
+        }
+    }
+
     /// A stand-in CLI that writes its arguments and the variables it was given that concern memory
     /// (never the whole environment, which carries credentials), then answers each control request
     /// with an empty success until its input closes.
