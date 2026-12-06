@@ -3040,6 +3040,10 @@ final class SessionToolTests: XCTestCase {
         let native = root.appending(path: "native")
         try FileManager.default.createDirectory(at: native.appending(path: "projects"), withIntermediateDirectories: true)
         let store = ProviderConnectionStore()
+        store.registrationLoader = { _, connection, _ in
+            guard let connection, connection.id != "old" else { return .independent }
+            return .principal(user: connection.id, workspace: "team")
+        }
         store.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": native.path]
         let now = Date()
         func snapshot(_ name: String, signedIn: Bool = true, sessionUsed: Double) -> HarnessAccountSnapshot {
@@ -3227,9 +3231,12 @@ final class SessionToolTests: XCTestCase {
         XCTAssertTrue(namedOther.isError, namedOther.text)
         XCTAssertTrue(namedOther.text.contains("Antigravity CLI tasks start only on the account the person chose for new tasks"),
                       namedOther.text)
-        store.choose(try XCTUnwrap(store.choices(for: [.antigravityCLI]).first { $0.connection == agyWork }))
+        let alias = store.choice(for: .antigravityCLI, connection: agyWork)
+        XCTAssertEqual(alias.duplicateOf, AccountChoice.nativeID(for: .antigravityCLI))
+        XCTAssertFalse(alias.canSelect)
+        store.choose(alias)
         let chosenAntigravity = await call(model, "list_accounts", ["harness": "antigravity-cli"], from: fixture.caller)
-        XCTAssertTrue(chosenAntigravity.text.contains(#""automaticChoice":"agy-work""#), chosenAntigravity.text)
+        XCTAssertTrue(chosenAntigravity.text.contains(#""automaticChoice":"native:antigravity-cli""#), chosenAntigravity.text)
         XCTAssertFalse(store.offersAutomaticNewTaskAccount(for: .antigravityCLI))
         store.choose(try XCTUnwrap(store.choices(for: [.antigravityCLI]).first { $0.connection == nil }))
 

@@ -34,6 +34,12 @@ for line in sys.stdin:
     reply = {'id': request['id']}
     if method == 'initialize':
         reply['result'] = {'platformOs': 'macos'}
+    elif method == 'accountSession/list':
+        account = read('account.json', {})
+        sessions = []
+        if 'userId' in account and 'workspaceId' in account:
+            sessions.append({'isActive': True, 'userId': account['userId'], 'selectedWorkspaceAccountId': account['workspaceId']})
+        reply['result'] = {'sessions': sessions}
     elif method == 'account/read':
         account = read('account.json', {'planType': 'pro'})
         reply['result'] = {'account': {'type': 'chatgpt', 'email': account.get('email', 'owner@example.test'),

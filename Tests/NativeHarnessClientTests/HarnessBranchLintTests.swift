@@ -13,7 +13,6 @@ final class HarnessBranchLintTests: XCTestCase {
     /// Existing comparisons, by file and count. Lower a count or remove the entry when a file
     /// loses one; never add one.
     private static let allowed: [String: Int] = [
-        "Remote/AppModelRemoteBridge+Accounts.swift": 1,
         "Remote/AppModelRemoteBridge+FileRewind.swift": 1,
         "Remote/AppModelRemoteBridge+NextSteps.swift": 2,
         "Remote/AppModelRemoteBridge+Rail.swift": 2,

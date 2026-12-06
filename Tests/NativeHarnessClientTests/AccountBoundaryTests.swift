@@ -1554,7 +1554,8 @@ final class AccountBoundaryTests: XCTestCase {
         func account(_ name: String, plan: String, limits: JSONValue) throws -> ProviderConnection {
             let home = root.appending(path: name)
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-            try JSONEncoder().encode(JSONValue.object(["planType": .string(plan)])).write(to: home.appending(path: "account.json"))
+            try JSONEncoder().encode(JSONValue.object(["planType": .string(plan), "userId": .string("user"),
+                "workspaceId": .string(name)])).write(to: home.appending(path: "account.json"))
             try JSONEncoder().encode(limits).write(to: home.appending(path: "rate-limits.json"))
             return ProviderConnection(id: name, name: name, harness: .codex, providerID: nil,
                                       homePath: home.path(percentEncoded: false), credentialSelector: nil)
@@ -1589,6 +1590,9 @@ final class AccountBoundaryTests: XCTestCase {
         let selections = RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false)
         selections.select(executable, for: .codex)
         let store = ProviderConnectionStore()
+        let native = root.appending(path: "native")
+        try FileManager.default.createDirectory(at: native, withIntermediateDirectories: true)
+        store.codexEnvironmentManager = CodexEnvironmentManager(paths: .init(nativeHomeURL: native, yardletRootURL: root))
         try store.save(personal)
         try store.save(team)
 

@@ -101,13 +101,13 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let accountFolder = FileManager.default.temporaryDirectory.appending(path: "remote-account-render-\(UUID())")
         try FileManager.default.createDirectory(at: accountFolder.appending(path: "projects"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: accountFolder) }
-        let connections = (0..<3).map { index in
-            ProviderConnection(id: "account-\(index)", name: ["Primary", "Secondary", "Signed out"][index],
+        let connections = (0..<4).map { index in
+            ProviderConnection(id: "account-\(index)", name: ["Primary", "Secondary", "Signed out", "Secondary copy"][index],
                 harness: .claudeCode, providerID: nil, homePath: accountFolder.path, credentialSelector: nil)
         }
         let readings = Dictionary(uniqueKeysWithValues: connections.enumerated().map { index, connection in
             (connection.id, HarnessAccountSnapshot(id: connection.id, harness: .claudeCode, providerID: nil,
-                state: index == 2 ? .signedOut : .signedIn, accountLabel: ["development.accounts@example-company.test", "secondary@example.test", "offline@example.test"][index],
+                state: index == 2 ? .signedOut : .signedIn, accountLabel: ["development.accounts@example-company.test", "secondary@example.test", "offline@example.test", "secondary@example.test"][index],
                 accountOrganization: "International Research and Engineering",
                 detail: "", credentialOwner: "", checkedAt: Date(),
                 usage: index == 2 ? [] : [AccountUsageMetric(id: "session", label: L10n.format("%.0f hour limit", 5.0), usedFraction: index == 0 ? 0.7 : 0.2,
@@ -115,6 +115,10 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                 canLogin: false, canLogout: false))
         })
         let accountStore = ProviderConnectionStore(connectionLoader: { connection, _ in readings[connection.id]! })
+        accountStore.registrationLoader = { _, connection, _ in
+            guard let connection, connection.id != "account-2" else { return .independent }
+            return .principal(user: connection.id == "account-3" ? "account-1" : connection.id, workspace: "work")
+        }
         for connection in connections {
             try accountStore.save(connection)
             accountStore.publish(readings[connection.id]!, for: connection)
@@ -159,6 +163,17 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let accountReply = await remote.response(to: .taskAccounts(taskID: session.id.uuidString))
         XCTAssertTrue(accountReply.ok)
         XCTAssertEqual(accountReply.taskAccounts?.count, 3)
+        XCTAssertEqual(accountStore.duplicateOwners[connections[3].id], connections[1].id)
+        XCTAssertFalse(accountReply.taskAccounts?.contains { $0.id == connections[3].id } ?? true)
+        var onDuplicate = session
+        onDuplicate.connection = connections[3]
+        let boundMode = AccountListMode.switchTask(onDuplicate)
+        let currentOnCopy = AccountListProjection.choices(boundMode, store: accountStore).filter {
+            AccountListProjection.isSelected($0, mode: boundMode, store: accountStore)
+        }
+        XCTAssertEqual(currentOnCopy.map(\.id), [connections[3].id])
+        XCTAssertFalse(AccountListProjection.canChoose(try XCTUnwrap(currentOnCopy.first), mode: boundMode))
+
         XCTAssertTrue(accountReply.taskAccounts?.allSatisfy { $0.checkedAt != nil } == true)
         XCTAssertEqual(accountReply.taskAccounts?.filter { $0.current == true }.count, 1)
         XCTAssertEqual(accountReply.taskAccounts?.filter { $0.available == true }.count, 1)
@@ -256,7 +271,10 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
 
         // Returning from Manage accounts must refresh even if the current binding did not change.
         await remote.watchHostAccounts()
-        try accountStore.remove(connections[1])
+        try await accountStore.remove(connections[1], runtimeSelections: host.runtimeSelections)
+        let afterRemoval = await remote.response(to: .taskAccounts(taskID: idleID))
+        XCTAssertEqual(afterRemoval.taskAccounts?.filter { $0.available == true }.map(\.id), [connections[3].id])
+        try await accountStore.remove(connections[3], runtimeSelections: host.runtimeSelections)
         let manageAccounts = L10n.string("Manage accounts")
         try await waitUntil { idleMenu.item(withTitle: manageAccounts)?.isEnabled == true }
         idleMenu.performActionForItem(at: idleMenu.indexOfItem(withTitle: manageAccounts))
