@@ -6753,7 +6753,7 @@ final class AppModel {
             try validateTarget()
             // A schedule made meanwhile by a task still on the account named it too.
             scheduledTasks.moveAccount(source.id, to: target.id)
-            try connections.remove(source)
+            try await connections.remove(source, runtimeSelections: runtimeSelections)
         } catch {
             connections.noteTaskMove(AccountTaskMove(target: target, failure: error.localizedDescription), for: source.id)
         }

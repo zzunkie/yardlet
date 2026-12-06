@@ -143,6 +143,7 @@ struct AddProviderConnectionView: View {
     @State private var provider = ""
     @State private var home: URL?
     @State private var error: String?
+    @State private var isAdding = false
 
     init(store: ProviderConnectionStore, runtimeSelections: RuntimeSelectionStore, initialHarness: HarnessKind?,
          existingChoice: AccountChoice? = nil, showsAdvanced: Binding<Bool>, closesOnCancel: Bool,
@@ -187,7 +188,7 @@ struct AddProviderConnectionView: View {
                 Spacer()
                 Button(L10n.string(home == nil ? "Continue to sign in" : "Use this account")) { add() }
                     .parityProminentButton()
-                    .disabled(runtimeSelections.knownURL(for: harness) == nil || (harness == .pi && provider.isEmpty && home == nil))
+                    .disabled(isAdding || runtimeSelections.knownURL(for: harness) == nil || (harness == .pi && provider.isEmpty && home == nil))
                     .keyboardShortcut(MacShortcut.confirmDialog.binding)
             }
             Spacer(minLength: 0)
@@ -211,6 +212,7 @@ struct AddProviderConnectionView: View {
     }
 
     private func add() {
+        guard !isAdding else { return }
         do {
             if let existingChoice {
                 let connection = harness == .pi ? ProviderConnection(id: existingChoice.connection?.id ?? "pi-configured",
@@ -225,7 +227,10 @@ struct AddProviderConnectionView: View {
             let connection = try store.add(name: label.isEmpty ? harness.displayName : label,
                 harness: harness, home: root, providerID: harness == .pi && !provider.isEmpty ? provider : nil)
             if isNew { onLogin(harness, connection) } else {
+                isAdding = true
+                let harness = connection.harness
                 Task {
+                    defer { isAdding = false }
                     await store.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections)
                     guard store.connections.contains(connection) else { return }
                     store.selection[harness] = store.startConnection(connection)?.id

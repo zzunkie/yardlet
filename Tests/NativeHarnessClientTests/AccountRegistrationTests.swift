@@ -94,6 +94,64 @@ import YardletRemote
         XCTAssertEqual(try String(contentsOf: history, encoding: .utf8), "original conversation")
     }
 
+    func testRemovingPrimaryPromotesAndChecksExactlyOneOfItsTwoAliases() async throws {
+        let polls = AccountRegistrationPolls()
+        let store = ProviderConnectionStore(connectionLoader: { connection, _ in
+            await polls.record(connection.id)
+            return HarnessAccountSnapshot(id: connection.id, harness: .codex, providerID: nil, state: .signedIn,
+                accountLabel: "person@example.test", detail: "", credentialOwner: "Codex", checkedAt: Date(),
+                usage: [], canLogin: false, canLogout: true)
+        })
+        store.registrationLoader = { _, connection, _ in
+            connection == nil ? .independent : .principal(user: "user", workspace: "work")
+        }
+        func add(_ id: String) throws -> ProviderConnection {
+            let slot = ProviderConnection(id: id, name: id, harness: .codex, providerID: nil,
+                                          homePath: "/" + id, credentialSelector: nil)
+            try store.save(slot)
+            return slot
+        }
+        let primary = try add("primary"), first = try add("first"), second = try add("second")
+        let runtime = RuntimeSelectionStore(discoversRuntimes: false, loadsPersistedSelections: false)
+        await store.check(defaultsOf: [], savedOf: [.codex], runtimeSelections: runtime)
+        XCTAssertNil(store.snapshots[first.id])
+        XCTAssertNil(store.snapshots[second.id])
+        XCTAssertEqual(store.duplicateOwners, [first.id: primary.id, second.id: primary.id])
+        store.selection[.codex] = primary.id
+        var atRemoval: [String: String]?
+        store.onRemove = { [weak store] _ in atRemoval = store?.duplicateOwners }
+        try await store.remove(primary, runtimeSelections: runtime)
+        XCTAssertEqual(atRemoval, [second.id: first.id])
+        XCTAssertEqual(store.duplicateOwners, [second.id: first.id])
+        XCTAssertEqual(store.selected(for: .codex), first)
+        XCTAssertEqual(store.readingStatus[first.id], .current)
+        XCTAssertEqual(store.snapshots[first.id]?.state, .signedIn)
+        XCTAssertFalse(store.choice(for: .codex, connection: second).canSelect)
+        let calls = await polls.ids
+        XCTAssertEqual(calls, [primary.id, first.id])
+    }
+
+    func testMalformedRemoteOwnersCannotRedirectTheSelection() {
+        func row(_ id: String, owner: String?, harness: String = "codex") -> RemoteAccount {
+            var row = RemoteAccount(id: id, name: id)
+            row.harness = harness
+            row.connectionName = id
+            row.duplicateOf = owner
+            return row
+        }
+        let store = ProviderConnectionStore()
+        store.applyRemoteAccounts([row("self", owner: "self"), row("one", owner: "two"), row("two", owner: "one"),
+            row("cross", owner: "different"), row("different", owner: nil, harness: "claude-code"),
+            row("dangling", owner: "missing"), row("valid", owner: "native:codex")], picksNewTaskAccount: false)
+        XCTAssertEqual(store.duplicateOwners, ["valid": "native:codex"])
+        for id in ["self", "one", "two", "cross", "dangling"] {
+            store.selection[.codex] = id
+            XCTAssertEqual(store.selection[.codex], id)
+        }
+        store.selection[.codex] = "valid"
+        XCTAssertNil(store.selection[.codex])
+    }
+
     func testStoreAliasesRespectProviderAndConfiguration() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -110,6 +168,11 @@ import YardletRemote
             var elsewhere = env
             elsewhere[variable] = root.appending(path: "different").nativePath
             XCTAssertNotEqual(AccountRegistration.folder(harness: harness, connection: nil, home: root, environment: elsewhere), binding)
+            if harness == .openCode {
+                let relative = AccountRegistration.folder(harness: harness, connection: nil, home: root,
+                                                         environment: [variable: "relative"])
+                XCTAssertEqual(relative, AccountRegistration.folder(harness: harness, connection: nil, home: root, environment: [:]))
+            }
             if harness == .pi {
                 let other = ProviderConnection(id: "other", name: "Other", harness: .pi, providerID: "openai",
                                                homePath: root.nativePath, credentialSelector: nil)

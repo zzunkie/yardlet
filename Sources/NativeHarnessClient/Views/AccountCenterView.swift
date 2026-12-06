@@ -474,7 +474,7 @@ struct ConnectionCenterContent: View {
         Task {
             do {
                 switch kind {
-                case .fromList: try connections.remove(connection)
+                case .fromList: try await connections.remove(connection, runtimeSelections: runtimeSelections)
                 case .signOutAndDelete:
                     await connections.inspectRegistrations(for: connection.harness, runtimeSelections: runtimeSelections)
                     try await connections.signOutAndDelete(connection,

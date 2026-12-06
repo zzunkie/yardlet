@@ -80,7 +80,8 @@ enum AccountRegistration: Hashable, Sendable {
                           ("XDG_STATE_HOME", ".local/state"), ("XDG_CACHE_HOME", ".cache")]
             let settings = connection?.environment ?? environment
             let paths = routes.map { key, fallback in
-                let root = settings[key].map { URL(filePath: $0) } ?? home.appending(path: fallback)
+                let root = settings[key].flatMap { PathRules.current.isAbsolute($0) ? URL(filePath: $0) : nil }
+                    ?? home.appending(path: fallback)
                 return ProjectSidebarPresentation.folderKey(for: root.resolvingSymlinksInPath())
             }
             return .directories(paths)

@@ -204,7 +204,9 @@ including after relaunch. Saving a new name keeps the registration order. A seco
 **Settings › Harness Accounts** as **Duplicate sign-in**. New tasks use the first slot. Automatic assignment, usage
 polling and model discovery skip the duplicate. The Personal agents reader checks the saved slot before obtaining
 its Codex credential, including when its notification watch renews it. Signing in to another account in the same folder or removing a
-registration causes Yardlet to compare the slots again. **Remove from List** keeps the folder, the sign-in, and all
+registration causes Yardlet to compare the slots again. Removing the primary registration immediately promotes
+one remaining slot and reads it. Other copies remain excluded throughout the check. A group of slots sharing a login
+offers removal from the list, so signing out or deleting a shared folder cannot disturb the remaining registration. **Remove from List** keeps the folder, the sign-in, and all
 existing task bindings. The existing task-move flow still requires compatible conversation storage and confirmation.
 
 The comparison is host-local. The remote account row can carry the owning slot's Yardlet ID. Older peers can omit this field.

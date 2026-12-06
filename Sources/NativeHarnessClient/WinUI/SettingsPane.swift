@@ -94,7 +94,7 @@ final class SettingsPane {
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary,
                   model.connections.duplicateOwners[connection.id] != nil else { return }
-            do { try model.connections.remove(connection) }
+            do { try await model.connections.remove(connection, runtimeSelections: model.runtimeSelections) }
             catch { duplicateSection.children.append(SettingsGroup.text(error.localizedDescription)) }
         }
     }

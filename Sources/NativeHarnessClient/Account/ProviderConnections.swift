@@ -321,14 +321,19 @@ final class ProviderConnectionStore {
     private(set) var picksNewTaskAccount = true
     /// The harnesses whose new-task account the person chose themselves while Automatic was offered.
     private(set) var chosenNewTaskAccounts: Set<HarnessKind> = []
-    var selection: [HarnessKind: String] = [:] {
-        didSet {
-            for (harness, id) in selection {
-                if let owner = duplicateOwners[id] {
-                    selection[harness] = owner == AccountChoice.nativeID(for: harness) ? nil : owner
+    private var selectedIDs: [HarnessKind: String] = [:]
+    var selection: [HarnessKind: String] {
+        get { selectedIDs }
+        set {
+            var resolved = newValue
+            for (harness, id) in newValue {
+                if let owner = duplicateOwners[id], owner != id, duplicateOwners[owner] == nil {
+                    resolved[harness] = owner == AccountChoice.nativeID(for: harness) ? nil : owner
                 }
             }
-            if selection != oldValue { onSelectionChange?(selection) }
+            guard selectedIDs != resolved else { return }
+            selectedIDs = resolved
+            onSelectionChange?(resolved)
         }
     }
     @ObservationIgnored var onSelectionChange: (([HarnessKind: String]) -> Void)?
@@ -701,25 +706,47 @@ final class ProviderConnectionStore {
     /// Takes a saved account off Yardlet's list: its record, its remembered reading, the new-task
     /// choice and its automatic-assignment answer. The login and its folder stay, and tasks keep
     /// their own copy of the binding, so they go on in that folder under the same storage scope.
-    func remove(_ connection: ProviderConnection) throws {
+    @discardableResult
+    func remove(_ connection: ProviderConnection) throws -> String? {
         guard !readFailed else { throw ProviderConnectionError.unreadableStore }
+        guard connections.contains(where: { $0.id == connection.id }) else { return nil }
         let remaining = connections.filter { $0.id != connection.id }
         if let fileURL { try Self.write(remaining, to: fileURL) }
+        let aliases = orderedRegistrationIDs(remaining.filter { $0.harness == connection.harness })
+            .filter { duplicateOwners[$0] == connection.id }
+        let promoted = aliases.first
+        var owners = duplicateOwners
+        owners[connection.id] = nil
+        for id in aliases { owners[id] = id == promoted ? nil : promoted }
+        duplicateOwners = owners
         connections = remaining
-        duplicateOwners = duplicateOwners.filter { $0.key != connection.id && $0.value != connection.id }
+        recentRegistrations[connection.harness] = nil
+        if !remaining.contains(where: { $0.harness == connection.harness }) {
+            registrationChecks.removeValue(forKey: connection.harness)?.task.cancel()
+        }
         heldAccountReads.remove(connection.id)
         supersede(connection.id)
         snapshots[connection.id] = nil
         readingStatus[connection.id] = nil
         confirmedAt[connection.id] = nil
         cache.forget(connection.id)
-        if selection[connection.harness] == connection.id { selection[connection.harness] = nil }
+        if selection[connection.harness] == connection.id { selection[connection.harness] = promoted }
         if automaticAssignment.removeValue(forKey: connection.id) != nil { saveAutomaticAssignment() }
         // A move to this account is over too; the account it came from takes new tasks again.
         let underway = movesUnderway
         taskMoves = taskMoves.filter { $0.key != connection.id && $0.value.target.id != connection.id }
         if movesUnderway != underway { saveTaskMoves() }
         onRemove?(connection)
+        return promoted
+    }
+
+    func remove(_ connection: ProviderConnection, runtimeSelections: RuntimeSelectionStore) async throws {
+        while duplicateOwners.values.contains(connection.id), let running = runningChecks[connection.id] {
+            await running.task.value
+        }
+        if try remove(connection) != nil {
+            await check(defaultsOf: [], savedOf: [connection.harness], policy: .refresh, runtimeSelections: runtimeSelections)
+        }
     }
 
     // MARK: - Moving an account's tasks
@@ -829,7 +856,8 @@ final class ProviderConnectionStore {
     /// Whether the account's folder is one Yardlet made for a sign-in and can sign out and delete:
     /// `<accountsRoot>/<UUID>/<harness>` of a harness whose CLI signs out without asking.
     func canSignOutAndDelete(_ connection: ProviderConnection) -> Bool {
-        guard duplicateOwners[connection.id] == nil, !heldAccountReads.contains(connection.id), Self.signOutArguments[connection.harness] != nil, isMadeByYardlet(connection),
+        guard duplicateOwners[connection.id] == nil, !duplicateOwners.values.contains(connection.id),
+              !heldAccountReads.contains(connection.id), Self.signOutArguments[connection.harness] != nil, isMadeByYardlet(connection),
               let path = connection.homePath else { return false }
         let relative = PathRules.current.relativePath(of: Self.folder(URL(filePath: path)), in: Self.folder(accountsRoot))
         return relative?.split(separator: "/").count == 2
@@ -845,6 +873,7 @@ final class ProviderConnectionStore {
               let result = try? await AccountCommandRunner.run(executableURL: executableURL, arguments: arguments,
                   environment: RuntimeProcessEnvironment.accountCommand(for: connection.harness, connection: connection), timeout: .seconds(30)),
               result.exitCode == 0 else { throw ProviderConnectionError.signOutFailed(connection.harness.displayName) }
+        guard connections.contains(connection), canSignOutAndDelete(connection) else { throw ProviderConnectionError.invalidBinding }
         try remove(connection)
         let home = URL(filePath: path)
         try ClaudeAccountHome.unlinkShared(home: home)
@@ -1196,7 +1225,12 @@ final class ProviderConnectionStore {
             assignment[remote.id] = remote.automaticAssignment ?? isDefault
         }
 
-        duplicateOwners = remoteAccounts.reduce(into: [:]) { $0[$1.id] = $1.duplicateOf }
+        let claimed = remoteAccounts.reduce(into: [String: String]()) { $0[$1.id] = $1.duplicateOf }
+        let harnessByID = savedConnections.reduce(into: [String: HarnessKind]()) { $0[$1.id] = $1.harness }
+        duplicateOwners = claimed.filter { id, owner in
+            guard let harness = harnessByID[id], id != owner, claimed[owner] == nil else { return false }
+            return owner == AccountChoice.nativeID(for: harness) || harnessByID[owner] == harness
+        }
         remoteKnownAccounts = knownAccounts
         connections = savedConnections
         defaultSnapshots = defaultsByHarness
@@ -1237,13 +1271,23 @@ final class ProviderConnectionStore {
         return choice
     }
 
+    private func orderedRegistrationIDs(_ accounts: [ProviderConnection]) -> [String] {
+        let destinations = Set(taskMoves.values.filter(\.isUnderway).map { $0.target.id })
+        let ids = accounts.map(\.id)
+        return ids.filter(destinations.contains) + ids.filter { !destinations.contains($0) }
+    }
+
     func inspectRegistrations(for harness: HarnessKind, runtimeSelections: RuntimeSelectionStore, restart: Bool = false, useRecent: Bool = false) async {
         guard !isRemoteStore else { return }
         #if DEBUG
         guard !usesFixtureSnapshots else { return }
         #endif
         let accounts = connections(for: harness)
-        guard !accounts.isEmpty else { return }
+        guard !accounts.isEmpty else {
+            registrationChecks.removeValue(forKey: harness)?.task.cancel()
+            recentRegistrations[harness] = nil
+            return
+        }
         let executable = runtimeSelections.selectedURL(for: harness)
         if useRecent, registrationChecks[harness] == nil, let last = recentRegistrations[harness],
            last.accounts == accounts, last.runtime == executable, Date().timeIntervalSince(last.at) < Self.freshnessInterval { return }
@@ -1272,10 +1316,7 @@ final class ProviderConnectionStore {
         guard registrationChecks[harness]?.id == check.id else { return }
         registrationChecks[harness] = nil
         recentRegistrations[harness] = (accounts, executable, Date())
-        let destinations = Set(taskMoves.values.filter(\.isUnderway).map { $0.target.id })
-        let savedIDs = accounts.map(\.id)
-        let ids = [AccountChoice.nativeID(for: harness)] + savedIDs.filter(destinations.contains)
-            + savedIDs.filter { !destinations.contains($0) }
+        let ids = [AccountChoice.nativeID(for: harness)] + orderedRegistrationIDs(accounts)
         let owners = AccountRegistration.owners(ids.compactMap { id in readings[id].map { (id, $0) } })
         let keys = Set(ids)
         let updated = duplicateOwners.filter { !keys.contains($0.key) }.merging(owners) { _, new in new }
