@@ -258,16 +258,34 @@ actor HarnessAccountBroker {
                 params: .object(["refreshToken": .bool(false)])
             )).result
             let accountUsage: JSONValue?
+            let isApiKey = account?["account"]?["type"]?.stringValue == "apiKey"
             if Self.codexAccountIsSignedIn(account) {
                 // Quota endpoints require authentication and are supplementary to
                 // the account state. A missing/older endpoint must not turn a valid
                 // signed-in or signed-out account snapshot into an internal error.
-                rateLimits = try? await transport.request(
-                    CodexProtocol.accountRateLimits(id: 3)
-                ).result
-                accountUsage = try? await transport.request(
-                    CodexProtocol.accountUsage(id: 4)
-                ).result
+                // However, an authentication failure here (the App Server tried to
+                // refresh the token and it was rejected) proves the login is expired.
+                // API-key accounts do not use OAuth tokens and are not affected.
+                do {
+                    rateLimits = try await transport.request(
+                        CodexProtocol.accountRateLimits(id: 3)
+                    ).result
+                } catch where !isApiKey && Self.isTokenExpiredError(error) {
+                    await transport.stop()
+                    return Self.codexExpiredTokenSnapshot(account: account)
+                } catch {
+                    rateLimits = nil
+                }
+                do {
+                    accountUsage = try await transport.request(
+                        CodexProtocol.accountUsage(id: 4)
+                    ).result
+                } catch where !isApiKey && Self.isTokenExpiredError(error) {
+                    await transport.stop()
+                    return Self.codexExpiredTokenSnapshot(account: account)
+                } catch {
+                    accountUsage = nil
+                }
             } else {
                 rateLimits = nil
                 accountUsage = nil
@@ -1144,16 +1162,7 @@ actor HarnessAccountBroker {
                 ?? (needsSignIn ? ProviderSignIn.neededHere(.codex) : L10n.string("Codex App Server account")),
             credentialOwner: L10n.string("Codex CLI / system credential store"),
             checkedAt: Date(),
-            usage: usage.isEmpty ? [
-                AccountUsageMetric(
-                    id: "not-exposed",
-                    label: L10n.string("Usage"),
-                    usedFraction: nil,
-                    detail: L10n.string("This CLI does not expose account quota in a stable machine-readable command."),
-                    resetsAt: nil,
-                    evidence: .notExposed
-                )
-            ] : usage,
+            usage: usage.isEmpty ? notExposedUsage : usage,
             usageResets: signedIn ? codexUsageResets(from: rateLimits, plan: plan).map { resets in
                 // A reset restores the general Codex limit (`codex`), not a model's own.
                 var resets = resets
@@ -1213,6 +1222,65 @@ actor HarnessAccountBroker {
 
     static func codexAccountIsSignedIn(_ account: JSONValue?) -> Bool {
         account?["account"]?.objectValue != nil
+    }
+
+    /// Whether an error from a Codex RPC call or App Server exit is an unambiguous token-expiry
+    /// rejection, not a transient failure. Checks:
+    /// - `CodexRPCRequestFailure`: `payload["message"]` as a string, plus every string leaf
+    ///   inside `payload["data"]` (which may be a nested JSON object).
+    /// - `HarnessAdapterError.processExited`: the stderr the App Server wrote before exiting.
+    static func isTokenExpiredError(_ error: Error) -> Bool {
+        if let failure = error as? CodexRPCRequestFailure {
+            if let message = failure.payload["message"]?.stringValue,
+               ProviderSignIn.asksToSignIn(message) { return true }
+            if let data = failure.payload["data"] {
+                return containsTokenExpiryPhrase(data)
+            }
+            return false
+        }
+        if case let HarnessAdapterError.processExited(_, message) = error {
+            return ProviderSignIn.asksToSignIn(message)
+        }
+        return false
+    }
+
+    private static func containsTokenExpiryPhrase(_ value: JSONValue) -> Bool {
+        switch value {
+        case let .string(text): return ProviderSignIn.asksToSignIn(text)
+        case let .object(dict): return dict.values.contains { containsTokenExpiryPhrase($0) }
+        case let .array(items): return items.contains { containsTokenExpiryPhrase($0) }
+        default: return false
+        }
+    }
+
+    static var notExposedUsage: [AccountUsageMetric] {
+        [AccountUsageMetric(
+            id: "not-exposed", label: L10n.string("Usage"), usedFraction: nil,
+            detail: L10n.string("This CLI does not expose account quota in a stable machine-readable command."),
+            resetsAt: nil, evidence: .notExposed
+        )]
+    }
+
+    /// A snapshot for a Codex account whose cached token is confirmed expired. The
+    /// `account` from `account/read` is kept so the email and provider ID survive.
+    static func codexExpiredTokenSnapshot(account: JSONValue? = nil) -> HarnessAccountSnapshot {
+        let accountValue = account?["account"]
+        let email = accountValue?["email"]?.stringValue
+        let providerID = accountValue?["type"]?.stringValue == "apiKey" ? "openai" : "openai-codex"
+        return HarnessAccountSnapshot(
+            id: HarnessKind.codex.rawValue,
+            harness: .codex,
+            providerID: providerID,
+            state: .signedOut,
+            accountLabel: email,
+            detail: ProviderSignIn.neededHere(.codex),
+            credentialOwner: L10n.string("Codex CLI / system credential store"),
+            checkedAt: Date(),
+            usage: notExposedUsage,
+            canLogin: true,
+            canLogout: false,
+            lastAccount: RememberedAccount(label: email, organization: nil)
+        )
     }
 
     private static func mergedRateLimitSnapshot(

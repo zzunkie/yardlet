@@ -17,7 +17,11 @@ enum ProviderSignIn {
     /// Codex 0.169.0, after its server refused a refresh: "Your access token could not be refreshed
     /// because your refresh token has expired. Please log out and sign in again." or "…Please sign in
     /// again."; after its retries of a request sent with no login (0.166.0): "unexpected status 401
-    /// Unauthorized: Missing bearer or basic authentication in header".
+    /// Unauthorized: Missing bearer or basic authentication in header". The App Server's stderr and
+    /// turn errors also carry these phrases in a prefix ("Failed to refresh token: …", "failed to
+    /// refresh cached Login token: …") that wraps transient failures too, so only the permanent
+    /// suffix is matched: "Your access token could not be refreshed" and "cached Login token is
+    /// expired".
     ///
     /// Kiro CLI 3.5.0 answers every ACP request but `initialize` with "Authentication required. Not
     /// logged in. Set the KIRO_API_KEY environment variable or run `kiro-cli login` first. …", and
@@ -26,6 +30,7 @@ enum ProviderSignIn {
         "Please run /login", "Run /login", "Failed to authenticate", "Sign in again to continue",
         "Please log out and sign in again", "Please sign in again", "Missing bearer or basic authentication",
         "run `kiro-cli login` first", "Sign in to Kiro to send a prompt",
+        "Your access token could not be refreshed", "cached Login token is expired",
     ]
     /// Antigravity CLI 1.5.9 refuses a session it has no login for with ACP's `auth_required` error,
     /// whose message is these words alone. Claude Code starts other errors with them, about a connector.

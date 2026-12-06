@@ -81,13 +81,43 @@ actor CodexAccountMonitor {
             method: "account/read",
             params: .object(["refreshToken": .bool(false)])
         )).result
-        rateLimits = try await request(CodexProtocol.accountRateLimits(
-            id: takeRequestID()
-        )).result
-        accountUsage = try? await request(CodexProtocol.accountUsage(
-            id: takeRequestID()
-        )).result
+        let isApiKey = account?["account"]?["type"]?.stringValue == "apiKey"
+        if HarnessAccountBroker.codexAccountIsSignedIn(account) {
+            do {
+                rateLimits = try await request(CodexProtocol.accountRateLimits(
+                    id: takeRequestID()
+                )).result
+            } catch where !isApiKey && HarnessAccountBroker.isTokenExpiredError(error) {
+                rateLimits = nil
+                publishExpired()
+                return
+            } catch {
+                if error is CancellationError { throw error }
+                if case HarnessAdapterError.processExited = error { throw error }
+                rateLimits = nil
+            }
+            do {
+                accountUsage = try await request(CodexProtocol.accountUsage(
+                    id: takeRequestID()
+                )).result
+            } catch where !isApiKey && HarnessAccountBroker.isTokenExpiredError(error) {
+                accountUsage = nil
+                publishExpired()
+                return
+            } catch {
+                if error is CancellationError { throw error }
+                if case HarnessAdapterError.processExited = error { throw error }
+                accountUsage = nil
+            }
+        } else {
+            rateLimits = nil
+            accountUsage = nil
+        }
         publish()
+    }
+
+    private func publishExpired() {
+        continuation?.yield(HarnessAccountBroker.codexExpiredTokenSnapshot(account: account))
     }
 
     private func refreshAccountOnly() async {
