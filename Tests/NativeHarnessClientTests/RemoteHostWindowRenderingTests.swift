@@ -57,6 +57,46 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
     }
 
+    func testRemoteSidebarChoosesAccountOnlyWhenTheHostOffersTaskActions() async throws {
+        let harnesses: [HarnessKind] = [.claudeCode, .codex, .antigravityCLI]
+        let tasks = harnesses.map { harness in
+            RemoteTask(id: UUID().uuidString, title: "Review with \(harness.displayName)", harness: harness.rawValue,
+                       harnessName: harness.displayName, projectId: nil, attention: .idle, lastActivityAt: 1)
+        }
+        let bridge = FakeBridge()
+        for offersActions in [false, true] {
+            var snapshot = RemoteSnapshot(projects: [], tasks: tasks)
+            snapshot.taskActions = offersActions
+            await bridge.setSnapshot(snapshot)
+            let stack = try await LoopbackStack(bridge: bridge)
+            defer { stack.stop() }
+            let ticket = await stack.server.openPairing()
+            let link = try XCTUnwrap(RemoteSecurePairingURL(macKey: stack.identity.noise.publicKey, secret: ticket.secret,
+                name: "Test Mac", hosts: ["127.0.0.1:\(stack.port)"]).url)
+            let hosts = RemoteHostDirectory(store: RemoteHostStore(fileURL: nil), keys: RemoteMemoryClientKeys(),
+                hello: RemoteHandshakeHello(name: "Client Mac", platform: "macos", appVersion: "test"))
+            let paired = try await hosts.pair(link: link.absoluteString)
+            defer { hosts.close(paired.id) }
+            let model = try XCTUnwrap(hosts.model(for: paired.id))
+            try await waitUntil { model.hasSnapshot }
+            XCTAssertEqual(model.taskActions, offersActions)
+            let host = WindowlessRender.Host(RemoteHostView(model: model, directory: hosts),
+                                             size: NSSize(width: 1100, height: 720))
+            defer { host.close() }
+            host.settle()
+            for task in tasks.reversed() {
+                let menu = try host.contextMenu(forAccessibilityLabel: "\(task.title), \(task.harnessName)")
+                let item = menu.item(withTitle: L10n.string("Choose account…"))
+                if offersActions && task.harness == HarnessKind.claudeCode.rawValue {
+                    menu.performActionForItem(at: menu.index(of: try XCTUnwrap(item)))
+                    try await waitUntil { model.accountTask?.id.uuidString == task.id }
+                } else {
+                    XCTAssertNil(item, task.title)
+                }
+            }
+        }
+    }
+
     func testTaskActionSurfacesDrawFromTheSameHost() async throws {
         let accountFolder = FileManager.default.temporaryDirectory.appending(path: "remote-account-render-\(UUID())")
         try FileManager.default.createDirectory(at: accountFolder.appending(path: "projects"), withIntermediateDirectories: true)
@@ -116,6 +156,13 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         XCTAssertFalse(RemoteJSON.string(accountReply.taskAccounts ?? []).contains(accountFolder.path))
         XCTAssertEqual(remote.archivedTasks?.map(\.id), host.store.archivedSessions?.map(\.id))
         let mirrored = try XCTUnwrap(remote.sidebar.sessions.first { $0.id == session.id })
+        do {
+            let window = WindowlessRender.Host(MainWindow(model: host), size: NSSize(width: 1100, height: 720))
+            defer { window.close() }
+            window.settle()
+            let menu = try window.contextMenu(forAccessibilityLabel: "\(session.title), \(session.harness.displayName)")
+            XCTAssertTrue(try XCTUnwrap(menu.item(withTitle: L10n.string("Choose account…"))).isEnabled)
+        }
         let localActions = TaskHeaderActions(isAttached: { host.isAttached($0.id) },
             projectMoveOptions: { host.projectMoveOptions(for: $0, visibleProjects: host.projects.projects) }, onChooseAccount: { _ in },
             pullRequest: { host.pullRequests.pullRequest(for: $0.id) })
@@ -136,7 +183,8 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             nesting.layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false)
             let row = SidebarTaskEntry(session: record, title: record.title, isSelected: false, onSelect: {},
                 onTogglePinned: { _ in }, onArchive: { _ in }, onDelete: { _ in }, onRename: { _ in },
-                onMarkRead: { _ in }, onMarkUnread: { _ in }, projectMove: actions.projectMoveOptions(record),
+                onChooseAccount: actions.onChooseAccount, onMarkRead: { _ in }, onMarkUnread: { _ in },
+                projectMove: actions.projectMoveOptions(record),
                 onMoveToProject: { _ in }, onDropTask: nil, nesting: nesting)
             try await render("\(name)-task-actions-row-menu", size: NSSize(width: 320, height: 300), titled: false) {
                 VStack(alignment: .leading, spacing: 8) { row.menuContents }

@@ -220,6 +220,22 @@ enum WindowlessRender {
             return WindowlessRender.accessibilityElements(in: hosting, within: visibleOnly ? window.frame : nil)
         }
 
+        func contextMenu(forAccessibilityLabel label: String) throws -> NSMenu {
+            hosting.layoutSubtreeIfNeeded()
+            let frame = try WindowlessRender.withAccessibilityTree {
+                try XCTUnwrap(hosting.firstElement(matchingLabel: { $0 == label })?.accessibilityFrame?(), label)
+            }
+            let location = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            var target = hosting.hitTest(location)
+            while let view = target {
+                if let menu = view.menu(for: event) { return menu }
+                target = view.superview
+            }
+            return try XCTUnwrap(nil, "No context menu for \(label)")
+        }
+
         func close() {
             WindowMoveExclusionView.pointerLocation = { _ in nil }
             WindowMoveExclusionView.isWindowUnderPointer = { _ in false }
@@ -449,14 +465,18 @@ extension NSView {
     /// `pressButton(labeled:)` presses only a button, where a container carries its button's label.
     func pressAccessibilityElement(where matches: (String) -> Bool) -> Bool {
         WindowlessRender.withAccessibilityTree {
-            func visit(_ node: AnyObject) -> AnyObject? {
-                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
-                    if let label = child.accessibilityLabel?() ?? nil, matches(label) { return child }
-                    if let found = visit(child) { return found }
-                }
-                return nil
-            }
-            return visit(self)?.accessibilityPerformPress?() ?? false
+            firstElement(matchingLabel: matches)?.accessibilityPerformPress?() ?? false
         }
+    }
+
+    fileprivate func firstElement(matchingLabel matches: (String) -> Bool) -> AnyObject? {
+        func visit(_ node: AnyObject) -> AnyObject? {
+            for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                if let label = child.accessibilityLabel?() ?? nil, matches(label) { return child }
+                if let found = visit(child) { return found }
+            }
+            return nil
+        }
+        return visit(self)
     }
 }

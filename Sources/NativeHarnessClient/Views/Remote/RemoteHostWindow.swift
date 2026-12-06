@@ -429,6 +429,7 @@ struct RemoteHostView: View {
             onArchive: { session in model.send(.archiveTask(taskID: session.id.uuidString)) },
             onDelete: model.taskActions ? { model.deleteTask = $0 } : nil,
             onRename: model.taskActions ? { model.renameTitle = $0.title; model.renameTask = $0 } : nil,
+            onChooseAccount: model.chooseTaskAccount,
             onMarkRead: { session in model.send(.markRead(taskID: session.id.uuidString)) },
             onMarkUnread: model.taskActions ? { model.taskAction($0, .init(.markUnread)) } : nil,
             onMoveToProject: model.taskActions ? { model.taskAction($0, .init(.move, value: $1?.id.uuidString)) } : nil,

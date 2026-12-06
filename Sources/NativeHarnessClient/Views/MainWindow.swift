@@ -430,6 +430,11 @@ struct MainWindow: View {
         Task { await model.renameFromRecentConversation(session) }
     }
 
+    private func presentAccountSelection(_ session: SessionRecord) {
+        rememberShellFocus()
+        accountSwitchSession = session
+    }
+
     private func presentTaskRename(_ session: SessionRecord) {
         rememberShellFocus()
         taskRenamePresentationID = UUID()
@@ -1030,7 +1035,7 @@ struct MainWindow: View {
             projectMoveOptions: projectMoveOptions(for:),
             onMoveToProject: moveTask,
             onMakeProject: makeProject,
-            onChooseAccount: { session in rememberShellFocus(); accountSwitchSession = session },
+            onChooseAccount: presentAccountSelection,
             canOpenOriginalConversation: { model.canOpenOriginalConversation(in: $0) },
             onOpenOriginalConversation: { session in Task { await model.openOriginalClaudeConversation(from: session) } },
             pullRequest: { model.pullRequests.pullRequest(for: $0.id) },
@@ -2223,6 +2228,7 @@ struct MainWindow: View {
                         onDelete: { session in rememberShellFocus(); sessionToDelete = session },
                         onRename: presentTaskRename,
                         onRenameFromConversation: renameFromRecentConversation,
+                        onChooseAccount: presentAccountSelection,
                         onMarkRead: { session in Task { await model.store.markRead(id: session.id) } },
                         onMarkUnread: { session in Task { await model.store.markUnread(id: session.id) } },
                         onMoveToProject: moveTask,
@@ -2557,7 +2563,7 @@ struct MainWindow: View {
             onMoveToProject: moveTask,
             onMakeProject: makeProject,
             accountName: { session in session.connection.map { model.connections.displayName(of: $0) } },
-            onChooseAccount: { session in rememberShellFocus(); accountSwitchSession = session },
+            onChooseAccount: presentAccountSelection,
             canOpenOriginalConversation: { model.canOpenOriginalConversation(in: $0) },
             onOpenOriginalConversation: { session in Task { await model.openOriginalClaudeConversation(from: session) } },
             pullRequest: session.flatMap { model.pullRequests.pullRequest(for: $0.id) },

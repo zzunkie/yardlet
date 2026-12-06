@@ -308,6 +308,44 @@ final class SidebarShellTests: XCTestCase {
         return bands
     }
 
+    func testChooseAccountInSidebarContextMenus() throws {
+        let folder = URL(filePath: "/tmp/sidebar-account/project", directoryHint: .isDirectory)
+        let projects = ProjectStore()
+        _ = projects.ensureProject(forRoot: folder)
+        let claude = task("Review the migration", .claudeCode, in: folder, minutesAgo: 1, status: .running)
+        let codex = task("Fix the build", .codex, in: folder, minutesAgo: 2)
+        let antigravity = task("Draft release notes", .antigravityCLI, in: folder, minutesAgo: 3)
+        let sessions = [claude, codex, antigravity]
+        let groups = projects.visibleGroups(sessions: sessions)
+        let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false)
+        let title = L10n.string("Choose account…")
+        var chosen: [UUID] = []
+        for activity in [nil, SidebarActivity(sessions: sessions, selectedSessionID: codex.id)] {
+            func view(choose: ((SessionRecord) -> Void)?) -> some View {
+                sidebar(layout: layout, groups: groups, projects: projects, selection: .session(codex.id),
+                        onChooseAccount: choose, activity: activity)
+            }
+            let host = WindowlessRender.Host(view(choose: { chosen.append($0.id) }),
+                                             size: NSSize(width: ParityTheme.sidebarWidth, height: 520))
+            defer { host.close() }
+            host.settle()
+            func menu(_ session: SessionRecord) throws -> NSMenu {
+                try host.contextMenu(forAccessibilityLabel: "\(session.title), \(session.harness.displayName)")
+            }
+            for session in [codex, antigravity] {
+                XCTAssertNil(try menu(session).item(withTitle: title))
+            }
+            let options = try menu(claude)
+            let item = try XCTUnwrap(options.item(withTitle: title))
+            options.performActionForItem(at: options.index(of: item))
+            XCTAssertEqual(chosen, [claude.id])
+            chosen.removeAll()
+            host.hosting.rootView = view(choose: nil)
+            host.settle()
+            XCTAssertNil(try menu(claude).item(withTitle: title))
+        }
+    }
+
     // MARK: - Renders
 
     func testTheSidebarRendersAtTwoWidthsWithProjectsFamiliesAndTheAccountButton() throws {
@@ -560,12 +598,14 @@ final class SidebarShellTests: XCTestCase {
     }
 
     private func sidebar(layout: SidebarProjection.Layout, groups: [WorkspaceGroup], projects: ProjectStore,
-                         selection: WindowItem) -> some View {
+                         selection: WindowItem, onChooseAccount: ((SessionRecord) -> Void)? = nil,
+                         activity: SidebarActivity? = nil) -> some View {
         TaskSidebar(layout: layout, allGroups: groups, isRestoring: false, selection: selection,
             searchText: .constant(""), onNewTask: {}, onActivate: { _ in }, onNewTaskInProject: { _ in },
             projects: projects, onEditProject: { _ in }, onArchiveProjectChats: { _ in }, onRemoveProject: { _ in },
             onTogglePinned: { _ in }, onArchive: { _ in }, onDelete: { _ in }, onRename: { _ in },
-            onMarkRead: { _ in }, accountMenu: SidebarAccountMenuContext(identity: Self.identity))
+            onChooseAccount: onChooseAccount, onMarkRead: { _ in },
+            accountMenu: SidebarAccountMenuContext(identity: Self.identity), activity: activity)
             .background(ParityTheme.sidebar)
     }
 

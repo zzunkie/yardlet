@@ -2,6 +2,10 @@ import Foundation
 import YardletRemote
 
 extension RemoteHostModel {
+    var chooseTaskAccount: ((SessionRecord) -> Void)? {
+        taskActions ? { self.accountTask = $0 } : nil
+    }
+
     var taskHeaderActions: TaskHeaderActions {
         TaskHeaderActions(
             canManageTask: taskActions, managesWorkspace: false,
@@ -17,7 +21,7 @@ extension RemoteHostModel {
             projectName: { session in self.sidebar.projects.first { $0.id == session.projectID }?.name ?? L10n.string("Chats") },
             projectMoveOptions: projectMoveOptions,
             onMoveToProject: { self.taskAction($0, .init(.move, value: $1?.id.uuidString)) },
-            onChooseAccount: taskActions ? { self.accountTask = $0 } : nil,
+            onChooseAccount: chooseTaskAccount,
             canOpenOriginalConversation: { session in self.tasks.first { $0.id == session.id.uuidString }?.canOpenOriginalConversation == true },
             onOpenOriginalConversation: { session in
                 Task {

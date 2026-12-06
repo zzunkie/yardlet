@@ -21,6 +21,8 @@ share an email or a provider.
   ago", and Yardlet looks them up again in the background and updates each one as its answer arrives. A signed-out
   account shows as signed out, and a lookup that could not finish shows "Couldn't refresh · updated N min. ago". Every
   harness uses the same rows, limits and wording.
+- In a Claude Code task, **Choose account…** opens the account sheet from the task title menu or the sidebar row's
+  context menu. Both menus offer it in a remote Mac window when the host supports task actions.
 - There is one account list (`AccountList`), and it shows in four places with the same rows, update wording and
   refresh position: the popover of the new task's account chip (that harness's default sign-in and
   saved accounts), a task's **Choose account** sheet (only accounts that share that task's history, most remaining limit
