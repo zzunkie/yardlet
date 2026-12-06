@@ -142,20 +142,38 @@ final class CodexAdapterTests: XCTestCase {
     }
 
     func testPlanToolDefaultWithoutAYardletMCPServer() async throws {
+        let config: JSONValue = .object(["tools": .object(["update_plan": .object(["enabled": .bool(false)])])])
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos"), "userAgent": .string("codex/0.152.0")])],
-            "config/read": [.object(["config": .object([:]), "origins": .object([:])])],
-            "thread/start": [threadResult("unset"), threadResult("unreadable")]
+            "config/read": [
+                .object(["config": config, "origins": .object([:])]),
+                .object(["config": config, "origins": .object(["tools.update_plan": .object(["type": .string("user")])])])
+            ],
+            "thread/start": [threadResult("default"), threadResult("configured"), threadResult("unreadable")]
         ])
         let adapter = CodexAdapter(executableURL: URL(filePath: "/tmp/codex"), transport: transport)
-        for _ in 0..<2 {
+        for _ in 0..<3 {
             _ = try await adapter.createSession(CreateHarnessSessionRequest(
                 localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp"), initialPrompt: nil))
         }
         let starts = await transport.requests.filter { $0.method == "thread/start" }
         XCTAssertEqual(starts.map { $0.params["config"] }, [
-            .object(["tools.update_plan.enabled": .bool(true)]), nil
-        ], "A failed config read leaves any user setting in control")
+            .object(["tools.update_plan.enabled": .bool(true)]), nil, nil
+        ], "Enable the runtime default only when Codex reports no configured origin")
+    }
+
+    func testOlderCodexKeepsItsPlanToolDefault() async throws {
+        let transport = FakeCodexTransport(responses: [
+            "initialize": [.object(["platformOs": .string("macos"), "userAgent": .string("codex/0.151.9")])],
+            "config/read": [.object(["config": .object([:]), "origins": .object([:])])],
+            "thread/start": [threadResult("older")]
+        ])
+        let adapter = CodexAdapter(executableURL: URL(filePath: "/tmp/codex"), transport: transport)
+        _ = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp"), initialPrompt: nil))
+        let requests = await transport.requests
+        let start = try XCTUnwrap(requests.first { $0.method == "thread/start" })
+        XCTAssertNil(start.params["config"])
     }
 
     func testSlowPresentationConsumerReceivesLatestSnapshotAndLosslessEvents() async throws {

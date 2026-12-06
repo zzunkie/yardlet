@@ -264,11 +264,11 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             YardletInstructionsLaunch.codexDeveloperInstructions(
                 configured: configuration["developer_instructions"]?.stringValue, yardlet: $0)
         }
-        // Codex 0.174 omits update_plan from the typed config but reports every configured
-        // leaf in origins, including an explicit false. Only override an unconfigured leaf.
+        // A typed default can be false without a user setting. Respect a configured origin for
+        // either the enabled key or the whole update_plan table.
         let key = "tools.update_plan.enabled"
         guard needsPlanDefault, let origins = response.result?["origins"]?.objectValue,
-              origins[key] == nil else {
+              origins[key] == nil, origins["tools.update_plan"] == nil else {
             return (server, instructions)
         }
         var config = server?.objectValue ?? [:]

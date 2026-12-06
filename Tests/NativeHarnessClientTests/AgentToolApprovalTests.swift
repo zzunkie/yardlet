@@ -366,6 +366,7 @@ final class AgentToolApprovalTests: XCTestCase {
                         ScheduleToolCatalog.create, VaultToolCatalog.fillCredential, AgentToolCatalog.navigate] {
             XCTAssertTrue(AgentToolHarnessApproval.weighedByYardlet.contains(weighed), weighed)
         }
+        XCTAssertTrue(AgentToolHarnessApproval.weighedByYardlet.contains(SimulatorGatewayToolCatalog.callTool))
         for asked in [AgentToolCatalog.evaluate, AgentToolCatalog.click, SimulatorToolCatalog.tap] {
             XCTAssertTrue(AgentToolHarnessApproval.askedByHarness.contains(asked), asked)
         }
@@ -694,18 +695,29 @@ final class AgentToolApprovalTests: XCTestCase {
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy(readOnly: true),
                                                                              simulators: simulator, harness: .antigravityCLI)
         broker.codeModeSetting = { .off }
-        func gateway(_ name: String, _ tool: String) async -> AgentToolResult {
+        func gateway(_ name: String, _ tool: String, _ arguments: ToolJSON = .object([:])) async -> AgentToolResult {
             await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: name,
-                                              arguments: .object(["tool": .string(tool)])))
+                                              arguments: .object(["tool": .string(tool), "arguments": arguments])))
         }
-        let tap = await gateway(SimulatorGatewayToolCatalog.callTool, SimulatorToolCatalog.tap)
+        let point: ToolJSON = .object(["x": .integer(10), "y": .integer(20)])
+        let tap = await gateway(SimulatorGatewayToolCatalog.callTool, SimulatorToolCatalog.tap, point)
         XCTAssertTrue(text(tap).contains("read-only"), text(tap))
         _ = await gateway(SimulatorGatewayToolCatalog.callTool, SimulatorToolCatalog.screenshot)
         XCTAssertEqual(simulator.calls, [SimulatorToolCatalog.screenshot])
-        // In a task that asks, a write through the connector gateway asks as a direct one does.
         approvals.policy = policy()
+        for tool in [SimulatorToolCatalog.list, SimulatorToolCatalog.screenshot, SimulatorToolCatalog.snapshot] {
+            let read = await gateway(SimulatorGatewayToolCatalog.callTool, tool)
+            XCTAssertFalse(read.isError, text(read))
+        }
+        XCTAssertTrue(approvals.titles.isEmpty)
+        let allowedTap = await gateway(SimulatorGatewayToolCatalog.callTool, SimulatorToolCatalog.tap, point)
+        XCTAssertFalse(allowedTap.isError, text(allowedTap))
+        XCTAssertEqual(simulator.calls.last, SimulatorToolCatalog.tap)
+        let simulatorCard = L10n.string("Allow this task to run simulator actions?")
+        XCTAssertEqual(approvals.titles, [simulatorCard])
+
         _ = await gateway(ConnectorGatewayToolCatalog.callTool, "gmail_send")
-        XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to use %@ in %@?", "Send", "Gmail")])
+        XCTAssertEqual(approvals.titles, [simulatorCard, L10n.format("Allow this task to use %@ in %@?", "Send", "Gmail")])
         XCTAssertEqual(connectors.calls, ["gmail_send"])
     }
 
