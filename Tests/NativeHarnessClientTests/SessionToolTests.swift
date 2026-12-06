@@ -57,16 +57,15 @@ final class SessionToolTests: XCTestCase {
             !browserNames.contains($0) && $0.hasPrefix(AgentToolCatalog.browserToolPrefix)
         }, [], "yardlet-mcp refuses an unknown browser_ name itself, so only a browser tool starts with it")
         let browser = AgentToolCatalog.unaskedTools.count + 1
-        XCTAssertEqual(Array(AgentToolServerLaunch.claudeAllowedTools.dropLast(16 + browser).suffix(names.count)),
+        XCTAssertEqual(Array(AgentToolServerLaunch.claudeAllowedTools.dropLast(13 + browser).suffix(names.count)),
                        names.map { "mcp__yardlet__\($0)" },
                        "A Claude task runs them without the CLI's card; the app asks the person where it should")
-        XCTAssertEqual(Array(AgentToolServerLaunch.claudeAllowedTools.dropLast(browser).suffix(16)),
+        XCTAssertEqual(Array(AgentToolServerLaunch.claudeAllowedTools.dropLast(browser).suffix(13)),
                        ["mcp__yardlet__list_settings", "mcp__yardlet__update_setting", "mcp__yardlet__read_terminal",
                         "mcp__yardlet__list_task_runs", "mcp__yardlet__show_widget", "mcp__yardlet__run_yardlet_script",
-                        "mcp__yardlet__call_yardlet_tool", "mcp__yardlet__call_connector_tool",
+                        "mcp__yardlet__call_yardlet_tool",
                         "mcp__yardlet__browser_batch",
                         "mcp__yardlet__list_scheduled_tasks", "mcp__yardlet__search_yardlet_tools",
-                        "mcp__yardlet__list_connector_tools", "mcp__yardlet__list_simulator_tools",
                         "mcp__yardlet__simulator_list", "mcp__yardlet__simulator_screenshot",
                         "mcp__yardlet__simulator_snapshot"])
         XCTAssertEqual(AgentToolServerLaunch.codexToolTimeoutSeconds, 1_800, "Codex lets a call wait 30 minutes")

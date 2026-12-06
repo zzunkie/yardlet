@@ -291,15 +291,15 @@ final class CodexMessagePredictionTests: XCTestCase {
         XCTAssertTrue(asked.contains("thread/prediction/request"), "The fixture does ask when nothing stops it")
 
         let off = try await turnEnds(asks: false)
-        XCTAssertEqual(off, ["initialize", "thread/start", "turn/start"], "Setting off: no request, no fork, no usage")
+        XCTAssertEqual(off, ["initialize", "config/read", "thread/start", "turn/start"], "Setting off: no request, no fork, no usage")
         let keptNowhere = try await turnEnds { adapter, id in _ = await adapter.keepNoHistory(for: id) }
-        XCTAssertEqual(keptNowhere, ["initialize", "thread/start", "turn/start"], "A run_agent thread is never predicted")
+        XCTAssertEqual(keptNowhere, ["initialize", "config/read", "thread/start", "turn/start"], "A run_agent thread is never predicted")
         let otherProvider = try await turnEnds(provider: "ollama")
-        XCTAssertEqual(otherProvider, ["initialize", "thread/start", "turn/start"], "The app predicts only on OpenAI's provider")
+        XCTAssertEqual(otherProvider, ["initialize", "config/read", "thread/start", "turn/start"], "The app predicts only on OpenAI's provider")
         let unseen = try await turnEnds { adapter, id in
             await adapter.setUnseen(since: Date().addingTimeInterval(-NextMessageSuggestionPreference.unseenWindow), for: id)
         }
-        XCTAssertEqual(unseen, ["initialize", "thread/start", "turn/start"], "Not seen for the window: no prediction")
+        XCTAssertEqual(unseen, ["initialize", "config/read", "thread/start", "turn/start"], "Not seen for the window: no prediction")
         let recentlySeen = try await turnEnds { adapter, id in
             await adapter.setUnseen(since: Date().addingTimeInterval(-60), for: id)
         }

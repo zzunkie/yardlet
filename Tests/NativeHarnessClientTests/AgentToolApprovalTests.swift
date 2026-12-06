@@ -159,7 +159,7 @@ final class AgentToolApprovalTests: XCTestCase {
         let write = await script(#"return callTool("gmail_send", {});"#, broker, session, token)
         XCTAssertTrue(text(write).contains("read-only"), text(write))
         let gateway = await broker.handle(AgentToolCall(
-            token: token, session: session.uuidString, tool: ConnectorGatewayToolCatalog.callTool,
+            token: token, session: session.uuidString, tool: CodeModeToolCatalog.callTool,
             arguments: .object(["tool": .string("gmail_send")])))
         XCTAssertTrue(text(gateway).contains("read-only"))
         XCTAssertEqual(connectors.calls, ["gmail_search"])
@@ -692,7 +692,8 @@ final class AgentToolApprovalTests: XCTestCase {
     func testTheGatewaysWeighTheToolTheyCall() async throws {
         let simulator = ApprovalSimulators()
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy(readOnly: true),
-                                                                             simulators: simulator)
+                                                                             simulators: simulator, harness: .antigravityCLI)
+        broker.codeModeSetting = { .off }
         func gateway(_ name: String, _ tool: String) async -> AgentToolResult {
             await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: name,
                                               arguments: .object(["tool": .string(tool)])))

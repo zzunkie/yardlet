@@ -67,18 +67,16 @@ package enum SimulatorGatewayToolCatalog {
             if let match = all.first(where: { $0["name"]?.stringValue == exact }) {
                 return .text(encodeDetailed([match]))
             }
-            let names = SimulatorToolCatalog.tools.map(\.name)
-            return .failure(
-                "No simulator tool named \(exact). Available simulator tools: \(AgentToolNames.listed(names)).",
-                .unknownTool,
-                retry: .withChanges,
-                details: [
-                    "tool": .string(exact),
-                    "similar": .array(names.map(ToolJSON.string))
-                ]
-            )
+            return unknownTool(exact)
         }
         return .text(encodeDetailed(all))
+    }
+
+    package static func unknownTool(_ name: String) -> AgentToolResult {
+        let names = SimulatorToolCatalog.tools.map(\.name)
+        return .failure("No simulator tool named \(name). Available simulator tools: \(AgentToolNames.listed(names)).",
+                        .unknownTool, retry: .withChanges,
+                        details: ["tool": .string(name), "similar": .array(names.map(ToolJSON.string))])
     }
 
     private static func encodeDetailed(_ tools: [ToolJSON]) -> String {

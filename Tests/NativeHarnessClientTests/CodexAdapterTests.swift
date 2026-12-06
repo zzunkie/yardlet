@@ -141,6 +141,23 @@ final class CodexAdapterTests: XCTestCase {
         await adapter.close(next)
     }
 
+    func testPlanToolDefaultWithoutAYardletMCPServer() async throws {
+        let transport = FakeCodexTransport(responses: [
+            "initialize": [.object(["platformOs": .string("macos"), "userAgent": .string("codex/0.152.0")])],
+            "config/read": [.object(["config": .object([:]), "origins": .object([:])])],
+            "thread/start": [threadResult("unset"), threadResult("unreadable")]
+        ])
+        let adapter = CodexAdapter(executableURL: URL(filePath: "/tmp/codex"), transport: transport)
+        for _ in 0..<2 {
+            _ = try await adapter.createSession(CreateHarnessSessionRequest(
+                localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp"), initialPrompt: nil))
+        }
+        let starts = await transport.requests.filter { $0.method == "thread/start" }
+        XCTAssertEqual(starts.map { $0.params["config"] }, [
+            .object(["tools.update_plan.enabled": .bool(true)]), nil
+        ], "A failed config read leaves any user setting in control")
+    }
+
     func testSlowPresentationConsumerReceivesLatestSnapshotAndLosslessEvents() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],

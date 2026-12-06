@@ -131,7 +131,7 @@ extension AgentToolApprovalHandling {
 }
 
 /// How a call reached the broker: from the harness under the tool's own name, or from inside a wrapper
-/// (`run_yardlet_script`, `call_connector_tool`), whose calls the harness never saw.
+/// such as `call_yardlet_tool` or `run_yardlet_script`, whose calls the harness never saw.
 enum AgentToolCallOrigin: Equatable, Sendable {
     case direct
     case wrapped
@@ -315,7 +315,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         // hashes differing specs into separate servers on `session/load`. Keeping its launch
         // environment free of the mutable connected-services list prevents duplicate `yardlet`
         // servers when connectors change before a resume within the same Yardlet run; connected
-        // services are still advertised dynamically in `list_connector_tools`.
+        // services are discoverable through the current tool catalog.
         if connectorScope?.harness != .antigravityCLI {
             let services = connectors?.serviceNames(for: connectorContext(localSessionID)) ?? []
             if !services.isEmpty { launchEnvironment[AgentToolEnvironment.services] = services.joined(separator: "\n") }
@@ -440,6 +440,16 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             return .failure("MCP Code Mode is off for this task. It is set in Yardlet's Settings → General → Tasks.",
                             .refused, retry: .no)
         }
+        if Self.compactGatewayToolNames.contains(call.tool),
+           !usesCompactToolSurface(for: sessionID) || codeModeIsOn(for: sessionID) {
+            return await unknownTool(call.tool, for: sessionID)
+        }
+        // The conversation renders these from a direct tool call. dismiss_task changes its store
+        // directly and can run through a wrapper.
+        if origin == .wrapped, call.tool == TaskSuggestionToolCatalog.spawnTask || call.tool == WidgetToolCatalog.showWidget {
+            return .failure("\(call.tool) must be called directly to appear in the conversation.",
+                            .invalidArguments, retry: .withChanges)
+        }
         // Yardlet's own tools are checked against the schemas they are listed with before they run; a
         // connector's are checked where its tools are known (`ConnectorCenter.callConnectorTool`).
         if let definition = Self.ownDefinition(named: call.tool),
@@ -471,23 +481,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             return await tools.run(tool: call.tool, arguments: JSONValue(call.arguments), sessionID: sessionID)
         }
         if TaskSuggestionToolCatalog.definition(named: call.tool) != nil, let suggestions {
-            // `spawn_task` draws its chip from the harness's direct tool call (ConversationTaskSuggestionProjection);
-            // a call wrapped in `run_yardlet_script` leaves no such call for the projection to find, so the chip
-            // never appears. Refuse the wrapped call instead of answering as if a chip were up.
-            // `dismiss_task` writes to `TaskSuggestionStore` and is unaffected by the wrapper.
-            if origin == .wrapped, call.tool == TaskSuggestionToolCatalog.spawnTask {
-                return .failure("spawn_task must be called directly (not inside run_yardlet_script) so its "
-                    + "suggestion chip appears in the conversation.", .invalidArguments, retry: .withChanges)
-            }
             return await suggestions.callTaskSuggestionTool(named: call.tool, arguments: call.arguments, sessionID: sessionID)
         }
         if WidgetToolCatalog.definition(named: call.tool) != nil, offersWidget(to: sessionID) {
-            // `show_widget` draws its view from the harness's direct tool call (ConversationWidgetProjection); a
-            // wrapped call leaves no such call, so the view never appears. Refuse it.
-            if origin == .wrapped {
-                return .failure("show_widget must be called directly (not inside run_yardlet_script) so its view "
-                    + "appears in the conversation.", .invalidArguments, retry: .withChanges)
-            }
             // Errors a page printed can hold what it was given, as a terminal's output can.
             return await hidingCredentials(showWidget(call.arguments))
         }
@@ -514,24 +510,38 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             }
             return await simulators.callSimulatorTool(named: call.tool, arguments: call.arguments, callerID: sessionID)
         }
-        if SimulatorGatewayToolCatalog.definition(named: call.tool) != nil, let simulators {
-            return await handleSimulatorGateway(call, for: sessionID, simulators: simulators)
-        }
-        if ConnectorGatewayToolCatalog.definition(named: call.tool) != nil {
-            return await handleConnectorGateway(call, for: sessionID)
+        switch call.tool {
+        case SimulatorGatewayToolCatalog.listTools, SimulatorGatewayToolCatalog.callTool:
+            guard simulatorToolsByTask[sessionID] == true, let simulators else { return Self.simulatorFeatureOff }
+            if call.tool == SimulatorGatewayToolCatalog.listTools {
+                guard simulators.simulatorPlatformIsUsable else {
+                    return .text("No usable simulator or Android platform is available right now.")
+                }
+                return SimulatorGatewayToolCatalog.formatList(tool: call.arguments["tool"]?.stringValue)
+            }
+            return await handleSingleToolCall(call, for: sessionID)
+        case ConnectorGatewayToolCatalog.listTools:
+            return await listConnectorTools(call, for: sessionID)
+        case ConnectorGatewayToolCatalog.callTool, CodeModeToolCatalog.callTool:
+            return await handleSingleToolCall(call, for: sessionID)
+        default:
+            break
         }
         if CodeModeToolCatalog.allToolNames.contains(call.tool) {
             return await handleCodeMode(call, for: sessionID)
         }
+        if let result = await dispatchConnector(call, for: sessionID, origin: origin) { return result }
+        return await unknownTool(call.tool, for: sessionID)
+    }
+
+    private func dispatchConnector(_ call: AgentToolCall, for sessionID: UUID,
+                                   origin: AgentToolCallOrigin) async -> AgentToolResult? {
         if let refusal = await connectorApprovalRefusal(tool: call.tool, sessionID: sessionID, origin: origin,
                                                         arguments: call.arguments) {
             return refusal
         }
-        if let result = await connectors?.callConnectorTool(named: call.tool, arguments: call.arguments,
-                                                             for: connectorContext(sessionID)) {
-            return result
-        }
-        return await unknownTool(call.tool, for: sessionID)
+        return await connectors?.callConnectorTool(named: call.tool, arguments: call.arguments,
+                                                   for: connectorContext(sessionID))
     }
 
     private static let simulatorFeatureOff = AgentToolResult.failure(
@@ -540,92 +550,21 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         .refused, retry: .no
     )
 
-    private func handleSimulatorGateway(
-        _ call: AgentToolCall,
-        for sessionID: UUID,
-        simulators: any SimulatorToolHandling
-    ) async -> AgentToolResult {
-        guard simulatorToolsByTask[sessionID] == true else {
-            return Self.simulatorFeatureOff
-        }
-        if call.tool == SimulatorGatewayToolCatalog.listTools {
-            guard simulators.simulatorPlatformIsUsable else {
-                return .text("No usable simulator or Android platform is available right now.")
-            }
-            return SimulatorGatewayToolCatalog.formatList(tool: call.arguments["tool"]?.stringValue)
-        }
-        let innerTool = (call.arguments["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !innerTool.isEmpty else {
-            return .failure("\(SimulatorGatewayToolCatalog.callTool) requires a non-empty tool name.",
-                            .invalidArguments, retry: .withChanges)
-        }
-        guard let definition = SimulatorToolCatalog.definition(named: innerTool) else {
-            let names = SimulatorToolCatalog.tools.map(\.name)
-            return .failure("No simulator tool named \(innerTool). Available simulator tools: \(AgentToolNames.listed(names)).",
-                            .unknownTool, retry: .withChanges,
-                            details: ["tool": .string(innerTool), "similar": .array(names.map(ToolJSON.string))])
-        }
-        let innerArguments: ToolJSON
-        if let raw = call.arguments["arguments"], raw != .null {
-            guard case .object = raw else {
-                return .failure("\(SimulatorGatewayToolCatalog.callTool) arguments must be a JSON object.",
-                                .invalidArguments, retry: .withChanges)
-            }
-            innerArguments = raw
-        } else {
-            innerArguments = .object([:])
-        }
-        if let refusal = await approvalRefusal(tool: innerTool, arguments: innerArguments, sessionID: sessionID,
-                                               origin: .wrapped) {
-            return refusal
-        }
-        if let failure = AgentToolArgumentCheck.failure(tool: innerTool, arguments: innerArguments,
-                                                        schema: definition.inputSchema) {
-            return failure
-        }
-        return await simulators.callSimulatorTool(named: innerTool, arguments: innerArguments, callerID: sessionID)
-    }
+    /// Antigravity still needs these four names when Code Mode is off to fit its eager tool budget.
+    nonisolated static let compactGatewayToolNames: Set<String> = [
+        ConnectorGatewayToolCatalog.listTools, ConnectorGatewayToolCatalog.callTool,
+        SimulatorGatewayToolCatalog.listTools, SimulatorGatewayToolCatalog.callTool
+    ]
 
-    private func handleConnectorGateway(_ call: AgentToolCall, for sessionID: UUID) async -> AgentToolResult {
-        if call.tool == ConnectorGatewayToolCatalog.listTools {
-            let connectorTools = await filteredConnectorTools(for: sessionID)
-            let service = call.arguments["service"]?.stringValue
-            let query = call.arguments["query"]?.stringValue
-            let exactTool = call.arguments["tool"]?.stringValue
-            // Off the UI actor for the same reason as Code Mode's search.
-            return await Task.detached(priority: .userInitiated) {
-                ConnectorGatewayToolCatalog.formatList(tools: connectorTools, service: service, query: query,
-                                                       exactTool: exactTool)
-            }.value
-        }
-        let innerTool = (call.arguments["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !innerTool.isEmpty else {
-            return .failure("\(ConnectorGatewayToolCatalog.callTool) requires a non-empty tool name.",
-                            .invalidArguments, retry: .withChanges)
-        }
-        if Self.ownDefinition(named: innerTool) != nil {
-            return .failure("\(innerTool) is a direct Yardlet tool, not a connector tool. Call \(innerTool) directly.",
-                            .invalidArguments, retry: .withChanges)
-        }
-        let innerArguments: ToolJSON
-        if let raw = call.arguments["arguments"], raw != .null {
-            guard case .object = raw else {
-                return .failure("\(ConnectorGatewayToolCatalog.callTool) arguments must be a JSON object.",
-                                .invalidArguments, retry: .withChanges)
-            }
-            innerArguments = raw
-        } else {
-            innerArguments = .object([:])
-        }
-        if let refusal = await connectorApprovalRefusal(tool: innerTool, sessionID: sessionID, origin: .wrapped,
-                                                        arguments: innerArguments) {
-            return refusal
-        }
-        if let result = await connectors?.callConnectorTool(named: innerTool, arguments: innerArguments,
-                                                             for: connectorContext(sessionID)) {
-            return result
-        }
-        return await unknownConnectorTool(innerTool, for: sessionID)
+    private func listConnectorTools(_ call: AgentToolCall, for sessionID: UUID) async -> AgentToolResult {
+        let connectorTools = await filteredConnectorTools(for: sessionID)
+        let service = call.arguments["service"]?.stringValue
+        let query = call.arguments["query"]?.stringValue
+        let exactTool = call.arguments["tool"]?.stringValue
+        return await Task.detached(priority: .userInitiated) {
+            ConnectorGatewayToolCatalog.formatList(tools: connectorTools, service: service, query: query,
+                                                   exactTool: exactTool)
+        }.value
     }
 
     /// Reached only once `handle` found Code Mode on for the task.
@@ -639,9 +578,6 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             return await Task.detached(priority: .userInitiated) {
                 CodeModeToolCatalog.formatSearch(tools: all, query: query, category: category, exactTool: exactTool)
             }.value
-        }
-        if call.tool == CodeModeToolCatalog.callTool {
-            return await handleCallYardletTool(call, for: sessionID)
         }
         let code = call.arguments["code"]?.stringValue ?? ""
         let timeoutSeconds: Double? = switch call.arguments["timeoutSeconds"] {
@@ -672,47 +608,36 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         return await hidingCredentials(result)
     }
 
-    /// Single-tool dispatch gate: images, long waits and credential scrubbing pass through, unlike
-    /// `run_yardlet_script`'s JavaScriptCore sandbox. Approval cards fire for every inner call just
-    /// as they do for a direct call.
-    private func handleCallYardletTool(_ call: AgentToolCall, for sessionID: UUID) async -> AgentToolResult {
-        let innerTool = (call.arguments["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !innerTool.isEmpty else {
-            return .failure("\(CodeModeToolCatalog.callTool) requires a non-empty tool name.",
-                            .invalidArguments, retry: .withChanges)
+    /// All single-tool gates validate the envelope and dispatch the inner call under wrapped approvals.
+    private func handleSingleToolCall(_ call: AgentToolCall, for sessionID: UUID) async -> AgentToolResult {
+        let name = (call.arguments["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            return .failure("\(call.tool) requires a non-empty tool name.", .invalidArguments, retry: .withChanges)
         }
-        // `spawn_task` and `show_widget` render UI from the harness's direct tool call; a wrapped
-        // call leaves no record for the projection, so refuse it. `dismiss_task` writes to
-        // `TaskSuggestionStore` directly and works fine through the wrapper.
-        if innerTool == TaskSuggestionToolCatalog.spawnTask {
-            return .failure("spawn_task must be called directly (not through \(CodeModeToolCatalog.callTool)) "
-                + "so its suggestion chip appears in the conversation.", .invalidArguments, retry: .withChanges)
+        let arguments = call.arguments["arguments"] ?? .null
+        guard arguments == .null || arguments.objectValue != nil else {
+            return .failure("\(call.tool) arguments must be a JSON object.", .invalidArguments, retry: .withChanges)
         }
-        if innerTool == WidgetToolCatalog.showWidget {
-            return .failure("show_widget must be called directly (not through \(CodeModeToolCatalog.callTool)) "
-                + "so its view appears in the conversation.", .invalidArguments, retry: .withChanges)
-        }
-        // The gate tools and other wrappers cannot be nested.
-        if CodeModeToolCatalog.allToolNames.contains(innerTool)
-            || innerTool == SimulatorGatewayToolCatalog.callTool
-            || innerTool == ConnectorGatewayToolCatalog.callTool {
-            return .failure("\(innerTool) is a gate tool and cannot be called through \(CodeModeToolCatalog.callTool).",
-                            .invalidArguments, retry: .withChanges)
-        }
-        let innerArguments: ToolJSON
-        if let raw = call.arguments["arguments"], raw != .null {
-            guard case .object = raw else {
-                return .failure("\(CodeModeToolCatalog.callTool) arguments must be a JSON object.",
+        let inner = AgentToolCall(token: call.token, session: call.session, tool: name,
+                                  arguments: arguments == .null ? .object([:]) : arguments)
+        switch call.tool {
+        case ConnectorGatewayToolCatalog.callTool:
+            guard Self.ownDefinition(named: name) == nil, !CodeModeToolCatalog.allToolNames.contains(name) else {
+                return .failure("\(name) is not a connector tool.", .invalidArguments, retry: .withChanges)
+            }
+            if let result = await dispatchConnector(inner, for: sessionID, origin: .wrapped) { return result }
+            return await unknownConnectorTool(name, for: sessionID)
+        case SimulatorGatewayToolCatalog.callTool:
+            guard SimulatorToolCatalog.definition(named: name) != nil else {
+                return SimulatorGatewayToolCatalog.unknownTool(name)
+            }
+        default:
+            if CodeModeToolCatalog.allToolNames.contains(name) || Self.compactGatewayToolNames.contains(name) {
+                return .failure("\(name) is a gate tool and cannot be called through \(call.tool).",
                                 .invalidArguments, retry: .withChanges)
             }
-            innerArguments = raw
-        } else {
-            innerArguments = .object([:])
         }
-        // Re-enter `handle` with `.wrapped` origin so approvals fire for every inner tool.
-        let innerCall = AgentToolCall(token: call.token, session: call.session,
-                                      tool: innerTool, arguments: innerArguments)
-        return await handle(innerCall, origin: .wrapped)
+        return await handle(inner, origin: .wrapped)
     }
 
     private func searchableToolsForCodeMode(for sessionID: UUID) async -> [ToolJSON] {
