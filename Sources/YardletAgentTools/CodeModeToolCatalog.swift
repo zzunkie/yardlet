@@ -34,7 +34,7 @@ package enum CodeModeToolCatalog {
             description: "Search all Yardlet tools \u{2014} browser (21 tools: navigate, snapshot, screenshot, "
                 + "click, type, evaluate, batch, fill_credential, \u{2026}), simulator (10), session/tasks "
                 + "(list_tasks, read_task, send_message_to_task, create_task, run_agent, \u{2026}), "
-                + "schedules (6), settings (2), terminal, and connected services (Gmail, Slack, \u{2026}). "
+                + "schedule (6), settings (2), terminal, and connected services (Gmail, Slack, \u{2026}). "
                 + "Returns JSON {count, groups, tools: [{name, category, description, inputSchema?}]}, with "
                 + "inputSchema when \(detailedSchemaLimit) or fewer match; pass tool for one tool's [{name, "
                 + "description, inputSchema}]. Use before calling \(callTool)"
@@ -189,7 +189,8 @@ package enum CodeModeToolCatalog {
     /// tools and browser/simulator tools fall through to the `_`-split heuristic below.
     private static let semanticCategories: [String: String] = {
         var map: [String: String] = [:]
-        for tool in SessionToolCatalog.tools + SettingsToolCatalog.tools { map[tool.name] = "session" }
+        for tool in SessionToolCatalog.tools { map[tool.name] = "session" }
+        for tool in SettingsToolCatalog.tools { map[tool.name] = "settings" }
         for tool in ScheduleToolCatalog.tools { map[tool.name] = "schedule" }
         for tool in TaskSuggestionToolCatalog.tools { map[tool.name] = "session" }
         map[TerminalToolCatalog.tool.name] = "terminal"
