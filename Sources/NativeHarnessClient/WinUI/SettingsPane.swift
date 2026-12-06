@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
