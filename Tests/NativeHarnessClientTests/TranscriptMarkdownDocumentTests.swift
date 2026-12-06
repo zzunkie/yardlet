@@ -265,6 +265,18 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
                        String(repeating: "print(\"한글 👩🏽‍💻\")\r\n", count: 300) + "// FULL-END")
     }
 
+    func testCopyFindsTheNestedBlockWhenTheFoldHidesTheClosingCodexDirective() {
+        let before = "First\rsecond\n::code-comment{title=\"Review\" body=\"See below\" file=\"demo.swift\"}\n\n"
+        for directive in [":::github-details{summary=\"Examples\"}", ":::task-stub{title=\"Examples\"}"] {
+            let source = before + directive + "\n\n- Parent\n\n  ```mermaid\n  flowchart LR\n  A --> B\n  ```\n\n:::\n\n```swift\nother\n```"
+            let limit = source.distance(from: source.startIndex, to: source.range(of: "A -->")!.lowerBound) + 2
+            let window = TranscriptRenderWindow(text: source, characterLimit: limit)
+            let full = TranscriptMarkdownDocument.completeBlock(at: [3, 0, 1], preview: window.text,
+                                                                source: source, dialect: .codex)
+            XCTAssertEqual(full, .mermaid("flowchart LR\nA --> B"), directive)
+        }
+    }
+
     /// A Mermaid block is a diagram once its closing fence has come, at the top or in a list or a quote; one still
     /// streaming, closed only by a fence shorter than its opening one, or empty, is code.
     func testAMermaidBlockIsADiagramOnceItsFenceCloses() {

@@ -130,13 +130,65 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
         }
     }
 
+    private final class CopyLocations {
+        var previewLines: [Int] = []
+        var requestedLine: Int?
+        var fullBlock: TranscriptMarkdownBlock?
+
+        func record(_ block: TranscriptMarkdownBlock, at line: Int) {
+            if requestedLine == nil {
+                previewLines.append(line)
+            } else if requestedLine == line {
+                fullBlock = block
+            }
+        }
+    }
+
+    static func completeBlock(at path: [Int], preview: String, source: String,
+                              dialect: TranscriptMarkdownDialect) -> TranscriptMarkdownBlock? {
+        let locations = CopyLocations()
+        func read(_ text: String) -> [TranscriptMarkdownBlock] {
+            switch dialect {
+            case .standard: blocks(text, reading: nil, locations: locations)
+            case .codex: codexBlocks(text, depth: 0, reading: nil, locations: locations)
+            }
+        }
+        let visible = read(preview)
+        var lines = locations.previewLines.makeIterator()
+        var line: Int?
+        func visit(_ blocks: [TranscriptMarkdownBlock], parent: [Int]) {
+            for (index, block) in blocks.enumerated() {
+                let current = parent + [index]
+                switch block {
+                case .code, .mermaid, .table:
+                    let start = lines.next()
+                    if current == path { line = start; return }
+                case let .details(_, _, children), let .blockQuote(children):
+                    visit(children, parent: current)
+                case let .orderedList(_, items, _), let .unorderedList(items, _):
+                    for (item, value) in items.enumerated() { visit(value.blocks, parent: current + [item]) }
+                default: break
+                }
+                if line != nil { return }
+            }
+        }
+        visit(visible, parent: [])
+        guard let line else { return nil }
+        locations.requestedLine = line
+        _ = read(source)
+        return locations.fullBlock
+    }
+
     private typealias Reading = TranscriptMarkdownReadings
 
-    private static func blocks(_ source: String, reading: Reading?) -> [TranscriptMarkdownBlock] {
+    private static func blocks(_ source: String, reading: Reading?, locations: CopyLocations? = nil,
+                               lineOffset: Int = 0) -> [TranscriptMarkdownBlock] {
         let (source, isMarked) = TranscriptCJKEmphasis.prepare(source)
         let document = Document(parsing: source, options: [.disableSmartOpts])
-        let context = SourceContext(source, isMarked: isMarked)
+        let context = SourceContext(source, isMarked: isMarked, locations: locations, lineOffset: lineOffset)
         return document.children.flatMap { markup -> [TranscriptMarkdownBlock] in
+            if let target = locations?.requestedLine, let range = markup.range,
+               !(range.lowerBound.line...range.upperBound.line).contains(target - lineOffset) { return [] }
             // A paragraph with pictures is its words and its pictures in turn; it is read anew each time.
             if let paragraph = markup as? Paragraph, let split = context.pictureBlocks(paragraph) { return split }
             return [context.topLevelBlock(markup, reading: reading)]
@@ -145,16 +197,23 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
 
     /// A Codex message's Markdown with its directive cards in place; a disclosure's Markdown is read the
     /// same way, to a bounded depth.
-    private static func codexBlocks(_ source: String, depth: Int, reading: Reading?) -> [TranscriptMarkdownBlock] {
-        guard depth < 8 else { return blocks(source, reading: reading) }
-        return CodexMessageDirectives.blocks(source).flatMap { block -> [TranscriptMarkdownBlock] in
+    private static func codexBlocks(_ source: String, depth: Int, reading: Reading?, locations: CopyLocations? = nil,
+                                    lineOffset: Int = 0) -> [TranscriptMarkdownBlock] {
+        guard depth < 8 else { return blocks(source, reading: reading, locations: locations, lineOffset: lineOffset) }
+        return CodexMessageDirectives.locatedBlocks(source).flatMap { block, line -> [TranscriptMarkdownBlock] in
+            let offset = lineOffset + line
             switch block {
-            case let .markdown(text): blocks(text, reading: reading)
-            case let .suggestedTask(task): [.suggestedTask(task)]
+            case let .markdown(text): return blocks(text, reading: reading, locations: locations, lineOffset: offset)
+            case let .suggestedTask(task):
+                if let target = locations?.requestedLine, target > offset {
+                    _ = blocks(task.prompt, reading: nil, locations: locations, lineOffset: offset)
+                }
+                return [.suggestedTask(task)]
             case let .details(summary, isOpen, body):
-                [.details(summary: summary, isOpen: isOpen, blocks: codexBlocks(body, depth: depth + 1, reading: reading))]
-            case let .reviewComments(comments): [.reviewComments(comments)]
-            case let .visualization(visualization): [.visualization(visualization)]
+                let children = codexBlocks(body, depth: depth + 1, reading: reading, locations: locations, lineOffset: offset)
+                return [.details(summary: summary, isOpen: isOpen, blocks: children)]
+            case let .reviewComments(comments): return [.reviewComments(comments)]
+            case let .visualization(visualization): return [.visualization(visualization)]
             }
         }
     }
@@ -187,7 +246,12 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
         /// Whether `TranscriptCJKEmphasis` put marks in the source, which the words read leave out.
         let isMarked: Bool
 
-        init(_ source: String, isMarked: Bool) {
+        let locations: CopyLocations?
+        let lineOffset: Int
+
+        init(_ source: String, isMarked: Bool, locations: CopyLocations?, lineOffset: Int) {
+            self.locations = locations
+            self.lineOffset = lineOffset
             self.source = source
             self.isMarked = isMarked
             // CommonMark source positions count CR, LF and CRLF, not Unicode separators.
@@ -249,9 +313,9 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
                 let text = removingMarks(codeText(code))
                 let language = code.language.map(removingMarks)
                 if language?.lowercased() == "mermaid", isClosedFence(code), !text.allSatisfy(\.isWhitespace) {
-                    return .mermaid(text)
+                    return located(.mermaid(text), at: markup)
                 }
-                return .code(language: language, text: text)
+                return located(.code(language: language, text: text), at: markup)
             case let table as Table:
                 let alignments: [TranscriptTableAlignment] = table.columnAlignments.map {
                     switch $0 {
@@ -260,12 +324,20 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
                     default: .leading
                     }
                 }
-                return .table(headers: table.head.cells.map(inline), rows: table.body.rows.map { $0.cells.map(inline) }, alignments: alignments)
+                return located(.table(headers: table.head.cells.map(inline), rows: table.body.rows.map { $0.cells.map(inline) },
+                                      alignments: alignments), at: markup)
             case is ThematicBreak:
                 return .divider
             default:
                 return .paragraph(TranscriptInlineContent(plainText: sourceText(markup)))
             }
+        }
+
+        private func located(_ block: TranscriptMarkdownBlock, at markup: any Markup) -> TranscriptMarkdownBlock {
+            if let locations, let line = markup.range?.lowerBound.line {
+                locations.record(block, at: lineOffset + line)
+            }
+            return block
         }
 
         /// The blocks `markup` reads as: a paragraph with pictures is its words and its pictures in turn.

@@ -202,7 +202,7 @@ final class TranscriptBuilderTests: XCTestCase {
 
         let expanded = TranscriptRenderWindow(
             text: source,
-            characterLimit: TranscriptRenderWindow.chunkCharacterLimit * 2
+            characterLimit: TranscriptRenderWindow.chunkCharacterLimit, showsAll: true
         )
         XCTAssertFalse(expanded.hasMore)
         XCTAssertTrue(expanded.isWindowed)
@@ -211,7 +211,7 @@ final class TranscriptBuilderTests: XCTestCase {
 
     func testTranscriptRenderWindowDoesNotWindowOrdinaryResponse() {
         let window = TranscriptRenderWindow(text: "**hello**", characterLimit: 32_000)
-        let reusedExpandedWindow = TranscriptRenderWindow(text: "**hello**", characterLimit: 64_000)
+        let reusedExpandedWindow = TranscriptRenderWindow(text: "**hello**", characterLimit: 32_000, showsAll: true)
 
         XCTAssertFalse(window.hasMore)
         XCTAssertFalse(window.isWindowed)

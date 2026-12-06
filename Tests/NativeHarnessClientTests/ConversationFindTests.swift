@@ -481,11 +481,7 @@ extension ConversationFindTests {
 
     func testALongMessageShowsAllOfItselfWhenTheMatchIsPastItsWindow() {
         let text = (1...400).map { "line \($0)" }.joined(separator: "\n")
-        let limit = TranscriptRenderWindow.characterLimitShowingAll(of: text, initialCharacterLimit: 5_000)
-        let window = TranscriptRenderWindow(
-            text: text, characterLimit: limit, initialCharacterLimit: 5_000,
-            lineLimit: TranscriptRenderWindow.chunkLineLimit * max(1, limit / 5_000)
-        )
+        let window = TranscriptRenderWindow(text: text, characterLimit: 5_000, showsAll: true)
         XCTAssertFalse(window.hasMore)
         XCTAssertEqual(window.text, text)
     }

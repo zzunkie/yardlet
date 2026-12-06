@@ -11,7 +11,7 @@ final class TranscriptReadingTests: XCTestCase {
         XCTAssertTrue(first.hasMore)
         let expanded = TranscriptRenderWindow(text: source, characterLimit: 64_000, lineLimit: 160)
         XCTAssertEqual(expanded.text, lines.prefix(160).joined(separator: "\r\n") + "\n\n…")
-        let all = TranscriptRenderWindow(text: source, characterLimit: 128_000, lineLimit: 3000)
+        let all = TranscriptRenderWindow(text: source, characterLimit: 32_000, showsAll: true)
         XCTAssertEqual(all.text, source)
         XCTAssertFalse(all.hasMore)
         XCTAssertTrue(all.isWindowed)
