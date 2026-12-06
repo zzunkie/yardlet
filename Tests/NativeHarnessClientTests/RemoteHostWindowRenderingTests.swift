@@ -171,6 +171,8 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             choose: { _ in XCTFail("Reading the local menu must not switch accounts") }, manage: {})
         let currentName = accountStore.choice(for: .claudeCode, connection: connections[0]).title
         let otherName = accountStore.choice(for: .claudeCode, connection: connections[1]).title
+        // AppKit dispatches menu actions through NSApp, including in a windowless test.
+        _ = NSApplication.shared
         let localMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: localPicker, currentName: currentName))
         let remoteMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: remotePicker, currentName: currentName))
         localMenu.update()
@@ -202,12 +204,21 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                 to: directory.appending(path: "rail-account-menu-\(language)-\(appearance.suffix).png"))
         }
 
-        remoteMenu.performActionForItem(at: remoteMenu.index(of: other))
-        try await waitUntil { host.accountSwitchesAfterTurn[session.id] == connections[1] }
+        let otherIndex = remoteMenu.indexOfItem(withTitle: otherName)
+        XCTAssertGreaterThanOrEqual(otherIndex, 0)
+        remoteMenu.performActionForItem(at: otherIndex)
+        try await waitUntil(message: remote.commandError ?? "No account switch reached the host") {
+            host.accountSwitchesAfterTurn[session.id] == connections[1]
+        }
         XCTAssertEqual(host.store.sessions.first { $0.id == session.id }?.connection, connections[0])
         let cancel = L10n.string("Cancel account change")
-        try await waitUntil { remoteMenu.item(withTitle: cancel) != nil }
-        remoteMenu.performActionForItem(at: remoteMenu.indexOfItem(withTitle: cancel))
+        // Choosing closes a native menu. Open it again to cancel the move now reported by the host.
+        try await waitUntil { remote.task(taskID)?.notices?.accountName != nil }
+        let pendingMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: remotePicker, currentName: currentName))
+        pendingMenu.update()
+        try await waitUntil { pendingMenu.item(withTitle: cancel) != nil }
+        let cancelItem = try XCTUnwrap(pendingMenu.item(withTitle: cancel))
+        pendingMenu.performActionForItem(at: pendingMenu.index(of: cancelItem))
         try await waitUntil { host.accountSwitchesAfterTurn[session.id] == nil }
         let localActions = TaskHeaderActions(isAttached: { host.isAttached($0.id) },
             projectMoveOptions: { host.projectMoveOptions(for: $0, visibleProjects: host.projects.projects) }, onChooseAccount: { _ in },
