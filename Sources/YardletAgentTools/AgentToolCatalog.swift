@@ -110,6 +110,9 @@ package enum AgentToolCatalog {
                 + "each acts with the user's own account there."
             : " Services the user connected in Yardlet: \(services.joined(separator: ", ")). Each tool's name starts "
                 + "with its service, and each acts with the user's own account there."
+        text += " Most tools are behind search: call search_yardlet_tools to discover them, then call_yardlet_tool "
+            + "to invoke one (images and long waits pass through), or run_yardlet_script to chain several in "
+            + "JavaScript. spawn_task and show_widget are direct \u{2014} they render in the conversation."
         return text
     }
 

@@ -514,8 +514,9 @@ enum AgentToolHarnessApproval {
             [VaultToolCatalog.tool, TerminalToolCatalog.tool, WidgetToolCatalog.tool]
         ]
         let asked: Set<String> = ScheduleToolCatalog.changingTools.union([
-            VaultToolCatalog.fillCredential, CodeModeToolCatalog.runScript, ConnectorGatewayToolCatalog.callTool,
-            SimulatorGatewayToolCatalog.callTool, AgentToolCatalog.batch, AgentToolCatalog.navigate
+            VaultToolCatalog.fillCredential, CodeModeToolCatalog.runScript, CodeModeToolCatalog.callTool,
+            ConnectorGatewayToolCatalog.callTool, SimulatorGatewayToolCatalog.callTool,
+            AgentToolCatalog.batch, AgentToolCatalog.navigate
         ])
         return Set(catalogs.joined().map(\.name)).subtracting(asked)
     }()

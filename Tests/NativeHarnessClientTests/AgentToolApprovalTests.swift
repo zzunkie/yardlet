@@ -8,7 +8,8 @@ import XCTest
 @MainActor
 final class AgentToolApprovalTests: XCTestCase {
     private func makeBroker(policy: AgentToolCallerPolicy?, answer: Bool = true,
-                            simulators: (any SimulatorToolHandling)? = nil)
+                            simulators: (any SimulatorToolHandling)? = nil,
+                            harness: HarnessKind? = .claudeCode)
         throws -> (AgentToolBroker, UUID, String, ApprovalConnectors, RecordingApprovals) {
         let dir = FileManager.default.temporaryDirectory.appending(path: "approvals-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -18,7 +19,7 @@ final class AgentToolApprovalTests: XCTestCase {
                                privateDirectory: dir, isEnabled: { false }),
             tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in BrowserAgentPage(cdp: ScriptedCDP()) })
         )
-        broker.codeModeSetting = { .on }
+        broker.codeModeSetting = { .auto }
         broker.simulators = simulators
         let connectors = ApprovalConnectors()
         broker.connectors = connectors
@@ -28,7 +29,9 @@ final class AgentToolApprovalTests: XCTestCase {
         addTeardownBlock { _ = approvals }
         let sessionID = UUID()
         approvals.hostTaskID = sessionID
-        let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir], connectorScope: nil))
+        let scope = harness.map { ConnectorTaskScope(harness: $0) }
+        let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir],
+                                                           connectorScope: scope))
         return (broker, sessionID, try XCTUnwrap(launch.environment[AgentToolEnvironment.token]), connectors, approvals)
     }
 
@@ -130,10 +133,16 @@ final class AgentToolApprovalTests: XCTestCase {
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy(claudeCLIAsks: true))
         _ = await direct("gmail_send", broker, session, token)
         _ = await direct("gmail_search", broker, session, token)
-        XCTAssertEqual(approvals.titles, [], "The CLI asked about both")
-        // The read the CLI allowed counts for the service; a write inside a script was never on the CLI's card.
+        // gmail_send is not auto-allowed, so the CLI asks and Yardlet defers.
+        // gmail_search is a read-only tool that the CLI auto-allows (claudeAllowedConnectorTools),
+        // so the CLI never asks: Yardlet shows its first-read card.
+        XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to read from %@?", "Gmail")])
+        // The read approved above covers Gmail; a write inside a script was never on the CLI's card.
         _ = await script(#"callTool("gmail_search", {}); callTool("gmail_send", {}); return 1;"#, broker, session, token)
-        XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to use %@ in %@?", "Send", "Gmail")])
+        XCTAssertEqual(approvals.titles, [
+            L10n.format("Allow this task to read from %@?", "Gmail"),
+            L10n.format("Allow this task to use %@ in %@?", "Send", "Gmail")
+        ])
         XCTAssertEqual(connectors.calls.count, 4)
     }
 

@@ -4,43 +4,40 @@ import YardletAgentTools
 import JavaScriptCore
 #endif
 
-/// Settings › General › Tasks › MCP Code Mode: `Auto` (the default, decided per task), `On` or `Off`.
-/// Off, it leaves nothing behind.
+/// Settings › General › Tasks › MCP Code Mode: `Auto` (the default) or `Off`. Auto gates all Yardlet
+/// tools behind `search_yardlet_tools` + `call_yardlet_tool` (+ `run_yardlet_script` on platforms
+/// with JavaScriptCore), keeping the upfront tool count to five. Off lists every tool flat, as the
+/// escape hatch. Off leaves nothing behind.
 enum CodeModePreference {
     static let key = "YardletAgentCodeMode"
 
-    static var isSupported: Bool {
-#if canImport(JavaScriptCore)
-        true
-#else
-        false
-#endif
-    }
+    /// Whether `run_yardlet_script` (the JavaScriptCore sandbox gate) is available on this platform.
+    /// Code Mode gating itself (`search_yardlet_tools` + `call_yardlet_tool`) works everywhere.
+    static var isSupported: Bool { CodeModeToolCatalog.scriptIsSupported }
 
-    /// Settings › General › Tasks › MCP Code Mode. `auto`, the default, decides per task (`isOn`).
+    /// Settings › General › Tasks › MCP Code Mode. `auto` (the default) gates tools; `off` lists them flat.
+    /// The former `on` reads as `auto`, since the diet makes the distinction unnecessary.
     enum Mode: String, CaseIterable {
-        case auto, on, off
+        case auto, off
 
         var title: String {
             switch self {
             case .auto: L10n.string("Auto")
-            case .on: L10n.string("On")
             case .off: L10n.string("Off")
             }
         }
     }
 
-    /// In `auto`, Claude Code tasks use Code Mode from this many connector tools: with fewer, its own
-    /// tool search loads the few it needs in fewer turns.
-    static let claudeCodeConnectorToolThreshold = 30
-
     /// The chosen mode. Before it had three values the setting was a switch, saved only once the person
-    /// turned it: a saved `true` reads as `on` and a saved `false` as `off`, and no value at all as `auto`.
+    /// turned it: a saved `true` or `"on"` reads as `auto` and a saved `false` as `off`, and no value
+    /// at all as `auto`.
     static func mode(in defaults: UserDefaults = .yardlet) -> Mode {
         switch defaults.object(forKey: key) {
-        case let value as String: Mode(rawValue: value) ?? .auto
-        case let value as Bool: value ? .on : .off
-        default: .auto
+        case let value as String:
+            if let parsed = Mode(rawValue: value) { return parsed }
+            return value == "on" ? .auto : .auto
+        case let value as Bool: return value ? .auto : .off
+        default: return .auto
         }
     }
 
@@ -51,20 +48,16 @@ enum CodeModePreference {
         defaults.set(mode(in: defaults).rawValue, forKey: key)
     }
 
-    /// Whether a task of this harness, offered this many connector tools, gets Code Mode. In `auto`,
-    /// Codex and Pi never do (each runs its own code mode; Pi's reaches an MCP server's tools by
-    /// default, docs/mcp.md "Control tool exposure"); Claude Code does from
-    /// `claudeCodeConnectorToolThreshold` connector tools; Antigravity and the other harnesses do from one.
+    /// Whether a task of this harness gets Code Mode (the five-gate structure). In `auto`, Codex and
+    /// Pi never do (each runs its own code mode; Pi's reaches an MCP server's tools by default,
+    /// docs/mcp.md "Control tool exposure"); every other harness does, regardless of connector count.
     static func isOn(_ mode: Mode, harness: HarnessKind?, connectorToolCount: Int) -> Bool {
-        guard isSupported else { return false }
         switch mode {
-        case .on: return true
         case .off: return false
         case .auto:
             switch harness {
             case nil, .codex?, .pi?: return false
-            case .claudeCode?: return connectorToolCount >= claudeCodeConnectorToolThreshold
-            default: return connectorToolCount > 0
+            default: return true
             }
         }
     }

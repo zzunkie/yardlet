@@ -578,30 +578,32 @@ no longer running) or a released token omits duplicate instructions, returns an 
 
 ### MCP Code Mode
 
-Settings › General › Tasks › MCP Code Mode (`CodeModePreference`) is `Auto` (the default), `On` or `Off`. Where it is
-on for a task, `AgentToolBroker` lists two tools (`CodeModeToolCatalog`) in place of the task's connector tools and, for
-Antigravity, of its connector gateway: `search_yardlet_tools` and `run_yardlet_script`. Yardlet's own tools stay listed
-as before. Both carry `alwaysLoad`, so Claude Code loads them with the prompt rather than behind its tool search.
+Settings › General › Tasks › MCP Code Mode (`CodeModePreference`) is `Auto` (the default) or `Off`. Where it is on
+for a task, `AgentToolBroker` lists a five-gate structure (`CodeModeToolCatalog`) in place of the task's connector
+tools and gateway tools: `spawn_task` and `show_widget` stay as direct tools (they render in the conversation), and the
+rest go behind three gates: `search_yardlet_tools`, `call_yardlet_tool` and `run_yardlet_script` (the last only on
+platforms with JavaScriptCore). All gate tools carry `alwaysLoad`, so Claude Code loads them with the prompt rather
+than behind its tool search.
 
 - `search_yardlet_tools` answers in JSON. With `query` or `category`, or neither, it returns
   `{count, groups, tools}`: `groups` counts the matches by category (the part of the name before the first underscore),
   or every tool when none matched, and each entry of `tools` has `name`, `category` and `description`, with the whole
   description and `inputSchema` when ten or fewer matched and the first line of the description otherwise. With `tool`,
   it returns that one tool as `[{name, description, inputSchema}]`.
+- `call_yardlet_tool` dispatches a single tool call by name and passes through images, long waits and credential
+  scrubbing without JavaScript limitations. It refuses `spawn_task`, `show_widget` and the gate tools themselves.
 - `run_yardlet_script` runs a JavaScript function body in JavaScriptCore, with no file system, network or timers, whose
   `callTool(name, arguments)` calls a connector or Yardlet tool, up to 20 calls in 30 seconds by default (60 at most).
   Each call is checked and, where the task asks, asked about as a direct call is, and the script's result has keys and
   tokens hidden. `spawn_task` and `show_widget` draw their chip and view from the harness's direct tool call, so the
   script's `callTool` refuses them and `search_yardlet_tools` leaves them out: the agent calls each by its own name so
-  the conversation renders them.
+  the conversation renders them. Not available on Windows or Linux, where JavaScriptCore is absent.
 
-`Auto` decides per task, from its harness and the number of connector tools it is offered: never in Codex or Pi, which
-run their own code mode (Pi reaches an MCP server's tools from its `codemode` scripts by default); in Claude Code from 30 connector tools (`CodeModePreference.claudeCodeConnectorToolThreshold`), since
-with fewer its tool search loads the few it needs in fewer turns; in Antigravity and the other harnesses from one. The
+`Auto` decides per task from its harness: never in Codex or Pi, which run their own code mode (Pi reaches an MCP
+server's tools from its `codemode` scripts by default); on for Claude Code, Antigravity and the other harnesses. The
 list changes when the setting or the connectors do (the "Tool lists of running tasks" section). The setting was a
-switch before it had three values and saved a value only once turned: a saved `true` stays `On` and a saved `false`
-stays `Off`, converted to the new values when the app starts. Windows and Linux have no JavaScriptCore and do not offer
-it.
+three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as `Auto` and a saved `false` stays
+`Off`, converted to the new values when the app starts.
 
 ## 7. UI
 

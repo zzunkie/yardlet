@@ -633,6 +633,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                 CodeModeToolCatalog.formatSearch(tools: all, query: query, category: category, exactTool: exactTool)
             }.value
         }
+        if call.tool == CodeModeToolCatalog.callTool {
+            return await handleCallYardletTool(call, for: sessionID)
+        }
         let code = call.arguments["code"]?.stringValue ?? ""
         let timeoutSeconds: Double? = switch call.arguments["timeoutSeconds"] {
         case let .number(value): value
@@ -656,6 +659,47 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         return await hidingCredentials(result)
     }
 
+    /// Single-tool dispatch gate: images, long waits and credential scrubbing pass through, unlike
+    /// `run_yardlet_script`'s JavaScriptCore sandbox. Approval cards fire for every inner call just
+    /// as they do for a direct call.
+    private func handleCallYardletTool(_ call: AgentToolCall, for sessionID: UUID) async -> AgentToolResult {
+        let innerTool = (call.arguments["tool"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !innerTool.isEmpty else {
+            return .failure("\(CodeModeToolCatalog.callTool) requires a non-empty tool name.",
+                            .invalidArguments, retry: .withChanges)
+        }
+        // `spawn_task` and `show_widget` render UI from the harness's direct tool call; a wrapped
+        // call leaves no record for the projection, so refuse it. `dismiss_task` writes to
+        // `TaskSuggestionStore` directly and works fine through the wrapper.
+        if innerTool == TaskSuggestionToolCatalog.spawnTask {
+            return .failure("spawn_task must be called directly (not through \(CodeModeToolCatalog.callTool)) "
+                + "so its suggestion chip appears in the conversation.", .invalidArguments, retry: .withChanges)
+        }
+        if innerTool == WidgetToolCatalog.showWidget {
+            return .failure("show_widget must be called directly (not through \(CodeModeToolCatalog.callTool)) "
+                + "so its view appears in the conversation.", .invalidArguments, retry: .withChanges)
+        }
+        // The gate tools themselves cannot be nested.
+        if CodeModeToolCatalog.definition(named: innerTool) != nil {
+            return .failure("\(innerTool) is a gate tool and cannot be called through \(CodeModeToolCatalog.callTool).",
+                            .invalidArguments, retry: .withChanges)
+        }
+        let innerArguments: ToolJSON
+        if let raw = call.arguments["arguments"], raw != .null {
+            guard case .object = raw else {
+                return .failure("\(CodeModeToolCatalog.callTool) arguments must be a JSON object.",
+                                .invalidArguments, retry: .withChanges)
+            }
+            innerArguments = raw
+        } else {
+            innerArguments = .object([:])
+        }
+        // Re-enter `handle` with `.wrapped` origin so approvals fire for every inner tool.
+        let innerCall = AgentToolCall(token: call.token, session: call.session,
+                                      tool: innerTool, arguments: innerArguments)
+        return await handle(innerCall, origin: .wrapped)
+    }
+
     private func searchableToolsForCodeMode(for sessionID: UUID) async -> [ToolJSON] {
         let browserOn = browserToolsByTask[sessionID] != false
         let browserDefinitions = browserOn ? AgentToolCatalog.browserTools : []
@@ -663,9 +707,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let simulatorUsable = simulatorToolsByTask[sessionID] == true && simulators?.simulatorPlatformIsUsable == true
         let simulatorDefinitions = simulatorUsable ? SimulatorToolCatalog.tools : []
         // `spawn_task` and `show_widget` draw UI from the harness's direct tool call (ConversationTaskSuggestionProjection,
-        // ConversationWidgetProjection), so a call wrapped in `run_yardlet_script` leaves no record for the projection
-        // and no chip or view appears. They are left out of the Code Mode search so the agent calls them by name.
-        // `dismiss_task` writes to `TaskSuggestionStore` directly, so it stays in the search.
+        // ConversationWidgetProjection), so a call wrapped in `call_yardlet_tool` or `run_yardlet_script` leaves no
+        // record for the projection and no chip or view appears. They are left out of the Code Mode search so the
+        // agent calls them by name. `dismiss_task` writes to `TaskSuggestionStore` directly, so it stays in the search.
         let suggestionDefinitions = suggestions == nil
             ? []
             : TaskSuggestionToolCatalog.tools.filter { $0.name != TaskSuggestionToolCatalog.spawnTask }
@@ -862,25 +906,36 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let sessionDefinitions = sessions == nil ? [] : (SessionToolCatalog.tools + SettingsToolCatalog.tools)
         let terminalDefinitions = sessions != nil && sharesTerminal() ? [TerminalToolCatalog.tool] : []
         let scheduleDefinitions = schedules == nil ? [] : ScheduleToolCatalog.tools
-        let coreDefinitions = browserDefinitions + vaultDefinitions + simulatorDefinitions + suggestionDefinitions
-            + widgetDefinitions + sessionDefinitions + terminalDefinitions + scheduleDefinitions
-        let coreTools = compact ? AntigravityCompactTools.compact(coreDefinitions) : coreDefinitions.map(\.json)
 
         let connectorTools = await filteredConnectorTools(for: sessionID)
         let codeMode = codeModeIsOn(for: sessionID, connectorTools: connectorTools)
-        let codeModeTools = codeMode ? CodeModeToolCatalog.tools.map(\.json) : []
-        let exposedConnectorTools: [ToolJSON]
+
         if codeMode {
-            // In Code Mode, connector tools are discovered via `search_yardlet_tools` and invoked
-            // via `run_yardlet_script` (and remain directly callable by name), keeping upfront schemas small.
-            exposedConnectorTools = []
-        } else if compact, !connectorTools.isEmpty {
+            // Five-gate structure: only `spawn_task` and `show_widget` stay direct (they render
+            // in the conversation), plus the three gates (`search`, `call`, `run_yardlet_script`).
+            // Everything else is behind `search_yardlet_tools` + `call_yardlet_tool` or
+            // `run_yardlet_script`, keeping the upfront tool count to five (four on platforms
+            // without JavaScriptCore, where `run_yardlet_script` is absent).
+            let spawnOnly = suggestionDefinitions.filter { $0.name == TaskSuggestionToolCatalog.spawnTask }
+            let directDefinitions = spawnOnly + widgetDefinitions
+            let directTools = compact ? AntigravityCompactTools.compact(directDefinitions) : directDefinitions.map(\.json)
+            let gateTools = CodeModeToolCatalog.tools.map(\.json)
+            return directTools + gateTools
+        }
+
+        // Code Mode off: every tool is listed flat, as the escape hatch.
+        // Antigravity's compact surface still uses its connector gateway when Code Mode is off.
+        let coreDefinitions = browserDefinitions + vaultDefinitions + simulatorDefinitions + suggestionDefinitions
+            + widgetDefinitions + sessionDefinitions + terminalDefinitions + scheduleDefinitions
+        let coreTools = compact ? AntigravityCompactTools.compact(coreDefinitions) : coreDefinitions.map(\.json)
+        let exposedConnectorTools: [ToolJSON]
+        if compact, !connectorTools.isEmpty {
             let services = connectors?.serviceNames(for: connectorContext(sessionID)) ?? []
             exposedConnectorTools = ConnectorGatewayToolCatalog.tools(services: services).map(\.json)
         } else {
             exposedConnectorTools = connectorTools
         }
-        return coreTools + codeModeTools + exposedConnectorTools
+        return coreTools + exposedConnectorTools
     }
 
     // MARK: Tool list changes
