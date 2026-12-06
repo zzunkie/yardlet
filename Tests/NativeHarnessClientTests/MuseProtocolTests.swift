@@ -114,8 +114,6 @@ final class MuseProtocolTests: XCTestCase {
         )
     }
 
-    /// Muse 1.4.0 schema `TurnInputPart`: `{type: "image", base64Data, mediaType}` beside the
-    /// text part; `width`/`height` are an optional pair the host measures when absent.
     func testTurnStartCarriesImagesAsTheirOwnInputParts() {
         let image = HarnessUserInput.EncodedImage(mimeType: "image/png", base64Data: "iVBORw0KGgo=")
         let turn = MuseProtocol.startTurn(
@@ -140,7 +138,6 @@ final class MuseProtocolTests: XCTestCase {
             ])
         )
 
-        // An image-only turn has no empty text part; MSP needs the list non-empty, not text.
         let imageOnly = MuseProtocol.startTurn(
             id: 4,
             commandID: "018f6a1e-9b3c-7c21-a54a-2f30bd3c9f11",
@@ -192,8 +189,6 @@ final class MuseProtocolTests: XCTestCase {
         XCTAssertEqual(request.actions.map(\.decision), [.allow, .allow, .deny])
     }
 
-    /// Muse 1.4.0 schema: a `reasoning` item streams `summary` part *n* on field `summary.n`,
-    /// and its raw `text` is committed, not streamed, in v1.
     func testReasoningFollowsTheSchemaSummaryFieldsAndNotTheAnswerText() {
         let projector = MuseEventProjector()
         func params(field: String?, _ delta: String) -> JSONValue {
@@ -210,7 +205,6 @@ final class MuseProtocolTests: XCTestCase {
             projector.reasoningDelta(from: params(field: "summary.2", "Plan"), itemKind: "reasoning"),
             MuseReasoningDelta(summaryPart: 2, text: "Plan")
         )
-        // Only reasoning has a summary, so a delta that outran its item's start still counts.
         XCTAssertEqual(
             projector.reasoningDelta(from: params(field: "summary.0", "Plan"), itemKind: nil),
             MuseReasoningDelta(summaryPart: 0, text: "Plan")
@@ -243,9 +237,6 @@ final class MuseProtocolTests: XCTestCase {
         XCTAssertNil(projector.reasoningCompletion(from: .object(["kind": .string("agentMessage")])))
     }
 
-    /// Muse 1.4.0 schema: a client renders a kind it does not recognize by its kind name, its
-    /// `status` and the item's `fallbackText`. `reminderChild` has no card of its own here, so its
-    /// summary titles the card, with the kind and status beside it as for any activity.
     func testAKindWithoutItsOwnCardIsTitledByTheServersFallbackText() throws {
         let projector = MuseEventProjector()
         let completed = try frame(
@@ -257,7 +248,6 @@ final class MuseProtocolTests: XCTestCase {
         XCTAssertEqual(activity.kind, "reminderChild")
         XCTAssertNil(activity.outcome)
 
-        // A revision that leaves the summary out keeps the title the card already has.
         let bare: JSONValue = .object([
             "itemId": .string("018f9008-71aa-7000-8000-000000000011"),
             "kind": .string("reminderChild"),
@@ -268,10 +258,8 @@ final class MuseProtocolTests: XCTestCase {
         XCTAssertEqual(failed.title, "Reminder child session")
         XCTAssertEqual(failed.outcome, .failed)
 
-        // With no summary at all the kind name stands in, as it did before.
         XCTAssertEqual(projector.activity(from: bare)?.title, "ReminderChild")
 
-        // A tool call keeps its tool name whatever summary it carries.
         let toolCall = try XCTUnwrap(projector.activity(from: .object([
             "itemId": .string("0198f0ac-4242-7000-8000-000000000042"),
             "kind": .string("toolCall"),
@@ -287,7 +275,6 @@ final class MuseProtocolTests: XCTestCase {
         let params = try frame(Self.userInputRequest)["params"] ?? .object([:])
         let prompt = try XCTUnwrap(MuseEventProjector().userInputPrompt(from: params))
         XCTAssertEqual(prompt.userInputID, Self.userInputID)
-        // The request names no tool, so the card keeps a neutral title.
         XCTAssertEqual(prompt.title, L10n.string("Question"))
         let request = prompt.permissionRequest
         XCTAssertEqual(request.id, Self.userInputID)
@@ -300,7 +287,6 @@ final class MuseProtocolTests: XCTestCase {
                     PermissionQuestionOption(label: "Unit tests", description: "swift test --filter"),
                     PermissionQuestionOption(label: "Full suite")
                 ],
-                // MSP answers only with its options, for every question: no own answer, no skip.
                 requiresAnswer: true
             ),
             PermissionQuestion(
@@ -334,8 +320,6 @@ final class MuseProtocolTests: XCTestCase {
             ])
         ])
 
-        // MSP answers every question: an unanswered one, two picks for a single choice, or a
-        // label the prompt never offered leaves nothing to send.
         XCTAssertNil(prompt.wireAnswers(for: [
             PermissionQuestionAnswer(question: "Which verification target should run?", selectedLabels: ["Unit tests"])
         ]))
@@ -360,9 +344,7 @@ final class MuseProtocolTests: XCTestCase {
             return .object(object)
         }
         XCTAssertNotNil(projector.userInputPrompt(from: variant { _ in }))
-        // A free-text question has no options for the card to offer.
         XCTAssertNil(projector.userInputPrompt(from: variant { $0["options"] = .array([]) }))
-        // A selection mode other than MSP v1's two is not guessed at, nor is a missing one.
         XCTAssertNil(projector.userInputPrompt(from: variant {
             $0["selection"] = .object(["mode": .string("ranked")])
         }))
@@ -410,7 +392,6 @@ final class MuseProtocolTests: XCTestCase {
         XCTAssertEqual(cancel["params"]?["reason"]?.stringValue, "The user declined to answer.")
         XCTAssertEqual(cancel["params"]?["userInputId"]?.stringValue, Self.userInputID)
 
-        // `usage/read` declares no params type, so the request carries none.
         let usage = MuseProtocol.readUsage(id: 13)
         XCTAssertEqual(usage["method"]?.stringValue, "usage/read")
         XCTAssertNil(usage["params"])
@@ -427,10 +408,6 @@ final class MuseProtocolTests: XCTestCase {
 
     static let userInputID = "0198f0ae-5555-7000-8000-0000000000f1"
 
-    /// `userInput/request` with the member names of the MSP v1 schema that Muse Code
-    /// 1.4.0-R4161.1 embeds (`UserInputRequestParams`, `UserInputQuestion`, `UserInputSelection`,
-    /// `UserInputOption`, `UserInputOptionPreview`). Assembled from that schema; no live prompt
-    /// was recorded, because doing so needs a model turn.
     static let userInputRequest = #"{"jsonrpc":"2.0","id":7,"method":"userInput/request","params":{"sessionId":"0198f0aa-1111-7000-8000-0000000000aa","userInputId":"0198f0ae-5555-7000-8000-0000000000f1","turnId":"018f6a1e-9b3c-7c21-a54a-2f30bd3c9f10","itemId":"0198f0ac-4343-7000-8000-000000000043","toolCallId":"call_ask_1","viewCursor":"v:0198f0aa-1111-7000-8000-0000000000aa:13","sourceRange":{"stream":{"kind":"session","id":"0198f0aa-1111-7000-8000-0000000000aa"},"first":{"id":"0198f0ae-0001-7000-8000-000000000001","sequence":40},"last":{"id":"0198f0ae-0001-7000-8000-000000000001","sequence":40}},"questions":[{"id":"q-target","header":"Target","question":"Which verification target should run?","selection":{"mode":"single"},"options":[{"label":"Unit tests","description":"swift test --filter"},{"label":"Full suite","preview":{"format":"text","content":"swift test"}}]},{"id":"q-platforms","question":"Which platforms should it cover?","selection":{"mode":"multiple","minSelections":1,"maxSelections":2},"options":[{"label":"macOS"},{"label":"Linux"}]}]}}"#
 
     static let recordedApprovalRequest = #"{"jsonrpc":"2.0","id":1,"method":"approval/request","params":{"sessionId":"0198f0aa-1111-7000-8000-0000000000aa","viewCursor":"v:0198f0aa-1111-7000-8000-0000000000aa:7","sourceRange":{"stream":{"kind":"approval.review","id":"0198f0ac-6000-7000-8000-0000000000b1"},"first":{"id":"0198f0ad-0001-7000-8000-000000000001","sequence":1},"last":{"id":"0198f0ad-0001-7000-8000-000000000001","sequence":1}},"approvalId":"0198f0ac-7777-7000-8000-0000000000e1","turnId":"018f6a1e-9b3c-7c21-a54a-2f30bd3c9f10","taskId":"0198f0ac-4000-7000-8000-000000000010","itemId":"0198f0ac-4242-7000-8000-000000000042","toolCallId":"call_9f21","toolName":"write_file","rawArgs":"{\"path\":\"Cargo.toml\"}","subject":{"kind":"fileAccess","toolName":"write_file","path":"/home/me/src/proj/Cargo.toml","access":"write"},"currentRequirementId":{"approvalId":"0198f0ac-7777-7000-8000-0000000000e1","sourceIndex":0},"availableChoices":[{"choiceId":"allow_once","label":"Allow once","decision":"approved","scope":"once"},{"choiceId":"allow_session","label":"Allow for this session","decision":"approvedForSession","scope":"session","rulePreview":"write /home/me/src/proj/Cargo.toml"},{"choiceId":"abort","label":"Reject","decision":"abort","scope":"once","acceptsFeedback":true}],"protectedWrite":false,"judgeEscalated":false}}"#

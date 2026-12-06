@@ -1,18 +1,11 @@
 import Foundation
 import WinSDK
 
-/// The count of tasks that need the person on the main window's taskbar button, as the Mac's Dock badge shows it
-/// (`DockAttention`): Windows' overlay icon (`ITaskbarList3::SetOverlayIcon`), which Windows draws over the corner of
-/// the app's button, as mail and chat apps show their counts. The number is drawn into a small icon, white on a red
-/// disc, at the size Windows gives overlays at the window's scale, and the count goes with it as the words a screen
-/// reader says. Whether overlays show at all is the person's switch in Settings › Personalization › Taskbar.
 @MainActor
 final class WindowsTaskbarBadge {
     private var taskbar: UnsafeMutablePointer<ITaskbarList3>?
     private var icon: HICON?
 
-    /// Shows `label` over `window`'s taskbar button, or takes the overlay away for nil. False when Windows did not
-    /// take it, such as before the window's button exists.
     @discardableResult
     func show(_ label: String?, on window: HWND) -> Bool {
         guard let taskbar = taskbarList() else { return false }
@@ -29,7 +22,6 @@ final class WindowsTaskbarBadge {
         let shown = description.withCString(encodedAs: UTF16.self) { words in
             calls.SetOverlayIcon(taskbar, window, drawn, words) >= 0
         }
-        // Windows keeps its own copy of the icon once it took it.
         replaceIcon(with: drawn)
         return shown
     }
@@ -39,10 +31,8 @@ final class WindowsTaskbarBadge {
         icon = drawn
     }
 
-    /// Windows' taskbar list, made once on the window's thread, where WinUI has started COM.
     private func taskbarList() -> UnsafeMutablePointer<ITaskbarList3>? {
         if let taskbar { return taskbar }
-        // CLSID_TaskbarList and IID_ITaskbarList3, written out so nothing links uuid.lib for them.
         var classID = GUID(Data1: 0x56FD_F344, Data2: 0xFD6D, Data3: 0x11D0,
                            Data4: (0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90))
         var interfaceID = GUID(Data1: 0xEA1A_FB91, Data2: 0x9E28, Data3: 0x4B86,
@@ -58,14 +48,8 @@ final class WindowsTaskbarBadge {
         return list
     }
 
-    // MARK: Drawing
-
-    /// The badge's red, Windows' own for what needs attention (its critical status color).
     private static let disc = (red: 0xC4, green: 0x2B, blue: 0x1C)
 
-    /// `label` in white on a red disc, `size` pixels square: the disc drawn here with soft edges, the number drawn by
-    /// Windows' text renderer in grays onto a page of its own and laid over the disc as its coverage, so the icon
-    /// holds a true alpha channel that GDI's text alone would not write.
     private static func icon(_ label: String, size: Int) -> HICON? {
         let pixels = size * size
         guard let text = textCoverage(label, size: size) else { return nil }
@@ -88,14 +72,12 @@ final class WindowsTaskbarBadge {
                 let edge = min(max(radius - (dx * dx + dy * dy).squareRoot() + 0.5, 0), 1)
                 let ink = text[y * size + x]
                 let index = (y * size + x) * 4
-                // Blue, green, red, alpha; the color straight, not multiplied by its alpha, as an icon's is.
                 page[index] = blend(UInt8(disc.blue), 255, ink)
                 page[index + 1] = blend(UInt8(disc.green), 255, ink)
                 page[index + 2] = blend(UInt8(disc.red), 255, ink)
                 page[index + 3] = UInt8((edge * 255).rounded())
             }
         }
-        // A 32-bit color image's alpha decides what shows; the mask beside it is all zeros.
         let maskBytes = [UInt8](repeating: 0, count: ((size + 15) / 16) * 2 * size)
         guard let mask = maskBytes.withUnsafeBytes({ CreateBitmap(Int32(size), Int32(size), 1, 1, $0.baseAddress) })
         else { return nil }
@@ -108,8 +90,6 @@ final class WindowsTaskbarBadge {
         UInt8((Double(base) * (1 - coverage) + Double(top) * coverage).rounded())
     }
 
-    /// How much of each pixel `label`'s glyphs cover, from 0 to 1, centered in a `size` square: Windows draws the
-    /// text antialiased in gray (not ClearType, whose colored fringes would show on the red).
     private static func textCoverage(_ label: String, size: Int) -> [Double]? {
         var info = BITMAPINFO()
         info.bmiHeader.biSize = DWORD(MemoryLayout<BITMAPINFOHEADER>.size)
@@ -127,7 +107,6 @@ final class WindowsTaskbarBadge {
         defer { DeleteObject(UnsafeMutableRawPointer(page)) }
         let previousPage = SelectObject(context, UnsafeMutableRawPointer(page))
         defer { SelectObject(context, previousPage) }
-        // A wider count takes a smaller face, so "99+" still fits the disc.
         let share = label.count <= 1 ? 0.78 : label.count == 2 ? 0.64 : 0.5
         let height = Int32((Double(size) * share).rounded())
         let font = "Segoe UI".withCString(encodedAs: UTF16.self) { face in

@@ -28,7 +28,6 @@ enum WorkspaceFilePreview: Sendable {
     case table(DelimitedFilePreview)
     case sourceOnly
 
-    /// Parsing runs off-main; the view lays out only the entries on screen (`WorkspaceMarkdownFile.entries`).
     static let markdownBytes = 1_048_576
 
     static func read(_ document: WorkspaceFileDocument, as kind: WorkspaceFilePreviewKind) -> Self {
@@ -44,27 +43,16 @@ enum WorkspaceFilePreview: Sendable {
     }
 }
 
-/// A Markdown file as its preview shows it: its front matter, and its blocks as entries that a lazy stack lays
-/// out only when they come on screen. A long top-level list is several entries of a few items each, and a long
-/// table is the files' own table view, which reuses its cells; so a long document costs what is on screen.
 struct WorkspaceMarkdownFile: Sendable {
     enum Entry: Sendable {
-        /// A top-level block and where it is in `document.blocks`.
         case block(TranscriptMarkdownBlock, index: Int)
-        /// Some items of a top-level list (a list of them alone, an ordered one starting at its first item's
-        /// number): the first item's place in the whole list, and how many items the whole list has.
         case listItems(TranscriptMarkdownBlock, index: Int, offset: Int, count: Int)
-        /// A long table's words, without their styles, in a reused-cell table.
         case table(DelimitedFilePreview, index: Int)
     }
 
-    /// Items of a list in one entry.
     static let listItemsPerEntry = 12
-    /// A table longer than this, or with more cells, is drawn by the files' table view.
     static let tableRows = 30
     static let tableCells = 240
-    /// What one entry may cost to lay out (`previewCost`): only an extreme block, as one paragraph of tens of
-    /// thousands of characters, is past it, and the file shows as source.
     static let entryCost = 1_500
 
     let frontMatter: [WorkspaceFrontMatter.Field]
@@ -135,10 +123,6 @@ private extension TranscriptInlineContent {
     var previewCost: Int { attributed.runs.count + attributed.characters.count / 64 + 1 }
 }
 
-/// The YAML front matter that starts many Markdown files (`---`, `key: value` lines, then `---` or `...`), read
-/// as the fields a preview lists above the document. Only what front matter is written with is read: plain,
-/// quoted and folded values, and lists in brackets or one item to a line; a nested mapping is shown as written.
-/// A document that merely starts with a rule (`---`) has no key-value lines and is not front matter.
 enum WorkspaceFrontMatter {
     struct Field: Equatable, Sendable {
         let key: String
@@ -150,17 +134,14 @@ enum WorkspaceFrontMatter {
         case list([String])
     }
 
-    /// How far down the closing line is looked for.
     private static let lineLimit = 1_000
 
-    /// The fields, and the document after the closing line.
     static func split(_ text: String) -> (fields: [Field], body: Substring)? {
         var rest = text[...]
         if rest.hasPrefix("\u{FEFF}") { rest = rest.dropFirst() }
         var lines: [Substring] = []
         var cursor = rest.startIndex
         var bodyStart: String.Index?
-        // `split` would walk the whole document; read lines only until the closing one.
         while cursor < rest.endIndex, lines.count <= lineLimit {
             let end = rest[cursor...].firstIndex(where: \.isNewline) ?? rest.endIndex
             let line = rest[cursor..<end]
@@ -197,7 +178,6 @@ enum WorkspaceFrontMatter {
         return entries.map { Field(key: $0.key, value: value(inline: $0.inline, children: $0.children)) }
     }
 
-    /// `key: value`, the key unquoted.
     private static func keyAndValue(_ line: Substring) -> (String, String)? {
         guard let first = line.first, !"-[]{}>|*&!%@`,?".contains(first) else { return nil }
         var colon = line.startIndex
@@ -225,7 +205,6 @@ enum WorkspaceFrontMatter {
         let lines = children.map { String($0.dropFirst(min(indent, $0.prefix { $0 == " " || $0 == "\t" }.count))) }
         if let style = inline.first, style == "|" || style == ">", inline.dropFirst().allSatisfy({ "+-0123456789".contains($0) }) {
             if style == "|" { return .text(lines.joined(separator: "\n")) }
-            // Folded: lines join with a space, and a blank line is a line break.
             return .text(lines.split(separator: "", omittingEmptySubsequences: false)
                 .map { $0.joined(separator: " ") }.joined(separator: "\n"))
         }
@@ -251,7 +230,6 @@ enum WorkspaceFrontMatter {
         return .text(scalar(joined))
     }
 
-    /// `text` without a comment: a `#` after white space, outside quotes.
     private static func withoutComment(_ text: String) -> String {
         var quote: Character?
         var escaped = false
@@ -272,7 +250,6 @@ enum WorkspaceFrontMatter {
         return text
     }
 
-    /// The items of a flow list, split at commas outside quotes.
     private static func flowItems(_ text: String) -> [String] {
         var items: [String] = []
         var current = ""
@@ -296,7 +273,6 @@ enum WorkspaceFrontMatter {
         return items.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// A scalar's text, unquoted.
     private static func scalar(_ raw: String) -> String {
         let text = raw.trimmingCharacters(in: .whitespaces)
         if text.count >= 2, text.hasPrefix("'"), text.hasSuffix("'") {
@@ -336,7 +312,7 @@ private extension Substring {
 struct DelimitedFilePreview: Sendable {
     struct Limits: Sendable {
         var bytes = 2 * 1024 * 1024
-        var rows = 5_000 // Data rows, plus the header.
+        var rows = 5_000
         var columns = 128
         var cells = 100_000
         var cellBytes = 16 * 1024
@@ -349,7 +325,6 @@ struct DelimitedFilePreview: Sendable {
     let columnCount: Int
     let notice: Notice?
 
-    /// A table already read, as a Markdown table's words.
     init(headers: [String], rows: [[String]]) {
         self.headers = headers
         self.rows = rows
@@ -359,7 +334,6 @@ struct DelimitedFilePreview: Sendable {
 
     init(_ text: String, separator: UInt8, isPartial: Bool = false, limits: Limits = .init()) {
         var parser = Parser(separator: separator, limits: limits)
-        // Never copy or walk the rest of a large source. The extra byte distinguishes EOF from a cut.
         let bytes = Array(text.utf8.prefix(limits.bytes + 1))
         let hasMore = isPartial || bytes.count > limits.bytes
         let prefix = bytes.prefix(limits.bytes)
@@ -463,7 +437,6 @@ struct DelimitedFilePreview: Sendable {
     }
 }
 
-/// Resolve the document's links lexically. A host path never consults this Mac's filesystem.
 enum WorkspaceMarkdownLinks {
     static func fileURL(_ url: URL, relativeTo folder: URL) -> URL? {
         guard !url.relativeString.hasPrefix("#") else { return nil }

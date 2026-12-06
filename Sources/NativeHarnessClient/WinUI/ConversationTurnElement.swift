@@ -2,57 +2,34 @@ import Foundation
 import UWP
 import WinUI
 
-/// What a turn draws from the conversation around it: its harness and folder, the request cards the timeline keeps,
-/// and what the task can do about it (retry a turn, sign in, edit a message, continue past a plan limit).
 @MainActor
 struct ConversationTurnContext {
     let harness: HarnessKind
     let workspaceURL: URL?
-    /// The card for a request, the same one while the request is in the turn (`ConversationTimeline`).
     let card: (ConversationRequest, ConversationTurn) -> RequestCard
-    /// The card for a turn's Codex async questions (`ConversationTimeline`).
     var questionCard: ((ConversationTurn, [CodexAsyncQuestion], [String: ConversationQuestionAnswer]?,
                         (@MainActor (String) -> Void)?) -> CodexQuestionCard)? = nil
-    /// Retries a turn by its ID, where the task can (`AppModel.retryTurn`).
     let retry: (@MainActor (String) -> Void)?
     let signIn: HarnessSignIn?
-    /// Puts a request back in the composer without sending it (the error card's Edit request); nil where it cannot.
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)? = nil
-    /// Starts editing the turn's message in the composer (its Edit message); nil where the task cannot.
     var editMessage: (@MainActor (ConversationTurn) -> Void)? = nil
-    /// Sends the person's answer to a Codex async question once the turn ended.
     var answerQuestion: (@MainActor (String, String) -> Void)? = nil
-    /// Sends the person's answer to a Codex async question into a running turn.
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? = nil
-    /// The task's notices and its limit card's actions (`AppModel.providerNotices`).
     var notices: TaskProviderNotices? = nil
-    /// The limit card the task continues from (`ConversationPresentation.limitCardEntryID`).
     var limitCardEntryID: UUID? = nil
 }
 
-/// One turn, laid out as the Mac's `ConversationTurnView` lays it out for every harness: what was sent, the provider's
-/// notices, the header (how long it worked, which folds the work once a final answer began, `foldsWork`), the work
-/// (its plan, then everything in the order it happened, runs of calls folded on their summary lines), the answers,
-/// while it runs the one live line, then how it ended. The timeline docks pending requests above the composer. A folded turn
-/// keeps in view what the rule every harness shares keeps (`workKeptWhenFolded`), parted at the messages sent into it
-/// (`workStretches`). What the person opened and folded stays as the turn is drawn again
-/// (`ConversationDisclosureChoices`); the timeline keeps one element per turn while the turn is shown.
 @MainActor
 final class ConversationTurnElement {
     let view = StackPanel()
     private(set) var turn: ConversationTurn
     private var context: ConversationTurnContext
-    /// The person opened the folded work.
     private var showsWorkDetails = false
-    /// The stretches of the folded work the person opened on their own lines.
     private var openedStretches: Set<String> = []
     private let choices = ConversationDisclosureChoices()
-    /// When the turn was first drawn, for a running turn whose start no record gave.
     private let firstObservedAt = Date()
-    /// The live line's steps and time, counted on each second while the turn runs.
     private var liveDetail: (text: TextBlock, steps: Int)?
     private var ticker: Task<Void, Never>?
-    /// Draws the turn again when its limit card's reset comes, so its switch gives way to Resume.
     private var limitReset: Task<Void, Never>?
     private var signInRow: SignInRow?
 
@@ -63,7 +40,6 @@ final class ConversationTurnElement {
         draw()
     }
 
-    /// The turn as it stands now, drawn again.
     func update(_ turn: ConversationTurn, context: ConversationTurnContext) {
         self.turn = turn
         self.context = context
@@ -73,8 +49,6 @@ final class ConversationTurnElement {
     private var lineContext: ConversationLineContext {
         ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices)
     }
-
-    // MARK: - Drawing
 
     private func draw() {
         view.children.clear()
@@ -90,12 +64,9 @@ final class ConversationTurnElement {
         if turn.drawsHeader(foldsWork: foldsWork) { view.children.append(header(foldsWork: foldsWork)) }
         if workShows {
             if let plan = turn.plan { view.children.append(planCard(plan)) }
-            // While the turn runs, its last run with a call still running is the live line's, not listed as well.
             for run in ConversationLiveWork.listedRuns(turn) { add(run, foldsWork: foldsWork, stretchWasOpened: false) }
         } else {
-            // A running turn keeps its plan in view while its work folds: it is what the turn works through.
             if turn.status == .running, let plan = turn.plan { view.children.append(planCard(plan)) }
-            // What the fold keeps in view, parted at the messages in view.
             for stretch in ConversationWorkGrouping.stretchesWhenFolded(turn, live: live) { add(stretch, foldsWork: foldsWork) }
         }
         for item in turn.answers { add(item) }
@@ -122,10 +93,7 @@ final class ConversationTurnElement {
         followTime()
     }
 
-    /// An item of the turn: an answered request by its card, an earlier error by its card, a compaction by its
-    /// marker, a call by its line, a message by its card; the message the turn was sent with offers its edit.
     private func add(_ item: ConversationItem, offersEdit: Bool = false) {
-        // Its question card draws it (`ConversationItem.isReadByQuestionCard`).
         guard !item.isReadByQuestionCard else { return }
         switch item.kind {
         case let .request(request):
@@ -152,8 +120,6 @@ final class ConversationTurnElement {
         }
     }
 
-    /// A run of the work: a call alone as its line, consecutive calls on their summary line, which opens when one of
-    /// them failed, when the person opened it, and when the person opened the folded work, or the stretch it is in.
     private func add(_ run: ConversationWorkGrouping.Run, foldsWork: Bool, stretchWasOpened: Bool) {
         switch run {
         case let .single(item):
@@ -169,13 +135,10 @@ final class ConversationTurnElement {
                 choices.record(key, isOpen: open)
             })
         case .suggestions:
-            // Suggested tasks come from Yardlet's own tools, which the Windows app does not offer yet.
             break
         }
     }
 
-    /// A stretch of the folded work: the message that opens it, its own fold when it hides work, then what it keeps
-    /// in view, or all of its work once the person opened it.
     private func add(_ stretch: ConversationWorkStretch, foldsWork: Bool) {
         let folds = stretch.message != nil && stretch.hidesWork
         let isOpen = folds && openedStretches.contains(stretch.id)
@@ -187,7 +150,6 @@ final class ConversationTurnElement {
                 if open { self.openedStretches.insert(id) } else { self.openedStretches.remove(id) }
                 self.draw()
             }
-            // Between two messages the provider wrote, the fold sits close to both.
             if stretch.opensWithAnswer {
                 let inset = -ConversationStyle.itemSpacing / 2
                 fold.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
@@ -199,10 +161,6 @@ final class ConversationTurnElement {
         }
     }
 
-    // MARK: - Header
-
-    /// The work summary and its fold: how long a finished turn worked (`workTimeTitle`), or "Work details" where it
-    /// has no time to read; opening it draws the turn again with its work.
     private func header(foldsWork: Bool) -> UIElement {
         let canExpand = foldsWork && turn.opensFoldedWork
         let isOpen = showsWorkDetails
@@ -223,8 +181,6 @@ final class ConversationTurnElement {
         }
     }
 
-    /// "Work details", or the calls a stretch folds (`ConversationWorkStretch.foldTitle`), with its list mark and
-    /// caret: a fold with no time to read, the turn's or a stretch's.
     private func workDetailsFold(title: String? = nil, isOpen: Bool,
                                  toggle: @escaping @MainActor (Bool) -> Void) -> ToggleButton {
         let title = title ?? L10n.string("Work details")
@@ -242,9 +198,6 @@ final class ConversationTurnElement {
         draw()
     }
 
-    // MARK: - Live line and status line
-
-    /// The live line, whose steps and time the turn counts on each second.
     private func liveLine(_ live: ConversationLiveWork) -> UIElement {
         let detail = TextBlock()
         liveDetail = (detail, live.steps)
@@ -257,7 +210,6 @@ final class ConversationTurnElement {
             startsOpen: ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
         ) { open in
             choices.record(key, isOpen: open)
-            // One call opens on what it holds: the line under the live line reads this choice.
             if let single { choices.record(single, isOpen: open) }
         }
     }
@@ -269,7 +221,6 @@ final class ConversationTurnElement {
         liveDetail.text.text = detail.isEmpty ? "" : "· " + detail
     }
 
-    /// Counts the live line's time on each second while there is one.
     private func followTime() {
         guard liveDetail != nil, ticker == nil else { return }
         ticker = Task { [weak self] in
@@ -282,8 +233,6 @@ final class ConversationTurnElement {
         }
     }
 
-    /// What a turn whose work shows reads under it while it has no live line (the Mac's
-    /// `ConversationTurnStatusLine`): a stream that reconnects, or thinking before the first output.
     private func statusLine(_ progress: ConversationTurnProgress) -> UIElement? {
         switch progress {
         case let .reconnecting(status):
@@ -298,11 +247,6 @@ final class ConversationTurnElement {
         }
     }
 
-    // MARK: - Cards
-
-    /// The error card of the turn's own outcome, which offers what the turn can do about it, or of an earlier error
-    /// the turn went on past, which only reports it. A plan limit's card offers to continue past it where it is the
-    /// one the task continues from (`ConversationNotices.limitCard`).
     private func outcomeCard(_ outcome: ConversationTurnOutcome, isTurnOutcome: Bool) -> UIElement {
         switch outcome {
         case let .error(error):
@@ -338,8 +282,6 @@ final class ConversationTurnElement {
         }
     }
 
-    /// The turn's Edit message (the Mac's `ConversationTurnAction`): Codex puts the request of its latest turn back in
-    /// the composer to send again in its place, Claude Code edits its latest message; nil where the turn offers none.
     private var editMessage: (@MainActor () -> Void)? {
         let actions = turn.actions
         guard (actions.editsTurnInComposer && actions.canEdit) || actions.editLatest != nil,
@@ -348,7 +290,6 @@ final class ConversationTurnElement {
         return { edit(turn) }
     }
 
-    /// The turn's plan as its steps, each with its state (the Mac's `CodexPlanCard`).
     private func planCard(_ plan: ConversationPlan) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 6

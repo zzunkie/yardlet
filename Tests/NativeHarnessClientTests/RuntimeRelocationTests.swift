@@ -11,7 +11,6 @@ final class RuntimeRelocationTests: XCTestCase {
         let moved = try executable(at: app.appending(path: "Contents/Resources/codex-cli/bin/codex"))
 
         XCTAssertEqual(RuntimeRelocation.successor(of: old, for: .codex), moved)
-        // A runtime that still exists is never replaced, and other harnesses are not guessed.
         XCTAssertNil(RuntimeRelocation.successor(of: moved, for: .codex))
         XCTAssertNil(RuntimeRelocation.successor(of: old, for: .claudeCode))
         XCTAssertNil(RuntimeRelocation.successor(of: root.appending(path: "bin/codex"), for: .codex))
@@ -26,7 +25,6 @@ final class RuntimeRelocationTests: XCTestCase {
 
         XCTAssertEqual(RuntimeRelocation.successor(of: removed, for: .claudeCode), newest)
 
-        // Claude Desktop updates while Yardlet runs and deletes the version Yardlet chose.
         let suite = testDefaultsSuite("Yardlet.RuntimeRemovedWhileRunning")
         let selections = RuntimeSelectionStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), discoversRuntimes: false)
         selections.select(newest, for: .claudeCode)
@@ -79,10 +77,6 @@ final class RuntimeRelocationTests: XCTestCase {
         XCTAssertNil(RuntimeRelocation.successor(of: root.appending(path: "bin/claude"), for: .claudeCode))
     }
 
-    /// A task runs on its harness's current runtime whatever CLI it recorded (`AppModel.runtime(of:)`),
-    /// so Codex tasks of one account share one adapter and one App Server. Restoring the index writes
-    /// nothing; the row is pointed at the CLI when the task starts, and only the executable changes.
-    /// A harness with no runtime leaves a task the path it recorded.
     func testTasksRunOnTheHarnessRuntimeWhateverCLITheyRecorded() async throws {
         let root = temporaryDirectory()
         let app = root.appending(path: "Applications/ChatGPT.app", directoryHint: .isDirectory)
@@ -138,18 +132,12 @@ final class RuntimeRelocationTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A desktop app removes the CLI it bundles while Yardlet runs too, and the harness's runtime
-    /// follows it, so whatever runs or asks a task's CLI between attaches does the same
-    /// (`AppModel.runtime(of:)`): reading a detached task, its limits, a title request. Asking writes
-    /// nothing to the task's row.
     func testAHarnessRuntimeRemovedWhileYardletRunsIsFollowedWithoutAnAttach() async throws {
         let root = temporaryDirectory()
         let app = root.appending(path: "Applications/ChatGPT.app", directoryHint: .isDirectory)
         let recorded = try executable(at: app.appending(path: "Contents/Resources/codex"))
         let task = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: recorded, title: "Codex",
                                  providerSessionID: "thread-1")
-        // The CLI each adapter was made for. What the model asked for while the recorded CLI was there
-        // (restoring the index reads the task's saved thread) is its own adapter and no concern here.
         let made = Box<[ObjectIdentifier: URL]>([:])
         let suite = testDefaultsSuite("Yardlet.RuntimeRelocationTests.running")
         let selections = RuntimeSelectionStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), discoversRuntimes: false)
@@ -168,7 +156,6 @@ final class RuntimeRelocationTests: XCTestCase {
         await model.restoreIndex()
         XCTAssertEqual(model.runtime(of: task), recorded)
 
-        // The ChatGPT app updates: the recorded CLI goes and the bundle's new layout holds it.
         try FileManager.default.removeItem(at: recorded)
         let moved = try executable(at: app.appending(path: "Contents/Resources/codex-cli/bin/codex"))
 

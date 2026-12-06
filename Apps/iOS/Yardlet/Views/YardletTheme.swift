@@ -2,12 +2,6 @@ import SwiftUI
 import UIKit
 import YardletRemote
 
-// MARK: - Palette
-
-/// Quiet monochrome mobile palette (docs/DESIGN_SYSTEM.md, "Mobile").
-/// Lists stand on the canvas as rows with hairlines between them; each step up the ladder (a field, a card, a pressed
-/// control) reads apart from the one under it in both appearances. Chromatic color is restricted to status indicators
-/// and error states.
 enum YardletPalette {
     static let background = adaptive(light: 0xFFFFFF, dark: 0x111214)
     static let surface = adaptive(light: 0xFFFFFF, dark: 0x111214)
@@ -19,30 +13,21 @@ enum YardletPalette {
     static let primary = adaptive(light: 0x1C1C1E, dark: 0xECECEE)
     static let onPrimary = adaptive(light: 0xFFFFFF, dark: 0x111214)
     static let onSurface = adaptive(light: 0x1C1C1E, dark: 0xECECEE)
-    /// Secondary words: at least 4.5:1 on every surface up to `surfaceContainerHighest` in both appearances.
     static let onSurfaceVariant = Color(uiColor: onSurfaceVariantUIColor)
 
-    /// The chosen part of a segmented switch: above its track in both appearances (the canvas is darker than the
-    /// track in Dark).
     static let selectedSegment = adaptive(light: 0xFFFFFF, dark: 0x3A3D44)
 
     static let outline = adaptive(light: 0xC8C8CD, dark: 0x4A4D55)
-    /// Hairlines: the dividers between a list's rows, a field's edge.
     static let outlineVariant = adaptive(light: 0xE3E3E6, dark: 0x2C2F35)
 
-    /// Links in messages: 4.5:1 or more on the canvas and the message surfaces.
     static let link = adaptive(light: 0x0062C4, dark: 0x5AA9FF)
 
     static let error = adaptive(light: 0xD70015, dark: 0xFF6961)
     static let errorContainer = adaptive(light: 0xFDECEC, dark: 0x3A1A1A)
 
-    /// Dark-safe neutral swipe action fills preserving >=4.5:1 contrast for white labels/icons in Light and Dark modes.
     static let swipePrimary = adaptive(light: 0x3A3A3C, dark: 0x3A3A3E)
     static let swipeSecondary = adaptive(light: 0x636366, dark: 0x48484A)
 
-    /// Status indicator colors only: approvals, questions, usage limits, unread, failures, running and connection.
-    /// Marks, not words: each keeps 3:1 on the light canvas, with the Mac's light values (`#C75C00`, `#248A3D`) where
-    /// the system's are too pale. Words in a status color use `warningText`, `successText` or `error`.
     enum Status {
         static let approval = adaptive(light: 0x248A3D, dark: 0x30D158)
         static let question = adaptive(light: 0xC75C00, dark: 0xFF9F0A)
@@ -53,7 +38,6 @@ enum YardletPalette {
         static let connected = adaptive(light: 0x248A3D, dark: 0x30D158)
     }
 
-    /// Words in a status color, 4.5:1 or more on every surface: a warning, a success, and (as `error`) a failure.
     static let warningText = adaptive(light: 0xA65300, dark: 0xFF9F0A)
     static let successText = adaptive(light: 0x177033, dark: 0x30D158)
     static let dangerText = error
@@ -79,14 +63,10 @@ enum YardletPalette {
 }
 
 extension Text {
-    /// An empty field's placeholder in the palette's secondary words: the system's placeholder grey stays under 4.5:1
-    /// on the app's filled fields.
     static func placeholder(_ key: LocalizedStringKey) -> Text {
         Text(key).foregroundStyle(YardletPalette.onSurfaceVariant)
     }
 }
-
-// MARK: - Metrics
 
 enum YardletMetrics {
     static let spacingXS: CGFloat = 4
@@ -102,10 +82,7 @@ enum YardletMetrics {
     static let radiusComposer: CGFloat = 20
 }
 
-// MARK: - Korean Word-Break Typography Helper
-
 enum YardletTypography {
-    /// Paragraph style tuned for Korean prose (`hangulWordPriority`) in UIKit text views and attributed text.
     static func paragraphStyle(lineSpacing: CGFloat = 4) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing
@@ -126,9 +103,6 @@ enum YardletTypography {
     }
 }
 
-// MARK: - Status Indicators & Harness Mark
-
-/// Small circular state dot using Yardlet's restricted status palette.
 struct StatusDot: View {
     let color: Color
     var size: CGFloat = 8
@@ -154,7 +128,6 @@ private struct OptionalAccessibilityLabel: ViewModifier {
     }
 }
 
-/// Connection dot for a paired Mac.
 struct ConnectionStatusDot: View {
     let connection: HostSession.Connection
     var size: CGFloat = 8
@@ -182,8 +155,6 @@ struct ConnectionStatusDot: View {
     }
 }
 
-/// Quiet monochrome glyph identifying a task's harness (`claude`, `codex`, `antigravity`, etc.): the mark alone, with
-/// no tile behind it.
 struct HarnessMark: View {
     let harness: String
     let harnessName: String
@@ -212,9 +183,6 @@ struct HarnessMark: View {
     }
 }
 
-// MARK: - Monochrome Surface Card
-
-/// Quiet monochrome surface card following the Android surface ladder.
 struct MonochromeCard<Content: View>: View {
     var fill: Color = YardletPalette.surfaceContainerLow
     var border: Color = YardletPalette.outlineVariant
@@ -234,16 +202,12 @@ struct MonochromeCard<Content: View>: View {
     }
 }
 
-// MARK: - Top Mac Header Bar
-
-/// Top bar shared by the 3 root tabs: connected Mac selector on the left, monochrome actions on the right.
 struct MacHeaderBar: View {
     let macName: String
     let connection: HostSession.Connection
     let showsSchedules: Bool
     let showsSearch: Bool
     let isSearchActive: Bool
-    /// The demo Mac: its selector says so, and the sheet it opens ends the demo.
     var isDemo = false
     let onTapMac: () -> Void
     let onTapSchedules: () -> Void
@@ -330,9 +294,6 @@ struct MacHeaderBar: View {
     }
 }
 
-// MARK: - Compact Segmented Switch
-
-/// Compact monochrome segmented control matching Android's ViewSwitch (`Home` / `Projects`).
 struct CompactSegmentedSwitch<Option: Hashable>: View {
     struct Item: Identifiable {
         let value: Option
@@ -383,8 +344,6 @@ struct CompactSegmentedSwitch<Option: Hashable>: View {
     }
 }
 
-// MARK: - 3-Tab Bottom Bar
-
 enum MobileTab: String, CaseIterable, Hashable {
     case tasks
     case mail
@@ -415,8 +374,6 @@ enum MobileTab: String, CaseIterable, Hashable {
     }
 }
 
-/// Monochrome 3-tab bottom bar (`Tasks · Mail · Calendar`) anchored in the bottom safe area: the chosen tab by its
-/// filled symbol and primary words, as the system's tab bar marks it.
 struct BottomTabBar: View {
     @Binding var selection: MobileTab
     var tasksBadgeColor: Color?

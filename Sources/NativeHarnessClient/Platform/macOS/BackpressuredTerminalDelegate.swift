@@ -3,14 +3,12 @@ import Foundation
 
 enum TerminalStreamUpdate: Sendable { case output(Data), exited(Int32?) }
 
-/// SwiftTerm waits for a non-main delegate before arming its next PTY read. This queue may wait
-/// for the remote consumer; the main actor never waits for capacity and the kernel bounds the rest.
 final class BackpressuredTerminalDelegate: LocalProcessDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "yardlet.terminal.output", qos: .userInitiated)
     private let dimensions = NSLock()
     private var columns: Int
     private var rows: Int
-    private var finished = false // Only the delegate queue accesses this.
+    private var finished = false
     private let display: @Sendable ([UInt8]) async -> Void
     private let exited: @Sendable (Int32?) async -> Void
     private let consume: @Sendable (TerminalStreamUpdate) async -> Void
@@ -35,7 +33,6 @@ final class BackpressuredTerminalDelegate: LocalProcessDelegate, @unchecked Send
         }
     }
     func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
-        // The process-exit notification can precede the PTY's last read. Drain to EOF before exit.
         finishWhenDrained(source, status: exitCode)
     }
     private func finishWhenDrained(_ source: LocalProcess, status: Int32?) {

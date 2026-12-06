@@ -96,8 +96,6 @@ final class CodexAdapterLiveTests: XCTestCase {
         }
     }
 
-    /// A skill turned off and on again with `skills/config/write`, in a temporary Codex home. Nothing
-    /// signs in and no thread starts.
     func testLiveSkillSwitchInATemporaryHome() async throws {
         guard let binaryPath = ProcessInfo.processInfo.environment["NHC_CODEX_LIVE_BINARY"] else {
             throw XCTSkip("Set NHC_CODEX_LIVE_BINARY for the bounded live smoke")

@@ -1,14 +1,4 @@
 #!/bin/sh
-# Installs the packed Linux host in a distribution's container and checks it there (docs/LINUX_HOST.md,
-# "Distributions"): the installer runs it or refuses it as EXPECT says (`runs`, or `refuses` for a glibc older than
-# 2.35), the host starts, answers `status` and opens its room on the local relay, and the relay works with this
-# distribution's libcurl. The fixture host
-# (yardlet-remote-fixture, built beside the package) opens its room on the local relay, as ws://127.0.0.1:8787 and
-# through TLS as wss://127.0.0.1:8443 (scripts/linux/tls-proxy.py, its certificate signed by the test CA in TLS), and
-# the fixture's phone pairs through it, starts a chat and gets its answer. Before the system trusts that CA, the wss
-# room must not open. It writes one Markdown table row to RESULT.
-#
-#   check-distribution.sh ARTIFACTS EXPECT RESULT TLS    (as root, in the distribution's container, on the host's network)
 set -eu
 artifacts=${1:?usage: check-distribution.sh ARTIFACTS EXPECT RESULT}
 expect=${2:?}
@@ -23,7 +13,6 @@ case " $ID ${ID_LIKE:-} " in
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates libsqlite3-0 > /dev/null
     ;;
   *" fedora "* | *" rhel "* | *" centos "*) dnf install -y -q curl sqlite-libs findutils > /dev/null 2>&1 || true ;;
-  # Arch upgrades as a whole: a pinned image's packages and a fresh package list do not mix.
   *" arch "*) pacman -Syu --noconfirm --needed curl sqlite > /dev/null ;;
 esac
 glibc=$(getconf GNU_LIBC_VERSION | awk '{ print $2 }')
@@ -45,7 +34,6 @@ cat "$work/install.log"
 [ "$expect" = runs ] || { echo "The installer did not refuse glibc $glibc"; exit 1; }
 yardlet="$home/.local/bin/yardlet"
 "$yardlet" --version
-# The host's own relay socket opens on the local relay rather than the one the package carries.
 printf 'ws://127.0.0.1:8787\n' > "$home/.local/lib/yardlet/YardletRelayURL"
 rm -f "$home/.local/lib/yardlet/YardletRelayAlternateURL"
 
@@ -67,12 +55,9 @@ done
 kill -TERM $host
 wait $host || { cat "$work/host.log"; echo 'The host did not stop cleanly'; exit 1; }
 
-# The relay with this libcurl: the fixture host's room at RELAY, and a phone through it. Prints yes or no.
 relay_chat() {
   "$artifacts/yardlet-remote-fixture" --relay "$1" > "$work/fixture-$2.log" 2>&1 &
   fixture=$!
-  # The fixture prints its link before its room opens, and until then the relay answers a phone 404 ("no Mac holds
-  # this room"): the phone pairs once the room is open.
   link=
   for _ in $(seq 30); do
     link=$(sed -n 's/^Pairing URL[^:]*: //p' "$work/fixture-$2.log" | head -n 1)
@@ -92,7 +77,6 @@ relay_chat() {
 
 plain=$(relay_chat ws://127.0.0.1:8787 plain)
 
-# A certificate the system does not trust keeps the room closed.
 "$artifacts/yardlet-remote-fixture" --relay wss://127.0.0.1:8443 > "$work/untrusted.log" 2>&1 &
 fixture=$!
 for _ in $(seq 20); do grep -q '^Relay: failed' "$work/untrusted.log" && break; sleep 1; done

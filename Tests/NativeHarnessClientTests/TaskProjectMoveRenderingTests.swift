@@ -4,8 +4,6 @@ import UniformTypeIdentifiers
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the sidebar before and after a project move offscreen into `.build/move-project-qa`,
-/// light and dark.
 @MainActor
 final class TaskProjectMoveRenderingTests: XCTestCase {
     func testTheSidebarShowsAMovedChatUnderItsNewProject() throws {
@@ -72,8 +70,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
             }
         }
 
-        // What the sidebar exposes after the move: the chat is under its project, below Projects, and Chats
-        // holds only the other chat.
         let host = WindowlessRender.Host(
             sidebar(after).frame(width: size.width, height: size.height, alignment: .top), size: size)
         defer { host.close() }
@@ -94,14 +90,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         XCTAssertLessThan(movedRow, try index(where: { $0.label.contains("yardlet-sandbox") }, "yardlet-sandbox"))
     }
 
-    /// A task in its project's own folder moves to Chats from its row's menu: "Move to Chats" under
-    /// "Move to project", and its row is then listed under Chats. Drawn into `.build/move-project-qa`,
-    /// light and dark:
-    ///
-    /// - `move-to-chats-menu-*.png`: the row's menu beside the sidebar, in the language the test runs in.
-    /// - `move-to-chats-menu-en-*.png`, `move-to-chats-menu-ko-*.png`: the same menu's items in English
-    ///   and Korean.
-    /// - `move-to-chats-moved-*.png`: the sidebar once the menu moved it.
     func testARowsMenuMovesATaskInItsProjectsFolderToChats() async throws {
         let home = URL(filePath: "/tmp/move-project-qa/home", directoryHint: .isDirectory)
         let yardlet = URL(filePath: "/tmp/move-project-qa/yardlet", directoryHint: .isDirectory)
@@ -143,7 +131,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
                                                         additionalRoots: moved.additionalRoots) }
                 },
                 disclosure: disclosure)
-                // The window's tint, as `MainWindow` sets it.
                 .tint(Color.primary)
                 .environment(\.colorScheme, scheme)
                 .frame(width: ParityTheme.sidebarWidth, height: 380, alignment: .top)
@@ -152,7 +139,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         let size = NSSize(width: ParityTheme.sidebarWidth, height: 380)
         let directory = try WindowlessRender.directory("move-project-qa")
 
-        // The row's menu, built as a right click builds it, without opening it.
         let host = WindowlessRender.Host(view(.light), size: size, appearance: .light)
         defer { host.close() }
         host.settle()
@@ -184,7 +170,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
             .background(appearance == .dark ? Color(white: 0.1) : Color(white: 0.85))
             .environment(\.colorScheme, appearance.colorScheme)
         }
-        // The same items in each language: a title goes back to its key, then to that language's words.
         let keys = ["Open in New Tab", "Open in Split View", "Open in Side Panel", "Pin", "Unpin", "Rename…",
                     "Mark task as read", "Mark task as unread", "Move up one level", "Move under task",
                     "Detach to top level", "Move to project", "Move to Chats", "Archive", "Delete task"]
@@ -205,7 +190,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
             }
         }
 
-        // "Move to Chats": the task is listed under Chats and keeps its folder.
         try XCTUnwrap(menu).performActionForItem(at: toChats)
         try await waitUntil { store.sessions.first { $0.id == post.id }?.isMovedToChats == true }
         XCTAssertEqual(moves, ["Draft the launch post → Chats"])
@@ -230,10 +214,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
                              "The project's other task stays in it")
     }
 
-    /// Making a chat a project asks first: the New project sheet opens with the name it offers in its
-    /// field, all of it selected, so Return keeps it and typing replaces it, the chat's folder as the
-    /// primary one, and Cancel beside Create. Nothing is made while it shows. Drawn into
-    /// `.build/move-project-qa` as `new-project-sheet-*.png`, light and dark.
     func testMakingAChatAProjectAsksWithTheNewProjectSheet() throws {
         let home = URL(filePath: "/tmp/move-project-qa/home", directoryHint: .isDirectory)
         let folder = home.appending(path: "Documents/Yardlet/2026-11-20/new-chat-2", directoryHint: .isDirectory)
@@ -265,13 +245,7 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         }
     }
 
-    /// With no projects the sidebar lists no Projects title, as before. While a chat that can become a
-    /// project is dragged (`SidebarChatDrag`), Projects is listed under the chats and takes the chat,
-    /// which becomes a project of its own folder; once the drag ends, the title is gone again. Another
-    /// Mac's window, which makes no project here, lists none. Drawn into `.build/move-project-qa` with the
-    /// chat over the title, light and dark: `projects-drop-target-*.png`.
     func testProjectsIsListedWhileAChatIsDraggedWithNoProjects() async throws {
-        // SwiftUI reads a dropped item only in a type Launch Services knows as data, as the next test says.
         guard UTType.yardletTaskReference.conforms(to: .data) else {
             return XCTFail("No registered bundle declares \(UTType.yardletTaskReference.identifier), "
                            + "so a drop cannot read the task")
@@ -317,7 +291,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         func listsProjects(_ host: WindowlessRender.Host<some View>) -> Bool {
             host.accessibilityElements().contains(where: isTitle(L10n.string("Projects")))
         }
-        /// The middle of `frame`, from the window's top-left, unflipped as a drag gives it.
         func middle(_ frame: CGRect) -> NSPoint { NSPoint(x: frame.midX, y: size.height - frame.midY) }
 
         let host = WindowlessRender.Host(sidebar(), size: size, appearance: .light)
@@ -325,7 +298,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         host.settle()
         XCTAssertFalse(listsProjects(host), "With no projects and no drag, the sidebar is as it was")
 
-        // A chat's drag starts, as its row tells SwiftUI the task it drags.
         _ = SidebarNesting.dragging(desks.id)
         chatDrag.setDragging(true)
         host.settle()
@@ -352,8 +324,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
             destination.draggingExited(drag)
         }
 
-        // Dropped there, the chat becomes a project of its own folder. The drop reads the task from the
-        // drag's pasteboard after it returns, so the drag closes once the drop has acted.
         let drag = try TaskRowDrag(desks.id, at: middle(try textFrame(L10n.string("Projects"), in: host)), in: host.window)
         defer { drag.close() }
         let destination = try XCTUnwrap(drag.destination(in: host.hosting))
@@ -372,13 +342,7 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         XCTAssertFalse(listsProjects(host), "Gone once the drag ends")
     }
 
-    /// A task dragged onto a project's row moves there, as its "Move to project" menu offers, and a chat
-    /// dragged onto Projects becomes a project of its own folder. Each shows it can take the task while
-    /// the task is over it and refuses one it cannot take. Drawn into `.build/move-project-qa` while a
-    /// chat is over them, light and dark: `drop-on-project-*.png` and `drop-on-projects-*.png`.
     func testATaskDroppedOnAProjectMovesThereAndAChatDroppedOnProjectsBecomesOne() async throws {
-        // SwiftUI reads a dropped item only in a type Launch Services knows as data, from a registered
-        // bundle that declares it: an installed Yardlet, or the bundle the nightly run registers.
         guard UTType.yardletTaskReference.conforms(to: .data) else {
             return XCTFail("No registered bundle declares \(UTType.yardletTaskReference.identifier), "
                            + "so a drop cannot read the task")
@@ -425,7 +389,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         }
         let size = NSSize(width: ParityTheme.sidebarWidth, height: 360)
         let directory = try WindowlessRender.directory("move-project-qa")
-        /// The middle of `frame`, from the window's top-left, unflipped as a drag gives it.
         func middle(_ frame: CGRect) -> NSPoint { NSPoint(x: frame.midX, y: size.height - frame.midY) }
 
         for appearance in WindowlessRender.Appearance.allCases {
@@ -459,8 +422,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         let host = WindowlessRender.Host(view(.light), size: size, appearance: .light)
         defer { host.close() }
         host.settle()
-        /// Drops the task; the drop reads the task from the drag's pasteboard after it returns, so the
-        /// caller closes the drag once the drop has acted.
         func drop(_ task: SessionRecord, at location: NSPoint) throws -> TaskRowDrag {
             _ = SidebarNesting.dragging(task.id)
             let drag = try TaskRowDrag(task.id, at: location, in: host.window)
@@ -479,7 +440,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         XCTAssertEqual(moves, ["Plan the weekend trip → Website"], "The drop on Projects moves nothing else")
     }
 
-    /// The words `text` (a section's title), in the window's top-left space.
     private func textFrame(_ text: String, in host: WindowlessRender.Host<some View>) throws -> CGRect {
         host.hosting.layoutSubtreeIfNeeded()
         let window = host.window, height = host.hosting.bounds.height
@@ -500,7 +460,6 @@ final class TaskProjectMoveRenderingTests: XCTestCase {
         }
     }
 
-    /// The row titled `title`, in the window's top-left space.
     private func rowFrame(_ title: String, in host: WindowlessRender.Host<some View>) throws -> CGRect {
         host.hosting.layoutSubtreeIfNeeded()
         let window = host.window, height = host.hosting.bounds.height

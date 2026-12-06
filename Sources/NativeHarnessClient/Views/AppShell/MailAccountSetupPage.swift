@@ -1,15 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Connectors → Add connector → Mail (IMAP): a mail account without an API, over IMAP and SMTP
-/// with an app password (docs/MAILBOX.md, "Mail accounts over IMAP"). The address picks the service;
-/// its steps say what to turn on at the service first, with a link to where. Yardlet signs in once to
-/// check, keeps the password in the keychain, and lists the account in the mailbox and as a connector.
 struct MailAccountSetupPage: View {
     let center: ConnectorCenter
     @State private var address: String
     @State private var password = ""
-    /// The service chosen by hand; nil follows the address.
     @State private var chosenPreset: String?
     @State private var custom: MailServerSettings
     @State private var busy = false
@@ -17,7 +12,6 @@ struct MailAccountSetupPage: View {
     @FocusState private var isAddressFocused: Bool
     @AppStorage(ConnectorSetupProgress.key) private var openedSteps = ""
 
-    /// The "Other IMAP server" choice, which shows the server fields.
     static let otherID = "other"
 
     init(center: ConnectorCenter, address: String = "", password: String = "", preset: String? = nil) {
@@ -31,7 +25,6 @@ struct MailAccountSetupPage: View {
 
     private var trimmedAddress: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The service chosen, else the one the address is at, else other servers once an address is typed.
     private var presetID: String? {
         chosenPreset ?? MailServerPreset.matching(trimmedAddress)?.id
             ?? (trimmedAddress.contains("@") && MailServerPreset.connectorService(for: trimmedAddress) == nil ? Self.otherID : nil)
@@ -107,11 +100,9 @@ struct MailAccountSetupPage: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        // Another service has other steps, so the website steps ticked for the last one start over.
         .onChange(of: presetID) { forgetServiceSteps() }
     }
 
-    /// The service, which the address picks; a menu to choose another or type a server.
     private var serviceRow: some View {
         HStack(spacing: 8) {
             Text(L10n.string("Mail service")).font(.callout.weight(.medium))
@@ -147,7 +138,6 @@ struct MailAccountSetupPage: View {
         .padding(.top, 2)
     }
 
-    /// An IMAP server the presets do not know: its incoming and outgoing servers and the user name.
     private var serverFields: some View {
         VStack(alignment: .leading, spacing: 8) {
             field(L10n.string("IMAP server"), text: $custom.imapHost, prompt: "imap.example.com")
@@ -209,7 +199,6 @@ struct MailAccountSetupPage: View {
         .padding(.top, 2)
     }
 
-    /// The mail accounts added already, each with its state.
     private var accountList: some View {
         VStack(spacing: 0) {
             ForEach(Array(accounts.enumerated()), id: \.element.id) { index, record in
@@ -255,7 +244,6 @@ struct MailAccountSetupPage: View {
         }
     }
 
-    /// What a failed check means for the person: a refused sign-in names what the service needs first.
     static func explanation(for error: Error, preset: MailServerPreset?) -> String {
         let reason = error.localizedDescription
         if (error as? MailFailure)?.kind == .signInRequired {
@@ -291,7 +279,6 @@ struct MailAccountSetupPage: View {
     }
 }
 
-/// Keeps the password field at full width, with the service's setup action immediately below it.
 struct MailAppPasswordField<Field: View>: View {
     let url: URL?
     var onOpen: () -> Void = {}

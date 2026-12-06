@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders Yardlet instructions offscreen into `.build/yardlet-instructions-qa`, light and dark,
-/// with a temporary store.
 @MainActor
 final class YardletInstructionsRenderingTests: XCTestCase {
     private var root: URL!
@@ -27,7 +25,6 @@ final class YardletInstructionsRenderingTests: XCTestCase {
                            evaluation: evaluation)
     }
 
-    /// `settings-instructions-evaluation-*.png`: the routing evaluation's card on, after one run.
     func testTheRoutingEvaluationCardDrawsOffAndAfterARun() async throws {
         let directory = try WindowlessRender.directory("yardlet-instructions-qa")
         let defaults = SuggestionVolatileDefaults()

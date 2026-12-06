@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A backup's recovery key, shown once after the file is written (docs/BROWSER_VAULT_DESIGN.md §8.1): Yardlet keeps
-/// no copy. The sheet stays out of screenshots, recordings and screen sharing, so a task that watches the screen does
-/// not see it, and the key is neither selectable text nor read out by accessibility, which another process may use;
-/// Copy puts it on this Mac's clipboard alone, concealed and cleared after 90 seconds.
 struct VaultRecoveryKeySheet: View {
     let export: VaultCenter.BackupExport
     let onDone: () -> Void
@@ -68,12 +64,8 @@ struct VaultRecoveryKeySheet: View {
     }
 }
 
-/// The recovery key a backup asks for as it is imported, in a secure field that accessibility does not read out, on a
-/// sheet kept out of screen capture as the key's own sheet is. The import says what failed (a mistyped key) and stays
-/// open.
 struct VaultBackupKeySheet: View {
     let fileName: String
-    /// Imports with the key typed; the words to show when it did not.
     let onImport: (String) async -> String?
     let onCancel: () -> Void
     @State private var key = ""
@@ -134,8 +126,6 @@ struct VaultBackupKeySheet: View {
     }
 }
 
-/// Keeps the window that shows it out of screenshots, screen recordings and screen sharing (`NSWindow.sharingType`),
-/// for a secret on screen such as a backup's recovery key.
 struct ScreenCaptureExclusion: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { ExcludingView() }
     func updateNSView(_ nsView: NSView, context: Context) {}

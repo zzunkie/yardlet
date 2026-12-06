@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// One owner across windows prevents a stale window from overwriting another task's draft.
-/// Writes are coalesced while typing and handed to the repository, which writes them off the main
-/// thread; quitting waits for them (`StateFileWriter.flush`).
 @MainActor
 @Observable
 final class ComposerDrafts {
@@ -32,8 +29,6 @@ final class ComposerDrafts {
             self.homeEdited = true
             self.scheduleSave()
         }
-        // Automatic defaults are not user edits: a later successful retry can still recover
-        // the original home draft and its destination after an initial read failure.
         home.onPreparation = { [weak self] in self?.scheduleSave() }
         tasks.onChange = { [weak self] sessionID in
             guard let self else { return }
@@ -42,7 +37,6 @@ final class ComposerDrafts {
         }
     }
 
-    /// Called only after a successful index restoration, never for its initially empty state.
     func retainSessions(_ sessionIDs: Set<UUID>) {
         retainedSessionIDs = sessionIDs
         tasks.retainSessions(sessionIDs)
@@ -65,7 +59,6 @@ final class ComposerDrafts {
         isDirty = false
         repository.save(ComposerDraftSnapshot(home: home.snapshot, tasks: tasks.snapshot)) { [weak self] saved in
             guard let self else { return }
-            // A failed save leaves the drafts to be written again by the next one.
             if !saved { isDirty = true }
             storageFailure = saved ? nil : .save
         }
@@ -74,7 +67,6 @@ final class ComposerDrafts {
     private func restore() {
         do {
             let saved = try repository.load()
-            // Retry must preserve input typed after an earlier restore failure.
             if !homeEdited { home.apply(saved.home) }
             tasks.apply(saved.tasks, excluding: editedTasks)
             loadFailed = false
@@ -83,7 +75,6 @@ final class ComposerDrafts {
                 tasks.retainSessions(retainedSessionIDs.union(editedTasks))
             }
         } catch {
-            // Never replace unreadable or newer-format data with an empty snapshot.
             loadFailed = true
             storageFailure = .restore
         }

@@ -4,17 +4,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the Codex app's markup as the app draws it, offscreen into `.build/codex-render-qa/`,
-/// light and dark.
 @MainActor
 final class CodexMessageMarkupRenderingTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
     private static let workspace = URL(filePath: "/tmp/yardlet-codex-markup", directoryHint: .isDirectory)
 
-    // MARK: - Review renders
-
-    /// A Codex thread an automation runs in: two heartbeats (one reply that notifies, one quiet), a
-    /// request of the person's own past twenty lines, and an answer that ends in directives.
     func testAnAutomationThreadDrawsAsTheCodexAppDoes() throws {
         let directory = try WindowlessRender.directory("codex-render-qa")
         for appearance in WindowlessRender.Appearance.allCases {
@@ -35,14 +29,12 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
             XCTAssertTrue(texts.contains("The nightly build failed in two parser tests."), texts)
             XCTAssertTrue(texts.contains("Everything is still green."), texts)
             XCTAssertTrue(texts.contains("Opened the pull request."), texts)
-            // Each heartbeat's instructions run past two lines, and the request past twenty.
             XCTAssertEqual(drawing.elements.filter { $0.role == "AXButton" && $0.label == L10n.string("Show more") }.count,
                            3, texts)
             XCTAssertFalse(texts.contains("Line 25 of the request"), "the request is not clipped:\n\(texts)")
         }
     }
 
-    /// The same conversation read from a detached Codex task's transcript draws the same marks.
     func testADetachedCodexTaskDrawsItsHeartbeatTheSameWay() throws {
         let directory = try WindowlessRender.directory("codex-render-qa")
         let entries = [
@@ -65,10 +57,6 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
         }
     }
 
-    // MARK: - Clipping
-
-    /// Every harness clips a sent message past twenty drawn lines, whether they are its own lines or
-    /// lines the bubble wraps, and opens it on "Show more"; "Show less" folds it again.
     func testALongSentMessageClipsAtTwentyLinesAndOpens() throws {
         let directory = try WindowlessRender.directory("codex-render-qa")
         let wrapped = (1...14).map { "Paragraph \($0) is long enough that the bubble has to wrap it onto a second line, because the bubble stops well before the edge." }
@@ -116,7 +104,6 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
                 XCTAssertEqual(try drawnRows(host.capture().bitmap), foldedHeight, "\(harness) \(name) did not fold again")
             }
         }
-        // The folded request in the dark, for review.
         try WindowlessRender.hostedInBothAppearances("long-message-thirty-lines", in: directory,
                                                      size: NSSize(width: 760, height: 760)) { appearance in
             ConversationTimeline(source: .transcript(entries: [TranscriptEntry(content: .user(text: lines(30)))],
@@ -127,8 +114,6 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
         }
     }
 
-    /// Opening a long message at the bottom of a followed conversation keeps it followed, as opening
-    /// a card does, and later output stays in view.
     func testOpeningALongMessageKeepsFollowing() throws {
         let feed = Feed([
             TranscriptEntry(content: .user(text: "Start")),
@@ -156,7 +141,6 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
             .appending(path: "long-message-opened-while-following-light.png"))
     }
 
-    /// Find's current match in the folded part of a message opens it, as the Codex app reveals one.
     func testFindOpensAFoldedMessageToItsMatch() async throws {
         let entries = [TranscriptEntry(content: .user(text: lines(30)))]
         let find = ConversationFindModel()
@@ -191,8 +175,6 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
         try WindowlessRender.writePNG(host.capture().bitmap, to: WindowlessRender.directory("codex-render-qa")
             .appending(path: "long-message-find-opened-light.png"))
     }
-
-    // MARK: - Fixtures
 
     private let shortInstructions = "Check the nightly build and the open pull requests."
     private let longInstructions = """
@@ -294,7 +276,6 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
         }
     }
 
-    /// The conversation's scroll view, the tallest one.
     private func scrollView(in view: NSView) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(all)
@@ -306,7 +287,6 @@ final class CodexMessageMarkupRenderingTests: XCTestCase {
         (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.maxY
     }
 
-    /// The rows of `bitmap` that hold anything but the canvas: the height of what was drawn.
     private func drawnRows(_ bitmap: NSBitmapImageRep) throws -> Int {
         let background = try XCTUnwrap(bitmap.colorAt(x: 0, y: 0))
         var rows = 0

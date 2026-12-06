@@ -4,19 +4,13 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// The Gmail REST API (developers.google.com/workspace/gmail/api/reference/rest) for one account,
-/// JSON in and out, through the account's `OAuthAPISession`. Nothing here logs or keeps what a
-/// mailbox holds; a failure carries Google's own error message, never a request or response body.
 struct GmailAPI: Sendable {
-    /// `https://gmail.googleapis.com/gmail/v1/`.
     let base: URL
     let session: OAuthAPISession
 
     enum Failure: Error, Equatable, LocalizedError {
-        /// Google answered with an error: its HTTP status and its `error.message`.
         case http(status: Int, message: String)
         case unreadableAnswer
-        /// An ID with characters Gmail's IDs do not have, refused before any request.
         case invalidID(String)
 
         var errorDescription: String? {
@@ -48,9 +42,6 @@ struct GmailAPI: Sendable {
         _ = try await send(method: "DELETE", path: path, query: [], body: nil)
     }
 
-    /// A message through the upload endpoint (`…/upload/gmail/v1/`, up to 35 MB), as a message
-    /// with attachments goes: the metadata as JSON, then the message as `message/rfc822`
-    /// (developers.google.com/workspace/gmail/api/guides/uploads).
     func upload(_ path: String, metadata: ToolJSON, message: Data, method: String = "POST") async throws -> ToolJSON {
         let boundary = "yardlet-\(UUID().uuidString)"
         var body = Data()
@@ -73,13 +64,10 @@ struct GmailAPI: Sendable {
                               contentType: "multipart/related; boundary=\(boundary)", timeout: 120)
     }
 
-    /// A Gmail ID as a path segment: message, thread, draft, and label IDs are letters, digits,
-    /// `_`, `-`, `:`, and `.`.
     static func segment(_ id: String) throws -> String {
         try segment(id, maxLength: 256)
     }
 
-    /// An attachment ID as a path segment: the same characters, but several hundred of them.
     static func attachmentSegment(_ id: String) throws -> String {
         try segment(id, maxLength: 4096)
     }
@@ -97,7 +85,6 @@ struct GmailAPI: Sendable {
         var components = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty {
             components.queryItems = query
-            // `+` is a space to Google's query parser; Gmail's `+word` operator needs it kept.
             components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         let payload = try body.map { try JSONEncoder().encode($0) }
@@ -207,9 +194,6 @@ extension GmailAPI {
     }
 }
 
-/// A Gmail message resource read into the fields the tools return: headers by name, the date in
-/// the Mac's time zone, the plain-text and HTML bodies decoded with their charset, and the
-/// attachments' names.
 struct GmailMessage {
     let json: ToolJSON
 
@@ -218,7 +202,6 @@ struct GmailMessage {
     var labelIds: [String] { json["labelIds"]?.arrayValue?.compactMap(\.stringValue) ?? [] }
     var snippet: String? { json["snippet"]?.stringValue.map(GmailText.decodeEntities) }
 
-    /// A header's value; names are case-insensitive (`Message-ID`, `Message-Id`).
     func header(_ name: String) -> String? {
         let wanted = name.lowercased()
         return json["payload"]?["headers"]?.arrayValue?.first {
@@ -226,7 +209,6 @@ struct GmailMessage {
         }?["value"]?.stringValue
     }
 
-    /// `internalDate`, milliseconds since 1970.
     var internalDate: Date? {
         let raw: Double? = switch json["internalDate"] {
         case .string(let text)?: Double(text)
@@ -237,7 +219,6 @@ struct GmailMessage {
         return raw.map { Date(timeIntervalSince1970: $0 / 1000) }
     }
 
-    /// `internalDate` as local ISO 8601.
     var date: String? {
         guard let internalDate else { return header("Date") }
         let formatter = ISO8601DateFormatter()
@@ -298,7 +279,6 @@ struct GmailMessage {
         return value.isEmpty ? nil : value
     }
 
-    /// A part's `body.data`: base64url of the decoded content, in the part's own charset.
     static func decode(_ base64URL: String, charset: String?) -> String? {
         var text = base64URL.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         text = text.filter { !$0.isWhitespace }
@@ -321,9 +301,7 @@ struct GmailMessage {
     }
 }
 
-/// Text conversions for message bodies.
 enum GmailText {
-    /// The longest body one message returns, in characters; the rest is cut with a note.
     static let bodyLimit = 40_000
 
     static func limited(_ text: String, to limit: Int) -> String {
@@ -331,15 +309,11 @@ enum GmailText {
         return String(text.prefix(limit)) + "\n[… \(text.count - limit) more characters]"
     }
 
-    /// The text to read from a message's plain and HTML bodies: the plain one, unless it is blank or is
-    /// HTML itself, as some senders' plain alternatives are; else the HTML read as text.
     static func bodyText(plain: String?, html: String?) -> String? {
         if let plain, plain.contains(where: { !$0.isWhitespace }), !isHTML(plain) { return plain }
         return (html ?? plain).map(plainText(fromHTML:))
     }
 
-    /// Whether text sent as plain text is HTML: it opens with a comment or a doctype, or with a tag and
-    /// closes a tag somewhere, which plain text that only mentions a tag or an `<address>` does not.
     static func isHTML(_ text: String) -> Bool {
         let start = String(text.drop { $0.isWhitespace || $0 == "\u{FEFF}" })
         guard start.hasPrefix("<") else { return false }
@@ -349,7 +323,6 @@ enum GmailText {
         return has("^<!(--|doctype\\b)") || (has("^<[a-z][a-z0-9]*[\\s/>]") && has("</[a-z][a-z0-9]*\\s*>"))
     }
 
-    /// Readable text from an HTML body: no comments, scripts or styles, line breaks where blocks end.
     static func plainText(fromHTML html: String) -> String {
         var text = html
         func replace(_ pattern: String, _ template: String) {
@@ -368,7 +341,6 @@ enum GmailText {
         return result.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The HTML entities snippets and bodies carry: named basics and numeric references.
     static func decodeEntities(_ text: String) -> String {
         guard text.contains("&") else { return text }
         let named = ["&nbsp;": " ", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&apos;": "'", "&#39;": "'"]
@@ -391,10 +363,6 @@ enum GmailText {
     }
 }
 
-/// An RFC 5322 message for a draft or a send, as `raw` (base64url): UTF-8 bodies in base64, a
-/// non-ASCII subject, display name, or file name as RFC 2047 encoded words, a reply's
-/// `In-Reply-To` and `References`, and attachments in `multipart/mixed` after the body. Gmail
-/// fills `From`, `Date` and `Message-ID` itself; an IMAP draft sets them (`IMAPMailSession`).
 struct GmailOutgoingMessage: Equatable {
     var from: String?
     var date: Date?
@@ -410,7 +378,6 @@ struct GmailOutgoingMessage: Equatable {
     var attachments: [Attachment] = []
     var boundary = "yardlet-" + UUID().uuidString.lowercased()
 
-    /// A local file attached under its own name (`GmailAttachmentFiles`).
     struct Attachment: Equatable {
         var filename: String
         var mimeType: String
@@ -435,10 +402,8 @@ struct GmailOutgoingMessage: Equatable {
         }
     }
 
-    /// Plain addresses or `Name <address>`, one line each.
     static func validated(_ addresses: [String]) throws -> [String] {
         try addresses.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { address in
-            // By scalar: "\r\n" is one Character, neither "\r" nor "\n".
             guard address.contains("@"),
                   !address.unicodeScalars.contains(where: { CharacterSet.newlines.contains($0) || $0 == "," }) else {
                 throw Problem.invalidAddress(address)
@@ -473,10 +438,8 @@ struct GmailOutgoingMessage: Equatable {
         return lines.joined(separator: "\r\n")
     }
 
-    /// The message as Gmail's `raw` field takes it.
     var raw: String { ConnectorOAuth.base64URL(Data(mime.utf8)) }
 
-    /// The text, or the text and HTML side by side under `boundary`.
     private func bodyEntity(boundary: String) -> [String] {
         let plain = body ?? htmlBody.map(GmailText.plainText(fromHTML:)) ?? ""
         guard let htmlBody else { return Self.part("text/plain", plain) }
@@ -492,7 +455,6 @@ struct GmailOutgoingMessage: Equatable {
                 base64Lines(Data(normalized.utf8)), ""]
     }
 
-    /// An attachment named as Gmail names one: the name quoted, as encoded words when it is not ASCII.
     private static func part(_ attachment: Attachment) -> [String] {
         let name = attachment.filename
         let quoted = name.unicodeScalars.allSatisfy(\.isASCII)
@@ -507,7 +469,6 @@ struct GmailOutgoingMessage: Equatable {
         data.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])
     }
 
-    /// RFC 5322's date: `Mon, 2 Nov 2026 21:05:00 +0900`.
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -519,7 +480,6 @@ struct GmailOutgoingMessage: Equatable {
         text.components(separatedBy: .newlines).joined(separator: " ")
     }
 
-    /// `Name <address>` with a non-ASCII name as encoded words; the address as it is.
     static func encodedAddress(_ address: String) -> String {
         guard address.unicodeScalars.contains(where: { !$0.isASCII }),
               let open = address.lastIndex(of: "<"), address.hasSuffix(">") else { return address }
@@ -527,8 +487,6 @@ struct GmailOutgoingMessage: Equatable {
         return encodedWords(name) + " " + address[open...]
     }
 
-    /// RFC 2047 `=?UTF-8?B?…?=` words of at most 45 bytes each (75 characters encoded), folded
-    /// onto continuation lines; ASCII text as it is.
     static func encodedWords(_ text: String) -> String {
         guard text.unicodeScalars.contains(where: { !$0.isASCII }) else { return text }
         var words: [String] = []
@@ -545,19 +503,12 @@ struct GmailOutgoingMessage: Equatable {
     }
 }
 
-/// Local files a draft or a send attaches, by absolute path (`~/` for the home folder), in every
-/// mailbox's tools. A file comes only from the task's folders, the temporary folders where agents
-/// keep what they make, or the person's Desktop, Documents, and Downloads; never from a hidden file
-/// or folder below one of them (`.env`, `.ssh`), and only after `..` and symbolic links are
-/// resolved. Together they stay within Gmail's 25 MB for attachments.
 enum GmailAttachmentFiles {
     static let limit = 25 * 1024 * 1024
 
-    /// The `attachments` argument as every mail tool that takes it describes it.
     static let argumentDescription = "Local files to attach, as absolute paths (~/ for the home folder): from the "
         + "task's folders, the temporary folder, Desktop, Documents, or Downloads, not hidden ones. 25 MB in all."
 
-    /// What a request card shows of one: its name and size, nil when it is not there to read.
     struct File: Equatable, Sendable {
         var name: String
         var size: Int?
@@ -568,18 +519,14 @@ enum GmailAttachmentFiles {
         taskFolders + [URL(filePath: "/tmp"), temporary] + ["Desktop", "Documents", "Downloads"].map { home.appending(path: $0) }
     }
 
-    /// A file a call names, checked and not yet read: the path as given and the file it resolved to.
     struct Checked: Equatable {
         var path: String
         var url: URL
         var size: Int
 
-        /// The name the mailboxes' transports attach it under, the resolved file's.
         var name: String { GmailAttachmentFiles.displayName(url.path(percentEncoded: false)) }
     }
 
-    /// The files the paths name, each inside the roots and a regular file, together within the limit;
-    /// nothing is read.
     static func check(_ paths: [String], roots: [URL]) throws -> [Checked] {
         var files: [Checked] = []
         for path in paths {
@@ -604,8 +551,6 @@ enum GmailAttachmentFiles {
         }
     }
 
-    /// A file as a message carries it: under its name as given (`displayName`), its type from the
-    /// extension, and text marked UTF-8 when it is.
     static func attachment(_ url: URL, named path: String? = nil) throws -> GmailOutgoingMessage.Attachment {
         let data = try Data(contentsOf: url)
         let name = displayName(path ?? url.path(percentEncoded: false))
@@ -614,7 +559,6 @@ enum GmailAttachmentFiles {
         return GmailOutgoingMessage.Attachment(filename: name, mimeType: type, data: data)
     }
 
-    /// The file a path names, inside one of the roots and under no hidden name there.
     static func resolve(_ path: String, roots: [URL]) throws -> URL {
         let expanded = expandingHome(path)
         guard PathRules.current.isAbsolute(expanded) else {
@@ -637,7 +581,6 @@ enum GmailAttachmentFiles {
         return url
     }
 
-    /// The names and sizes a request card lists, read from the disk as they are now.
     static func describe(_ paths: [String]) -> [File] {
         paths.map { path in
             let size = canonical(expandingHome(path)).flatMap {
@@ -647,8 +590,6 @@ enum GmailAttachmentFiles {
         }
     }
 
-    /// The name the recipient sees: the path's last part in composed form (macOS keeps Korean
-    /// names decomposed, which other systems show as separate letters), without control characters.
     static func displayName(_ path: String) -> String {
         let name = (expandingHome(path) as NSString).lastPathComponent.precomposedStringWithCanonicalMapping
         return String(String.UnicodeScalarView(name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }))
@@ -658,8 +599,6 @@ enum GmailAttachmentFiles {
         (path.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
     }
 
-    /// The path with `..` and every symbolic link resolved, as `realpath(3)` gives it (`/tmp` is
-    /// `/private/tmp`); nil when nothing is there.
     private static func canonical(_ path: String) -> URL? {
         CanonicalPath.resolve(path).map { URL(filePath: $0) }
     }

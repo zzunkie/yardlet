@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A file's related tasks: what each task's calls read and edited, kept in Yardlet's
-/// own folder and read on from where the last question left it; one file whichever checkout of its
-/// repository a call named it in; and a task's conversation read back to the call before it is shown.
 @MainActor
 final class FileTasksTests: XCTestCase {
     private var root: URL!
@@ -19,20 +16,16 @@ final class FileTasksTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    // MARK: - A Claude Code transcript's calls
-
     func testATranscriptsCallsAreReadOnFromWhereTheLastReadingStopped() throws {
         let at = "2026-10-26T09:00:00.000Z"
         var file = Data()
         file += Self.line(Self.call("e-1", "Edit", "/work/app/docs/plan.md", at: at))
         file += Self.line(Self.result("e-1", failed: false))
-        // A read of a file that is not there failed, and a subagent's own edit is not the task's.
         file += Self.line(Self.call("r-1", "Read", "/work/app/missing.md", at: at))
         file += Self.line(Self.result("r-1", failed: true))
         file += Self.line(Self.call("s-1", "Write", "/work/app/sub.md", at: at, sidechain: true))
         file += Self.line(Self.call("r-2", "Read", "/work/app/README.md", at: at))
         file += Self.line(Self.result("r-2", failed: false))
-        // A call whose line is still being written is read next time.
         let pending = Self.line(Self.call("w-1", "Write", "/work/app/new.md", at: at))
         file += pending.prefix(40)
 
@@ -52,7 +45,6 @@ final class FileTasksTests: XCTestCase {
         let firstEnd = try XCTUnwrap(first.claudeScan?.offset)
         XCTAssertEqual(Int(firstEnd), file.count - 40, "the line still being written is left")
 
-        // The call's line is finished; its result has not come yet, so it counts while it runs.
         file += pending.dropFirst(40)
         reads = []
         let second = try scan(file, previous: first)
@@ -64,13 +56,10 @@ final class FileTasksTests: XCTestCase {
         XCTAssertEqual(third.files["/work/app/new.md"]?.edit?.callID, "w-1")
         XCTAssertTrue(third.openCalls.isEmpty)
 
-        // Another file under the name (a new inode) is read from its start.
         reads = []
         _ = try scan(file, inode: 8, previous: third)
         XCTAssertEqual(reads.first, 0)
     }
-
-    // MARK: - One file in every checkout
 
     func testTheSameFileInARepositoryAndItsWorktreesIsOneFile() throws {
         let repository = root.appending(path: "app")
@@ -88,9 +77,7 @@ final class FileTasksTests: XCTestCase {
         XCTAssertEqual(main, FileRepositoryKey(repository: repository.path(percentEncoded: false), path: "docs/NOTES.md"))
         for path in [
             linked.appending(path: "docs/NOTES.md"),
-            // Claude Code's worktree, removed since.
             repository.appending(path: ".claude/worktrees/gone/docs/NOTES.md"),
-            // A worktree a task was made in, removed since.
             made.appending(path: "docs/NOTES.md")
         ] {
             XCTAssertEqual(resolver.key(for: path.path(percentEncoded: false)), main, path.path(percentEncoded: false))
@@ -98,8 +85,6 @@ final class FileTasksTests: XCTestCase {
         XCTAssertNotEqual(resolver.key(for: repository.appending(path: "docs/GUIDE.md").path(percentEncoded: false)), main)
         XCTAssertEqual(resolver.key(for: "/elsewhere/notes.md"), FileRepositoryKey(repository: nil, path: "/elsewhere/notes.md"))
     }
-
-    // MARK: - The app
 
     func testAFilesTasksAreTheTasksThatEditedOrReadItAndOpenWhereTheyDid() async throws {
         let repository = root.appending(path: "app")
@@ -109,7 +94,6 @@ final class FileTasksTests: XCTestCase {
         try FileManager.default.createDirectory(at: other.appending(path: ".git"), withIntermediateDirectories: true)
         let config = root.appending(path: "config")
 
-        // The editor's call is far back in a long conversation, past the newest part a task first reads.
         let editor = try task("Home redesign", in: worktree, config: config, id: "8F7C2A51-3E0B-4C47-9C2D-6A1B0E4F9D31",
                               call: ("toolu_edit", "Edit", worktree.appending(path: "docs/NOTES.md")), turnsAfter: 160)
         let reader = try task("Review", in: repository, config: config, id: "8F7C2A51-3E0B-4C47-9C2D-6A1B0E4F9D32",
@@ -143,7 +127,6 @@ final class FileTasksTests: XCTestCase {
         XCTAssertEqual(kept, ["\(editor.id.uuidString).json", "\(reader.id.uuidString).json"].sorted(),
                        "a task in another repository is not read for this file")
 
-        // Opening the editor reads its conversation back to the call, then asks it to go there.
         await model.revealCall("toolu_edit", in: editor.id)
         XCTAssertTrue((model.transcriptBySessionID[editor.id] ?? []).contains { entry in
             if case let .activity(activity, _) = entry.content { return activity.id == "toolu_edit" }
@@ -156,10 +139,6 @@ final class FileTasksTests: XCTestCase {
         XCTAssertNil(model.conversationPlaceRequests[editor.id])
     }
 
-    // MARK: - Fixtures
-
-    /// A detached Claude task in `folder` whose transcript makes `call` in its first turn, then has
-    /// `turnsAfter` turns of about 10 KB.
     private func task(_ title: String, in folder: URL, config: URL, id: String,
                       call: (id: String, tool: String, file: URL), turnsAfter: Int = 0) throws -> SessionRecord {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -236,7 +215,6 @@ final class FileTasksTests: XCTestCase {
     }
 }
 
-/// A Claude runtime the test never starts: reading a task's conversation needs none.
 private actor NoClaudeRuntime: HarnessAdapter {
     nonisolated let kind = HarnessKind.claudeCode
 

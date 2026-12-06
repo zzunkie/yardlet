@@ -83,11 +83,6 @@ extension CodexEnvironmentError: LocalizedError {
     }
 }
 
-/// Resolves the original Codex home and preserves the old isolated-home compatibility path.
-///
-/// Native launches use the original home directly. For old isolated tasks only, the snapshot
-/// inherits capability paths and applies the saved Yardlet overlay. Credentials, sessions,
-/// history, SQLite, logs and generated files never enter that compatibility snapshot.
 actor CodexEnvironmentManager {
     static let inheritedRelativePaths = [
         "config.toml",
@@ -200,8 +195,6 @@ actor CodexEnvironmentManager {
         if scope == .yardlet, materializedSnapshot() == nil {
             _ = try prepare()
         }
-        // Codex makes its default home when it first runs, but a `CODEX_HOME` that names no folder ends it at once,
-        // sign-in included; so on a computer where Codex never ran, its home is made here as Codex would make it.
         if scope == .native, !fileManager.fileExists(atPath: paths.nativeHomeURL.nativePath) {
             try? fileManager.createDirectory(at: paths.nativeHomeURL, withIntermediateDirectories: true)
         }
@@ -257,7 +250,6 @@ actor CodexEnvironmentManager {
         if values.isSymbolicLink == true {
             let resolved = source.resolvingSymlinksInPath().standardizedFileURL
             guard fileManager.fileExists(atPath: resolved.nativePath) else {
-                // Stale optional capability links are omitted instead of blocking Codex launch.
                 return
             }
             let identity = resolved.nativePath

@@ -2,22 +2,10 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in: `NHC_HISTORY_PAGING_LIVE=1` times opening a detached conversation against the person's
-/// real history, the whole-history read it replaced next to the paged one. Read-only: Codex through
-/// the product route (the YHP Codex adapter over the App Server adapter) with `initialize`,
-/// `thread/list`, `thread/read` and `thread/turns/list` only, started in `yardlet-sandbox`
-/// (`NHC_HISTORY_PAGING_SANDBOX`); Claude through the transcript reader, opening and then reading
-/// each conversation to its start as scrolling up does. It prints only counts, sizes, milliseconds
-/// and megabytes: no IDs, titles or conversation text. The test writes nothing, and sends no turn,
-/// resume, login or account change.
 @MainActor
 final class HistoryPagingLiveTimingTests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
-    /// Each thread is read on a fresh App Server, so one read never waits behind another: the newest
-    /// page and an earlier one, as opening and scrolling up read them, then the whole thread, as
-    /// opening read it before. `NHC_HISTORY_PAGING_THREADS` threads (20), each request given
-    /// `NHC_HISTORY_PAGING_TIMEOUT` seconds (120; the app gives 30).
     func testLiveCodexOpeningTimes() async throws {
         guard environment["NHC_HISTORY_PAGING_LIVE"] == "1" else { throw XCTSkip("Set NHC_HISTORY_PAGING_LIVE=1") }
         let binary = URL(filePath: environment["NHC_CODEX_LIVE_BINARY"] ?? "/opt/homebrew/bin/codex")
@@ -29,7 +17,6 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
             throw XCTSkip("Needs the Codex CLI and the sandbox folder")
         }
         let timeout = Duration.seconds(Int(environment["NHC_HISTORY_PAGING_TIMEOUT"] ?? "") ?? 120)
-        // Every App Server starts in the sandbox, never in a temporary folder.
         let previous = FileManager.default.currentDirectoryPath
         XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath(sandbox))
         defer { FileManager.default.changeCurrentDirectoryPath(previous) }
@@ -99,7 +86,6 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
                 files.append((file.deletingPathExtension().lastPathComponent, size))
             }
         }
-        // The largest, and the largest a read before this change took whole (under 8 MiB).
         let sorted = files.sorted { $0.size > $1.size }
         let count = Int(environment["NHC_HISTORY_PAGING_THREADS"] ?? "") ?? 12
         let largest = Array(sorted.prefix(count)) + Array(sorted.filter { $0.size <= 8 << 20 }.prefix(count / 2))
@@ -119,13 +105,6 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
         }
     }
 
-    /// Reading the largest transcripts to their start as the person scrolls up: opening (the newest
-    /// 1 MiB) and then every request for earlier turns, each going on until a turn arrives, as the
-    /// app asks. `NHC_HISTORY_PAGING_THREADS` transcripts (4) from the largest, and the one nearest
-    /// `NHC_HISTORY_PAGING_NEAR_MB` (66). Each is read in a fresh pass; the footprint is the test
-    /// process's, sampled while it reads. `NHC_HISTORY_PAGING_DOUBLING=1` also times one read of each
-    /// doubled budget from 16 MiB to the whole file (what growing the read without an index costs),
-    /// and the parse of the newest 8 MiB with the Codable decoder the reader used before.
     func testLiveClaudeEarlierHistoryTimes() throws {
         guard environment["NHC_HISTORY_PAGING_LIVE"] == "1" else { throw XCTSkip("Set NHC_HISTORY_PAGING_LIVE=1") }
         let config = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
@@ -149,10 +128,8 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
                 try reader.readNewest(sessionID: file.id, bytes: ClaudeTranscriptTail.initialBytes)
             }
             guard var read = open.value else { continue }
-            // Kept as the conversation keeps them.
             var entries = read.entries
             var requests: [Double] = []
-            // The slowest request, and how many steps it took (a turn longer than a step takes several).
             var slowest: (ms: Double, steps: Int) = (0, 0)
             while read.window.hasEarlierRecords {
                 let request = try Self.milliseconds { try reader.readEarlierTurns(read.window) }
@@ -194,8 +171,6 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
 
         guard environment["NHC_HISTORY_PAGING_DOUBLING"] == "1" else { return }
         reader.maximumEntries = TranscriptBuilder.maximumEntryLimit
-        // A plain read holds the whole budget's parsed lines at once, which for the largest is most of
-        // a gigabyte: only files up to `NHC_HISTORY_PAGING_DOUBLING_MAX_MB` (100).
         let largestPlain = (Int(environment["NHC_HISTORY_PAGING_DOUBLING_MAX_MB"] ?? "") ?? 100) << 20
         for file in chosen where file.size <= largestPlain {
             var budget = 16 << 20
@@ -214,7 +189,6 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
             print(String(format: "claude %6.1f MB plain reads | ", Double(file.size) / 1_048_576)
                   + times.joined(separator: " | "))
         }
-        // The parse alone, the newest 8 MiB of the largest: the Codable decoder against the reader's.
         guard let largest = chosen.first, let handle = FileHandle(forReadingAtPath: largest.path) else { return }
         defer { try? handle.close() }
         try handle.seek(toOffset: UInt64(max(0, largest.size - (8 << 20))))
@@ -225,7 +199,6 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
                      lines.count, codable.ms, foundation.ms))
     }
 
-    /// The UTF-8 bytes of the text an entry holds, roughly what it keeps in memory.
     private static func textBytes(of entry: TranscriptEntry) -> Int {
         switch entry.content {
         case let .user(text, _), let .assistant(text, _), let .reasoning(text, _), let .plan(text),
@@ -242,7 +215,6 @@ final class HistoryPagingLiveTimingTests: XCTestCase {
         }
     }
 
-    /// The person's Claude transcripts under `projects`, largest first; links are not followed.
     private static func claudeTranscripts(in projects: URL) -> [(id: String, size: Int, path: String)] {
         var files: [(id: String, size: Int, path: String)] = []
         for folder in (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? [] {

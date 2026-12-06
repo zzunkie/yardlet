@@ -5,25 +5,16 @@ struct CodexTaskState: Equatable, Sendable {
     var approvalsByID: [String: CodexApprovalState] = [:]
     var serverRequestsByID: [String: CodexServerRequestState] = [:]
     var lastAppliedSequence: UInt64?
-    /// Notices that arrived while no turn was running, shown at the top of the next turn. They are
-    /// reducer bookkeeping and are not part of the published presentation.
     var pendingNotices: [JSONValue] = []
 
     static let empty = CodexTaskState()
 }
 
 extension CodexTaskState {
-    /// The only turn identity that may be used for an explicit steer action.
-    /// A running session without a typed in-progress turn is intentionally not steerable;
-    /// callers must fail closed instead of inventing a turn identity.
     var activeTurnID: String? {
         thread?.turns.last(where: { $0.status == .inProgress })?.id
     }
 
-    /// Whether this presentation can say which turn is active, given the turn the provider last
-    /// reported active. One without that turn predates it: a read sent before the turn started, an
-    /// event published before the start was answered, or any state from before `turn/started`
-    /// arrived. The reported turn stands until a presentation that has it shows it ended.
     func knowsActiveTurn(_ reportedTurnID: String?) -> Bool {
         guard let reportedTurnID else { return true }
         return thread?.turns.contains { $0.id == reportedTurnID } == true
@@ -46,9 +37,6 @@ struct CodexThreadState: Equatable, Identifiable, Sendable {
     var updatedAt: Date?
     var turns: [CodexTurnState]
     var turnsNextCursor: String?
-    /// Head cursors returned by `thread/resume` for reversing a paginated history walk.
-    /// They remain provider-owned state even when the current UI walks forward from the
-    /// bootstrap page.
     var turnsBackwardsCursor: String?
     var itemsBackwardsCursor: String?
     var raw: JSONValue
@@ -61,9 +49,6 @@ enum CodexThreadRuntimeStatus: Equatable, Sendable {
     case systemError
     case unknown(JSONValue?)
 
-    /// A loaded thread with no turn running, which takes a new turn: idle, or ended on an error. The
-    /// App Server reports `systemError` from a turn's failure (a busy server, a lost connection)
-    /// until the next turn starts, and a `turn/start` continues the thread from it.
     var isSettled: Bool { self == .idle || self == .systemError }
 }
 
@@ -80,11 +65,7 @@ struct CodexTurnState: Equatable, Identifiable, Sendable {
     var tokenUsage: CodexThreadTokenUsage?
     var error: JSONValue?
     var raw: JSONValue
-    /// The turn's aggregated unified diff from `turn/diff/updated`, replaced as the turn edits
-    /// files. Only a live turn has it: saved turns carry their file change items instead.
     var diff: String? = nil
-    /// The `TurnError` of the latest `error` notification with `willRetry` while the provider
-    /// reconnects this turn. The next progress on the turn clears it; history never has it.
     var retryingError: JSONValue? = nil
 }
 
@@ -95,7 +76,6 @@ enum CodexTurnStatus: Equatable, Sendable {
     case failed
     case unknown(String)
 
-    /// A conversation turn's status in Codex's terms.
     init(_ status: ConversationTurnStatus) {
         self = switch status {
         case .running: .inProgress
@@ -206,9 +186,6 @@ enum CodexItemContent: Equatable, Sendable {
 }
 
 extension CodexItemState {
-    /// Provider item shape carrying the text streamed after `item/started`. `raw` keeps the
-    /// original provider frame, so a consumer that rebuilds typed items from JSON reads this
-    /// instead. Items without streamed text return `raw` unchanged.
     var renderedPayload: JSONValue {
         var fields = raw.objectValue ?? [:]
         switch content {
@@ -239,9 +216,6 @@ extension CodexItemState {
     }
 }
 
-/// Reasoning parts as the timeline shows them. A summary part announced by
-/// `item/reasoning/summaryPartAdded` stays empty until its text streams, and a provider that
-/// withholds raw reasoning sends no content; neither adds a line or a block.
 enum CodexReasoningProjection {
     static func text(from parts: [JSONValue]) -> String? {
         let lines = parts
@@ -251,9 +225,6 @@ enum CodexReasoningProjection {
     }
 }
 
-/// App-local fallback for provider timeline items that current Codex history endpoints omit.
-/// Retains activity items and observed partial answers from interrupted turns. Provider items
-/// remain authoritative whenever they are present on resume.
 struct CodexPersistedTimelineItem: Codable, Equatable, Sendable, Identifiable {
     let turnID: String
     let id: String
@@ -270,7 +241,6 @@ struct CodexPersistedTimelineItem: Codable, Equatable, Sendable, Identifiable {
         startedAt = item.startedAt
         completedAt = item.completedAt
         if case let .agentMessage(message) = item.content {
-            // Token deltas update typed content; item.raw still contains the initial empty text.
             var fields = item.raw.objectValue ?? [:]
             fields["id"] = .string(item.id)
             fields["type"] = .string("agentMessage")
@@ -282,7 +252,6 @@ struct CodexPersistedTimelineItem: Codable, Equatable, Sendable, Identifiable {
             }
             raw = .object(fields)
         } else {
-            // Output streamed into a command that never completed exists only in typed content.
             raw = item.renderedPayload
         }
     }
@@ -308,37 +277,21 @@ struct CodexAgentMessageItem: Equatable, Sendable {
     var text: String
     var phase: CodexMessagePhase
     let memoryCitation: JSONValue?
-    /// The questions Codex asked with this message (`request_user_input_async`): the message's text
-    /// repeats each title and lists its options, and the Codex app shows the titles and answers
-    /// with the options instead.
     var questions: [CodexAsyncQuestion] = []
-    /// How Codex delivered the message (`delivery`): "async" for one it sent while its work went on.
     var delivery: String? = nil
 
-    /// Codex sent the message while its work went on (`delivery: "async"`), as it sends a question it
-    /// asks with `request_user_input_async`: the turn goes on past it, so it is never the turn's answer,
-    /// as the Codex app never draws it as one.
     var isDeliveredAsync: Bool { delivery == "async" || !questions.isEmpty }
 
-    /// Working notes (`commentary`), which the turn's work folds. Anything else Codex writes is said to
-    /// the person: its answer, or a question it asked while it worked.
     var isCommentary: Bool { phase == .commentary && !isDeliveredAsync }
 
-    /// Said to the person with no `final_answer` phase (an older model, another provider): the Codex
-    /// app draws it as the turn's last message but counts only a final answer when it folds the work.
     var isUnmarkedAnswer: Bool { !isCommentary && !isDeliveredAsync && phase != .finalAnswer }
 }
 
-/// A question a Codex message asks the person (`agentMessage.questions`), answered with one of its
-/// options or the person's own words in the reply message (`CodexAsyncQuestionReply`).
 struct CodexAsyncQuestion: Equatable, Sendable {
     let title: String
     let options: [String]
-    /// The Codex app's ID for the question, which its reply names (`questionItemId`): the message
-    /// and the question's place in it.
     var itemID: String = ""
 
-    /// - Parameter messageID: the asking message's item ID.
     static func parse(_ value: JSONValue?, messageID: String? = nil) -> [CodexAsyncQuestion] {
         (value?.arrayValue ?? []).enumerated().compactMap { index, question in
             guard let title = question["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -350,11 +303,6 @@ struct CodexAsyncQuestion: Equatable, Sendable {
     }
 }
 
-/// The Codex app's reply to a message's questions (`request_user_input_async`): one message, its
-/// whole text `<send_user_message_question_reply>`, the answers as a JSON array of
-/// `{questionItemId, question, answer}`, and the closing tag. Codex's own TUI knows the same
-/// envelope. The Codex app sends only the questions answered, and reads a reply back to show each
-/// question's answer instead of the reply's text.
 enum CodexAsyncQuestionReply {
     static let opening = "<send_user_message_question_reply>"
     static let closing = "</send_user_message_question_reply>"
@@ -365,13 +313,10 @@ enum CodexAsyncQuestionReply {
         let answer: String
     }
 
-    /// The question's ID as the Codex app writes it: `["request_user_input_async", messageID, index]`
-    /// as compact JSON.
     static func itemID(messageID: String, index: Int) -> String {
         "[\"request_user_input_async\",\(json(messageID)),\(index)]"
     }
 
-    /// The reply message for `answers`, as the Codex app writes it.
     static func message(_ answers: [Answer]) -> String {
         let entries = answers.map { answer in
             "{\"questionItemId\":\(json(answer.questionItemID)),\"question\":\(json(answer.question)),\"answer\":\(json(answer.answer))}"
@@ -379,8 +324,6 @@ enum CodexAsyncQuestionReply {
         return "\(opening)\n[\(entries.joined(separator: ","))]\n\(closing)"
     }
 
-    /// The answers a message's text holds when the whole text is a reply; nil otherwise. A reply may
-    /// hold one answer object instead of an array.
     static func answers(in text: String) -> [Answer]? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix(opening), trimmed.hasSuffix(closing),
@@ -397,13 +340,11 @@ enum CodexAsyncQuestionReply {
         return answers.isEmpty || answers.count != entries.count ? nil : answers
     }
 
-    /// A reply as the person's message reads: the one answer, or each question over its answer.
     static func readableText(_ answers: [Answer]) -> String {
         guard answers.count > 1 else { return answers.first?.answer ?? "" }
         return answers.map { "\($0.question)\n\($0.answer)" }.joined(separator: "\n\n")
     }
 
-    /// `text` as a JSON string, as JavaScript's `JSON.stringify` writes it (no escaped slashes).
     private static func json(_ text: String) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed, .withoutEscapingSlashes]),
               let encoded = String(data: data, encoding: .utf8) else { return "\"\"" }
@@ -421,21 +362,15 @@ struct CodexCommandItem: Equatable, Sendable {
     let command: String
     let workspacePath: String
     let status: String
-    /// Grows with `item/commandExecution/outputDelta` while the command runs; `item/completed`
-    /// replaces it with the provider's aggregated value.
     var aggregatedOutput: String?
     let exitCode: Int64?
     let durationMilliseconds: Int64?
     let processID: String?
     let source: String?
     let actions: [JSONValue]
-    /// Set once live output outgrows its buffer: `aggregatedOutput` then holds this many bytes of
-    /// the command's first output, the truncation line, and its latest output.
     var liveOutputHeadByteCount: Int? = nil
 }
 
-/// A provider notification shown inline in its turn. The App Server sends these beside a turn's
-/// items rather than as items, so the reducer records each as an app-local item of this type.
 struct CodexNoticeItem: Equatable, Sendable {
     static let itemType = "yardletNotice"
 
@@ -447,18 +382,14 @@ struct CodexNoticeItem: Equatable, Sendable {
     }
 
     let kind: Kind
-    /// The model the request went to, or the notice's text.
     let message: String
     let details: String?
     let fromModel: String?
-    /// `model/rerouted`'s reason, such as `highRiskCyberActivity`.
     let reason: String?
     let path: String?
 }
 
 struct CodexFileChangeItem: Equatable, Sendable {
-    /// Replaced wholesale by `item/fileChange/patchUpdated` while the provider writes the patch;
-    /// `item/completed` carries the final value.
     var changes: [JSONValue]
     let status: String
 }
@@ -541,8 +472,6 @@ struct CodexTokenUsageBreakdown: Codable, Equatable, Sendable {
     let reasoningOutputTokens: Int64
     let totalTokens: Int64
 
-    /// OpenAI reports cached input as a subset of input tokens. Keep the raw provider counts
-    /// authoritative and expose a ratio only when that invariant makes the calculation honest.
     var cacheHitFraction: Double? {
         guard inputTokens > 0,
               cachedInputTokens >= 0,
@@ -632,9 +561,6 @@ enum CodexServerRequestKind: Equatable, Sendable {
     }
 }
 
-/// Safe app-local metadata used to reconstruct a server-request card after the provider process
-/// is resumed. Resolution is retained because provider history does not include completed
-/// approval requests. It intentionally stores request shape/identity, never credentials.
 struct CodexPendingServerRequest: Codable, Equatable, Sendable, Identifiable {
     static let expiredRuntimeCode: Int64 = -32002
 
@@ -705,7 +631,6 @@ struct CodexPendingServerRequest: Codable, Equatable, Sendable, Identifiable {
                 message: rejectionMessage ?? "Request rejected"
             )
         default:
-            // Records written before resolved-request history was introduced contain no kind.
             return .pending
         }
     }
@@ -808,8 +733,6 @@ enum CodexServerRequestResponse: Equatable, Sendable {
     case fileChange(CodexFileChangeApprovalDecision)
     case permissions(permissions: JSONValue, scope: CodexPermissionGrantScope, strictAutoReview: Bool?)
     case toolUserInput(answers: [String: [String]])
-    /// `meta` is the answer's `_meta`: `{"persist": "session" | "always"}` keeps an MCP tool
-    /// approval for the conversation or for good, as the Codex app's cards send it.
     case mcpElicitation(action: CodexMCPElicitationAction, content: JSONValue? = nil, meta: JSONValue? = nil)
     case dynamicToolCall(contentItems: [JSONValue], success: Bool)
     case legacyReview(CodexLegacyReviewDecision)

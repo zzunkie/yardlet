@@ -4,7 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the mailbox in an unshown window with fixture accounts.
 @MainActor
 final class MailboxRenderingTests: XCTestCase {
     func testTheMailboxListsEveryInboxAndOpensAThread() async throws {
@@ -27,7 +26,6 @@ final class MailboxRenderingTests: XCTestCase {
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Mail")))
                 let quoteRow = { host.accessibilityElements().first { $0.label.hasPrefix(MailFixture.haneul.displayName) } }
                 await host.settle(until: { quoteRow() != nil })
-                // Projects and tasks stay visible in the left sidebar while Mail opens its inner list rail.
                 XCTAssertTrue(host.accessibilityElements().contains { $0.label == L10n.string("Search tasks") },
                               "The task sidebar stays visible when Mail is selected")
                 host.settle(passes: 6)
@@ -37,13 +35,11 @@ final class MailboxRenderingTests: XCTestCase {
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Ask an agent") } })
                 host.settle(passes: 6)
                 let gmail = try XCTUnwrap(transports.first)
-                // Opening an unread thread marks it read on its service, and its row with it.
                 try await waitUntil { await gmail.changes.contains { $0.0 == MailFixture.quoteThread && $0.1 == .read(true) } }
                 await host.settle(until: { quoteRow()?.value.contains(L10n.string("Unread")) == false })
                 host.settle(passes: 4)
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "thread-\(name)"))
 
-                // Reply: the message is written in the thread's place, then closed into Drafts.
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Mail reply")))
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Mail field to") } })
                 host.settle(passes: 6)
@@ -53,7 +49,6 @@ final class MailboxRenderingTests: XCTestCase {
                 let drafts = await gmail.drafts
                 XCTAssertTrue(drafts.isEmpty, "A reply closed as it was opened leaves no draft")
 
-                // Ask an agent: a new chat names the thread for the account's connector, without its body.
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Ask an agent")))
                 let draft = { model.composerDrafts.home.text }
                 await host.settle(until: { draft().contains(MailFixture.quoteThread) })
@@ -65,8 +60,6 @@ final class MailboxRenderingTests: XCTestCase {
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Mail")))
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Mailboxes") } })
 
-                // The accounts and their folders, in the list's place. With two accounts each starts
-                // folded to its own line; opening one shows its folders and labels.
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Mailboxes")))
                 let labelsRow = { host.accessibilityElements().contains { $0.label == "거래처" } }
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == MailFixture.work.address } })
@@ -92,9 +85,6 @@ final class MailboxRenderingTests: XCTestCase {
         }
     }
 
-    /// An IMAP account through its own transport, against a fake Korean webmail server (`FakeMailState`):
-    /// its messages one per line, a message read with no Open in button, and its folders by role with the
-    /// person's own under Folders. Drawn as `imap-list-*`, `imap-thread-*` and `imap-folders-*`.
     func testAnIMAPAccountShowsItsMessagesAndFolders() async throws {
         let model = try makeWindowModel()
         let directory = try WindowlessRender.directory("mailbox-qa")
@@ -141,13 +131,11 @@ final class MailboxRenderingTests: XCTestCase {
         }
     }
 
-    /// The browser host as the mailbox's panel sees it, with no Chromium: tabs open, and the test reports their pages.
     private final class StandInHost: BrowserHostConnection {
         var eventHandler: ((BrowserHostEvent) -> Void)?
         var sent: [BrowserHostCommand] = []
         func send(_ command: BrowserHostCommand) {
             sent.append(command)
-            // These pages do not ask before closing: the host closes the tab and says so, as Chromium does.
             if case .requestClose(let tab) = command {
                 DispatchQueue.main.async { self.eventHandler?(.closed(tab: tab)) }
             }
@@ -162,9 +150,6 @@ final class MailboxRenderingTests: XCTestCase {
         }
     }
 
-    /// A link chosen in a message, and Open in Gmail, open in the mailbox's own browser panel beside the thread
-    /// (docs/MAILBOX.md, "Links"), never in the task the window showed last, whose agent would read the page: drawn as
-    /// `link-<width>-<appearance>.png`. Turning the mailbox off closes the panel and its pages.
     func testALinkInMailOpensInTheMailboxsOwnPanelBesideTheThread() async throws {
         var standIn: StandInHost?
         let client = BrowserHostClient(idleGrace: .seconds(60)) {
@@ -182,7 +167,6 @@ final class MailboxRenderingTests: XCTestCase {
         let panel = { model.taskWorkspaces.mail }
         for size in [NSSize(width: 1280, height: 800), NSSize(width: 920, height: 680)] {
             for appearance in WindowlessRender.Appearance.allCases {
-                // The task the window showed last, where links went before.
                 model.splits.activate(.session(task.id))
                 let transports = fixture.transports()
                 model.mailbox.setEnabled(true)
@@ -199,8 +183,6 @@ final class MailboxRenderingTests: XCTestCase {
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: try XCTUnwrap(quoteRow()).label))
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Ask an agent") } })
 
-                // Open in Gmail, then a link in the message (`MailActions.openLink`, which the message's page calls); the
-                // panel's pane opens each page as it shows it.
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Open in Gmail")))
                 let original = try XCTUnwrap(TaskSurfaceNavigationProjection.browserKeys(in: panel().panels).first)
                 await host.settle(until: { client.tab(key: original, forSession: TaskWorkspaceStore.mailID) != nil })
@@ -217,7 +199,6 @@ final class MailboxRenderingTests: XCTestCase {
                 Self.showQuotePage(in: page)
                 host.settle(passes: 4)
 
-                // No task's panel took the page, and the window kept the mailbox.
                 let taskPanel = model.taskWorkspaces.state(for: task.id)
                 XCTAssertTrue(TaskSurfaceNavigationProjection.browserKeys(in: taskPanel.panels).isEmpty)
                 XCTAssertTrue(client.tabs(forSession: task.id).isEmpty)
@@ -232,7 +213,6 @@ final class MailboxRenderingTests: XCTestCase {
             }
         }
 
-        // Turning the mailbox off closes its panel and the pages in it, and forgets the panel.
         model.openMailLink(try XCTUnwrap(URL(string: quote)), elsewhere: { XCTFail("\($0) went elsewhere") })
         let key = try XCTUnwrap(TaskSurfaceNavigationProjection.browserKeys(in: panel().panels).first)
         _ = try panel().openBrowserEngineTab(key, viewport: .offscreenDefault)
@@ -248,7 +228,6 @@ final class MailboxRenderingTests: XCTestCase {
         return view.subviews.lazy.compactMap(browserView(in:)).first
     }
 
-    /// A vendor's quote page as the host would draw it at the pane's size.
     private static func showQuotePage(in view: BrowserHostView) {
         let scale = view.window?.backingScaleFactor ?? 2
         let width = Int(view.bounds.width * scale), height = Int(view.bounds.height * scale)
@@ -320,7 +299,6 @@ final class MailboxRenderingTests: XCTestCase {
     }
 }
 
-/// Two fictional accounts and their inboxes, dated from now so the list shows today's times.
 struct MailFixture {
     static let work = MailAccount(id: UUID(uuidString: "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01")!,
                                   address: "dana@acme.example", provider: .gmail, connectorSlug: "gmail")
@@ -432,16 +410,13 @@ struct MailFixture {
     }
 }
 
-/// A service that answers from fixture threads and remembers what the mailbox asked it to change.
 actor FixtureMailTransport: MailAccountTransport {
     nonisolated let account: MailAccount
     private var threads: [String: MailThread]
-    /// Where each thread is: `INBOX` unless placed in `SPAM`, `TRASH` or archived (`ALL`).
     private var places: [String: String] = [:]
     private let labels: [(id: String, path: String)]
     private(set) var changes: [(String, MailThreadChange)] = []
     private var history = 0
-    /// Threads mail arrived in, with the history step it arrived at.
     private var arrivals: [(step: Int, thread: String)] = []
 
     init(account: MailAccount, threads: [MailThread], spam: [MailThread] = [], trash: [MailThread] = [],
@@ -481,7 +456,6 @@ actor FixtureMailTransport: MailAccountTransport {
         }
     }
 
-    /// Threads a list gives at once; the rest follow a page token.
     var pageSize = 50
 
     func setPageSize(_ size: Int) { pageSize = size }
@@ -530,7 +504,6 @@ actor FixtureMailTransport: MailAccountTransport {
         return thread
     }
 
-    /// A message that comes into the inbox: the next change says it arrived.
     func deliver(_ thread: MailThread) {
         threads[thread.summary.id.threadID] = thread
         history += 1
@@ -539,7 +512,6 @@ actor FixtureMailTransport: MailAccountTransport {
 
     func changeCursor() async throws -> String { String(history) }
 
-    /// Drafts saved, by ID.
     private(set) var drafts: [String: MailComposition] = [:]
     private(set) var sent: [String] = []
 
@@ -558,7 +530,6 @@ actor FixtureMailTransport: MailAccountTransport {
 
     func draftID(forMessage messageID: String) async throws -> String { "draft-of-\(messageID)" }
 
-    /// What arrived after `cursor`, as Gmail's history answers it.
     func changes(since cursor: String) async throws -> MailChanges {
         let from = Int(cursor) ?? 0
         return MailChanges(cursor: String(history), changed: from != history,

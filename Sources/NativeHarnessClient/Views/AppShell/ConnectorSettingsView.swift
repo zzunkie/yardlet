@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Connectors: the services whose tools Yardlet gives every harness and account it
-/// starts, each signed in once (docs/CONNECTORS.md); whether Claude tasks also load each account's
-/// claude.ai connectors; and, below, services other harnesses have, offered for import.
-///
-/// Laid out as the Claude app's Customize → Connectors reads (2.42304.0 `c40525e86`): "Your
-/// connectors" with each one's state in a word — connected first — "Add connector" beside the
-/// heading, and an empty state that says what to do. Adding happens in `ConnectorAddSheet`.
 struct ConnectorSettingsView: View {
     let center: ConnectorCenter
     var isRemote = false
@@ -56,7 +49,6 @@ struct ConnectorSettingsView: View {
                         .font(.headline)
                         .settingsAnchor(SettingsSearch.Anchor.addConnector)
                     Spacer(minLength: 8)
-                    // With none yet, the empty state holds the one "Add connector".
                     if (!isRemote || onRemoteAdd != nil), !records.isEmpty {
                         Button {
                             addConnector()
@@ -119,7 +111,6 @@ struct ConnectorSettingsView: View {
         }
     }
 
-    /// The Claude app's "No connectors configured" / "Add your first connectors".
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "powerplug")
@@ -156,9 +147,6 @@ struct ConnectorSettingsView: View {
     }
 }
 
-/// "Set up in one go": the services that need an app of the person's own, or sign in per account
-/// (Google, Microsoft 365, Slack, Zoom), each opening its setup assistant, with how far along it is: one group of
-/// rows, as the connectors above are listed, with no tile around each.
 struct ConnectorSetupTiles: View {
     let center: ConnectorCenter
     let onOpen: (ConnectorPreset) -> Void
@@ -170,8 +158,6 @@ struct ConnectorSetupTiles: View {
                 .font(SettingsMetrics.detailFont)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            // One group of rows, as the connectors above are listed: each service's mark, name and products, its
-            // state, and the way in.
             VStack(spacing: 0) {
                 tile(name: "Google", detail: L10n.string("Gmail · Calendar · Drive"), status: googleStatus,
                      done: googleConnected > 0, preset: "gmail")
@@ -229,7 +215,6 @@ struct ConnectorSetupTiles: View {
         return ConnectorSettingsState.make(slack, in: center).word
     }
 
-    /// A service's row, as a connector's row above: its mark, name and products, then its state and the way in.
     private func tile(name: String, detail: String, status: String, done: Bool, preset id: String) -> some View {
         HStack(alignment: .center, spacing: 12) {
             ConnectorIcon(name: name, presetID: id == "gmail" ? nil : id, sources: id == "gmail" ? .google : nil, size: 30)
@@ -257,17 +242,12 @@ struct ConnectorSetupTiles: View {
     }
 }
 
-/// A connector's state on the settings page, in the words the person asked for: connected, needs
-/// sign-in, or error with the reason — or what is happening right now. A connector whose tools
-/// still reach tasks stays connected when an attempt fails (a reconnect or a tool refresh, as in
-/// the Codex and Claude apps); the reason is its row's note.
 enum ConnectorSettingsState: Equatable {
     case connected(tools: Int)
     case connecting
     case waitingForBrowser
     case needsSignIn
     case error(String)
-    /// A server without sign-in that has not answered yet.
     case notConnected
 
     static func make(_ record: ConnectorRecord, activity: ConnectorCenter.Activity?, failure: String?) -> Self {
@@ -289,7 +269,6 @@ enum ConnectorSettingsState: Equatable {
         make(record, activity: center.activity[record.id], failure: center.failures[record.id])
     }
 
-    /// Why the last attempt failed, for a connector that stayed connected: one short line.
     @MainActor
     static func note(_ record: ConnectorRecord, in center: ConnectorCenter) -> String? {
         guard case .connected = make(record, in: center), let failure = center.failures[record.id],
@@ -297,7 +276,6 @@ enum ConnectorSettingsState: Equatable {
         return failure
     }
 
-    /// Connected first, then what is under way, then what needs the person.
     var rank: Int {
         switch self {
         case .connected: 0
@@ -310,7 +288,6 @@ enum ConnectorSettingsState: Equatable {
 
     @MainActor
     static func ordered(_ center: ConnectorCenter) -> [ConnectorRecord] {
-        // A connected connector signing in again or reading its tools keeps its place.
         func rank(_ record: ConnectorRecord) -> Int {
             let activity = record.status == .connected ? nil : center.activity[record.id]
             return make(record, activity: activity, failure: center.failures[record.id]).rank
@@ -345,7 +322,6 @@ enum ConnectorSettingsState: Equatable {
     }
 }
 
-/// The redirect address a registered OAuth client needs, with a button that copies it.
 struct RedirectURIField: View {
     var body: some View {
         HStack(spacing: 6) {
@@ -372,7 +348,6 @@ private struct ConnectorRow: View {
     let record: ConnectorRecord
     var isRemote = false
     var canEditSettings = true
-    /// Opens Add connector at a service's page (Gmail's Google OAuth app).
     var onSetUp: (ConnectorPreset) -> Void = { _ in }
     var onRemoteConnect: ((ConnectorRecord) -> Void)? = nil
     @State private var entering: Entry?
@@ -447,8 +422,6 @@ private struct ConnectorRow: View {
         .accessibilityLabel(record.displayName)
     }
 
-    /// GitHub's device sign-in: the code to paste on GitHub's page, which Yardlet put on the
-    /// clipboard, with a button to copy it again.
     private func gitHubCode(_ code: String) -> some View {
         HStack(spacing: 6) {
             Text(L10n.string("Paste this code on GitHub's page:"))
@@ -469,7 +442,6 @@ private struct ConnectorRow: View {
         .padding(.top, 2)
     }
 
-    /// What the connector gives and how it signs in; the address only for one outside the directory.
     private var detail: String? {
         var parts: [String] = []
         switch record.localService {
@@ -480,7 +452,6 @@ private struct ConnectorRow: View {
         case .imapMail?:
             parts.append([record.account, record.mailServer?.imapHost].compactMap { $0 }.joined(separator: " · "))
         case .xcode?:
-            // Its tools answer only while Xcode is open with a project.
             parts.append(L10n.format("%@ · while it's open with a project", center.xcodeDescription ?? "Xcode"))
         case .some:
             parts.append(L10n.string("On this Mac"))
@@ -586,13 +557,11 @@ private struct ConnectorRow: View {
         Task { try? await center.useRegisteredClient(id: id, secret: secret, for: record.id) }
     }
 
-    /// A server that needs a client or token the connector does not have yet asks for it first.
     private var needsEntryFirst: Entry? {
         guard record.status != .connected, record.needsSetupBeforeConnecting, !center.signsInOnGitHub(record) else { return nil }
         return record.preset?.needsRegisteredClient == true ? .client : .token
     }
 
-    /// The one thing to do now: sign in again, connect, or try again.
     @ViewBuilder
     private var primaryAction: some View {
         switch state {
@@ -609,13 +578,10 @@ private struct ConnectorRow: View {
         }
     }
 
-    /// A Google or Microsoft account with no app to sign in with: its page in Add connector comes first.
     private var needsAccountApp: Bool {
         center.needsAccountApp(for: record)
     }
 
-    /// An App Store Connect key Apple refused, or an app password a mail server refused: a new one is
-    /// added on its page.
     private var needsNewKey: Bool {
         record.localService.map { [.appStoreConnect, .imapMail].contains($0) } == true && record.status == .signInRequired
     }
@@ -632,15 +598,12 @@ private struct ConnectorRow: View {
         } else if let first = needsEntryFirst {
             entering = first
         } else if record.status == .signInRequired {
-            // A refused pasted token needs a new one; an OAuth sign-in starts over.
             if record.authorization == .token { entering = .token } else { center.reconnect(record.id) }
         } else {
             center.connect(record.id)
         }
     }
 
-    /// Only what applies to this connector: a directory service that signs in by itself is not
-    /// offered a token or an OAuth client of the person's own.
     private var acceptsToken: Bool {
         guard let preset = record.preset else { return record.authorization != .none }
         return preset.usesToken
@@ -654,8 +617,6 @@ private struct ConnectorRow: View {
     private var moreMenu: some View {
         Menu {
             if record.status == .connected {
-                // A Google or Apple service's tools come with the app, and a Google sign-in is its
-                // account's; Xcode's are its server's.
                 if record.localService == nil || record.localService == .xcode {
                     Button(L10n.string("Reload tools")) { center.connect(record.id) }
                 }
@@ -665,7 +626,6 @@ private struct ConnectorRow: View {
                         Button(L10n.string("Disconnect")) { center.disconnect(record.id) }
                     }
                 }
-                // A program stops and keeps what it starts with, for connecting again.
                 if record.program != nil {
                     Button(L10n.string("Disconnect")) { center.disconnect(record.id) }
                 }
@@ -713,7 +673,6 @@ private struct ConnectorRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel(L10n.format("More for %@", record.displayName))
-        // Removing signs out, so it asks first, naming the account, as deleting a task does.
         .confirmationDialog(L10n.format("Remove %@?", record.displayName), isPresented: $confirmsRemoval) {
             Button(L10n.string("Remove"), role: .destructive) { center.remove(record.id) }
             Button(L10n.string("Cancel"), role: .cancel) {}
@@ -725,16 +684,10 @@ private struct ConnectorRow: View {
     }
 }
 
-/// Services the person uses elsewhere, read by name only: each claude.ai account's connectors
-/// (`claudeAiMcpEverConnected`), each Codex home's ChatGPT apps and plugins, and the servers in the
-/// harnesses' own settings. Each is connectable through Yardlet with one click (the browser
-/// sign-in is still the person's), or opens its setup assistant or key field first. Drawn under
-/// "Your connectors" and lighter than it: a suggestion, not something configured.
 struct ConnectorImportList: View {
     let suggestions: [ConnectorImportSuggestion]
     let center: ConnectorCenter
     let onSetUp: (ConnectorPreset) -> Void
-    /// Opens a program's page with what its settings start, read from the file now.
     var onReview: (ConnectorProgramDraft) -> Void = { _ in }
     let onDismiss: () -> Void
     @State private var unreadable: String?
@@ -757,7 +710,7 @@ struct ConnectorImportList: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
-                    if index > 0 { Divider().padding(.leading, 20 + 10) } // under the words
+                    if index > 0 { Divider().padding(.leading, 20 + 10) }
                     row(suggestion)
                 }
             }
@@ -783,8 +736,6 @@ struct ConnectorImportList: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 8)
-            // One click for a service that signs in by itself; the setup assistant or the key's
-            // field for one that needs an app or a key first; a program's page for a program.
             if case .program(let name, let server, let home) = suggestion.target {
                 Button(L10n.string("Review…")) { review(name: name, server: server, home: home, place: suggestion.foundIn.first ?? "") }
                     .buttonStyle(.borderless)
@@ -818,7 +769,6 @@ struct ConnectorImportList: View {
         }
     }
 
-    /// What a program runs, by its program and package (`npx @example/notes-mcp`).
     private func programDetail(_ suggestion: ConnectorImportSuggestion) -> [String] {
         guard case .program(_, let server, _) = suggestion.target, !server.detail.isEmpty else { return [] }
         return [server.detail]

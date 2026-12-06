@@ -24,8 +24,6 @@ final class CommandPaletteTests: XCTestCase {
         )
     }
 
-    /// ⌘K finds tasks as the Codex app's command menu finds chats: first when searching, after the
-    /// commands and only the most recent without a query.
     func testTasksComeFirstWhenSearchingAndAfterTheCommandsWithoutAQuery() {
         func item(_ title: String, _ subtitle: String, isTask: Bool = false) -> CommandPaletteItem {
             CommandPaletteItem(id: title, title: title, subtitle: subtitle, systemName: "", isTask: isTask, action: {})
@@ -38,7 +36,6 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertEqual(CommandPaletteSelection.shown(commands: commands, tasks: tasks, query: " settings ").map(\.id),
                        ["Notes", "Settings"], "a task's project counts, and tasks lead")
 
-        // Settings search's results follow the commands while there are words, never in the empty palette.
         let settings = { (query: String) in
             (1...10).map { CommandPaletteItem(id: "setting \($0) \(query)", title: "Sound \($0)", subtitle: "Settings",
                                               systemName: "", isSetting: true, action: {}) }

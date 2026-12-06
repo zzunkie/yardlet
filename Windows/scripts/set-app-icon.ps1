@@ -1,9 +1,3 @@
-# Gives the Windows app's executable Yardlet's name, pack version and icon. Windows reads the name and version from
-# VS_VERSIONINFO; the taskbar button, Start menu shortcut and entry in Settings > Apps take its icon. It writes the
-# same icon as an .ico file for Velopack's installer and the app's notification registration. The window's
-# title bar keeps the default icon. The icon is Packaging/YardletIcon-master.png drawn at Windows' icon sizes, each
-# kept as PNG inside the icon. It changes the executable it is given, so pack.ps1 runs it on its own copy, before
-# anything is signed.
 param(
     [Parameter(Mandatory)] [string] $Executable,
     [Parameter(Mandatory)] [string] $Icon,

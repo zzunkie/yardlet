@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude Code announces every permission-mode change on the stream as a `system` `status`
-/// message, whatever changed it. The selector follows that announcement, so choosing an
-/// approval's session mode switch moves it too. The frame shape is the one Claude Code 2.1.281
-/// writes (`status: null`, `permissionMode`, `uuid`, `session_id`).
 final class ClaudePermissionModeAnnouncementTests: XCTestCase {
     private let acceptEditsForSession: JSONValue = .object([
         "type": .string("setMode"),
@@ -13,18 +9,14 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         "destination": .string("session")
     ])
 
-    // MARK: - Reading the announcement
-
     func testTheAnnouncementIsReadInTheSelectorsOwnValue() {
         XCTAssertEqual(
             ClaudeProtocol.announcedPermissionMode(in: announcement("acceptEdits")),
             "acceptEdits"
         )
         XCTAssertEqual(ClaudeProtocol.announcedPermissionMode(in: announcement("plan")), "plan")
-        // The CLI names Manual `default`; the selector's value for it is `manual`.
         XCTAssertEqual(ClaudeProtocol.announcedPermissionMode(in: announcement("default")), "manual")
 
-        // A status message about something else, or another system message, is not one.
         XCTAssertNil(ClaudeProtocol.announcedPermissionMode(in: .object([
             "type": .string("system"),
             "subtype": .string("status"),
@@ -37,9 +29,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         ])))
     }
 
-    /// Claude Code 2.1.281 answers `initialize` with `current_permission_mode`, spelled as its
-    /// announcements spell it, and its schema names the model `current_model`. The keys earlier
-    /// answers were read from are still accepted.
     func testTheInitializeAnswerIsReadInTheSelectorsOwnValue() {
         XCTAssertEqual(
             ClaudeProtocol.initialPermissionMode(in: .object([
@@ -88,10 +77,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         XCTAssertNil(ClaudeProtocol.initialModel(in: .object([:])))
     }
 
-    // MARK: - Adapter
-
-    /// A session that starts in a mode other than Manual, a resumed plan-mode session or a
-    /// settings default, shows that mode from the handshake without waiting for an announcement.
     func testTheSelectorStartsInTheModeTheInitializeAnswerReports() async throws {
         for (reported, expected) in [("plan", "plan"), ("default", "manual")] {
             let transport = InitializeAnsweringClaudeTransport(response: Self.initializeAnswer(
@@ -161,7 +146,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         await transport.emit(canUseTool(requestID: "edit-1", suggestions: [acceptEditsForSession]))
         _ = try await waitForPermission(in: recorder, id: "edit-1")
         try await adapter.respond(to: "edit-1", selectedActionID: "allow_session", in: handle)
-        // Sending the choice changes nothing by itself; the CLI's announcement is the fact.
         let afterChoice = try await Self.mode(of: adapter, in: handle)
         XCTAssertEqual(afterChoice, "manual")
 
@@ -170,9 +154,7 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         let announced = try await Self.mode(of: adapter, in: handle)
         XCTAssertEqual(announced, "acceptEdits")
 
-        // The mode it already shows changes nothing and asks nobody to reread.
         await transport.emit(announcement("acceptEdits"))
-        // Manual comes back as the selector's own value.
         await transport.emit(announcement("default"))
         try await waitForChangeCount(2, in: recorder)
         let manual = try await Self.mode(of: adapter, in: handle)
@@ -195,8 +177,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         XCTAssertEqual(resumed, "plan")
         await adapter.close(handle)
     }
-
-    // MARK: - The route the app ships
 
     func testTheAnnouncedModeCrossesTheYHPRouteTheAppShips() async throws {
         let transport = FakeClaudeTransport()
@@ -278,7 +258,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         await model.respond(to: request.id, action: modeSwitch, in: session)
         await transport.emit(announcement("acceptEdits"))
 
-        // No turn completes here; the selector follows the CLI while the turn is still running.
         let modeDeadline = ContinuousClock.now + testWaitLimit
         while ContinuousClock.now < modeDeadline,
               model.providerCapabilitiesBySessionID[session.id]
@@ -289,8 +268,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
             model.providerCapabilitiesBySessionID[session.id].flatMap(Self.permissionMode(in:)),
             "acceptEdits"
         )
-        // The mode the approval switched to is the task's mode now. It is kept with the task, as
-        // the Claude app keeps a session's mode, so the task resumes in it after a restart.
         let savedDeadline = ContinuousClock.now + testWaitLimit
         while ContinuousClock.now < savedDeadline,
               model.store.sessions.first(where: { $0.id == session.id })?.providerOptions["permissionMode"] == nil {
@@ -299,8 +276,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         XCTAssertEqual(model.store.sessions.first { $0.id == session.id }?.providerOptions["permissionMode"], "acceptEdits")
         await model.shutdown()
     }
-
-    // MARK: - Helpers
 
     private static func permissionMode(in state: ProviderCapabilityState) -> String? {
         state.selectors.first { $0.id == "permissionMode" }?.currentValue
@@ -313,8 +288,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         permissionMode(in: try await provider.providerCapabilities(for: handle))
     }
 
-    /// The keys of Claude Code 2.1.281's `initialize` answer that the selectors read. The
-    /// stream-json route leaves `current_model` out; a Remote Control answer carries it.
     private static func initializeAnswer(permissionMode: String, model: String? = nil) -> JSONValue {
         var answer: [String: JSONValue] = [
             "models": .array([
@@ -375,7 +348,6 @@ final class ClaudePermissionModeAnnouncementTests: XCTestCase {
         throw HarnessAdapterError.invalidProviderEvent("no permission request arrived")
     }
 
-    /// Waits for the given number of reread signals, then checks no other arrives on its heels.
     private func waitForChangeCount(
         _ count: Int,
         in recorder: ModeAnnouncementRecorder,
@@ -426,7 +398,6 @@ private actor ModeAnnouncementRecorder {
     }
 }
 
-/// A CLI whose `initialize` answer is the given one and that announces nothing.
 private actor InitializeAnsweringClaudeTransport: ClaudeTransport {
     private let response: JSONValue
     private let stream: AsyncStream<ClaudeRawFrame>
@@ -452,8 +423,6 @@ private actor InitializeAnsweringClaudeTransport: ClaudeTransport {
     func stop() async { continuation.finish() }
 }
 
-/// A CLI that resumed into a mode and announces it before answering `initialize`, the order a
-/// resumed plan-mode session can take.
 private actor HandshakeAnnouncingClaudeTransport: ClaudeTransport {
     private let mode: String
     private let stream: AsyncStream<ClaudeRawFrame>
@@ -484,7 +453,6 @@ private actor HandshakeAnnouncingClaudeTransport: ClaudeTransport {
             value: frame,
             data: (try? ClaudeWireCodec().encodeLine(frame)) ?? Data()
         ))
-        // Answer only once the adapter has had the chance to read the announcement.
         try await Task.sleep(for: .milliseconds(100))
         return .object(["models": .array([])])
     }

@@ -114,7 +114,6 @@ struct ACPToolCallStateTests {
         }
         #expect(activity.outcome == .failed)
     }
-    // MARK: - update_steps adapter integration tests
 
     @Test func updateStepsToolCallThenCompletedPatchEmitsPlan() async throws {
         let transport = UpdateStepsTransport(scenario: .startThenComplete)

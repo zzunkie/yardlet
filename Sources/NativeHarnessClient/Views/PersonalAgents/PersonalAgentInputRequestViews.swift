@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// What the conversation's request cards and option questions ask of their window.
 struct PersonalAgentRequestActions {
     var respond: (PersonalAgentInputRequest, DotsInputResult) -> Void = { _, _ in }
     var check: (PersonalAgentInputRequest) -> Void = { _ in }
@@ -8,10 +7,6 @@ struct PersonalAgentRequestActions {
     var retryOption: () -> Void = {}
 }
 
-/// An input request in a dot's message, where the message asks it: an approval to allow or deny, a
-/// form to fill in, or a request Yardlet shows but cannot answer, with a way to the dot's own page.
-/// It is drawn as the coding task's request card is, and answers only through its own buttons: a
-/// reply in the conversation never answers it.
 struct PersonalAgentRequestCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Bindable var item: PersonalAgentInputRequest
@@ -32,10 +27,6 @@ struct PersonalAgentRequestCard: View {
     private var phase: PersonalAgentInputRequest.Phase { item.phase }
     private var isWaiting: Bool { phase == .answerable || phase == .sending }
 
-    // MARK: - Header
-
-    /// How the request stands, in the secondary colour with its symbol, over what it asks, as the coding task's
-    /// card heads itself.
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(stateTitle, systemImage: icon)
@@ -97,8 +88,6 @@ struct PersonalAgentRequestCard: View {
             }
         }
     }
-
-    // MARK: - What is asked
 
     @ViewBuilder
     private var content: some View {
@@ -205,8 +194,6 @@ struct PersonalAgentRequestCard: View {
         }
     }
 
-    // MARK: - Answers
-
     @ViewBuilder
     private var footer: some View {
         if case .unsupported = item.request.kind {
@@ -240,7 +227,6 @@ struct PersonalAgentRequestCard: View {
         return Text(text).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Why the request cannot be answered now, and a way to read it again; nothing is sent from here.
     private func statusRow(_ text: String) -> some View {
         HStack(spacing: 8) {
             note(text)
@@ -322,14 +308,9 @@ struct PersonalAgentRequestCard: View {
     }
 }
 
-/// The state of option answers above the editor, when the question view cannot show it: an answer
-/// that could not be saved or read, which locks the options until it is, or a waiting answer whose
-/// question is no longer shown, deleted or without its options. It names neither question nor answer,
-/// and sends nothing.
 struct PersonalAgentOptionAnswerStatus: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Bindable var reply: PersonalAgentOptionReply
-    /// Whether the waiting answer's question is shown, with its own way to stop waiting.
     let showsQuestion: Bool
     let actions: PersonalAgentRequestActions
     @State private var confirming: PersonalAgentConfirmation?
@@ -343,7 +324,6 @@ struct PersonalAgentOptionAnswerStatus: View {
             if reply.needsRecovery {
                 Button(L10n.string("Keep as a backup")) { ask(.keepUnreadableAnswer) }
             } else if reply.storageFailed {
-                // Saving again sends nothing; it only lets the options take an answer again.
                 Button(L10n.string("Try again")) { reply.retrySave() }
             }
             if reply.pending != nil, !showsQuestion {
@@ -376,16 +356,12 @@ struct PersonalAgentOptionAnswerStatus: View {
     }
 }
 
-/// What the person confirms before an option answer is let go.
 enum PersonalAgentConfirmation: Identifiable, Hashable {
-    /// Stops waiting for the answer with this request identity, which may already have arrived.
     case stopWaiting(String)
-    /// Keeps an unreadable saved answer as a backup, then starts with none.
     case keepUnreadableAnswer
     var id: Self { self }
 }
 
-/// The confirmation every way to let an option answer go passes through.
 struct PersonalAgentConfirmationAlert: ViewModifier {
     @Binding var confirming: PersonalAgentConfirmation?
     let confirm: @MainActor (PersonalAgentConfirmation) -> Void
@@ -413,8 +389,6 @@ struct PersonalAgentConfirmationAlert: ViewModifier {
     }
 }
 
-/// Where a render receives a request to confirm, instead of an alert on a window that is never shown;
-/// `confirm` runs only if the render confirms.
 @MainActor
 struct PersonalAgentConfirmationPrompt {
     var ask: @MainActor (_ confirmation: PersonalAgentConfirmation, _ confirm: @escaping @MainActor () -> Void) -> Void
@@ -431,13 +405,10 @@ extension EnvironmentValues {
     }
 }
 
-/// A dot's question with options under its message. Choosing one sends its exact text as a reply to
-/// the question, after reading the question again; the draft in the editor is left as it is.
 struct PersonalAgentOptionQuestion: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let messageID: String
     let picker: DotsOptionPicker
-    /// The option the provider records, or a reply chose.
     let chosen: Int?
     let isAnswered: Bool
     @Bindable var reply: PersonalAgentOptionReply
@@ -445,7 +416,6 @@ struct PersonalAgentOptionQuestion: View {
     @State private var confirming: PersonalAgentConfirmation?
     @Environment(\.personalAgentConfirmationPrompt) private var prompt
 
-    /// Whether the waiting answer is this question's.
     private var waitsHere: Bool { reply.pending?.replyToMessageID == messageID }
     private var isEnabled: Bool { !isAnswered && reply.pending == nil && !reply.isSending && !reply.storageFailed }
 
@@ -500,7 +470,6 @@ struct PersonalAgentOptionQuestion: View {
                 HStack {
                     Button(L10n.string("Send the same answer again"), action: actions.retryOption)
                     Button(L10n.string("Stop waiting")) {
-                        // The answer stopped is the one waiting when the person asked, bound to this reply.
                         guard let id = reply.pending?.requestID else { return }
                         if let prompt { prompt.ask(.stopWaiting(id)) { [reply] in reply.discard(requestID: id) } }
                         else { confirming = .stopWaiting(id) }

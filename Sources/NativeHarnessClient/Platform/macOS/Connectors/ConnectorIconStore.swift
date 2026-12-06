@@ -1,20 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Connector pictures fetched from each service's own site or MCP server (`ConnectorIconSources`),
-/// kept in memory and in `~/Library/Caches/<bundle>/ConnectorIcons` so each is asked for once. A
-/// picture that does not load is not asked for again for a day; the symbol stands in meanwhile.
-/// The request carries no cookies or credentials.
 @MainActor
 final class ConnectorIconStore {
     typealias Environment = ConnectorIconStoreEnvironment
 
-    /// The app's store. A test process never reaches the network through it.
     nonisolated static let shared = ConnectorIconStore(environment: .live)
 
-    /// How long a picture that did not load waits before it is asked for again.
     static let retryAfter: TimeInterval = 24 * 60 * 60
-    /// The largest picture taken.
     static let maximumBytes = 1_000_000
 
     private let environment: Environment
@@ -29,12 +22,10 @@ final class ConnectorIconStore {
         loads = [:]
     }
 
-    /// The first of `urls` already in memory.
     func cachedImage(for urls: [URL]) -> NSImage? {
         urls.lazy.compactMap { self.images[$0] }.first
     }
 
-    /// The first of `urls` that gives a picture, from memory, disk, or the network in turn.
     func image(for urls: [URL]) async -> NSImage? {
         if let cached = cachedImage(for: urls) { return cached }
         for url in urls {
@@ -43,7 +34,6 @@ final class ConnectorIconStore {
         return nil
     }
 
-    /// Puts a picture in memory, as a test's fixture does.
     func insert(_ image: NSImage, for url: URL) {
         images[url] = image
     }
@@ -62,7 +52,6 @@ final class ConnectorIconStore {
 
     private func fetch(_ url: URL) async -> NSImage? {
         if url.scheme?.lowercased() == "data" { return Self.decodeDataURL(url).flatMap(Self.picture) }
-        // An app on this Mac (Calendar, Xcode): the icon macOS gives it, which no network serves.
         if url.isFileURL {
             let path = url.path(percentEncoded: false)
             return path.hasSuffix(".app") && FileManager.default.fileExists(atPath: path) ? NSWorkspace.shared.icon(forFile: path) : nil
@@ -79,7 +68,6 @@ final class ConnectorIconStore {
             if let miss, let directory = environment.directory {
                 try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 try? Data().write(to: miss)
-                // Dated by the store's clock, which the next look compares with.
                 try? FileManager.default.setAttributes([.modificationDate: environment.now()], ofItemAtPath: miss.path)
             }
             return nil
@@ -92,13 +80,11 @@ final class ConnectorIconStore {
         return image
     }
 
-    /// A picture with a size: PNG, ICO, SVG, JPEG, and what else `NSImage` reads.
     private static func picture(_ data: Data) -> NSImage? {
         guard let image = NSImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
         return image
     }
 
-    /// `data:image/png;base64,…` and its percent-encoded form.
     static func decodeDataURL(_ url: URL) -> Data? {
         let text = url.absoluteString
         guard let comma = text.firstIndex(of: ","), text.lowercased().hasPrefix("data:image/") else { return nil }
@@ -108,7 +94,6 @@ final class ConnectorIconStore {
         return payload.removingPercentEncoding.map { Data($0.utf8) }
     }
 
-    /// A stable file name for an address (FNV-1a, 64 bits).
     static func fileName(for url: URL) -> String {
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in url.absoluteString.utf8 {
@@ -118,7 +103,6 @@ final class ConnectorIconStore {
         return String(format: "%016llx", hash)
     }
 
-    /// One GET with no cookies, cache, or credentials, following the site's redirects.
     @Sendable
     nonisolated static func download(_ url: URL) async throws -> Data {
         guard url.scheme?.lowercased() == "https" else { throw URLError(.unsupportedURL) }
@@ -141,15 +125,12 @@ final class ConnectorIconStore {
     }()
 }
 
-/// Where a `ConnectorIconStore` fetches from and keeps its pictures.
 nonisolated struct ConnectorIconStoreEnvironment: Sendable {
     var fetch: @Sendable (URL) async throws -> Data
-    /// Where pictures are kept between runs; nil keeps them in memory only.
     var directory: URL?
     var now: @Sendable () -> Date
 
     static var live: ConnectorIconStoreEnvironment {
-        // XCTest is loaded: `swift test` is running, which never fetches.
         guard NSClassFromString("XCTestCase") == nil else {
             return ConnectorIconStoreEnvironment(fetch: { _ in throw URLError(.notConnectedToInternet) }, directory: nil, now: { Date() })
         }
@@ -165,7 +146,6 @@ private struct ConnectorIconStoreKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Where connector pictures come from: the app's store, or a test's.
     var connectorIconStore: ConnectorIconStore {
         get { self[ConnectorIconStoreKey.self] }
         set { self[ConnectorIconStoreKey.self] = newValue }

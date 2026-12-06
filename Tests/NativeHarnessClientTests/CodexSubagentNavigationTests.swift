@@ -210,7 +210,6 @@ final class CodexSubagentNavigationTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: "CodexSubagentNavigation-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        // Only --version executes this fixture; every App Server request goes to FakeCodexTransport.
         let executable = root.appending(path: "codex")
         try "#!/bin/sh\nprintf 'codex-cli 0.163.0\\n'\n".write(to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
@@ -218,7 +217,6 @@ final class CodexSubagentNavigationTests: XCTestCase {
         var parent = record("Parent moved to another project", provider: "parent", scope: .yardlet)
         parent.runtimeExecutableURL = executable
         parent.assignProject(project.id, additionalRoots: [project.primaryRoot.path])
-        // The cwd belongs to no project, so missing explicit membership cannot be masked by folder lookup.
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],
             "config/read": [.object(["config": .object(["developer_instructions": .string("Provider rules")])])],

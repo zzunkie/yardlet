@@ -2,11 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A mail server played from a transcript, for the IMAP and SMTP clients' tests. Each transcript line is
-/// one line on the wire, CRLF added: `S:` what the server sends, `C:` what the client must write, and
-/// `T:` where the client must start TLS; blank lines are left out. The server's bytes are handed out in
-/// chunks of `chunkSize`, or a turn at a time. A client that writes other bytes, or reads when it should
-/// write, fails the test and finds the connection closed.
 final class ScriptedMailSocket: MailSocket, @unchecked Sendable {
     private enum Step {
         case server([UInt8])
@@ -41,9 +36,7 @@ final class ScriptedMailSocket: MailSocket, @unchecked Sendable {
         self.chunkSize = chunkSize
     }
 
-    /// What went wrong, in the order it happened; empty when the client kept to the script.
     var failures: [String] { lock.withLock { failed } }
-    /// Whether every line of the script was sent and written.
     var isFinished: Bool { lock.withLock { step == steps.count } }
     var isClosed: Bool { lock.withLock { closed } }
 
@@ -109,7 +102,6 @@ final class ScriptedMailSocket: MailSocket, @unchecked Sendable {
         XCTFail(message)
     }
 
-    /// Up to the first line end, for a readable failure.
     private static func show<Bytes: Collection<UInt8>>(_ bytes: Bytes) -> String {
         let text = String(decoding: bytes, as: UTF8.self)
         let line = text.components(separatedBy: "\r\n").first ?? text
@@ -117,8 +109,6 @@ final class ScriptedMailSocket: MailSocket, @unchecked Sendable {
     }
 }
 
-/// Hands out one scripted socket and records where each connection went: `host:port tls` or
-/// `host:port plain`.
 final class ScriptedMailOpener: MailSocketOpening, @unchecked Sendable {
     private let lock = NSLock()
     private let socket: ScriptedMailSocket

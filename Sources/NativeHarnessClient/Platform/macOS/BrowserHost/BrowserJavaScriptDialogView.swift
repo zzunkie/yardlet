@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// A page's alert, confirm, prompt or "Leave site?" over its tab's page, as Chrome draws a tab's dialog over the tab
-/// rather than over the window: the page under it takes no clicks, while the conversation, the sidebar and the other
-/// tasks stay the person's. It waits with its tab (`BrowserTab.javaScriptDialog`): showing another tab or task hides
-/// it, and it shows again with the tab. It takes the keyboard only when the page had it (Return answers OK, Escape
-/// Cancel), so a dialog the agent's click opened does not take the person's typing elsewhere.
 struct BrowserJavaScriptDialogView: View {
     let dialog: BrowserJavaScriptDialog
     @Bindable var controller: BrowserHostPaneController

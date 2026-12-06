@@ -1,9 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Account folders that share everything but their login with the default folder, the folders a
-/// person's own setup points Claude Code and Codex at, and taking an account away again. Every
-/// folder is a temporary one; no CLI signs in, and nothing goes to the person's Trash.
 @MainActor final class AccountHomeTests: XCTestCase {
     private var root: URL!
     private let fileManager = FileManager.default
@@ -17,7 +14,6 @@ import XCTest
         try? fileManager.removeItem(at: root)
     }
 
-    /// The default folder as Claude Code leaves it after some use.
     private func defaultFolder() throws -> URL {
         let primary = root.appending(path: "home/.claude")
         for folder in ["projects/-work", "plugins/synced", "skills/mine", "sessions", "cache", "telemetry", "backups"] {
@@ -59,8 +55,6 @@ import XCTest
 
     func testSharingAnExistingFolderOnlyAddsLinksAndKeepsWhatHasContent() throws {
         let primary = try defaultFolder()
-        // A Session Switch folder signed in before its links were made: its own plugins and an empty
-        // sessions folder, its conversations apart, and its settings linked somewhere else.
         let home = root.appending(path: "Session Switch/accounts/B")
         try fileManager.createDirectory(at: home.appending(path: "plugins/synced/org_account"), withIntermediateDirectories: true)
         try fileManager.createDirectory(at: home.appending(path: "sessions"), withIntermediateDirectories: true)
@@ -84,7 +78,6 @@ import XCTest
         XCTAssertTrue(fileManager.fileExists(atPath: home.appending(path: "projects/-work/two.jsonl").path))
         XCTAssertEqual(after["settings.json"], "/tmp/elsewhere.json")
 
-        // Removing the links reaches nothing they point to.
         try ClaudeAccountHome.unlinkShared(home: home)
         XCTAssertEqual(Set(try entries(home).keys), ["plugins", "projects"])
         XCTAssertTrue(fileManager.fileExists(atPath: primary.appending(path: "skills/mine/SKILL.md").path))
@@ -113,8 +106,6 @@ import XCTest
         try claudeFolder("\(accounts)/empty", email: nil)
         try claudeFolder(".claude-work", email: "work@example.test")
         try claudeFolder("never-named", email: "hidden@example.test")
-        // Another multi-account tool's folders, one of them saved; folders in the home named like
-        // Claude's and Codex's, one without a login.
         let tool = "Library/Application Support/Other Tool/profiles"
         try claudeFolder("\(tool)/a", email: "a@example.test")
         try claudeFolder("\(tool)/b", email: "b@example.test")
@@ -151,8 +142,6 @@ import XCTest
         XCTAssertNil(found[1].email, "A Codex folder is named by its path until its own CLI reads it")
     }
 
-    /// Importing from another account folder lists what Claude Code ran there outside the Claude
-    /// app, in the folder each transcript records.
     func testAnAccountFoldersOwnConversationsAreOfferedForImport() throws {
         let config = root.appending(path: "Other Tool/profiles/a")
         let id = UUID().uuidString.lowercased()
@@ -178,7 +167,6 @@ import XCTest
         var trashed: [URL] = []
         store.moveToTrash = { url in trashed.append(url); try FileManager.default.removeItem(at: url) }
 
-        // A folder Yardlet made and one it did not.
         let made = try store.makeAccountHome(for: .claudeCode)
         let yardlets = try store.add(name: "new@example.test", harness: .claudeCode, home: made)
         let other = root.appending(path: "Session Switch/accounts/C")
@@ -194,7 +182,6 @@ import XCTest
         XCTAssertNil(store.selection[.claudeCode])
         XCTAssertTrue(fileManager.fileExists(atPath: other.path), "Taking an account off the list keeps its folder")
 
-        // A CLI that cannot sign out changes nothing.
         let log = root.appending(path: "signed-out")
         func cli(exit code: Int) throws -> URL {
             let script = root.appending(path: "claude-\(code)")
@@ -219,8 +206,6 @@ import XCTest
             XCTAssertTrue(fileManager.fileExists(atPath: primary.appending(path: name).path), name)
         }
 
-        // Grok Build signs out of its `GROK_HOME` without asking (`grok logout`); Kimi Code signs
-        // out only inside its own screen, so its folder is only taken off the list.
         let grokHome = try store.makeAccountHome(for: .grokBuild)
         let grok = try store.add(name: "grok", harness: .grokBuild, home: grokHome)
         let kimi = try store.add(name: "kimi", harness: .kimiCode, home: try store.makeAccountHome(for: .kimiCode))

@@ -3,11 +3,6 @@ import SwiftUI
 import YardletMobileCore
 import YardletRemote
 
-/// Starts a task on the Mac, as its new-task composer would with a project chosen and the words typed: on the
-/// harness, model, effort, permission mode and worktree the Mac offers now (docs/REMOTE_PROTOCOL.md §15.5, §15.16).
-/// A choice the Mac asks to confirm (Bypass permissions, Full access) is asked about in the Mac's words when it is
-/// picked, or at Start when the Mac's own composer had it chosen; the task starts `confirmed` only once the person
-/// accepted each one on the phone, and the Mac takes it only from a device with its Terminal permission (§15.28).
 struct NewTaskView: View {
     let session: HostSession
     var initialProjectID: String?
@@ -19,25 +14,20 @@ struct NewTaskView: View {
     @State private var harnesses: [RemoteHarnessOption] = []
     @State private var settings: [RemoteSetting] = []
     @State private var picks: [String: String] = [:]
-    /// The values the person accepted the Mac's confirmation for, by setting. A change of harness, project or the
-    /// setting's value drops it.
     @State private var confirmed: [String: String] = [:]
     @State private var asking: Asking?
     @State private var worktree: Bool?
     @State private var images: [PickedImage] = []
     @State private var pickerItems: [PhotosPickerItem] = []
-    /// The options read in flight; an answer to an older one is let go, and Start waits for it.
     @State private var readID: UUID?
     @State private var isStarting = false
     @State private var error: String?
     @FocusState private var isWriting: Bool
 
-    /// A choice waiting for the person to accept the Mac's confirmation, and what accepting it does.
     private struct Asking: Identifiable {
         let setting: String
         let value: String
         let confirmation: RemoteSetting.Confirmation
-        /// Start asked, so accepting starts (or asks about the next one); otherwise it was a pick.
         let starts: Bool
         var id: String { setting + "\n" + value }
     }
@@ -60,7 +50,6 @@ struct NewTaskView: View {
                         }
                     }
                 } footer: {
-                    // Under the words, where it is seen: Start is at the top and the keyboard covers the end of the form.
                     if let error { Text(error).foregroundStyle(YardletPalette.error) }
                 }
                 .listRowBackground(YardletPalette.surfaceContainerLow)
@@ -123,7 +112,6 @@ struct NewTaskView: View {
                 isWriting = true
             }
             .task(id: projectID) {
-                // Another project's choices go with it, so Start never sends them here.
                 picks = [:]
                 settings = []
                 worktree = nil
@@ -157,7 +145,6 @@ struct NewTaskView: View {
 
     private func pick(_ setting: String, _ value: String) {
         guard let shown = settings.first(where: { $0.id == setting }), value != (picks[setting] ?? shown.value) else { return }
-        // The picker keeps the earlier value until the person accepts, so Cancel leaves it as it was.
         if let confirmation = MobileSettingConfirmation.asked(picking: value, in: shown) {
             asking = Asking(setting: setting, value: value, confirmation: confirmation, starts: false)
             return
@@ -170,7 +157,6 @@ struct NewTaskView: View {
         confirmed[asking.setting] = asking.value
         self.asking = nil
         if asking.starts {
-            // After this alert has gone, so the next one that asks can show.
             Task { @MainActor in start() }
         } else {
             choose(asking.setting, asking.value)
@@ -180,7 +166,6 @@ struct NewTaskView: View {
     private func choose(_ setting: String, _ value: String) {
         picks[setting] = value
         error = nil
-        // A setting may depend on another (an effort on its model): read the menus again after the pick.
         Task { await readOptions() }
     }
 
@@ -189,7 +174,6 @@ struct NewTaskView: View {
         let id = UUID()
         readID = id
         defer { if readID == id { readID = nil } }
-        // The composer catalog holds the choices the Mac asks to confirm; a Mac without it leaves them out.
         let response = await session.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
                                                                   composer: session.composerExtensions))
         guard readID == id else { return }
@@ -206,7 +190,6 @@ struct NewTaskView: View {
     }
 
     private func start() {
-        // A value that asks and was not accepted here, such as the Mac's own Bypass permissions, is asked about first.
         if let pending = MobileSettingConfirmation.pending(settings, values: picks, confirmed: confirmed) {
             asking = Asking(setting: pending.setting.id, value: pending.value, confirmation: pending.confirmation, starts: true)
             return
@@ -235,8 +218,6 @@ struct NewTaskView: View {
                      harnessName: harnesses.first { $0.harness == harness }?.harnessName, settings: settings)
     }
 
-    /// What the Mac refused about a new task's choices, in the words of what it said it was about (§15.16). A
-    /// suggested task started with its Options passes the same checks (§15.9).
     static func message(for refusal: RemoteError?, host: String, harnessName: String?, settings: [RemoteSetting]) -> String {
         guard let refusal, refusal.code == .notAllowed else { return HostSession.message(for: refusal, host: host) }
         let harnessName = harnessName ?? host
@@ -255,7 +236,6 @@ struct NewTaskView: View {
         case nil, .harness?, .account?:
             return String(localized: "\(host) doesn't offer that choice now. Pick again.")
         default:
-            // Not about the choices: the Terminal permission, the project's folder, a failure in the Mac's words.
             return HostSession.message(for: refusal, host: host)
         }
     }

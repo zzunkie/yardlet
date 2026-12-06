@@ -2,36 +2,21 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings → Passwords (docs/BROWSER_VAULT_DESIGN.md §8.1, §9, §14, §16): the switch that gives tasks
-/// `browser_fill_credential`, a search over the lists, the current two-factor codes as an authenticator app lists
-/// them, the codes with no site to link to theirs, the saved items with their sites, kinds, agent use and last use,
-/// adding one, importing a browser's CSV export or an authenticator app's export QR code, exporting the sign-ins to
-/// CSV, and emptying the vault.
-/// "Import from Another Browser…" opens the browser panel's import sheet (docs/BROWSER_SESSION_ISOLATION.md 10), which
-/// brings sign-ins into the default profile, with no site chosen first. Rows follow Settings → General and Connectors.
 struct VaultSettingsView: View {
     @ObservedObject var vault: VaultCenter
     @State private var editing: Editing?
     @State private var confirmsEmptying = false
-    /// Sites that held a Yardlet passkey, shown once the vault is emptied.
     @State private var passkeySites: [String] = []
     @State private var imported: Imported?
-    /// A backup just written, whose recovery key shows once.
     @State private var backup: ShownBackup?
-    /// A backup chosen to import, waiting for its recovery key.
     @State private var backupToOpen: BackupFile?
     @State private var failure: String?
-    /// The items' code secrets, read from the keychain while the page shows codes.
     @State private var codeSecrets: [UUID: OneTimeCodeSecret] = [:]
-    /// The site in each code-with-no-site row: the vault's suggestion, or what the person typed.
     @State private var linkSites: [UUID: String] = [:]
     @State private var linkFailure: String?
-    /// The search over the lists (design §16): by name, username or site, as Chrome's and the Passwords app's.
     @State private var query: String
-    /// Another browser's sign-ins and history, which need the browser host.
     private let importsFromBrowsers: Bool
     @State private var browserImport: BrowserLoginImportRequest?
-    /// What the import sheet brought, said once it has closed.
     @State private var browserImportNotice: String?
 
     init(vault: VaultCenter, query: String = "", importsFromBrowsers: Bool = MacBrowserHost.isAvailable) {
@@ -48,7 +33,6 @@ struct VaultSettingsView: View {
     private struct Imported {
         let title: String
         let count: Int
-        /// Files with secrets in the clear, offered to the Trash once their sign-ins are saved.
         let files: [URL]
         var detail: String? = nil
     }
@@ -64,7 +48,6 @@ struct VaultSettingsView: View {
         let data: Data
     }
 
-    /// The backup's file type: one of Yardlet's own, by its extension.
     private static let backupType = UTType(filenameExtension: VaultBackup.fileExtension, conformingTo: .data) ?? .data
 
     private var codeItems: [VaultItem] { vault.items.filter(\.hasOneTimeCode) }
@@ -111,7 +94,6 @@ struct VaultSettingsView: View {
                        isPresented: Binding(get: { imported != nil }, set: { if !$0 { imported = nil } }),
                        presenting: imported) { result in
                     if result.count > 0, !result.files.isEmpty {
-                        // An export holds secrets in the clear.
                         Button(L10n.string("Move the file to the Trash")) {
                             for file in result.files { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
                         }
@@ -124,7 +106,6 @@ struct VaultSettingsView: View {
                 }
             }
             HStack(spacing: 8) {
-                // Nothing to delete, nothing to offer.
                 if !vault.items.isEmpty {
                     Button(L10n.string("Delete all passwords…"), role: .destructive) { confirmsEmptying = true }
                         .controlSize(.small)
@@ -143,7 +124,6 @@ struct VaultSettingsView: View {
             } message: {
                 Text(L10n.string("Every saved sign-in and its history is deleted from this Mac."))
             }
-            // The person's own addresses and cards, filled in the browser panel and never for agents (design §18).
             if !isSearching { VaultWalletSection(vault: vault).padding(.top, 8) }
         }
         .alert(L10n.string("Remove Yardlet's passkey on these sites too"),
@@ -182,7 +162,6 @@ struct VaultSettingsView: View {
             SettingsRow(title: YardletSetting.passwordManager.title, detail: YardletSetting.passwordManager.detail,
                         notes: vault.isAllowedBuild ? [] : [L10n.string("Available in team-signed builds of Yardlet.")],
                         anchor: YardletSetting.passwordManager.id) {
-                // A build that cannot keep items behind the team's code requirement shows the vault off.
                 Toggle(YardletSetting.passwordManager.title, isOn: Binding(
                     get: { vault.isAllowedBuild && vault.isEnabled }, set: { vault.isEnabled = $0 }))
                     .labelsHidden()
@@ -214,7 +193,6 @@ struct VaultSettingsView: View {
         .parityCard(cornerRadius: 8)
     }
 
-    /// Every item's current code, as an authenticator app lists them; the row's button copies one.
     private var codeList: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.string("Two-factor codes"))
@@ -263,8 +241,6 @@ struct VaultSettingsView: View {
         }
     }
 
-    /// The codes with no site (design §14.3), each with the site to link it to: suggested from the vault's items
-    /// and log, checked or changed by the person, and saved only when they link it here or all at once.
     private var unlinkedList: some View {
         let all = vault.unlinkedCodes
         let codes = all.filter { $0.matches(query) }
@@ -329,7 +305,6 @@ struct VaultSettingsView: View {
         }
     }
 
-    /// The site a row would save, as the item sheet keeps sites; nil for an empty or unusable one.
     private func siteToLink(_ item: VaultItem) -> String? {
         VaultSite.normalize(linkSites[item.id] ?? "", suffixes: vault.suffixes)
     }
@@ -354,7 +329,6 @@ struct VaultSettingsView: View {
                 VaultItemRow(item: item) { editing = Editing(item: item) }
             }
             if shown.isEmpty {
-                // An empty list says so rather than showing an empty box.
                 Text(L10n.string(isSearching ? "No matching passwords" : "No saved passwords"))
                     .font(SettingsMetrics.detailFont)
                     .foregroundStyle(.secondary)
@@ -366,7 +340,6 @@ struct VaultSettingsView: View {
         .parityCard()
     }
 
-    /// Another manager's CSV export, Yardlet's own, or Yardlet's encrypted backup, which asks for its recovery key.
     private func importFile() async {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.commaSeparatedText, Self.backupType]
@@ -384,8 +357,6 @@ struct VaultSettingsView: View {
         imported = Imported(title: L10n.format("Imported %lld sign-ins.", Int64(count)), count: count, files: [url])
     }
 
-    /// Every sign-in and two-factor code to a CSV file another password manager imports (design §8.1): Touch ID
-    /// first, then where to save it, as a file only the person's account may read. Passkeys stay behind.
     private func exportCSV() {
         Task { @MainActor in
             failure = nil
@@ -412,8 +383,6 @@ struct VaultSettingsView: View {
         }
     }
 
-    /// Every item, and the addresses and cards unless the person leaves them out, to an encrypted backup (design
-    /// §8.1): Touch ID first, then where to save it, then its recovery key, shown once.
     private func exportBackup() {
         Task { @MainActor in
             failure = nil
@@ -437,7 +406,6 @@ struct VaultSettingsView: View {
         }
     }
 
-    /// Opens a backup with the key typed and restores it; the words to show when the key does not open it.
     private func restore(_ file: BackupFile, key: String) async -> String? {
         let contents: VaultBackup.Contents
         do {
@@ -454,13 +422,10 @@ struct VaultSettingsView: View {
         let detail = restored.passkeys.isEmpty ? nil
             : L10n.string("Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:")
                 + "\n" + restored.passkeys.joined(separator: "\n")
-        // The alert opens once the sheet has closed.
         Task { @MainActor in imported = Imported(title: title, count: restored.count, files: [], detail: detail) }
         return nil
     }
 
-    /// Pictures of QR codes: an authenticator app's export (Google Authenticator's Transfer accounts, one
-    /// or several codes) or a site's setup code. Each code becomes an item of its own.
     private func importQRCodes() async {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
@@ -485,7 +450,6 @@ struct VaultSettingsView: View {
             failure = nil
             let sites = try await vault.clear()
             guard !sites.isEmpty else { return }
-            // The confirmation closes first; the list of sites is a second alert.
             Task { @MainActor in passkeySites = sites }
         } catch {
             failure = error.localizedDescription
@@ -493,7 +457,6 @@ struct VaultSettingsView: View {
     }
 }
 
-/// One saved sign-in: its name, its sites and kinds, how an agent may use it and when one last did.
 private struct VaultItemRow: View {
     let item: VaultItem
     let onOpen: () -> Void
@@ -503,7 +466,6 @@ private struct VaultItemRow: View {
             HStack(spacing: 12) {
                 VaultSettingsIcon(systemName: "key.horizontal")
                 VStack(alignment: .leading, spacing: 2) {
-                    // The account beside the name tells apart a site's items (design §17): the name gives way first.
                     HStack(spacing: 8) {
                         Text(item.name)
                             .font(SettingsMetrics.titleFont)
@@ -557,7 +519,6 @@ private struct VaultItemRow: View {
     }
 }
 
-/// An item's kind beside its name: the symbol alone, in the secondary colour.
 struct VaultSettingsIcon: View {
     let systemName: String
 

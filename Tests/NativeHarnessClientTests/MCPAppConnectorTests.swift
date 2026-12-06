@@ -3,8 +3,6 @@ import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
 
-/// MCP Apps for Yardlet's connectors (docs/CONNECTORS.md, "MCP Apps"), against a local fake server that lists a tool
-/// with a view, a tool only views may call and a tool that changes something, and serves the view.
 @MainActor
 final class MCPAppConnectorTests: XCTestCase {
     private func connectedCenter(_ server: FakeAppServer) async throws -> (ConnectorCenter, ConnectorRecord) {
@@ -36,7 +34,6 @@ final class MCPAppConnectorTests: XCTestCase {
         XCTAssertNil(hidden, "A model's call to a view-only tool answers as no tool's")
         XCTAssertFalse(server.calls.contains("ui_lookup"))
 
-        // A view may call it, and may not call a tool the server keeps for the model.
         let looked = try await center.callFromView(viewTool: "viewer_get_profile", tool: "ui_lookup",
                                                    arguments: .object([:]), context: task) { _, _, _ in false }
         XCTAssertEqual(looked["content"]?.arrayValue?.first?["text"], .string("labels"))
@@ -70,7 +67,6 @@ final class MCPAppConnectorTests: XCTestCase {
         XCTAssertEqual(sent["content"]?.arrayValue?.first?["text"], .string("sent hi"))
         XCTAssertEqual(server.calls, ["send_note"])
 
-        // A call the person allowed still meets the task's switch, as a model's call does.
         center.setConnector(try XCTUnwrap(center.connectors.first).id, on: false, inTask: try XCTUnwrap(task.taskID))
         let off = try await center.callFromView(viewTool: "viewer_get_profile", tool: "send_note",
                                                 arguments: .object(["text": .string("again")]), context: task) { _, _, _ in true }
@@ -102,7 +98,6 @@ final class MCPAppConnectorTests: XCTestCase {
             XCTFail("Names no view")
         } catch MCPAppViewFailure.noView {}
 
-        // A view reads only views of its own connector.
         do {
             _ = try await center.readFromView(viewTool: "viewer_get_profile", uri: "file:///etc/hosts")
             XCTFail("Not a view")
@@ -122,7 +117,6 @@ final class MCPAppConnectorTests: XCTestCase {
         ConnectorToolLabels.shared.update([record])
         defer { ConnectorToolLabels.shared.update([]) }
         let label = try XCTUnwrap(ConnectorToolLabels.shared.label(forTool: "viewer_get_profile"))
-        // The row's arguments as Claude Code and Codex show them: pretty, sorted JSON.
         let shown = MCPAppArguments.parse("{\n  \"full\" : true,\n  \"login\" : \"octo\"\n}")
         let row = try XCTUnwrap(ConversationConnectorView.of(tool: "viewer_get_profile", label: label, arguments: shown,
                                                              harnessResult: ConversationConnectorView.textResult("kept text")))
@@ -144,7 +138,6 @@ final class MCPAppConnectorTests: XCTestCase {
     func testEveryHarnessesConnectorRowCarriesItsViewOnceTheCallCompleted() async throws {
         let server = FakeAppServer()
         let (_, record) = try await connectedCenter(server)
-        // A conversation drawn before the connectors were read (at launch) gets its views once they are.
         ConnectorToolLabels.shared.update([])
         let cache = ConversationProjectionCache()
         let entries = [TranscriptEntry(content: .user(text: "Who am I?")), TranscriptEntry(content: .activity(
@@ -183,7 +176,6 @@ final class MCPAppConnectorTests: XCTestCase {
         let plain = HarnessActivity(id: "b", kind: "mcp__yardlet__viewer_send_note", title: "send", input: nil, output: "ok")
         XCTAssertNotNil(view(ConversationActivityProjection.kind(plain, harness: .claudeCode, phase: .completed, isApproved: false)))
 
-        // A view's row stands alone and stays when its turn's work folds.
         let item = ConversationItem(id: "v", kind: ConversationActivityProjection.kind(
             HarnessActivity(id: "v", kind: "mcp__yardlet__viewer_get_profile", title: "x", input: nil, output: "o"),
             harness: .claudeCode, phase: .completed, isApproved: false), phase: .completed,
@@ -277,9 +269,6 @@ final class MCPAppConnectorTests: XCTestCase {
     }
 }
 
-/// An MCP server without sign-in that lists a tool with a view (`get_profile`, read-only), a tool that changes
-/// something (`send_note`, its view the same), a tool only views may call (`ui_lookup`) and one only the model may
-/// (`model_only`), and serves the view with `resources/read`.
 final class FakeAppServer: ConnectorHTTPTransport, @unchecked Sendable {
     static let url = URL(string: "https://apps.example.test/mcp")!
     private let lock = NSLock()
@@ -298,20 +287,16 @@ final class FakeAppServer: ConnectorHTTPTransport, @unchecked Sendable {
 
     var calls: [String] { lock.withLock { recordedCalls } }
     var reads: [String] { lock.withLock { recordedReads } }
-    /// The arguments of each call, in order.
     var arguments: [ToolJSON] { lock.withLock { callArguments } }
-    /// What `get_profile` answers, in place of its default.
     var result: ToolJSON? {
         get { lock.withLock { answers["get_profile"] } }
         set { lock.withLock { answers["get_profile"] = newValue } }
     }
 
-    /// The HTML every view is served with.
     var viewHTML: String {
         get { lock.withLock { html } }
         set { lock.withLock { html = newValue } }
     }
-    /// Serves the next views as plain text.
     var serveText: Bool {
         get { lock.withLock { text } }
         set { lock.withLock { text = newValue } }

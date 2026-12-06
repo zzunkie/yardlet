@@ -7,11 +7,6 @@ import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
 
-/// The vault's contracts that would break without a visible sign (docs/BROWSER_VAULT_DESIGN.md):
-/// which pages an item's sites cover, the RFC 6238 codes, the refusal of an item asked for on
-/// another site, the codes an authenticator app's export brings over, how such a code with no site
-/// comes to fill on its site, by the person or by its account's sign-in, and the passwords it makes, which stay in the
-/// vault unless the page certainly took nothing.
 @MainActor
 final class VaultTests: XCTestCase {
     func testUsageHistoryWritesOrderedPrivateSnapshotsOffMain() async throws {
@@ -56,7 +51,6 @@ final class VaultTests: XCTestCase {
 
         let preparing = Task { await center.prepare() }
         try await waitUntil { signing != nil }
-        // The hide request runs on this actor before preparation can publish the signing result.
         signing?.resume(returning: true)
         await center.setHidesCredentials(true)
         await preparing.value
@@ -126,7 +120,6 @@ final class VaultTests: XCTestCase {
         let suffixes = PublicSuffixList.bundled
         XCTAssertEqual(VaultSite.suggestion(for: "https://www.github.com/login", suffixes: suffixes), "github.com")
         XCTAssertEqual(VaultSite.suggestion(for: "https://accounts.example.co.uk/x", suffixes: suffixes), "example.co.uk")
-        // A site anyone can register under is not one person's site.
         XCTAssertEqual(VaultSite.suggestion(for: "https://alice.github.io/", suffixes: suffixes), "alice.github.io")
         XCTAssertNil(VaultSite.normalize("github.io", suffixes: suffixes))
         XCTAssertNil(VaultSite.normalize("com", suffixes: suffixes))
@@ -141,7 +134,6 @@ final class VaultTests: XCTestCase {
         }
         XCTAssertTrue(VaultSite.matches("http://localhost:3000", origin: "http://localhost:3000"))
         XCTAssertFalse(VaultSite.matches("http://localhost:3000", origin: "http://localhost:3001"))
-        // An address is one host, not a domain whose last parts other addresses share.
         XCTAssertEqual(VaultSite.suggestion(for: "https://192.168.1.1/login", suffixes: suffixes), "192.168.1.1")
         XCTAssertEqual(VaultSite.suggestion(for: "https://10.0.0.1:8443", suffixes: suffixes), "10.0.0.1")
         XCTAssertTrue(VaultSite.matches("192.168.1.1", origin: "https://192.168.1.1"))
@@ -161,10 +153,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(fromAddress, secret)
     }
 
-    /// Google Authenticator's export (Transfer accounts: `otpauth-migration://`, protobuf), read from a
-    /// picture with Vision: each time-based account becomes an item of its own with no site or password,
-    /// a counter-based one is counted and left out, and importing again adds nothing. A site's setup
-    /// address gives the same code as the export's account for it.
     func testAuthenticatorExportsBecomeItemsOfTheirOwn() async throws {
         func varint(_ value: Int) -> [UInt8] {
             var value = value, bytes: [UInt8] = []
@@ -200,11 +188,9 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(OneTimeCodeSetup.setups(in: "otpauth://totp/Example:ada@example.test"
             + "?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example").setups, Array(found.setups.prefix(1)))
 
-        // An otpauth URI whose label is just the service name clears the account to avoid saving the name as a username.
         let notion = OneTimeCodeSetup.setups(in: "otpauth://totp/Notion?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Notion").setups
         XCTAssertEqual(notion.first?.issuer, "Notion")
         XCTAssertEqual(notion.first?.account, "")
-        // A label that differs from the issuer is kept whole.
         let full = OneTimeCodeSetup.setups(in: "otpauth://totp/Work:ada@example.test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example").setups
         XCTAssertEqual(full.first?.issuer, "Example")
         XCTAssertEqual(full.first?.account, "Work:ada@example.test")
@@ -220,10 +206,6 @@ final class VaultTests: XCTestCase {
         XCTAssertTrue(center.items.allSatisfy { $0.sites.isEmpty && $0.hasOneTimeCode && !$0.hasPassword })
     }
 
-    /// A code imported with no site (design §14.3) is offered on the pages its name names, and not on a
-    /// look-alike; an agent cannot fill it, and asking for it is no phishing sign; once the person picks it
-    /// there it keeps the site, and on a site whose password is another item each fill takes the item that
-    /// has what it asks for.
     func testACodeWithNoSiteIsOfferedWhereItsNameSaysAndKeepsTheSiteThePersonPicksItOn() async throws {
         XCTAssertTrue(VaultSite.isNamed("amazon.com", by: "Amazon Web Services (ada@123456789012)"))
         XCTAssertTrue(VaultSite.isNamed("linkedin.com", by: "Linked In"))
@@ -254,7 +236,6 @@ final class VaultTests: XCTestCase {
             guard case let .failure(refusal) = refused else { return XCTFail("an agent filled a code with no site") }
             XCTAssertTrue(refusal.message.contains("code bar"), refusal.message)
         }
-        // In a frame, the codes are named only where the pages around it are the frame's site too (design §6.2).
         for (framedBy, named) in [(["https://www.vercel.com"], true), (["https://www.foreign.test"], false)] {
             var request = VaultFillRequest(sessionID: task, itemName: nil, kind: .oneTimeCode, origin: "https://vercel.com")
             request.framedBy = framedBy
@@ -284,8 +265,6 @@ final class VaultTests: XCTestCase {
             }
         }
 
-        // In a frame, the other item of the account stands in only where its sites hold the pages around the frame
-        // too: an item saved for both pages that has no code is refused for that, and the person hears nothing.
         let partner = VaultItem(name: "Partner", sites: ["github.com", "partner.test"], username: "ada")
         try await center.save(partner, secret: VaultSecret(password: "correct horse"))
         var framed = VaultFillRequest(sessionID: task, itemName: "Partner", kind: .oneTimeCode, origin: "https://github.com")
@@ -295,11 +274,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(notices, [])
     }
 
-    /// A code with no site (design §14.3) takes the site of its account's sign-in, the one item with a password
-    /// whose username is the code's on a site the code's name names, and nothing less certain: no username, two
-    /// such sign-ins, two codes for one sign-in, a sign-in that has a code, a name that names no saved site. Before
-    /// it is linked an agent's refusal points to the settings list, and a fill named after either item of the
-    /// account takes the one that has what is asked for. The list suggests sites from the vault and its log only.
     func testACodeWithNoSiteTakesItsAccountsSignInOnlyWhenNothingElseCouldBeMeant() async throws {
         let key = OneTimeCodeSecret(key: Data("12345678901234567890".utf8))
         let code = { (name: String, username: String) in VaultItem(name: name, sites: [], username: username) }
@@ -362,28 +336,21 @@ final class VaultTests: XCTestCase {
             XCTAssertEqual(grant.item.id, item.id)
         }
 
-        // oneTimeCodeTarget on a site with exactly one item.
         let solo = VaultItem(name: "solo.test", sites: ["solo.test"], username: "ada@solo.test", hasPassword: true)
         try await center.save(solo, secret: VaultSecret(password: "correct horse"))
-        // (a) Different non-empty account and username → nil.
         XCTAssertNil(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Solo", account: "other@solo.test"),
                                                origin: "https://solo.test"))
-        // (b) Empty account → returns the one item.
         XCTAssertEqual(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Solo", account: ""),
                                                 origin: "https://solo.test")?.id, solo.id)
-        // (c) Item with empty username → returns the one item regardless of account.
         let blankUser = VaultItem(name: "blank.test", sites: ["blank.test"], username: "", hasPassword: true)
         try await center.save(blankUser, secret: VaultSecret(password: "correct horse"))
         XCTAssertEqual(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Blank", account: "someone"),
                                                 origin: "https://blank.test")?.id, blankUser.id)
-        // (d) Case-insensitive match → returns the one item.
         XCTAssertEqual(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "Solo", account: "ADA@SOLO.TEST"),
                                                 origin: "https://solo.test")?.id, solo.id)
-        // (e) Zero items on a site → nil.
         XCTAssertNil(center.oneTimeCodeTarget(for: OneTimeCodeSetup(secret: key, issuer: "None", account: ""),
                                                origin: "https://nowhere.test"))
 
-        // A code brought in later finds the sign-in already saved.
         let setup = OneTimeCodeSetup(secret: OneTimeCodeSecret(key: Data("another-test-key-000".utf8)), issuer: "Instagram",
                                      account: "grace")
         let imported = await center.importOneTimeCodes([setup])
@@ -391,11 +358,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(center.items.first { $0.name == "Instagram (grace)" }?.sites, ["instagram.com"])
     }
 
-    /// The person's own fills (design §16): a search finds items by each word of a name, username or site; the key
-    /// button's list puts the page's items first and the rest only for a search, keeps to the sign-ins or the codes
-    /// the page's field takes, and puts the item used last first; a sign-in with no code gives the
-    /// code of its account's one code item on the page; a password chosen for a site it is not saved for goes only
-    /// after Touch ID, while a code needs none, as copying it from Settings does.
     func testThePersonFindsAnyItemAndAPasswordGoesToAnotherSiteOnlyAfterTouchID() async throws {
         let key = OneTimeCodeSecret(key: Data("12345678901234567890".utf8))
         let northwind = VaultItem(name: "app.northwind.test", sites: ["northwind.test"], username: "ada@example.test")
@@ -421,7 +383,6 @@ final class VaultTests: XCTestCase {
         let searched = center.pickerItems(for: page, matching: "ada")
         XCTAssertEqual(searched.elsewhere.map(\.id), [fabrikam.id, stripe.id])
         XCTAssertEqual(center.pickerItems(for: page, matching: "a", kind: .code).elsewhere.map(\.id), [fabrikam.id])
-        // At a field the list keeps to what the field takes.
         XCTAssertEqual(center.pickerItems(for: page, matching: "", kind: .signIn).here.map(\.id), [northwind.id])
         XCTAssertEqual(center.pickerItems(for: page, matching: "", kind: .code).here.map(\.id), [northwindCode.id])
 
@@ -439,7 +400,6 @@ final class VaultTests: XCTestCase {
         XCTAssertNil(declined)
         XCTAssertEqual(reasons.count, 1)
         XCTAssertTrue(reasons[0].contains("app.northwind.test") && reasons[0].contains("dashboard.stripe.com"), reasons[0])
-        // Copying needs confirmation even for a password saved for this page.
         let declinedCopy = await center.passwordForCopy(of: northwind.id)
         XCTAssertNil(declinedCopy)
         answer = true
@@ -450,7 +410,6 @@ final class VaultTests: XCTestCase {
         let confirmedCopy = await center.passwordForCopy(of: northwind.id)
         XCTAssertEqual(confirmedCopy, "correct horse")
 
-        // A list drawn before the person saved a site in the item holds it as it was; the fill takes it as saved now.
         var notices = 0
         center.notify = { _, _, _ in notices += 1 }
         await center.link(fabrikam.id, to: "fabrikam.test")
@@ -459,15 +418,12 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(linked?.item.sites, ["fabrikam.test"])
         XCTAssertEqual(notices, 0, "a saved site read as a change made outside Yardlet")
 
-        // A second code of the account leaves which one to the person; the list puts the one used last first.
         let second = VaultItem(name: "Northwind (2)", sites: ["northwind.test"], username: "ada@example.test")
         try await center.save(second, secret: VaultSecret(oneTimeCode: key))
         let two = await center.valuesForPerson(northwind, origin: page)
         XCTAssertNil(two?.code)
         center.noteUsed(second.id)
         XCTAssertEqual(center.pickerItems(for: page, matching: "", kind: .code).here.map(\.id), [second.id, northwindCode.id])
-        // A passkey the person picks signs in only where its relying party allows, and only after Touch ID: another
-        // site's page is refused before anything is asked.
         let passkey = VaultItem(name: "Northwind passkey", sites: ["northwind.test"], username: "ada@example.test")
         try await center.save(passkey, secret: VaultSecret(passkey: VaultPasskey(
             credentialID: "Y3JlZA==", relyingPartyID: "northwind.test", userHandle: "dXNlcg==", privateKey: "a2V5",
@@ -477,7 +433,6 @@ final class VaultTests: XCTestCase {
             return XCTFail("a passkey went to another site")
         }
         XCTAssertEqual(reasons.count, asked, "another site's page asked for Touch ID")
-        // Nor on a page that is no secure context, nor for a passkey that names no relying party.
         guard case .otherSite = await center.passkeyForPerson(passkey, origin: "http://app.northwind.test") else {
             return XCTFail("a passkey went to a plain-http page")
         }
@@ -535,8 +490,6 @@ final class VaultTests: XCTestCase {
                                                           origin: "https://www.github.com"))
         guard case .failure = off else { return XCTFail("filled while off") }
 
-        // Two accounts on one site under the site's name, as an import names them: the refusal tells them
-        // apart by username, and the username names one.
         let other = VaultItem(name: "GitHub", sites: ["github.com"], username: "grace", hasPassword: true, policy: .always)
         let repository = InMemoryVaultRepository(items: [item, other])
         let both = VaultCenter(environment: VaultCenter.Environment(
@@ -557,8 +510,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(chosen.password, "battery staple")
         XCTAssertNil(chosen.chosen)
 
-        // Naming none, an agent gets the account the page asks for: its username field, else its text, which names a
-        // username whole (not inside an address); fields holding both pick none.
         let unnamedOn = { (accounts: VaultPageAccounts, session: UUID) in
             var request = VaultFillRequest(sessionID: session, itemName: nil, kind: .login, origin: "https://github.com")
             request.pageAccounts = accounts
@@ -572,7 +523,6 @@ final class VaultTests: XCTestCase {
         for accounts in [VaultPageAccounts(fieldValues: ["ada", "grace"]), VaultPageAccounts(text: "Signed in as grace.hopper@example.com")] {
             guard case .failure = await unnamedOn(accounts, UUID()) else { return XCTFail("\(accounts)") }
         }
-        // Else the item this task filled on this host last; another task still has to name one.
         both.record(chosen, for: VaultFillRequest(sessionID: task, itemName: "grace", kind: .login, origin: "https://github.com"),
                     filled: ["password"])
         guard case let .success(again) = await unnamedOn(VaultPageAccounts(), task) else {
@@ -583,7 +533,6 @@ final class VaultTests: XCTestCase {
         guard case .failure = await unnamedOn(VaultPageAccounts(), UUID()) else { return XCTFail("another task's item taken") }
         XCTAssertEqual(repository.uses.last?.outcome, .refused)
 
-        // Else the one item saved on this very host, as Chrome prefers a site's exact match.
         let admin = VaultItem(name: "admin.example.com", sites: ["example.com"], username: "ops")
         let automation = VaultItem(name: "n8n.example.com", sites: ["example.com"], username: "bot")
         let hosts = VaultCenter(environment: VaultCenter.Environment(
@@ -600,7 +549,6 @@ final class VaultTests: XCTestCase {
             return XCTFail("an item of another host taken")
         }
 
-        // A page that asks for a passkey first: with none saved, the agent hears which items sign in the other way.
         guard case let .failure(noPasskey) = await both.authorize(VaultFillRequest(sessionID: task, itemName: nil,
                                                                                     kind: .passkey, origin: "https://github.com")) else {
             return XCTFail("a passkey filled with none saved")
@@ -610,18 +558,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(noPasskey.failure.retry, .withChanges)
     }
 
-    /// Passwords the vault makes (design §15): Chrome's classes plus a symbol, without look-alikes, within a
-    /// site's `passwordrules` and a field's `maxlength`; a draw past the last whole multiple of the range is
-    /// drawn again (no modulo bias), and no password comes from a failed random source. A made password is
-    /// kept beside, never over, a saved one of the same username, an agent makes one only for a new account,
-    /// and a replaced password stays in the item.
-    /// An account beside the username (design §17): one IAM username in two AWS accounts is two items, told apart by
-    /// the account, which an agent can name and a refusal lists; a sign-in admits an item whose fields it does not
-    /// contradict; the key button's list puts the item filled on a sign-in's earlier step first; and a password sent
-    /// with no username (design §15, a reset or change dialog) updates the item Chrome would, the site's others offered.
-    /// A sign-in's masked fields beside its password stay in the keychain secret (a secret saved before them reads as
-    /// before) and fill with the password, an agent's under one confirmation and the person's on another site only after
-    /// Touch ID.
     func testOtherFieldsTellAccountsOfOneUsernameApart() async throws {
         let account = { (value: String) in VaultFormField(id: "account", name: "account", label: "Account ID", value: value) }
         let one = VaultItem(name: "AWS", sites: ["signin.aws"], username: "dev", fields: [account("111122223333")])
@@ -652,8 +588,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(center.pickerItems(for: "https://ap-southeast-2.signin.aws", matching: "", first: two.id).here.map(\.id),
                        [two.id, one.id])
 
-        // No username: the item that holds the password already (nothing to ask), else one with no username, else the one
-        // used last; the fields the page sent narrow them; the site's others are the choices.
         let used = VaultItem(name: "AWS", sites: ["signin.aws"], username: "dev", lastUsedAt: Date(timeIntervalSinceNow: -60),
                              fields: [account("111122223333")])
         let older = VaultItem(name: "AWS", sites: ["signin.aws"], username: "dev", createdAt: Date(timeIntervalSinceNow: -7200),
@@ -680,7 +614,6 @@ final class VaultTests: XCTestCase {
         let withoutBlank = await unnamed.update(forUnnamed: "new", origin: page, excluding: blank.id)
         XCTAssertEqual(withoutBlank.item?.id, used.id)
 
-        // An organization's ID and password in masked fields before the person's own: secrets beside the password.
         let organization = [VaultFormField(id: "orgId", name: "orgId", label: "Organization ID", value: "org-id-4821"),
                             VaultFormField(id: "orgPw", name: "orgPw", label: "Organization password", value: "org-pw-9035"),
                             VaultFormField(id: "blank", name: "", label: "", value: "")]
@@ -697,7 +630,6 @@ final class VaultTests: XCTestCase {
         let file = String(decoding: try JSONEncoder().encode(repository.loadItems()), as: UTF8.self)
         XCTAssertFalse(file.contains("org-") || file.contains("Organization"), file)
         XCTAssertNil(try JSONDecoder().decode(VaultSecret.self, from: Data(#"{"password":"before"}"#.utf8)).fields)
-        // A changed one keeps its place among them.
         XCTAssertEqual(organization.merging([VaultFormField(id: "", name: "ORGID", label: "", value: "org-id-1")])?.map(\.value),
                        ["org-id-1", "org-pw-9035", ""])
         guard case .success(let filled) = await several.authorize(
@@ -714,10 +646,6 @@ final class VaultTests: XCTestCase {
         XCTAssertNil(code?.secretFields)
     }
 
-    /// Addresses and cards (design §18): a card is told by its number's checksum, named by its network and last four
-    /// digits, read on a page or in a result in its usual spellings, and keeps no security code; an address comes from
-    /// a form's fields and goes back into them; both live in one keychain item beside the vault's, which emptying the
-    /// passwords leaves and their own Delete All removes.
     func testAddressesAndCardsAreKeptWithoutASecurityCode() async throws {
         XCTAssertTrue(VaultCard.isCardNumber("4242 4242 4242 4242") && VaultCard.isCardNumber("3782-822463-10005"))
         XCTAssertFalse(VaultCard.isCardNumber("4242 4242 4242 4241") || VaultCard.isCardNumber("1234"))
@@ -780,7 +708,6 @@ final class VaultTests: XCTestCase {
         XCTAssertNil(PasswordRules("not a rule"))
         XCTAssertNil(VaultPasswordGenerator.generate(rules: nil, random: { _ in nil }))
 
-        // 0xffffffff is past 3 × 1431655765, so the next draw (5) decides.
         let bytes: [UInt8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 5] + Array(repeating: 0, count: 248)
         var draw = UnbiasedDraw(random: { count in Array(bytes.prefix(count)) })
         XCTAssertEqual(draw.index(below: 3), 2)
@@ -818,15 +745,12 @@ final class VaultTests: XCTestCase {
         guard case .failure = sameUser, case .failure = sameName, case .success(.always) = newAccount else {
             return XCTFail("an agent's new password went over a saved one, or not into a new account")
         }
-        // A new password field in a frame takes one only when the pages around the frame are on its site (design §6.2).
         let sameSite = await center.authorizeNewPassword(request(nil, ["https://www.github.com"]), username: "grace")
         let foreignPage = await center.authorizeNewPassword(request(nil, ["https://www.example.com"]), username: "grace")
         guard case .success = sameSite, case .failure = foreignPage else {
             return XCTFail("a new password in a frame went by another rule than the frame's site around it")
         }
 
-        // An item made for a password the page certainly did not take is deleted with a reason; the log says what
-        // became of a made password without the value, and the item sheet's recent use keeps to fills and refusals.
         async let firstDelete: Void = center.deleteMadePassword(beside.id, origin: "https://github.com", "The page took nothing.")
         async let secondDelete: Void = center.deleteMadePassword(beside.id, origin: "https://github.com", "The page took nothing.")
         _ = try await (firstDelete, secondDelete)
@@ -834,8 +758,6 @@ final class VaultTests: XCTestCase {
         XCTAssertFalse(repository.uses.contains { use in ["made-1", "made-2"].contains { (use.reason ?? "").contains($0) } })
         XCTAssertTrue(center.uses(of: beside.id).isEmpty)
 
-        // Only a fill that certainly put nothing in counts as nothing: a page that gives no answer may hold the value,
-        // so its document stays recorded as filled.
         let cdp = ScriptedCDP()
         cdp.responders["Page.getFrameTree"] = { _ in
             .object(["frameTree": .object(["frame": .object(["id": .string("F"), "loaderId": .string("L"),
@@ -860,9 +782,6 @@ final class VaultTests: XCTestCase {
         }
     }
 
-    /// `items.json` is the only list of the person's items. One this build cannot read is kept aside,
-    /// not read as an empty vault that the next save writes over it, and the person is told of it and of
-    /// a save that failed, until a later save succeeds.
     func testAnItemsFileThisBuildCannotReadIsKeptAsideAndAFailedSaveIsTold() async throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-vault-file-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -882,7 +801,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(repository.loadItems(), [saved])
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
 
-        // As a later Yardlet writes it: an agent policy this build does not know.
         let later = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: "\"everyTime\"", with: "\"onlyAtNight\"")
         try Data(later.utf8).write(to: file)
         XCTAssertTrue(repository.loadItems().isEmpty)
@@ -895,7 +813,6 @@ final class VaultTests: XCTestCase {
         try await waitUntil { failures.unreadable.contains(file) }
         XCTAssertEqual(failures.notice?.contains("/vault/items.json"), true)
 
-        // A folder that cannot be made: the save fails, and the person is told which file.
         let blocker = root.appending(path: "blocked")
         try Data().write(to: blocker)
         let blocked = FileVaultRepository(directory: blocker.appending(path: "vault", directoryHint: .isDirectory))
@@ -909,8 +826,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(blocked.loadItems(), [saved])
     }
 
-    /// The person's passkey goes into the tab only while the page is still where Touch ID confirmed it, comes out when
-    /// the page leaves that origin, and a new sign-in attaches only after the one before it came off.
     @MainActor
     func testThePersonsPasskeyIsArmedOnlyForTheConfirmedPageAndOneAtATime() async {
         let passkey = VaultPasskey(credentialID: "Y3JlZA==", relyingPartyID: "northwind.test", userHandle: "dXNlcg==",
@@ -930,13 +845,11 @@ final class VaultTests: XCTestCase {
                        done: { outcomes.append($0) })
         }
 
-        // The page moved during Touch ID: nothing goes in.
         arm(currentOrigin: "https://evil.test")
         await signIn.settled()
         XCTAssertEqual(outcomes, [.stopped])
         XCTAssertFalse(cdp.methods.contains("WebAuthn.addVirtualAuthenticator"))
 
-        // Armed, then the page goes to another origin: it comes off. A move within the origin keeps it.
         arm(currentOrigin: "https://app.northwind.test/sign-in")
         while armed < 1 { await Task.yield() }
         signIn.pageMoved(to: "https://app.northwind.test/next")
@@ -947,7 +860,6 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(outcomes.last, .stopped)
         XCTAssertEqual(cdp.params(of: "WebAuthn.removeVirtualAuthenticator").last?["authenticatorId"], .string("auth-1"))
 
-        // A second sign-in while the first waits: the first's authenticator is gone before the second's is made.
         cdp.sent = []
         arm(currentOrigin: "https://app.northwind.test")
         while armed < 2 { await Task.yield() }
@@ -964,13 +876,10 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(cdp.params(of: "WebAuthn.removeVirtualAuthenticator").last?["authenticatorId"], .string("auth-3"))
     }
 
-    /// The username extraction helper (`bestUsernameField`) picks the right field across sign-in,
-    /// sign-up and password-change forms, evaluated in JavaScriptCore with a minimal DOM mock.
     func testBestUsernameFieldExtraction() async throws {
         let context = try XCTUnwrap(JSContext())
         context.exceptionHandler = { _, ex in XCTFail(ex?.toString() ?? "JS exception") }
 
-        // Minimal DOM mock: Element hierarchy, checkVisibility, and input properties bestUsernameField reads.
         context.evaluateScript("""
             function Element() {}
             Element.prototype.checkVisibility = function() { return true; };
@@ -1023,7 +932,6 @@ final class VaultTests: XCTestCase {
             }
             """)
 
-        // Load the shared script blocks that bestUsernameField depends on.
         let scripts = VaultPageScripts.newPasswordTests
             + "\n" + VaultPageScripts.codeFieldTests
             + "\n" + VaultPageScripts.walletFieldTests
@@ -1032,7 +940,6 @@ final class VaultTests: XCTestCase {
         context.evaluateScript(scripts)
         XCTAssertNil(context.exception, "Loading scripts: \(context.exception?.toString() ?? "")")
 
-        // Helper: build a form (array of inputs), call bestUsernameField, return the picked field's name.
         context.evaluateScript("""
             function testForm(inputs) {
               var fields = inputs.map(makeInput);
@@ -1057,55 +964,44 @@ final class VaultTests: XCTestCase {
             }
         }
 
-        // 1. Email login: type=email picked.
         test([["type": "email", "name": "email", "value": "ada@test.com"],
               ["type": "password", "name": "pw", "value": "pass"]], "email", "email login")
 
-        // 2. autocomplete="email" login.
         test([["type": "text", "name": "user", "autocomplete": "email", "value": "ada@test.com"],
               ["type": "password", "name": "pw", "value": "pass"]], "user", "autocomplete email login")
 
-        // 3. Account name login: name contains "account".
         test([["type": "text", "name": "accountName", "value": "ada"],
               ["type": "password", "name": "pw", "value": "pass"]], "accountName", "account name login")
 
-        // 4. Sign-up (email → full_name → phone → otp_code → password): email picked, otp/phone skipped.
         test([["type": "email", "name": "email", "value": "ada@test.com"],
               ["type": "text", "name": "full_name", "autocomplete": "name", "value": "Ada"],
               ["type": "tel", "name": "phone", "autocomplete": "tel", "value": "010-0000-0000"],
               ["type": "text", "name": "otp_code", "autocomplete": "one-time-code", "value": "123456"],
               ["type": "password", "name": "pw", "value": "pass"]], "email", "sign-up email over otp and phone")
 
-        // 5. Korean sign-up labels (이메일 → 이름 → 휴대폰 → 인증번호 → 비밀번호): email picked.
         test([["type": "email", "name": "email_field", "ariaLabel": "이메일", "value": "ada@test.com"],
               ["type": "text", "name": "name_field", "autocomplete": "name", "ariaLabel": "이름", "value": "에이다"],
               ["type": "tel", "name": "phone_field", "autocomplete": "tel", "ariaLabel": "휴대폰", "value": "010-0000-0000"],
               ["type": "text", "name": "code_field", "ariaLabel": "인증번호", "value": "998877"],
               ["type": "password", "name": "pw", "value": "pass"]], "email_field", "Korean sign-up")
 
-        // 6. nickname → email → password: email preferred over nickname.
         test([["type": "text", "name": "nickname", "value": "nicky"],
               ["type": "email", "name": "email", "value": "ada@test.com"],
               ["type": "password", "name": "pw", "value": "pass"]], "email", "email preferred over nickname")
 
-        // 7. Password reset with only a search box and a verification code before the password → null.
         test([["type": "search", "name": "search", "value": "find something", "role": "searchbox"],
               ["type": "text", "name": "verification_code", "autocomplete": "one-time-code", "value": "123456"],
               ["type": "password", "name": "pw", "value": "newpass"]], nil, "password reset skips search and otp")
 
-        // 8. Two-step login with hidden autocomplete="username": picks the hidden field.
         test([["type": "hidden", "name": "saved_user", "autocomplete": "username", "value": "ada@test.com", "hidden": true],
               ["type": "password", "name": "pw", "value": "pass"]], "saved_user", "hidden autocomplete=username")
 
-        // 9. Single text field login (no hint): falls back to the nearest text field.
         test([["type": "text", "name": "login_field", "value": "ada"],
               ["type": "password", "name": "pw", "value": "pass"]], "login_field", "single text field fallback")
     }
 }
 
 extension UserDefaults {
-    /// An empty defaults domain of the test's own, so a test that turns the vault off leaves the
-    /// shared one alone.
     static func vaultTests() -> UserDefaults {
         UserDefaults(suiteName: testDefaultsSuite("yardlet.vault.tests"))!
     }

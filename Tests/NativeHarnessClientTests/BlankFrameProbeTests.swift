@@ -11,8 +11,6 @@ final class BlankFrameProbeTests: XCTestCase {
         defer { probe.close() }
         probe.record("no input is pending")
 
-        // A mode containing only observers has nothing to wait for and exits without drawing.
-        // The probe must provide a display cycle without borrowing the app's unrelated sources.
         CFRunLoopRunInMode(mode, 0.01, false)
         probe.stop()
 

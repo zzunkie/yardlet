@@ -1,28 +1,21 @@
 import Foundation
 import SwiftUI
 
-// An `https` image an answer's Markdown names, loaded only when the person asks (docs/CONVERSATION_MEDIA.md,
-// "Pictures"): the address a model wrote can carry what it read, so nothing is fetched on its own. Loaded, it goes
-// through the same path as a local picture, from memory, for as long as the conversation is shown.
-
 private struct TranscriptWebImagesKey: EnvironmentKey {
     static let defaultValue: TranscriptWebImages? = nil
 }
 
 extension EnvironmentValues {
-    /// The web images the shown conversation loaded; nil where web images stay links (a fixture, a sheet).
     var transcriptWebImages: TranscriptWebImages? {
         get { self[TranscriptWebImagesKey.self] }
         set { self[TranscriptWebImagesKey.self] = newValue }
     }
 }
 
-/// The web images one shown conversation loaded, by address. They go when the conversation is no longer shown.
 @MainActor @Observable
 final class TranscriptWebImages {
     enum Phase: Equatable {
         case loading
-        /// Its bytes in memory, under a `TranscriptMemoryImages` address the picture path reads.
         case loaded(URL)
         case failed
     }
@@ -38,13 +31,11 @@ final class TranscriptWebImages {
 
     func phase(_ url: URL) -> Phase? { phases[url] }
 
-    /// The memory address of a loaded image.
     func loaded(_ url: URL) -> URL? {
         if case let .loaded(memory)? = phases[url] { return memory }
         return nil
     }
 
-    /// Loads `url` once the person asked, or again after it failed.
     func load(_ url: URL) {
         guard phases[url] == nil || phases[url] == .failed else { return }
         phases[url] = .loading
@@ -62,8 +53,6 @@ final class TranscriptWebImages {
     }
 }
 
-/// Image bytes kept in memory under `yardlet-memory-image:` addresses, which `TranscriptImageThumbnails` reads as it
-/// reads a file. Each belongs to an owner and goes with it, its previews and size with it.
 final class TranscriptMemoryImages: @unchecked Sendable {
     static let shared = TranscriptMemoryImages()
     static let scheme = "yardlet-memory-image"
@@ -98,10 +87,6 @@ final class TranscriptMemoryImages: @unchecked Sendable {
     }
 }
 
-/// Fetches an image the person asked to load: `https` only, redirects included; never to a private, loopback or
-/// link-local address, checked before connecting and against the addresses the connection reached; in an ephemeral
-/// session with no cookies, cache, credentials or referrer; only a response that says it is an image other than SVG,
-/// at most 20 MB.
 enum TranscriptWebImageLoader {
     static let maximumBytes = 20 * 1_048_576
 
@@ -133,13 +118,11 @@ enum TranscriptWebImageLoader {
         }
     }
 
-    /// An `https` address whose host resolves only to public addresses.
     static func isAllowed(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https", let host = url.host(percentEncoded: false), !host.isEmpty else { return false }
         return resolvesPublicly(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
     }
 
-    /// Whether every address `host` resolves to is public; false when it resolves to none.
     static func resolvesPublicly(_ host: String) -> Bool {
         var hints = addrinfo()
         hints.ai_socktype = SOCK_STREAM
@@ -163,8 +146,6 @@ enum TranscriptWebImageLoader {
         return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    /// Whether a numeric address is one a public host has: not private, loopback, link-local, shared, reserved or
-    /// multicast. A text that is no plain address (a scoped IPv6 address) is not.
     static func isPublic(address text: String) -> Bool {
         var v4 = in_addr()
         if inet_pton(AF_INET, text, &v4) == 1 {
@@ -197,7 +178,6 @@ enum TranscriptWebImageLoader {
         }
     }
 
-    /// One load: its checks as the response, its redirects and its bytes arrive.
     private final class Fetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<Data?, Never>?
@@ -241,8 +221,6 @@ enum TranscriptWebImageLoader {
             completionHandler(request)
         }
 
-        // Called before the task completes: where each request actually went. Through a proxy only the proxy is known,
-        // and the host was checked before connecting.
         func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
             let reached = metrics.transactionMetrics.allSatisfy { transaction in
                 guard transaction.resourceFetchType == .networkLoad, !transaction.isProxyConnection else { return true }

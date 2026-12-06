@@ -1,70 +1,34 @@
 import Foundation
 import YardletAgentTools
 
-/// A Codex task's typed state as the conversation model (plan A3.1): one turn per provider turn,
-/// its items placed by `CodexTurnLayout`, its requests, changes and history matches looked up per
-/// turn, and what the turn offers.
-///
-/// It draws what `CodexTaskTimeline` draws, with the decided differences (plan A10): requests whose
-/// turn is unknown stay hidden, and an approval that is also a server request is drawn once, as
-/// the server request; a waiting request is pinned under its turn while an answered one joins the
-/// turn's work and folds with it (D1, M12a), every request answered through the one request card
-/// (`CodexRequestResponseProjection`). A message steered into the turn after its work began is in
-/// the work where the provider took it, as the Codex app shows it (D13), and so is everything Codex
-/// wrote but the answer that closes the turn: the turn is laid out and folded by the rule every
-/// harness shares (`ConversationTurnLayout`). Codex's own part is how it reads its messages: a
-/// `commentary` message is working notes, a message sent while the work went on (`delivery: "async"`)
-/// is said to the person but never answers the turn, and any other message answers.
 enum CodexConversationProjection {
-    /// Everything one turn's projection reads. Equal inputs project equal turns, so a cache keeps
-    /// a turn for as long as its input stays the same.
     struct TurnInput: Equatable, Sendable {
         let turn: CodexTurnState
         let workspaceURL: URL
-        /// The thread has more than one turn.
         let showsTurnLabel: Bool
         let isLatest: Bool
-        /// The turn is the one whose request can be edited now.
         let isEditable: Bool
         let canRetry: Bool
-        /// The turn's approvals and server requests, by ID.
         let approvals: [CodexApprovalState]
         let serverRequests: [CodexServerRequestState]
         let history: HistoryMatch
-        /// The turn ended on questions (`askedQuestions`), so the message after it is read.
         var asksQuestions = false
-        /// What the person sent first after a turn that ended on questions: the next turn's first
-        /// message, which may be the reply to them. Nil for any other turn.
         var nextMessage: String? = nil
-        /// The turn's first message is a reply to questions (`isReadableQuestionReply`), so whether the turn
-        /// before it reads that reply is worth reading.
         var startsWithQuestionReply = false
-        /// The turn opens with the reply to the questions the turn before it ended on, which that turn's
-        /// card already reads as their answers (`repliesToQuestions(before:)`), so the reply is drawn by
-        /// that card rather than as a message of its own (`ConversationItem.isReadByQuestionCard`).
         var repliesToQuestionsAbove = false
     }
 
-    /// Which items a history result marks.
     enum HistoryMatch: Equatable, Sendable {
         case none
-        /// The result names one provider item that the thread holds.
         case item(turnID: String, itemID: String)
-        /// Items whose text holds the query.
         case query(String)
     }
 
-    /// One update's turn inputs: what every turn reads alike, read once, and each turn's input read
-    /// from it only when asked (`input(at:)`). `keeps(_:at:)` tells whether an input read for a turn
-    /// before is its input now by comparing only the turn's own parts, so a cache tells a turn the
-    /// update left alone by its `CodexTurnState`, which it shares with the state before.
     struct TurnInputs: ConversationTurnInputs {
-        /// What every turn reads alike.
         struct Shared: Equatable {
             let workspaceURL: URL
             let showsTurnLabel: Bool
             let history: HistoryMatch
-            /// The connectors' tool names and views the turns were read with (`ConnectorToolLabels.generation`).
             var connectorLabels = ConnectorToolLabels.shared.generation
         }
 
@@ -73,7 +37,6 @@ enum CodexConversationProjection {
         let latestTurnID: String?
         let editableTurnID: String?
         let retryableTurnID: String?
-        /// Each turn's approvals and server requests (`requestsByTurn`).
         let approvals: [String: [CodexApprovalState]]
         let serverRequests: [String: [CodexServerRequestState]]
 
@@ -102,7 +65,6 @@ enum CodexConversationProjection {
             )
         }
 
-        /// An equal turn asks the same questions, so they are not read again.
         func keeps(_ previous: TurnInput, at index: Int) -> Bool {
             let turn = turns[index]
             return previous.turn == turn
@@ -112,13 +74,10 @@ enum CodexConversationProjection {
                 && previous.approvals == approvals(of: turn)
                 && previous.serverRequests == serverRequests(of: turn)
                 && previous.nextMessage == (previous.asksQuestions ? nextMessage(after: index) : nil)
-                // An equal turn opens with the same message, so only a reply looks at the turn before it.
                 && previous.repliesToQuestionsAbove
                     == (previous.startsWithQuestionReply && repliesToQuestions(before: index))
         }
 
-        /// The turn at `index` opens with a reply (`CodexAsyncQuestionReply`) to every question it names among
-        /// those the turn before it ended on, with nothing sent after them in that turn: the questions' card reads it.
         private func repliesToQuestions(before index: Int) -> Bool {
             guard index > 0, let first = firstUserItem(in: turns[index]) else { return false }
             let asked = askedQuestions(in: turns[index - 1])
@@ -148,8 +107,6 @@ enum CodexConversationProjection {
         }
     }
 
-    /// The presentation with its turns projected by `projectTurns`, which a cache uses to keep
-    /// unchanged turns.
     static func presentation(
         _ state: CodexTaskState,
         workspaceURL: URL,
@@ -190,14 +147,11 @@ enum CodexConversationProjection {
         )
     }
 
-    /// The requests waiting for an answer, as the timeline counts them.
     static func pendingRequestIDs(in state: CodexTaskState) -> Set<String> {
         Set(state.approvalsByID.values.filter { $0.turnID != nil && $0.resolution == .pending }.map(\.id))
             .union(state.serverRequestsByID.values.filter { $0.turnID != nil && $0.resolution == .pending }.map(\.id))
     }
 
-    /// Each turn's approvals and server requests, by turn ID. Grouped by ID, so the dictionaries'
-    /// order never changes a turn's input (the turn orders its requests itself).
     static func requestsByTurn(_ state: CodexTaskState)
         -> (approvals: [String: [CodexApprovalState]], serverRequests: [String: [CodexServerRequestState]]) {
         func byID(_ lhs: String, _ rhs: String) -> Bool { lhs.compare(rhs, options: [.numeric, .literal]) == .orderedAscending }
@@ -212,9 +166,6 @@ enum CodexConversationProjection {
         return (approvals, serverRequests)
     }
 
-    /// A turn's requests in the order the turn draws them. An approval that is also a server request
-    /// is drawn once, as the server request. Requests keep one order however the state's
-    /// dictionaries hold them: by the item each asks about, then by ID.
     static func requests(
         in turn: CodexTurnState, approvals: [CodexApprovalState], serverRequests: [CodexServerRequestState]
     ) -> [ConversationRequest] {
@@ -228,9 +179,6 @@ enum CodexConversationProjection {
             .sorted { ConversationRequest.providerOrder($0, $1, itemPositions: itemPositions) }
     }
 
-    /// The requests waiting under the turns `presentation` draws, in its order, read without
-    /// projecting any turn's items: what a subagent waits on the person for, checked on every
-    /// state it streams.
     static func pendingRequests(in state: CodexTaskState) -> [ConversationRequest] {
         guard let thread = state.thread else { return [] }
         let waitingTurnIDs = Set(state.approvalsByID.values.filter { $0.resolution == .pending }.compactMap(\.turnID))
@@ -243,9 +191,6 @@ enum CodexConversationProjection {
         }
     }
 
-    /// The latest turn's items after its request, as `turn` arranges them, and how each one shows,
-    /// for the readers below that project only the few items they need. An item is shown without
-    /// what "Copy item details" copies, and a file change without its handoffs, which none reads.
     private static func latestWork(in state: CodexTaskState, workspaceURL: URL)
         -> (turn: CodexTurnState, items: [CodexItemState], shown: (CodexItemState) -> ConversationItem?)? {
         guard let turn = state.thread?.turns.last else { return nil }
@@ -258,9 +203,6 @@ enum CodexConversationProjection {
         })
     }
 
-    /// What `AppModel.latestAnswer` reads in the latest turn `presentation` draws, without projecting
-    /// the turn's other items: the messages in its work, which are all `ConversationTurnLayout.answerText`
-    /// reads.
     static func latestAnswer(in state: CodexTaskState, workspaceURL: URL) -> String? {
         guard case let (_, items, shown)? = latestWork(in: state, workspaceURL: workspaceURL) else { return nil }
         return ConversationTurnLayout.answerText(items.compactMap { item -> ConversationItem? in
@@ -271,14 +213,10 @@ enum CodexConversationProjection {
         })
     }
 
-    /// The last item of the latest turn `presentation` draws, the last of its work and answers, read
-    /// without projecting the turn's other items: what a running subagent's card says it does.
     static func lastItem(in state: CodexTaskState, workspaceURL: URL) -> ConversationItem? {
         guard case let (turn, items, shown)? = latestWork(in: state, workspaceURL: workspaceURL) else { return nil }
-        // A reply steered into the turn that its question card reads is drawn there, not as the turn's last item.
         let asked = askedQuestions(in: turn)
         let readByCard = asked.replyItem.flatMap { isQuestionReply($0, readBy: asked.questions) ? $0.id : nil }
-        // The answers go under the work: the closing answer and every proposed plan, in order.
         var lastShown: ConversationItem?
         var closing: (index: Int, item: ConversationItem)?
         for index in items.indices.reversed() {
@@ -291,8 +229,6 @@ enum CodexConversationProjection {
         let lastPlan = items.lastIndex { if case .plan = $0.content { true } else { false } }
         if let lastPlan, lastPlan > closing?.index ?? -1 { return shown(items[lastPlan]) }
         if let closing { return closing.item }
-        // No answers: the work ends with its last item, or an answered request placed after it or
-        // at the work's end.
         let (approvals, serverRequests) = requestsByTurn(state)
         let answered = requests(in: turn, approvals: approvals[turn.id] ?? [],
                                 serverRequests: serverRequests[turn.id] ?? []).filter { $0.state != .pending }
@@ -307,8 +243,6 @@ enum CodexConversationProjection {
         return placingAnsweredRequests([request], in: [], turnID: turn.id).last
     }
 
-    /// Everything one item's projection reads besides the turn's file changes, which an item reads
-    /// only for itself. Equal inputs project equal items.
     struct ItemInput: Equatable {
         let item: CodexItemState
         let isTurnFinished: Bool
@@ -317,15 +251,11 @@ enum CodexConversationProjection {
         let inHeartbeatTurn: Bool
     }
 
-    /// `items` keeps each item as it was last projected: a running turn projects again with every
-    /// state it streams, and its other items, an image result decoded or a call's details encoded,
-    /// are then taken as they were.
     static func turn(_ input: TurnInput, items: CodexItemMemo? = nil) -> ConversationTurn {
         let turn = input.turn
         let layout = CodexTurnLayout(turn: turn)
         let isFinished = turn.status.isTerminal
         let historyItemIDs = historyItemIDs(in: turn, match: input.history)
-        // Worked out only for an item that is projected and reads them.
         var turnChanges: [CodexChangeHandoff]?
         func changes(for item: CodexItemState) -> [CodexChangeHandoff] {
             guard case .fileChange = item.content else { return [] }
@@ -367,8 +297,6 @@ enum CodexConversationProjection {
             )
         )
         let steered = steeredMessageIDs(in: turn)
-        // A reply to questions whose card reads it as their answers stays the person's message for what reads
-        // the turn (folding, find, session tools), marked so the conversation draws it only on the card.
         let asked = askedQuestions(in: turn)
         var readByCard: Set<String> = []
         if input.repliesToQuestionsAbove, let opening = firstUserItem(in: turn) { readByCard.insert(opening.id) }
@@ -384,14 +312,9 @@ enum CodexConversationProjection {
         result.prompt = marked(project(layout.userItems.filter { !steered.contains($0.id) }))
         result.notices = project(layout.noticeItems)
         result.plan = turn.plan.map(ConversationPlan.init(codex:))
-        // Everything after the request in the order Codex wrote it, laid out by the rule every harness
-        // shares: only the answer that closes the turn goes under the work.
         let workIDs = Set(layout.workItems.map(\.id)).union(steered)
         let arranged = ConversationTurnLayout.arrange(marked(project(turn.items.filter { workIDs.contains($0.id) })))
         result.answers = arranged.answers
-        // A saved turn's items carry no times of their own: its request (the person's, or a
-        // schedule's) was sent when the turn started, and the answer that closes it was written
-        // when it ended.
         if let startedAt = turn.startedAt, let first = result.prompt.indices.first,
            result.prompt[first].recordedAt == nil {
             result.prompt[first].recordedAt = startedAt
@@ -400,22 +323,16 @@ enum CodexConversationProjection {
            result.answers[last].recordedAt == nil, case .answer = result.answers[last].kind {
             result.answers[last].recordedAt = completedAt
         }
-        // A waiting request is pinned under the turn; an answered one joins the work after the item
-        // it asked about, or at the end of the work (D1).
         let requests = requests(in: turn, approvals: input.approvals, serverRequests: input.serverRequests)
         result.requests = requests.filter { $0.state == .pending }
         result.work = placingAnsweredRequests(requests.filter { $0.state != .pending }, in: arranged.work, turnID: turn.id)
         result.outcome = outcome(turn)
-        // A message whose words are all markup the app does not show (a heartbeat reply being written)
-        // has not written yet, as the Codex app keeps its placeholder up for it.
         let hasAgentOutput = layout.hasAgentOutput
             && (result.work + result.answers).contains(where: \.isVisibleAgentOutput)
         if turn.status == .inProgress, let reconnecting = CodexTurnErrorPresentation.reconnectStatus(turn.retryingError) {
             result.progress = .reconnecting(reconnecting)
         } else if CodexTurnProgressProjection.showsThinking(status: turn.status, hasAgentOutput: hasAgentOutput),
                   result.requests.isEmpty {
-            // A turn waiting on the person is not thinking (D12), as the Codex app stops its
-            // thinking line while a request blocks the turn.
             result.progress = .thinking
         }
         result.hasWorkDetails = turn.plan != nil || !result.work.isEmpty || turn.itemsNextCursor != nil
@@ -424,9 +341,6 @@ enum CodexConversationProjection {
             turn, showsTurnLabel: input.showsTurnLabel, hasUserMessage: layout.hasUserMessage,
             hasWorkDetails: result.hasWorkDetails
         )
-        // A heartbeat's request is the automation's XML, which the Codex app offers no edit of: the turn
-        // puts nothing back in the composer, from its menu or its error card. Nor does a reply to
-        // questions, whose words are the reply's JSON.
         let isReplyTurn = firstMessage(in: turn).map { CodexAsyncQuestionReply.answers(in: $0) != nil } ?? false
         let editDraft = inHeartbeatTurn || isReplyTurn ? nil : turn.userInputDraft
         let reply = asked.reply ?? input.nextMessage
@@ -437,8 +351,6 @@ enum CodexConversationProjection {
             canFork: isFinished,
             canRetry: input.canRetry,
             planToImplement: input.isLatest ? CodexPlanImplementation.offeredPlan(in: turn) : nil,
-            // While the turn runs, the questions it asked that no reply answered yet, as the Codex app
-            // offers them in its question panel; once it ended, those of its last message.
             questionsToAnswer: !input.isLatest ? [] : isFinished ? (reply == nil ? asked.questions : [])
                 : pendingQuestions(in: turn),
             answeredQuestions: replyAnswers.map { ConversationAnsweredAsyncQuestions(questions: asked.questions, answers: $0) },
@@ -447,8 +359,6 @@ enum CodexConversationProjection {
         return result
     }
 
-    /// The item as the conversation shows it, after the Codex app's markup (`ConversationAutomationText`):
-    /// a message reads what the app shows of it, and one the app shows nothing of is left out (nil).
     static func shownItem(
         _ item: CodexItemState,
         turnID: String,
@@ -464,10 +374,7 @@ enum CodexConversationProjection {
             isHistoryMatch: isHistoryMatch, copiesDetails: copiesDetails
         )
         guard case let .agentMessage(message) = item.content else { return projected }
-        // The app reads a message as being written only while its turn runs.
         let isStreaming = item.lifecycle == .inProgress && !isTurnFinished
-        // A message that asks questions reads as their titles; their options are answered below the
-        // turn, as the Codex app shows them (`requestUserInputAsync`).
         let source = message.questions.isEmpty ? message.text : message.questions.map(\.title).joined(separator: "\n\n")
         guard let text = ConversationAutomationText.agentMessage(
             source, harness: .codex, inHeartbeatTurn: inHeartbeatTurn, isStreaming: isStreaming
@@ -480,9 +387,6 @@ enum CodexConversationProjection {
         return projected
     }
 
-    /// The questions Codex asked in a running turn that no reply in it answered yet, in the order it
-    /// asked them, which the Codex app offers in its question panel while the work goes on (`y7t`): a
-    /// reply names the questions it answers (`CodexAsyncQuestionReply`).
     static func pendingQuestions(in turn: CodexTurnState) -> [CodexAsyncQuestion] {
         guard turn.status == .inProgress else { return [] }
         var answered: Set<String> = []
@@ -497,15 +401,11 @@ enum CodexConversationProjection {
         }
     }
 
-    /// The questions of the turn's last message when that message asks any and nothing the person
-    /// sent follows it.
     static func questionsToAnswer(in turn: CodexTurnState) -> [CodexAsyncQuestion] {
         let asked = askedQuestions(in: turn)
         return asked.reply == nil ? asked.questions : []
     }
 
-    /// The questions the turn's last message asks, and the first message the person sent after it in
-    /// the turn (steered in while it ran), which may be the reply to them, with that message's item.
     static func askedQuestions(in turn: CodexTurnState)
         -> (questions: [CodexAsyncQuestion], reply: String?, replyItem: CodexItemState?) {
         var replyItem: CodexItemState?
@@ -523,15 +423,11 @@ enum CodexConversationProjection {
         return ([], nil, nil)
     }
 
-    /// The person's message is the Codex app's reply to questions (`CodexAsyncQuestionReply`) and nothing
-    /// else: no image rides with it, which only a message of its own would show.
     static func isReadableQuestionReply(_ item: CodexItemState) -> Bool {
         guard case let .userMessage(message) = item.content, message.sentContent.images.isEmpty else { return false }
         return CodexAsyncQuestionReply.answers(in: message.sentContent.text) != nil
     }
 
-    /// `item` is a reply (`isReadableQuestionReply`) whose every answer names one of `questions`, so the card that
-    /// asks them reads all of it; a reply to other questions too keeps its own message.
     static func isQuestionReply(_ item: CodexItemState, readBy questions: [CodexAsyncQuestion]) -> Bool {
         guard !questions.isEmpty, case let .userMessage(message) = item.content, message.sentContent.images.isEmpty,
               let replied = CodexAsyncQuestionReply.answers(in: message.sentContent.text) else { return false }
@@ -539,12 +435,10 @@ enum CodexConversationProjection {
         return replied.allSatisfy { asked.contains($0.questionItemID) }
     }
 
-    /// The turn's first message from the person, as an item.
     static func firstUserItem(in turn: CodexTurnState) -> CodexItemState? {
         turn.items.first { if case .userMessage = $0.content { true } else { false } }
     }
 
-    /// The turn's first message from the person.
     static func firstMessage(in turn: CodexTurnState) -> String? {
         for item in turn.items {
             if case let .userMessage(message) = item.content { return message.sentContent.text }
@@ -552,11 +446,6 @@ enum CodexConversationProjection {
         return nil
     }
 
-    /// What `reply` answered of `questions`, by each question's `itemID`, or nil when it is no reply
-    /// to them: the Codex app's reply (`CodexAsyncQuestionReply`) naming them, or the reply Yardlet
-    /// sent before it wrote that one (an option alone, or a question's title over its option). An
-    /// answer that names one of the question's options is that option, any other the person's own
-    /// words.
     static func answers(to questions: [CodexAsyncQuestion], in reply: String) -> [String: ConversationQuestionAnswer]? {
         guard !questions.isEmpty else { return nil }
         func answer(_ value: String, to question: CodexAsyncQuestion) -> ConversationQuestionAnswer {
@@ -584,7 +473,6 @@ enum CodexConversationProjection {
         return nil
     }
 
-    /// A turn a Codex app automation opened: its first sent message is a heartbeat.
     static func isHeartbeatTurn(_ turn: CodexTurnState) -> Bool {
         for item in turn.items {
             if case let .userMessage(message) = item.content {
@@ -611,15 +499,12 @@ enum CodexConversationProjection {
         switch item.content {
         case let .userMessage(message):
             let sent = message.sentContent
-            // A heartbeat is a whole message; any other is read for the request the Codex app wrote
-            // its context around. A message another task sent (`send_message`) is its body.
             if let message = TaskMessage.parse(sent.text) {
                 taskMessage = message
                 kind = .userMessage(text: message.body, images: sent.images)
             } else if let scheduled = ConversationScheduledTaskMessage.parse(sent.text) {
                 kind = .scheduledTaskMessage(scheduled)
             } else if let replied = CodexAsyncQuestionReply.answers(in: sent.text) {
-                // A reply to questions reads as what it answered, not its JSON.
                 kind = .userMessage(text: CodexAsyncQuestionReply.readableText(replied), images: sent.images)
             } else if let request = CodexUserPrompt.parse(sent.text, harness: .codex) {
                 prompt = request
@@ -628,8 +513,6 @@ enum CodexConversationProjection {
                 kind = .userMessage(text: sent.text, images: sent.images)
             }
         case let .agentMessage(message):
-            // Working notes read as commentary; anything else is said to the person, whether it closes
-            // the turn or the turn went on past it (a question asked while the work went on).
             if message.isCommentary {
                 kind = .commentary(text: message.text, isStreaming: isRunning)
             } else {
@@ -674,7 +557,6 @@ enum CodexConversationProjection {
             } else if let run = ConversationAgentRunProjection.subagent(from: tool) {
                 kind = .subagent(run)
             } else {
-                // A Yardlet connector's tool reads as the connector's, not the `yardlet` server's.
                 let connector = tool.server == AgentToolEnvironment.serverName
                     ? ConnectorToolLabels.shared.label(forTool: tool.tool) : nil
                 kind = .tool(ConversationTool(
@@ -699,8 +581,6 @@ enum CodexConversationProjection {
             ))
             if isFailure(tool.status) || tool.succeeded == false { phase = .failed }
         case let .collaboration(collaboration):
-            // A spawned agent is named by what it was asked, as the rail's Agents card names it; the
-            // call keeps its own name as the card's kind.
             let isSpawn = SessionRailAgents.spawnTools.contains(collaboration.tool)
             kind = .subagent(ConversationSubagent(
                 title: (isSpawn ? ConversationSubagent.name(asked: collaboration.prompt) : nil) ?? collaboration.tool,
@@ -708,7 +588,6 @@ enum CodexConversationProjection {
                 detail: collaboration.receiverThreadIDs.joined(separator: ", "),
                 routes: collaboration.receiverThreadIDs.map(ConversationSubagentRoute.codexThread),
                 kind: isSpawn ? collaboration.tool : nil,
-                // Each child's own status and result; the call's status stays the card's status.
                 input: collaboration.prompt, output: CodexWorkSurfaceProjection.childResults(collaboration),
                 model: collaboration.model
             ))
@@ -722,7 +601,6 @@ enum CodexConversationProjection {
         case let .imageView(path):
             kind = .tool(ConversationTool(kind: .imageView, name: path, images: Self.image(at: path).map { [$0] } ?? []))
         case let .imageGeneration(image):
-            // The file Codex saved it to, else the image it returned inline.
             let generated = image.savedPath.flatMap(Self.image(at:))
                 ?? (image.result.isEmpty ? nil : Self.image(at: image.result.hasPrefix("data:")
                     ? image.result : "data:image/png;base64," + image.result))
@@ -766,7 +644,6 @@ enum CodexConversationProjection {
         }
         switch kind {
         case .command, .fileChange, .tool, .subagent, .answer, .commentary, .reasoning:
-            // A message offers it in its context menu, the rest on the card.
             if copiesDetails {
                 result.copyDetails = CodexWorkSurfaceProjection.itemHandoff(for: item, turnID: turnID)?.payload
             }
@@ -776,22 +653,13 @@ enum CodexConversationProjection {
         return result
     }
 
-    /// The text blocks a dynamic tool returned.
     private static func text(of contentItems: [JSONValue]) -> String? {
         let texts = contentItems.compactMap { $0["text"]?.stringValue }.filter { !$0.isEmpty }
         return texts.isEmpty ? nil : texts.joined(separator: "\n")
     }
 
-    // MARK: - Parts
-
-    /// The namespace of a Codex limit card's ID. The card is no transcript entry; the ID only names
-    /// it, the same way on every projection of the turn.
     private static let usageLimitNamespace = UUID(uuidString: "6E0C4D1A-6B0E-4F39-9C61-3D2B8B7A4C15")!
 
-    /// The turn's error card. A plan limit (`usageLimitExceeded`) reads as the same limit card every
-    /// harness shows (D7): the provider's words as its detail, no reset time (the turn error names
-    /// none, so the card offers no automatic continue), and no other account (Codex tasks do not
-    /// move between accounts). Any other error keeps the error card.
     static func outcome(_ turn: CodexTurnState) -> ConversationTurnOutcome? {
         guard let details = TranscriptRecoveryProjection.codexErrorDetails(turn.error) else { return nil }
         let presentation = CodexTurnErrorPresentation(turn.error)
@@ -815,9 +683,6 @@ enum CodexConversationProjection {
         }
     }
 
-    /// The messages the person sent into the turn after its work began (`turn/steer`): every user
-    /// message after the turn's first item that is neither a sent message nor a provider notice.
-    /// The ones before it are the turn's request (D13, as the Codex app splits a turn's items).
     static func steeredMessageIDs(in turn: CodexTurnState) -> Set<String> {
         guard let workStart = turn.items.firstIndex(where: { item in
             switch item.content {
@@ -831,9 +696,6 @@ enum CodexConversationProjection {
         })
     }
 
-    /// The work with each answered request after the item it asked about, in the requests' order;
-    /// a request whose item is not in the work goes at its end. The request item keeps the
-    /// request's ID, so it names the same request wherever it is drawn.
     static func placingAnsweredRequests(
         _ requests: [ConversationRequest], in work: [ConversationItem], turnID: String
     ) -> [ConversationItem] {
@@ -847,9 +709,6 @@ enum CodexConversationProjection {
             case .rejected: .failed
             default: .completed
             }
-            // A Codex request is no item of the thread, but every item names the record it came from
-            // (`source`), so a placeholder record under the request's ID stands in for one. The card
-            // draws the `.request` kind.
             let placeholder = CodexItemState(
                 id: request.id, lifecycle: .completed, content: .unknown(type: "serverRequest", raw: .null), raw: .null
             )
@@ -865,7 +724,6 @@ enum CodexConversationProjection {
         return work.flatMap { [$0] + (afterItem.removeValue(forKey: $0.id) ?? []) } + atEnd
     }
 
-    /// A command the turn's stop ended reads as stopped, as the Codex app's command card does.
     private static func commandPhase(_ status: String, isTurnFinished: Bool) -> ConversationItemPhase? {
         switch status.lowercased() {
         case "interrupted", "cancelled", "canceled": .stopped
@@ -875,8 +733,6 @@ enum CodexConversationProjection {
         }
     }
 
-    /// The image a Codex item names: a file by its absolute path, or a `data:`, file or web URL. A web
-    /// image is shown by its name and never fetched; a relative path names no file Yardlet can find.
     private static func image(at reference: String) -> TranscriptImageAttachment? {
         if PathRules.current.isAbsolute(reference) { return TranscriptImageAttachment(url: URL(filePath: reference)) }
         guard let url = URL(string: reference), let scheme = url.scheme?.lowercased(),
@@ -907,15 +763,11 @@ enum CodexConversationProjection {
 }
 
 extension ConversationProjectionCache {
-    /// A Codex task's conversation, projecting again only the turns whose input changed, and in those
-    /// only the items whose input changed.
     func codex(
         _ state: CodexTaskState,
         workspaceURL: URL,
         historySelection: CodexHistorySearchSelection?
     ) -> ConversationPresentation {
-        // The same state shown again, as the view draws again when it scrolls: its turns are the very
-        // same, which tells it without comparing them.
         let connectorLabels = ConnectorToolLabels.shared.generation
         if let last = lastCodex, last.workspaceURL == workspaceURL, last.historySelection == historySelection,
            last.connectorLabels == connectorLabels,
@@ -933,21 +785,13 @@ extension ConversationProjectionCache {
     }
 }
 
-/// The items of each Codex turn as last projected, by turn and item ID, with what each was projected
-/// from (`CodexConversationProjection.turn`). An item is kept while its input stays the same; an
-/// untouched item shares its storage with the one kept, so comparing them stops there.
 final class CodexItemMemo {
     typealias Turn = [String: (input: CodexConversationProjection.ItemInput, item: ConversationItem?)]
 
     private var turns: [String: Turn] = [:]
-    /// Items projected since the memo was made, for tests that count them.
     var projected = 0
-    /// The connectors' tool names and views the kept items were read with: when they change, every item is read
-    /// again (`ConnectorToolLabels.generation`).
     private var connectorLabels = ConnectorToolLabels.shared.generation
 
-    /// The item kept for `input`, or nil when it must be projected (a nil item that was kept is
-    /// one the conversation leaves out).
     func item(_ input: CodexConversationProjection.ItemInput, in turnID: String) -> ConversationItem?? {
         let labels = ConnectorToolLabels.shared.generation
         if labels != connectorLabels {
@@ -958,12 +802,10 @@ final class CodexItemMemo {
         return .some(kept.item)
     }
 
-    /// The turn's items as it was just projected; items it no longer has are forgotten.
     func keep(_ items: Turn, for turnID: String) {
         turns[turnID] = items
     }
 
-    /// Forgets the items of turns the conversation no longer has.
     func forget(_ turnIDs: [String]) {
         for id in turnIDs { turns[id] = nil }
     }

@@ -4,23 +4,15 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// One Google REST API (Calendar v3, Drive v3, Docs, Sheets, Slides, Analytics, Ads) for one
-/// account, through the account's `OAuthAPISession`: JSON in and out, and the raw bytes a download
-/// or an upload needs. Nothing here logs or keeps what a calendar or a drive holds; a failure
-/// carries Google's own error message, never a request or response body.
 struct GoogleREST: Sendable {
     let base: URL
     let session: OAuthAPISession
-    /// Headers every request carries besides the token (Google Ads' `login-customer-id`).
     var headers: [String: String] = [:]
 
     enum Failure: Error, Equatable, LocalizedError {
-        /// Google answered with an error: its HTTP status and its `error.message`.
         case http(status: Int, message: String)
         case unreadableAnswer
-        /// An ID or name a request cannot carry (empty, too long, a line break), refused before it.
         case invalidID(String)
-        /// An answer larger than a tool returns.
         case tooLarge(bytes: Int, limit: Int)
 
         var errorDescription: String? {
@@ -33,8 +25,6 @@ struct GoogleREST: Sendable {
         }
     }
 
-    /// An ID as one path segment, percent-encoded: calendar IDs are addresses with `@` and `#`
-    /// (`en.south_korea#holiday@group.v.calendar.google.com`).
     static func segment(_ id: String) throws -> String {
         guard !id.isEmpty, id.count <= 1_024, !id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { throw Failure.invalidID(id) }
@@ -62,7 +52,6 @@ struct GoogleREST: Sendable {
         _ = try await json("DELETE", path, query, body: nil)
     }
 
-    /// A request's raw answer, for a download: the bytes, at most `limit`, and their type.
     func download(_ path: [String], _ query: [URLQueryItem], limit: Int) async throws -> (data: Data, mimeType: String?) {
         let (data, response) = try await send("GET", url(base, path, query), body: nil, contentType: nil, accept: "*/*")
         try Self.check(data, response)
@@ -72,7 +61,6 @@ struct GoogleREST: Sendable {
         return (data, type)
     }
 
-    /// A multipart upload (`uploadType=multipart`): the metadata as JSON, then the content.
     func upload(method: String, to uploadBase: URL, _ path: [String], _ query: [URLQueryItem],
                 metadata: ToolJSON, content: Data, contentType: String) async throws -> ToolJSON {
         let boundary = "yardlet-\(UUID().uuidString)"
@@ -96,8 +84,6 @@ struct GoogleREST: Sendable {
         return try Self.decode(data, response)
     }
 
-    // MARK: Requests
-
     private func json(_ method: String, _ path: [String], _ query: [URLQueryItem], body: ToolJSON?) async throws -> ToolJSON {
         let payload = try body.map { try JSONEncoder().encode($0) }
         let (data, response) = try await send(method, url(base, path, query), body: payload,
@@ -115,7 +101,6 @@ struct GoogleREST: Sendable {
         }
         if !query.isEmpty {
             components.queryItems = query
-            // `+` would be a space to Google's query parser; a query that means a plus keeps it.
             components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         return components.url!

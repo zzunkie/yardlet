@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Checks the Linux host's direct path end to end on a CI runner, as docs/LINUX_HOST.md, "Direct paths", says it works:
-# the host listens on loopback and private addresses alone, a browser's WebSocket handshake is refused, a phone (the
-# fixture's, yardlet-remote-fixture --pair) pairs from `yardlet host pair`, starts a chat on a stand-in harness
-# (Windows/scripts/fake-harness, which asks to edit a file) through the host, allows the request and gets the answer,
-# the pairing's QR code reads back as the link, the host rests once the phone is done, and stopping the host ends the
-# stand-in and the process it detached.
-# Then the host is started again with --every-address, which listens on every address. Needs node, curl and
-# zbarimg.
-#
-#   scripts/linux/check-remote.sh BIN_DIR
 set -euo pipefail
 bin=${1:?usage: check-remote.sh BIN_DIR}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,7 +8,6 @@ export HOME=$home
 unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_RUNTIME_DIR
 logs=$(mktemp -d)
 
-# The stand-in, where a person's own install of Kimi Code would put its command.
 mkdir -p "$home/.local/bin" "$home/stand-in"
 cp "$here/../../Windows/scripts/fake-harness/cli.js" "$home/stand-in/cli.js"
 printf '#!/bin/sh\nexec node "%s/stand-in/cli.js" "$@"\n' "$home" > "$home/.local/bin/kimi"
@@ -45,19 +34,16 @@ stop_host() {
   wait $host || { cat "$logs/host.log"; echo 'The host did not stop cleanly'; exit 1; }
 }
 
-# The listening sockets on the port the status names, from /proc: address:port in the kernel's hex, LISTEN is 0A.
 listening() {
   local port
   port=$(printf '%04X' "$(sed -E 's/.*"port":([0-9]+).*/\1/' "$logs/status.json")")
   awk -v port=":$port" '$4 == "0A" && substr($2, length($2) - 4) == port { print $2 }' /proc/net/tcp /proc/net/tcp6 | sort
 }
 
-# The host's CPU time so far, user and system, in clock ticks, from /proc: utime and stime are the 14th and 15th fields.
 cpu_ticks() {
   awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$host/stat"
 }
 
-# On a failure, what the host, the stand-in and the host's data folder show.
 show() {
   kill -KILL ${host:-0} 2>/dev/null || true
   echo '--- host log'; cat "$logs/host.log" 2>/dev/null || true
@@ -99,8 +85,6 @@ grep -q 'connected through direct' "$logs/phone.log"
 "$yardlet" host status --json | grep -q '"name":"Fixture phone"'
 
 echo '--- at rest'
-# With the phone gone and nothing to do, the host waits: under a second of CPU in five. A thread that spins takes all
-# five, as the listener's did while a wake byte it never drained kept poll returning.
 before=$(cpu_ticks)
 sleep 5
 used=$(( $(cpu_ticks) - before ))
@@ -108,7 +92,6 @@ ticks=$(getconf CLK_TCK)
 (( used < ticks )) || { echo "The host used $used of $(( 5 * ticks )) clock ticks at rest"; exit 1; }
 
 echo '--- a sign-in in the terminal'
-# The harness's own sign-in runs here, with what is pasted reaching it; the stand-in's login reads signed out after.
 "$yardlet" host login | tee "$logs/logins.txt"
 grep -q '^kimi' "$logs/logins.txt"
 set +e

@@ -1,7 +1,5 @@
 import AppKit
 
-/// Chromium role names → macOS accessibility roles, following Chrome's own Mac mapping
-/// (`browser_accessibility_cocoa.mm`) where AppKit has the role.
 enum BrowserAccessibilityRoles {
     static let heading = NSAccessibility.Role(rawValue: "AXHeading")
 
@@ -74,7 +72,6 @@ enum BrowserAccessibilityRoles {
         }
     }
 
-    /// Spoken role names for roles AppKit does not describe itself; nil uses AppKit's.
     static func roleDescription(for node: BrowserAccessibilityNode) -> String? {
         if let custom = node.roleDescription, !custom.isEmpty { return custom }
         switch node.role {
@@ -95,9 +92,6 @@ enum BrowserAccessibilityRoles {
     }
 }
 
-/// One exposed node of a browser panel's page. It keeps only its key; everything it reports is
-/// read from the bridge's tree when asked, so it stays right as the page changes. AppKit calls
-/// accessibility on the main thread, so each method runs on the main actor.
 final class BrowserAccessibilityElement: NSAccessibilityElement {
     let key: BrowserAccessibilityKey
     private weak var bridge: BrowserAccessibilityBridge?
@@ -111,7 +105,6 @@ final class BrowserAccessibilityElement: NSAccessibilityElement {
         super.init()
     }
 
-    /// Runs `body` with the bridge, its tree and this element's node on the main actor.
     private func read<T>(
         _ fallback: T,
         _ body: @escaping @MainActor @Sendable (BrowserAccessibilityBridge, BrowserAccessibilityNode, BrowserAccessibilityKey) -> T
@@ -250,8 +243,6 @@ final class BrowserAccessibilityElement: NSAccessibilityElement {
         }
     }
 
-    // Tables.
-
     override func accessibilityRowCount() -> Int { read(0) { _, node, _ in node.rowCount ?? 0 } }
     override func accessibilityColumnCount() -> Int { read(0) { _, node, _ in node.columnCount ?? 0 } }
 
@@ -277,9 +268,6 @@ final class BrowserAccessibilityElement: NSAccessibilityElement {
     override func accessibilityIndex() -> Int {
         read(0) { _, node, _ in node.rowIndex ?? (node.positionInSet).map { $0 - 1 } ?? 0 }
     }
-
-    // AXScrollToVisible (VoiceOver scrolls the page to the element it moves to) is an action
-    // AppKit's typed API has no method for.
 
     override func accessibilityActionNames() -> [NSAccessibility.Action] {
         read([]) { _, node, _ in node.bounds != nil ? [.press, Self.scrollToVisible] : [.press] }

@@ -1,27 +1,19 @@
 import Foundation
 import XCTest
 
-/// Keeps the shared engine free of new macOS-only code (docs/PLATFORM_PORTABILITY.md).
-/// Every source file outside the screen and platform layers is engine code, so a new folder
-/// is scanned by default. Existing violations are listed per file and may only shrink.
 final class EnginePortabilityTests: XCTestCase {
-    /// Screen and platform layers. Everything else under the app target is engine code.
     private static let nonEnginePaths = [
         "Views/", "WinUI/", "Browser/", "Development/", "Platform/", "NativeHarnessClientApp.swift"
     ]
 
-    /// Existing engine violations, by file. Remove an entry when its file stops matching,
-    /// and never add one: move the macOS code to `Platform/macOS/` behind a small protocol.
     private static let allowedViolations: [String: Set<String>] = [:]
 
-    /// Lower this when an entry leaves the list; never raise it.
     private static let allowedViolationCeiling = 0
 
     private static let forbiddenModules = [
         "SwiftUI", "AppKit", "UIKit", "Cocoa", "WebKit", "SwiftTerm", "Darwin", "Security",
         "UserNotifications", "CryptoKit", "CoreServices", "Carbon", "ServiceManagement",
         "IOKit", "CoreGraphics", "QuartzCore", "Combine", "OSLog", "os",
-        // Links the Linux host to libxml2, which several distributions do not install.
         "FoundationXML"
     ]
 
@@ -42,7 +34,6 @@ final class EnginePortabilityTests: XCTestCase {
             + #"|NSAlert|NSOpenPanel|NSSavePanel|NSRunningApplication|NSView|NSWindow|NSEvent|NSMenu"#
             + #"|NSCursor|NSHostingView|NSViewRepresentable|NSStatusBar|UIApplication|UIImage|UIColor)\b"#),
         ("File system events", #"\bFSEvent\w*|\bkqueue\b|\bmakeFileSystemObjectSource\b"#),
-        // swift-corelibs-foundation does not provide these outside Apple platforms.
         ("Apple-only Foundation API",
          #"\b(?:NSDataDetector|NSAppleScript|NSUserAppleScriptTask|DistributedNotificationCenter"#
             + #"|NSXPCConnection|NSUserNotification)\b"#),
@@ -466,8 +457,6 @@ final class EnginePortabilityTests: XCTestCase {
         return tokens
     }
 
-    /// The app target, and the library the app shares with the Yardlet MCP server (`yardlet-mcp`),
-    /// whose sources are keyed with its target name.
     private static let engineTargets = ["NativeHarnessClient", "YardletAgentTools"]
 
     private static func engineSources() throws -> [String: String] {

@@ -3,8 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class CodexTaskReducerTests: XCTestCase {
-    /// Every state these sequences pass through also goes through the conversation projection's
-    /// cache (`CodexReducerSteps`).
     private let steps = CodexReducerSteps()
 
     override func tearDown() {
@@ -78,7 +76,6 @@ final class CodexTaskReducerTests: XCTestCase {
             compatibility: codex
         ))
 
-        // The note is harness neutral: the same standings come from the Claude policy.
         let claude = ClaudeRuntimeCompatibility.restorationBaseline
         XCTAssertEqual(
             HarnessRuntimeVersionNote.note(
@@ -106,7 +103,6 @@ final class CodexTaskReducerTests: XCTestCase {
             compatibility: claude
         ))
 
-        // Only the two harnesses with a published floor report a version line.
         XCTAssertNotNil(HarnessRuntimeVersionNote.compatibility(for: .codex))
         XCTAssertNotNil(HarnessRuntimeVersionNote.compatibility(for: .claudeCode))
         XCTAssertNil(HarnessRuntimeVersionNote.compatibility(for: .museCode))
@@ -115,7 +111,6 @@ final class CodexTaskReducerTests: XCTestCase {
     func testRestorationCompatibilityAcceptsMinimumFloorAndReportsVerification() {
         let compatibility = CodexRuntimeCompatibility.restorationBaseline
 
-        // At or above the floor connects, including newer alphas Yardlet has not exercised yet.
         XCTAssertTrue(compatibility.accepts(versionOutput: "codex-cli 0.147.0"))
         XCTAssertTrue(compatibility.accepts(versionOutput: "codex-cli 0.147.0-alpha.9"))
         XCTAssertTrue(compatibility.accepts(versionOutput: "codex-cli 0.153.4"))
@@ -127,7 +122,6 @@ final class CodexTaskReducerTests: XCTestCase {
         XCTAssertTrue(compatibility.accepts(versionOutput: "codex-cli 0.160.3"))
         XCTAssertTrue(compatibility.accepts(versionOutput: "codex-cli 1.0.0"))
 
-        // Below the floor, a missing marker, or an unparsable version is refused.
         XCTAssertFalse(compatibility.accepts(versionOutput: "codex-cli 0.146.9"))
         XCTAssertFalse(compatibility.accepts(versionOutput: "codex-cli 0.146.9-alpha.1"))
         XCTAssertFalse(compatibility.accepts(versionOutput: "codex-cli 0.99.0"))
@@ -135,7 +129,6 @@ final class CodexTaskReducerTests: XCTestCase {
         XCTAssertFalse(compatibility.accepts(versionOutput: "codex-cli main"))
         XCTAssertFalse(compatibility.accepts(versionOutput: ""))
 
-        // Verification only reflects versions exercised against this source.
         XCTAssertTrue(compatibility.isVerified(versionOutput: "codex-cli 0.147.0-alpha.9"))
         XCTAssertTrue(compatibility.isVerified(versionOutput: "codex-cli 0.153.4"))
         XCTAssertTrue(compatibility.isVerified(versionOutput: "codex-cli 0.154.0-alpha.6.2"))
@@ -529,7 +522,6 @@ final class CodexTaskReducerTests: XCTestCase {
     }
 
     func testDeclinedCommandApprovalTerminatesTheRetainedCommandCard() throws {
-        // "Deny" and "Deny and stop".
         for decision in ["decline", "cancel"] {
             let reducer = steps.recording
             var state = CodexTaskState.empty
@@ -554,8 +546,6 @@ final class CodexTaskReducerTests: XCTestCase {
 
             let answer: JSONValue = .object(["decision": .string(decision)])
             XCTAssertTrue(reducer.resolveServerRequest(id: "s:approval-pending", response: answer, in: &state))
-            // Codex then says only that the request closed, without the answer: the card keeps the
-            // person's, live and as saved for the next launch.
             reducer.applyNotification(method: "serverRequest/resolved", params: .object([
                 "threadId": .string("thread-1"), "requestId": .string("approval-pending")
             ]), sequence: 2, to: &state)

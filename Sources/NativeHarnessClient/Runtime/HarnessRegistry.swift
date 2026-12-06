@@ -54,7 +54,6 @@ struct HarnessRoutingPolicy: Sendable {
 }
 
 actor HarnessRegistry {
-    /// What an adapter is kept for: a harness, the CLI it runs, the storage and the account.
     struct Key: Hashable, Sendable {
         let harness: HarnessKind
         let executableURL: URL
@@ -75,18 +74,10 @@ actor HarnessRegistry {
     private let factory: Factory?
     private let codexEnvironmentManager: CodexEnvironmentManager?
     private let routingPolicy: HarnessRoutingPolicy
-    /// The earlier CLI version to start in place of an install whose update failed Yardlet's check.
     private let runtimeOverrides: CLIRuntimeOverrides?
-    /// The versions runtimes reported, read again only when a file changes. Antigravity CLI runs over
-    /// ACP, and a version before the one that serves it starts nothing (`AntigravityTransport`).
     private let versions: RuntimeVersionCache?
-    /// Where Antigravity's `agy acp` processes leave schema copies that go once they exit
-    /// (`AntigravitySchemaCopies`). The app passes the CLI's own folder; without it nothing is removed.
     private let antigravitySchemaCopies: AntigravitySchemaCopies?
     private var adapters: [Key: any HarnessAdapter] = [:]
-    /// The adapters start each task's harness in the task's folder, so a task whose folder is gone
-    /// cannot be run (`TaskFolderMissing`). Its own adapters do; a factory's are the caller's, which
-    /// say so themselves.
     nonisolated let startsHarnessesInTaskFolders: Bool
 
     init(
@@ -117,23 +108,17 @@ actor HarnessRegistry {
                                connection: connection))
     }
 
-    /// The adapter kept for `key`, made when there is none. Asking starts no runtime.
     func adapter(for key: Key) async -> any HarnessAdapter {
         if let adapter = adapters[key] {
             return adapter
         }
         let harness = key.harness
-        // The key names the runtime asked for; an earlier version held in its place is what starts.
         let started = startedExecutable(for: harness, requested: key.executableURL)
         if factory == nil, harness == .antigravityCLI, let version = await versions?.version(of: started),
            AntigravityTransport.isTooOld(version) {
-            // A version before `agy acp` starts no conversation. This is not kept, so the next request
-            // reads the version again, after an update say. One that could not be read (`--version`
-            // failed or ran out of time, as on a Mac busy right after login) runs over ACP.
             return UnsupportedHarnessAdapter(kind: harness, executableURL: started,
                                              reason: AntigravityTransport.updateMessage(version: version))
         }
-        // Another request may have made it while the version was read.
         if let adapter = adapters[key] {
             return adapter
         }
@@ -148,8 +133,6 @@ actor HarnessRegistry {
         return adapter
     }
 
-    /// The CLI a request for `requested` starts: the earlier version Yardlet holds while an update
-    /// failed its check (`CLIRuntimeOverrides`), else `requested` itself.
     func startedExecutable(for harness: HarnessKind, requested: URL) -> URL {
         runtimeOverrides?.executable(for: harness, requested: requested.standardizedFileURL) ?? requested.standardizedFileURL
     }
@@ -164,20 +147,14 @@ actor HarnessRegistry {
         adapters.removeAll()
     }
 
-    /// Every adapter of `harness`, so the next request starts its runtime again.
     func invalidate(harness: HarnessKind) {
         adapters = adapters.filter { $0.key.harness != harness }
     }
 
-    /// Drops the adapter kept for one harness, CLI, storage and account, so the next request for
-    /// them makes a new one; other accounts and storages keep theirs.
     func invalidate(_ key: Key) {
         adapters.removeValue(forKey: key)
     }
 
-    /// Drops `adapter` from wherever it is kept, so the next request for its harness, CLI, storage
-    /// and account makes a new one. What it is kept under is the registry's to know: the harness's
-    /// CLI may have changed since the task got the adapter. An adapter made in its place since stays.
     func invalidate(_ adapter: any HarnessAdapter) {
         let identity = ObjectIdentifier(adapter as AnyObject)
         adapters = adapters.filter { ObjectIdentifier($0.value as AnyObject) != identity }
@@ -198,8 +175,6 @@ actor HarnessRegistry {
                 environmentScope: environmentScope,
                 namesNewThreads: true,
                 predictsNextMessages: true,
-                // The App Server every task of this account and scope shares: its own row in Task
-                // Resource Usage.
                 resourceOwner: .codexAppServer(CodexAppServerIdentity(connection: connection,
                                                                       environmentScope: environmentScope)),
                 visualizationFolders: CodexVisualizationFolders(paths: environmentManager.paths, scope: environmentScope)

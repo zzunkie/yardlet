@@ -2,9 +2,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// A sent picture as the small JPEG another Mac's Yardlet draws (`RemoteImagePreviews`): the first frame,
-/// upright, at most `maximumSide` pixels on its long side, without the original's metadata. Read from a local
-/// file or an inline `data:` image, on a background thread.
 enum RemoteImagePreviewMaker {
     static let make: RemoteImagePreviews.Make = { url, maximumSide in
         await Task.detached(priority: .utility) { preview(of: url, maximumSide: maximumSide) }.value
@@ -35,7 +32,6 @@ enum RemoteImagePreviewMaker {
         return output as Data
     }
 
-    /// The bytes of a base64 `data:` URL.
     private static func inlineData(_ url: URL) -> Data? {
         let text = url.absoluteString
         guard text.hasPrefix("data:"), let comma = text.firstIndex(of: ","),

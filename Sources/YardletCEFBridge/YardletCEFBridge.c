@@ -1,7 +1,3 @@
-// CEF C API bridge for the Yardlet browser host process (windowless rendering). The framework
-// is opened with dlopen at run time (CEF's required macOS pattern), so this file resolves each
-// C API function it uses instead of linking against the framework.
-
 #include "YardletCEFBridge.h"
 
 #include <dlfcn.h>
@@ -87,8 +83,6 @@ static YardletCEFCallbacks g_callbacks;
         if (object) (object)->base.release(&(object)->base);      \
     } while (0)
 
-// MARK: - Strings
-
 static void set_string(cef_string_t *target, const char *utf8) {
     if (utf8 == NULL) return;
     p_cef_string_utf8_to_utf16(utf8, strlen(utf8), target);
@@ -113,10 +107,6 @@ static void emit(int tab, YardletCEFEvent event, const cef_string_t *text, const
     free(detail_utf8);
 }
 
-// MARK: - Static reference counting
-// Every handler below is a process-lifetime static. CEF may add and release references, but the
-// objects are never freed.
-
 static void CEF_CALLBACK static_add_ref(cef_base_ref_counted_t *self) { (void)self; }
 static int CEF_CALLBACK static_release(cef_base_ref_counted_t *self) { (void)self; return 0; }
 static int CEF_CALLBACK static_has_one_ref(cef_base_ref_counted_t *self) { (void)self; return 1; }
@@ -130,109 +120,47 @@ static void init_base(cef_base_ref_counted_t *base, size_t size) {
     base->has_at_least_one_ref = static_has_at_least_one_ref;
 }
 
-// MARK: - Browser table
-// One host holds every task's tabs and their pages' popups, up to 9 tabs a task (Yardlet's
-// maxTabsPerSession) for as many tasks as the person keeps open. Until 2026-10-27 the table held 16, and
-// once 16 were open no tab of any task opened (yardlet_cef_create_browser returns -1 then).
-
 enum { kMaximumBrowsers = 256 };
 
 typedef struct {
     int inUse;
     int tab;
-    /// CEF browser identifier, -1 while cef_browser_host_create_browser_sync is running,
-    /// kWaitingForProfile until the request context's profile has loaded, or kPopupPending from a page's
-    /// new-window request until CEF makes the popup.
     int identifier;
-    /// The address a browser waiting for its profile is made at, or a popup opens at.
     char *waitingURL;
-    /// A popup's opener: its CEF identifier, the popup_id it asked with, its tab, and whether the page
-    /// asked for the new window behind (a background-tab click).
     int openerIdentifier, popupID, openerTab, popupBehind;
     cef_browser_t *browser;
     cef_registration_t *devtoolsRegistration;
-    /// Chromium's hang monitor found the tab's renderer unresponsive: held until it answers again, so
-    /// the person (or a reload for the agent) can wait or end the renderer.
     cef_unresponsive_process_callback_t *unresponsive;
     double width, height, scale, screenX, screenY;
     double screenRectX, screenRectY, screenRectW, screenRectH;
     double availableRectX, availableRectY, availableRectW, availableRectH;
-    /// When the view's size or scale last changed (CLOCK_MONOTONIC seconds), for the frames captured across it.
     double resizedAt;
-    /// View frames held back as a resize's letterbox (is_resize_letterbox), and whether the last one held back has
-    /// had no frame after it: the view then asks for one once the size has held a second
-    /// (yardlet_cef_refresh_after_letterbox).
     unsigned letterboxed;
     int letterboxPending;
-    /// The windowless frame rate last given to CEF (the panel's display refresh rate).
     int frameRate;
-    /// Yardlet's last focus command: a panel showing this tab has the keyboard.
     int focused;
-    /// What the page's focused field takes, as its renderer last said (YardletCEFEventEditableField: 0 no
-    /// text, 2 a password field, YardletCEFEventPasswordField), and the identifier of the frame it is in
-    /// (malloc'd), or NULL.
     int fieldKind;
     char *fieldFrame;
-    /// The request context the browser was made in: its index in g_contexts plus one, 0 for the global one.
     int contextHandle;
     int sharedTexture;
-    /// Yardlet closed the tab: the page's beforeunload, which CEF still fires on a forced close, is
-    /// answered with Leave (see jsdialog_on_before_unload_dialog).
     int closing;
-    /// The page's leave-page question Yardlet was last asked (its dialog id): a close that cannot wait
-    /// answers it Leave (yardlet_cef_close_browser).
     int leaveDialog;
-    /// The memory saver ended the tab's renderer (yardlet_cef_discard): its end is a discard, not a crash.
     int discarding;
-    /// When the page last began to play sound in its current document (monotonic_seconds), 0 before.
     double audibleAt;
-    /// The page uses the camera or the microphone (OnMediaAccessChange).
     int capturing;
-    /// Yardlet's last word that the agent drives the tab (yardlet_cef_set_driven_by_agent): a camera or microphone
-    /// request asks though the site was allowed before, and an allow given then is not kept.
     int drivenByAgent;
-    /// Spellings of the passwords the vault filled into the page (yardlet_cef_guard_filled_values), each ended by
-    /// a NUL, until the main frame starts another document: no navigation of the tab goes to an address that
-    /// carries one. malloc'd, or NULL.
     char *filledValues;
     size_t filledValuesLength;
-    /// The address the person chose to save with "Save Image As…" (yardlet_cef_save_url): its download asks where
-    /// to save it. malloc'd, or NULL.
     char *saveAsURL;
-    /// The page zoom last told to Yardlet as a percentage (YardletCEFEventZoom), 0 before (taken as 100).
     int zoomPercent;
 } BrowserSlot;
 
 static BrowserSlot g_browsers[kMaximumBrowsers];
-/// The browsers made at most, popups included: kMaximumBrowsers, or fewer for a QA run
-/// (yardlet_cef_set_browser_limit).
 static int g_browser_limit = kMaximumBrowsers;
 enum { kWaitingForProfile = -2, kPopupPending = -3 };
 static void release_media_prompts(int tab);
-/// Tabs the host opens for pages' new windows; Yardlet numbers the tabs it opens from 1.
 static int g_next_popup_tab = 1 << 30;
 
-// MARK: - Chrome settings for windowless tabs
-// Every profile gets a few of Chrome's own settings turned off, as a person would in Chrome's settings,
-// where Chrome would go on in a browser window that a windowless tab does not have.
-//
-// Passkeys: a new passkey goes to this Mac (Touch ID) before a phone, as in Chrome. On a Mac with iCloud
-// Drive on, Chromium makes new passkeys in iCloud Keychain first (ShouldCreateInICloudKeychain), which
-// this browser cannot reach: the host has no Apple browser passkey entitlement and the page no window.
-// With iCloud Keychain missing, create() went to the next choice, a phone's QR code, while Touch ID
-// waited behind "Save another way". The setting does nothing else.
-//
-// Cards and addresses: once a page submits a card or an address, Chromium's autofill offers to save it
-// in Chrome's bubble, which takes the tab's Chrome window without checking there is one
-// (SaveCardBubbleControllerImpl::DoShowBubble, AddressBubblesController). On a windowless tab that ended
-// the whole host, and every tab with it, as a person paid by card (2026-10-25). With both off, autofill
-// takes neither from a submitted form and offers nothing. Addresses off also stops form history
-// (autocomplete), whose suggestions need the tab's view in a window (CanShowRootPopup) and so never
-// showed here.
-//
-// Passwords: Chrome's own password saving stays off, as a person turns off "Offer to save passwords":
-// Yardlet's password manager keeps sign-ins in the keychain, and a profile's Login Data is a file any
-// process of the person's can read.
 static void turn_off_preference(cef_request_context_t *context, const char *name) {
     cef_value_t *value = p_cef_value_create();
     if (value == NULL) return;
@@ -240,7 +168,6 @@ static void turn_off_preference(cef_request_context_t *context, const char *name
     cef_string_t key = {0};
     cef_string_t error = {0};
     set_string(&key, name);
-    // set_preference takes the value's reference.
     if (!context->base.set_preference(&context->base, &key, value, &error)) {
         char *message = copy_string(&error);
         fprintf(stderr, "Yardlet Browser Host: %s not set: %s\n", name, message);
@@ -259,13 +186,6 @@ static void set_windowless_preferences(cef_request_context_t *context) {
     turn_off_preference(context, "credentials_enable_autosignin");
 }
 
-// MARK: - Request contexts
-// A task's tabs share one request context with its own cache folder (cookies, storage, cache), so tasks
-// do not see each other's sign-ins (docs/BROWSER_SESSION_ISOLATION.md). A context lives while a browser
-// or a cookie copy holds it and is released after the last one; Chromium then lets go of the folder.
-// Chromium loads a profile on disk asynchronously and makes no browser in it before then (a cookie
-// manager waits on its own), so a browser for a context not ready yet is made when it is.
-
 typedef struct {
     int inUse;
     char *path;
@@ -274,10 +194,8 @@ typedef struct {
     int ready;
 } ContextSlot;
 
-/// A context for every browser, and room for the contexts a cookie copy holds while it runs.
 enum { kMaximumContexts = kMaximumBrowsers + 32 };
 static ContextSlot g_contexts[kMaximumContexts];
-/// Each context's handler; its position in this table names the context.
 static cef_request_context_handler_t g_context_handlers[kMaximumContexts];
 static char *g_accept_languages;
 
@@ -287,10 +205,8 @@ static void CEF_CALLBACK context_initialized(cef_request_context_handler_t *self
                                              cef_request_context_t *request_context) {
     int index = (int)(self - g_context_handlers);
     ContextSlot *slot = index >= 0 && index < kMaximumContexts && g_contexts[index].inUse ? &g_contexts[index] : NULL;
-    // A context let go before it loaded can report after another took its place (no context yet: the
-    // report comes during its own create call).
     if (slot && slot->context && request_context) {
-        request_context->base.base.add_ref(&request_context->base.base);  // is_same takes a reference
+        request_context->base.base.add_ref(&request_context->base.base);
         if (!slot->context->is_same(slot->context, request_context)) slot = NULL;
     }
     set_windowless_preferences(request_context);
@@ -300,8 +216,6 @@ static void CEF_CALLBACK context_initialized(cef_request_context_handler_t *self
     make_waiting_browsers(index + 1);
 }
 
-/// The context for `path`, made on first use, with one more user: its handle (index plus one), 0 for the
-/// global context (an empty path), -1 when Chromium could not make it.
 static int acquire_context(const char *path) {
     if (path == NULL || path[0] == '\0') return 0;
     for (int index = 0; index < kMaximumContexts; index++) {
@@ -318,7 +232,6 @@ static int acquire_context(const char *path) {
         settings.persist_session_cookies = 1;
         set_string(&settings.cache_path, path);
         set_string(&settings.accept_language_list, g_accept_languages);
-        // In use before Chromium has it: a profile already loaded reports ready during the call.
         g_contexts[index] = (ContextSlot){1, strdup(path), NULL, 1, 0};
         cef_request_context_handler_t *handler = &g_context_handlers[index];
         init_base(&handler->base, sizeof(*handler));
@@ -337,7 +250,6 @@ static int acquire_context(const char *path) {
     return -1;
 }
 
-// A request context's reference count sits under its preference manager base.
 #define YARDLET_RELEASE_CONTEXT(context)                                          \
     do {                                                                          \
         if (context) (context)->base.base.release(&(context)->base.base);         \
@@ -352,7 +264,6 @@ static void release_context(int handle) {
     memset(slot, 0, sizeof(*slot));
 }
 
-/// A new reference to the context of `handle` (the global one for 0); the caller releases it.
 static cef_request_context_t *context_reference(int handle) {
     if (handle <= 0) return p_cef_request_context_get_global_context();
     cef_request_context_t *context = g_contexts[handle - 1].context;
@@ -360,10 +271,6 @@ static cef_request_context_t *context_reference(int handle) {
     return context;
 }
 
-// CEF asks for the render handler and the accessibility handler without saying which browser they
-// are for, so every slot has its own client, render handler and accessibility handler; the
-// handler's position in this table names the slot. The structures live for the whole process and
-// are never cleared, because CEF may still release a closed browser's client later.
 typedef struct {
     cef_client_t client;
     cef_render_handler_t renderHandler;
@@ -392,8 +299,6 @@ static BrowserSlot *slot_for_browser(cef_browser_t *browser) {
         if (slot->identifier == -1) pending = slot;
         if (slot->identifier == kPopupPending) hasPopup = 1;
     }
-    // A popup is made after OnBeforePopup returns, and its first queries come before OnAfterCreated:
-    // it is the oldest slot reserved for a popup of its opener.
     int opener = hasPopup ? opener_of(browser) : 0;
     for (int index = 0; opener != 0 && index < kMaximumBrowsers; index++) {
         BrowserSlot *slot = &g_browsers[index];
@@ -402,12 +307,10 @@ static BrowserSlot *slot_for_browser(cef_browser_t *browser) {
             return slot;
         }
     }
-    // Render handler queries arrive during creation, before the identifier is known.
     if (pending) pending->identifier = identifier;
     return pending;
 }
 
-/// A slot for another browser, or NULL when g_browser_limit are in use.
 static BrowserSlot *free_slot(void) {
     BrowserSlot *free = NULL;
     int used = 0;
@@ -436,20 +339,11 @@ static cef_browser_host_t *host_for_tab(int tab) {
     return slot->browser->get_host(slot->browser);
 }
 
-// MARK: - Focused fields
-// CEF 154's windowless view tells the browser process nothing about the focused field's type
-// (OnVirtualKeyboardRequested carries only `inputmode`, and only when an input method may show), so each
-// renderer reports it (YardletCEFHelper's FocusedField.c): a focus change in one of its frames, and the
-// answer to a question about a frame's focused field. Yardlet's panel turns on secure keyboard entry and
-// Roman input sources while a password field has the keyboard, as Safari and Chrome do (BrowserHostView);
-// a remote device raises its own keyboard while any text field has it.
-
 static const char kFocusedFieldMessage[] = "YardletFocusedField";
 static const char kFocusedFieldQuery[] = "YardletFocusedFieldQuery";
 
 static const int kFieldPassword = 2;
 
-/// Whether the frame is the one the focused field is in. Borrows the frame's reference.
 static int is_field_frame(const BrowserSlot *slot, cef_frame_t *frame) {
     if (slot->fieldFrame == NULL || frame == NULL) return 0;
     cef_string_userfree_t value = frame->get_identifier(frame);
@@ -460,11 +354,7 @@ static int is_field_frame(const BrowserSlot *slot, cef_frame_t *frame) {
     return same;
 }
 
-/// `kind` is the renderer's (FocusedField.c); `focus_moved`, the focus went to that field rather than the host
-/// asking. Borrows the frame's reference.
 static void set_field_focus(BrowserSlot *slot, int kind, cef_frame_t *frame, int focus_moved) {
-    // Focus that moved into another frame's field (an out-of-process iframe's too) can be told before the old
-    // frame's blur: only the frame that holds the focused field clears it. The host's own clears pass no frame.
     if (kind == 0 && frame != NULL && slot->fieldFrame != NULL && !is_field_frame(slot, frame)) return;
     free(slot->fieldFrame);
     slot->fieldFrame = NULL;
@@ -478,7 +368,6 @@ static void set_field_focus(BrowserSlot *slot, int kind, cef_frame_t *frame, int
     if ((was == kFieldPassword) != (kind == kFieldPassword)) {
         emit(slot->tab, YardletCEFEventPasswordField, NULL, NULL, kind == kFieldPassword);
     }
-    // Focus that moves from one text field to another is news too: a device raises its keyboard again.
     if (was != kind || (kind && focus_moved)) {
         cef_string_t moved = {0};
         if (kind && focus_moved) set_string(&moved, "1");
@@ -488,18 +377,14 @@ static void set_field_focus(BrowserSlot *slot, int kind, cef_frame_t *frame, int
 }
 
 
-/// Asks the frame's renderer for its focused field; the answer comes as a focus report. Borrows the
-/// frame's reference.
 static void ask_focused_field(cef_frame_t *frame) {
     cef_string_t name = {0};
     set_string(&name, kFocusedFieldQuery);
     cef_process_message_t *message = p_cef_process_message_create(&name);
     p_cef_string_utf16_clear(&name);
-    // Passing the message gives the frame our reference.
     if (message) frame->send_process_message(frame, PID_RENDERER, message);
 }
 
-// The memory saver's question to a page's renderers (YardletCEFHelper's PageState.c names the same two).
 static const char kPageStateQuery[] = "YardletPageStateQuery";
 static const char kPageStateAnswer[] = "YardletPageState";
 
@@ -528,12 +413,10 @@ static int CEF_CALLBACK client_on_process_message_received(cef_client_t *self, c
     BrowserSlot *slot = slot_for_browser(browser);
     if (source_process == PID_RENDERER && name_utf8 && strcmp(name_utf8, kFocusedFieldMessage) == 0) {
         handled = 1;
-        // A frame a new document replaced says nothing about the page now.
         if (slot && frame && frame->is_valid(frame)) {
             cef_list_value_t *arguments = message->get_argument_list(message);
             size_t count = arguments ? arguments->get_size(arguments) : 0;
             int password = count > 0 && arguments->get_bool(arguments, 0);
-            // The first argument alone says a password field (or none), as a helper before the kinds sends it.
             int kind = count > 1 ? arguments->get_int(arguments, 1) : (password ? kFieldPassword : 0);
             int moved = count > 2 && arguments->get_bool(arguments, 2);
             YARDLET_RELEASE(arguments);
@@ -550,8 +433,6 @@ static int CEF_CALLBACK client_on_process_message_received(cef_client_t *self, c
     return handled;
 }
 
-/// scheme://host[:port] from a full URL, or "" for opaque origins (data:, about:, file:, blob: …).
-/// The caller frees the result; NULL on allocation failure.
 static char *origin_of_url(const char *url) {
     if (url == NULL || *url == '\0') return strdup("");
     const char *sep = strstr(url, "://");
@@ -566,13 +447,11 @@ static char *origin_of_url(const char *url) {
     const char *authority = sep + 3;
     const char *end = authority;
     while (*end != '\0' && *end != '/' && *end != '\\' && *end != '?' && *end != '#') end++;
-    // Strip userinfo (user:pass@) — find the last @ before the path.
     const char *host = authority;
     for (const char *p = authority; p < end; p++) {
         if (*p == '@') host = p + 1;
     }
     if (host == end || *host == ':') return strdup("");
-    // scheme + "://" + host..end
     size_t prefix = scheme_len + 3;
     size_t hostlen = (size_t)(end - host);
     char *result = malloc(prefix + hostlen + 1);
@@ -582,8 +461,6 @@ static char *origin_of_url(const char *url) {
     result[prefix + hostlen] = '\0';
     return result;
 }
-
-// MARK: - URL policy (BrowserURLPolicy.swift keeps the same list)
 
 static int url_is_allowed(const char *url) {
     static const char *const allowed[] = {"http", "https", "file", "about", "data"};
@@ -603,11 +480,6 @@ static int string_is_allowed(const cef_string_t *url) {
     return allowed;
 }
 
-// Another app's address (mailto:, tel:, zoommtg:, slack: …): Chromium hands it to the system, as Chrome does,
-// rather than loading it. The host loads none of them; Yardlet asks the person whether to open the app,
-// by Chrome's rules (YardletCEFEventExternalProtocol). Chromium's own schemes are refused as before, and so
-// are the ones Chrome never hands to another app (external_protocol_handler.cc kDeniedSchemes) and a
-// one-letter scheme, which is a Windows drive (C:/…).
 static int is_external_scheme(const cef_string_t *url) {
     static const char *const refused[] = {
         "blob", "filesystem", "ws", "wss", "chrome", "chrome-extension", "chrome-untrusted", "chrome-error",
@@ -629,12 +501,6 @@ static int is_external_scheme(const cef_string_t *url) {
     return external;
 }
 
-// MARK: - Filled values kept out of addresses
-// A form sent by GET (as one without method="post" is) puts its fields in the address it goes to, and a page's
-// script can build such an address too. One that carries a password the vault filled would show it in the address
-// field, the tab's saved page, the history and every tool result that names the page, so it is refused here,
-// before the request is sent (docs/BROWSER_VAULT_DESIGN.md, "Filled values and addresses").
-
 enum { kMaximumFilledValues = 16 * 1024 };
 
 static void clear_filled_values(BrowserSlot *slot) {
@@ -643,7 +509,6 @@ static void clear_filled_values(BrowserSlot *slot) {
     slot->filledValuesLength = 0;
 }
 
-/// Adds NUL-ended copies of `strings` to a buffer; 0 when memory ran out.
 static int append_strings(char **buffer, size_t *length, const char *const *strings, int count) {
     size_t added = 0;
     for (int index = 0; index < count; index++) added += strings[index] ? strlen(strings[index]) + 1 : 0;
@@ -660,7 +525,6 @@ static int append_strings(char **buffer, size_t *length, const char *const *stri
     return 1;
 }
 
-/// Undoes percent-encoding once, and with `plus` a form's `+` for a space, into `out` (as long as `in`).
 static size_t url_decoded(const char *in, size_t length, char *out, int plus) {
     size_t written = 0;
     for (size_t index = 0; index < length; index++) {
@@ -685,8 +549,6 @@ static int text_carries_filled_value(const BrowserSlot *slot, const char *text, 
     return 0;
 }
 
-/// Whether text carries a value the vault filled into the slot's page: as written, or with one or two rounds of
-/// percent-encoding undone (an address inside another's query), each with or without `+` for a space.
 static int bytes_carry_filled_value(const BrowserSlot *slot, const char *text, size_t length) {
     int found = text_carries_filled_value(slot, text, length);
     char *once = found ? NULL : malloc(length + 1);
@@ -716,21 +578,16 @@ int yardlet_cef_guard_filled_values(int tab, const char *const *values, int coun
     if (slot == NULL) return 0;
     size_t added = 0;
     for (int index = 0; index < count; index++) added += values[index] ? strlen(values[index]) + 1 : 0;
-    // A page filled again and again keeps its latest values.
     if (slot->filledValuesLength + added > kMaximumFilledValues) clear_filled_values(slot);
     return append_strings(&slot->filledValues, &slot->filledValuesLength, values, count);
 }
 
-/// Tells Yardlet that `frame`'s page asked to open another app's address (number: 1 with a user gesture).
 static void emit_external_protocol(int tab, cef_frame_t *frame, const cef_string_t *url, int user_gesture) {
     cef_string_userfree_t source = frame ? frame->get_url(frame) : NULL;
     emit(tab, YardletCEFEventExternalProtocol, url, source, user_gesture ? 1 : 0);
     if (source) p_cef_string_userfree_utf16_free(source);
 }
 
-/// Whether the tab's page may hand `url` on outside itself (a link opened in a new tab, an image the person opens, copies
-/// or saves): an address the URL policy allows, a `file:` one only from a `file:` page (as Chromium keeps web pages from
-/// local files), and none that carries a value the vault filled into the page.
 static int page_may_pass_on(BrowserSlot *slot, const char *url) {
     if (slot == NULL || slot->browser == NULL || url == NULL || *url == '\0' || !url_is_allowed(url)) return 0;
     cef_string_t value = {0};
@@ -749,9 +606,6 @@ static int page_may_pass_on(BrowserSlot *slot, const char *url) {
     return local;
 }
 
-// Chromium's PDF viewer: a PDF page's frame loads the viewer from Chrome's built-in PDF extension, as
-// in Chrome. Refusing it left every PDF a blank page. Only a frame inside a page may go there; a tab
-// still never opens it.
 static int is_pdf_viewer_frame(cef_frame_t *frame, const cef_string_t *url) {
     static const char prefix[] = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
     if (frame == NULL || frame->is_main(frame)) return 0;
@@ -760,8 +614,6 @@ static int is_pdf_viewer_frame(cef_frame_t *frame, const cef_string_t *url) {
     free(utf8);
     return matches;
 }
-
-// MARK: - DevTools observer
 
 static int CEF_CALLBACK devtools_on_message(cef_dev_tools_message_observer_t *self,
                                             cef_browser_t *browser, const void *message,
@@ -774,8 +626,6 @@ static int CEF_CALLBACK devtools_on_message(cef_dev_tools_message_observer_t *se
 }
 
 static cef_dev_tools_message_observer_t g_devtools_observer;
-
-// MARK: - Render handler
 
 static void CEF_CALLBACK render_get_view_rect(cef_render_handler_t *self, cef_browser_t *browser,
                                               cef_rect_t *rect) {
@@ -861,12 +711,6 @@ static double monotonic_seconds(void) {
     return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
 }
 
-// Chromium's capture makes its frames at the size the page last drew at, and the view's new size reaches the
-// page a frame later: in between, each frame holds the view's new size fit into the old one between black bars
-// (`content_rect` short of the frame, on every step of a resize, 136 of about 400 frames while a divider was
-// dragged). Shown, the page shrinks or loses its sides behind bars and jumps back; the panel keeps the frame
-// before it instead. A difference that lasts (the page held at another size than the view, as during an agent's
-// full-page screenshot) is shown once the view's size has stayed a second.
 static int is_resize_letterbox(const BrowserSlot *slot, const cef_accelerated_paint_info_common_t *extra) {
     if (extra->size < offsetof(cef_accelerated_paint_info_common_t, source_size)) return 0;
     if (extra->content_rect.x == 0 && extra->content_rect.y == 0
@@ -907,7 +751,7 @@ static int CEF_CALLBACK render_start_dragging(cef_render_handler_t *self, cef_br
     (void)self; (void)allowed_ops; (void)x; (void)y;
     YARDLET_RELEASE(drag_data);
     YARDLET_RELEASE(browser);
-    return 0;  // Drag and drop out of the panel is not part of the spike.
+    return 0;
 }
 
 static void CEF_CALLBACK render_on_ime_composition_range_changed(
@@ -931,7 +775,6 @@ static void CEF_CALLBACK render_on_scroll_offset_changed(cef_render_handler_t *s
     (void)self;
     BrowserSlot *slot = slot_for_browser(browser);
     int tab = slot ? slot->tab : -1;
-    // CEF reports device pixels; the contract uses view points.
     double scale = slot && slot->scale > 0 ? slot->scale : 1;
     YARDLET_RELEASE(browser);
     if (g_callbacks.scrollOffset && tab >= 0) g_callbacks.scrollOffset(tab, x / scale, y / scale);
@@ -946,8 +789,6 @@ static void CEF_CALLBACK render_update_drag_cursor(cef_render_handler_t *self, c
 
 static cef_render_handler_t g_render_handler;
 
-// MARK: - Context menu handler
-
 enum { kMaximumMenus = 8 };
 typedef struct {
     int id;
@@ -960,8 +801,6 @@ static char *menu_title(cef_menu_model_t *model, size_t index) {
     cef_string_userfree_t label = model->get_label_at(model, index);
     char *title = label ? copy_string(label) : strdup("");
     if (label) p_cef_string_userfree_utf16_free(label);
-    // Drop Windows-style mnemonics ("&Copy" → "Copy", "&&" → "&"), and the ones a translation puts after its title
-    // in parentheses ("복사(&C)" → "복사"), as Chrome's menus on the Mac show none.
     char *read = title, *write = title;
     while (*read) {
         if (read[0] == '(' && read[1] == '&' && read[2] && read[2] != '&' && read[3] == ')') {
@@ -980,8 +819,6 @@ static char *menu_title(cef_menu_model_t *model, size_t index) {
 
 enum { kMaximumMenuItems = 256, kMaximumMenuLevels = 4 };
 
-/// Writes the model's items into `items` from `count` on, each submenu's items right after it one level deeper, and
-/// returns the new count.
 static int menu_items(cef_menu_model_t *model, int level, YardletCEFMenuItem *items, int count) {
     size_t total = model->get_count(model);
     for (size_t index = 0; index < total && count < kMaximumMenuItems; index++) {
@@ -1027,13 +864,12 @@ static int CEF_CALLBACK menu_run_context_menu(cef_context_menu_handler_t *self,
     for (int index = 0; index < kMaximumMenus; index++) {
         if (g_menus[index].callback == NULL) { pending = &g_menus[index]; break; }
     }
-    // A menu with no items of the page's own still opens: Yardlet adds the link's, the image's and its own.
     if (pending == NULL || g_callbacks.contextMenu == NULL || params == NULL) {
         callback->cancel(callback);
         YARDLET_RELEASE(callback);
     } else {
         pending->id = g_next_menu_id++;
-        pending->callback = callback;  // Keeps the reference CEF passed in until answered.
+        pending->callback = callback;
         YardletCEFMenuItem *items = calloc(kMaximumMenuItems, sizeof(YardletCEFMenuItem));
         int written = items && count > 0 ? menu_items(model, 0, items, 0) : 0;
         YardletCEFMenuContext context = {0};
@@ -1074,15 +910,8 @@ void yardlet_cef_context_menu_result(int menu_id, int command_id) {
     }
 }
 
-// MARK: - Life span handler
-
-// CEF does not expose Chromium's retained popup request, POST body or original
-// opener-suppression flag. Cancel creation so window.open returns null. A menu
-// selection opens only the recorded URL as an independent browser in the same profile;
-// it never runs page-controlled JavaScript or grants an opener the request may have suppressed.
 typedef struct {
     int id, openerTab;
-    /// The agent drove the opener when its page asked (drivenByAgent), which the pop-up starts with.
     int drivenByAgent;
     cef_frame_t *frame;
     char *frameID, *sourceURL, *url;
@@ -1123,7 +952,6 @@ static void CEF_CALLBACK popup_frame_detached(cef_frame_handler_t *self, cef_bro
     (void)self;
     BrowserSlot *slot = browser && browser->is_valid(browser) ? slot_for_browser(browser) : NULL;
     if (slot && frame) clear_frame_popups(slot->tab, frame);
-    // A removed iframe takes its focused field along, and its late blur is dropped (`is_valid`).
     if (slot && frame && slot->fieldKind && is_field_frame(slot, frame)) set_field_focus(slot, 0, NULL, 0);
     YARDLET_RELEASE(frame);
     YARDLET_RELEASE(browser);
@@ -1162,7 +990,6 @@ void yardlet_cef_popup_permission(int tab, int allowed, const char *expected_url
         cef_string_userfree_t url = frame ? frame->get_url(frame) : NULL;
         char *address = url ? copy_string(url) : NULL;
         cef_request_context_t *context = context_reference(slot->contextHandle);
-        // Site exceptions only: never turn a blank/file page into a profile-wide default.
         if (context && address && expected_url && !strcmp(address, expected_url) && (!strncmp(address, "https://", 8) || !strncmp(address, "http://", 7)))
             context->set_content_setting(context, url, url, CEF_CONTENT_SETTING_TYPE_POPUPS,
                 allowed ? CEF_CONTENT_SETTING_VALUE_ALLOW : CEF_CONTENT_SETTING_VALUE_DEFAULT);
@@ -1227,8 +1054,6 @@ int yardlet_cef_open_blocked_popup(int openerTab, int popupTab) {
         slot->drivenByAgent = popup->drivenByAgent || opener->drivenByAgent;
         slot->contextHandle = opener->contextHandle;
         if (slot->contextHandle > 0) g_contexts[slot->contextHandle - 1].users++;
-        // No openerIdentifier: CreateBrowserSync creates an unrelated browsing context.
-        // Start blank so the host installs the original download policy before any target request.
         if (!make_browser(slot, "about:blank")) {
             emit(openerTab, YardletCEFEventPopupRetry, NULL, NULL, popupTab);
             p_cef_string_utf16_clear(&target);
@@ -1280,8 +1105,6 @@ static int CEF_CALLBACK life_span_on_before_popup(
     if (url_carries_filled_value(opener, target_url)) {
         emit(tab, YardletCEFEventFilledValueBlocked, NULL, NULL, 0);
     } else if (target_url && !string_is_allowed(target_url)) {
-        // A new window for another app's address (a target=_blank mail link) opens no tab: Chrome closes the
-        // tab such a window made once the app opens.
         if (is_external_scheme(target_url)) emit_external_protocol(tab, frame, target_url, user_gesture);
         else emit(tab, YardletCEFEventNavigationBlocked, target_url, NULL, 0);
     } else if (allowed && opener && opener->browser && free_slot()) {
@@ -1311,20 +1134,16 @@ static int CEF_CALLBACK life_span_on_before_popup(
         slot->availableRectH = opener->availableRectH;
         slot->frameRate = opener->frameRate;
         slot->sharedTexture = opener->sharedTexture;
-        // CEF makes the popup in the opener's request context: it holds that context as the opener does.
         slot->contextHandle = opener->contextHandle;
         if (slot->contextHandle > 0) g_contexts[slot->contextHandle - 1].users++;
         window_info->windowless_rendering_enabled = 1;
         window_info->shared_texture_enabled = slot->sharedTexture;
         window_info->runtime_style = CEF_RUNTIME_STYLE_ALLOY;
-        // The slot's own client names the slot to its render and accessibility handlers (static, like
-        // the opener's client it replaces).
         *client = &g_slot_clients[slot - g_browsers].client;
         settings->windowless_frame_rate = slot->frameRate;
         settings->background_color = 0xFFFFFFFF;
         made = 1;
     } else if (opener && frame) {
-        // Capacity failures retain the same source identity as policy-blocked requests.
         int count = 0;
         BlockedPopup *pending = NULL;
         for (int i = 0; i < kMaximumBlockedPopups; i++) {
@@ -1345,7 +1164,6 @@ static int CEF_CALLBACK life_span_on_before_popup(
             emit(tab, YardletCEFEventPopupRetained, target_url, NULL, pending->id);
         }
     } else if (target_url) {
-        // number: 1 background, 2 user gesture.
         emit(tab, YardletCEFEventPopupBlocked, target_url, NULL, (behind ? 1 : 0) | (user_gesture ? 2 : 0));
     }
     free(requestedURL); free(frameID);
@@ -1382,8 +1200,6 @@ static void CEF_CALLBACK life_span_on_after_created(cef_life_span_handler_t *sel
     (void)self;
     BrowserSlot *slot = slot_for_browser(browser);
     if (slot && slot->browser == NULL && slot->openerIdentifier != 0) {
-        // A popup: keep it as make_browser keeps a browser it creates, then tell Yardlet. detail: the
-        // opener's tab, number: 1 behind.
         slot->browser = browser;
         browser->base.add_ref(&browser->base);
         cef_browser_host_t *host = browser->get_host(browser);
@@ -1409,7 +1225,7 @@ static void CEF_CALLBACK life_span_on_after_created(cef_life_span_handler_t *sel
 static int CEF_CALLBACK life_span_do_close(cef_life_span_handler_t *self, cef_browser_t *browser) {
     (void)self;
     YARDLET_RELEASE(browser);
-    return 0;  // Windowless browsers have no window for CEF to close.
+    return 0;
 }
 
 static void CEF_CALLBACK life_span_on_before_close(cef_life_span_handler_t *self,
@@ -1435,8 +1251,6 @@ static void CEF_CALLBACK life_span_on_before_close(cef_life_span_handler_t *self
 
 static cef_life_span_handler_t g_life_span_handler;
 
-// MARK: - Display handler
-
 static void CEF_CALLBACK display_on_address_change(cef_display_handler_t *self,
                                                    cef_browser_t *browser, cef_frame_t *frame,
                                                    const cef_string_t *url) {
@@ -1453,18 +1267,10 @@ static void CEF_CALLBACK display_on_title_change(cef_display_handler_t *self,
     YARDLET_RELEASE(browser);
 }
 
-// MARK: - Page icons
-// Chromium tells the display handler where a page's icons are; the browser downloads the first
-// through its own network stack (as a favicon: no cookies sent or kept) and the PNG goes to Yardlet,
-// which shows it on the page's side-panel tab. Each download has its own callback, which knows its
-// tab and frees itself when CEF lets go of it. Releasing it after handing it over freed it under
-// CEF's feet: the host then called through a freed callback (EXC_BAD_ACCESS at 0xcdcd…).
-
 typedef struct {
     cef_download_image_callback_t callback;
     int tab;
     int references;
-    /// The person's "Copy Image" (yardlet_cef_copy_image) rather than a page icon.
     int copy;
 } FaviconDownload;
 
@@ -1543,8 +1349,6 @@ void yardlet_cef_copy_image(int tab, const char *url) {
     if (download) {
         cef_string_t value = {0};
         set_string(&value, url);
-        // Not as a favicon: the page's cookies go with it, as Chrome's "Copy Image" reads the image the page shows. Full
-        // size (0), from the cache where the page has it. CEF's last release frees the download (see below).
         host->download_image(host, &value, 0, 0, 0, &download->callback);
         p_cef_string_utf16_clear(&value);
     } else if (g_callbacks.imageCopied) {
@@ -1563,9 +1367,6 @@ static void CEF_CALLBACK display_on_favicon_urlchange(cef_display_handler_t *sel
         && p_cef_string_list_value(icon_urls, 0, &url) && url.length > 0) {
         FaviconDownload *download = new_image_download(tab, 0);
         if (download) {
-            // 16 points, as the tab shows it; the 2x version comes along where the site has one. A
-            // structure passed to CEF hands it a reference (CEF's CToCpp wrapper releases the one the
-            // caller added), so the download's one reference goes with it and CEF's last release frees it.
             host->download_image(host, &url, 1, 16, 0, &download->callback);
         }
     }
@@ -1592,7 +1393,7 @@ static int CEF_CALLBACK display_on_cursor_change(cef_display_handler_t *self,
     (void)self; (void)cursor; (void)custom_cursor_info;
     emit(tab_of(browser), YardletCEFEventCursor, NULL, NULL, (int)type);
     YARDLET_RELEASE(browser);
-    return 1;  // Yardlet sets the cursor in its own process.
+    return 1;
 }
 
 static int CEF_CALLBACK display_on_tooltip(cef_display_handler_t *self, cef_browser_t *browser,
@@ -1611,18 +1412,15 @@ static void CEF_CALLBACK display_on_media_access_change(cef_display_handler_t *s
     YARDLET_RELEASE(browser);
 }
 
-// Chromium's status bubble: the address of the link under the pointer, shown at the panel's lower left.
 static void CEF_CALLBACK display_on_status_message(cef_display_handler_t *self, cef_browser_t *browser,
                                                    const cef_string_t *value) {
     (void)self;
-    // An address that carries a value the vault filled shows nothing, and a long one is cut: the bubble shows one line.
     enum { kMaximumStatusLength = 2048 };
     BrowserSlot *slot = slot_for_browser(browser);
     if (value && value->length > 0 && !url_carries_filled_value(slot, value)) {
         cef_string_t shown = *value;
         if (shown.length > kMaximumStatusLength) {
             shown.length = kMaximumStatusLength;
-            // Not half a surrogate pair.
             if (shown.str[shown.length - 1] >= 0xD800 && shown.str[shown.length - 1] <= 0xDBFF) shown.length--;
         }
         shown.dtor = NULL;
@@ -1635,8 +1433,6 @@ static void CEF_CALLBACK display_on_status_message(cef_display_handler_t *self, 
 
 static cef_display_handler_t g_display_handler;
 
-// MARK: - Request handler: URL policy, same-tab links, crashed renderers
-
 static int CEF_CALLBACK request_on_before_browse(cef_request_handler_t *self, cef_browser_t *browser,
                                                  cef_frame_t *frame, cef_request_t *request,
                                                  int user_gesture, int is_redirect) {
@@ -1646,7 +1442,6 @@ static int CEF_CALLBACK request_on_before_browse(cef_request_handler_t *self, ce
     BrowserSlot *slot = slot_for_browser(browser);
     int inMainFrame = frame && frame->is_main(frame) ? 1 : 0;
     if (url_carries_filled_value(slot, url)) {
-        // Before the scheme policy, whose events name the address.
         emit(tab_of(browser), YardletCEFEventFilledValueBlocked, NULL, NULL, inMainFrame);
         cancel = 1;
     } else if (url && !string_is_allowed(url) && !is_pdf_viewer_frame(frame, url)) {
@@ -1654,8 +1449,6 @@ static int CEF_CALLBACK request_on_before_browse(cef_request_handler_t *self, ce
         else emit(tab_of(browser), YardletCEFEventNavigationBlocked, url, NULL, 0);
         cancel = 1;
     }
-    // Chromium asks here as the request starts (WillStartRequest, WillRedirectRequest), after the page's beforeunload
-    // handlers returned and the navigation started (DidStartNavigation, where DevTools holds calls to the page).
     if (!cancel && inMainFrame) emit(tab_of(browser), YardletCEFEventNavigationRequest, NULL, NULL, 0);
     if (url) p_cef_string_userfree_utf16_free(url);
     YARDLET_RELEASE(request);
@@ -1670,14 +1463,9 @@ static int CEF_CALLBACK request_on_open_urlfrom_tab(cef_request_handler_t *self,
                                                    cef_window_open_disposition_t disposition,
                                                    int user_gesture) {
     (void)self;
-    // A link the person opens in a new tab (a Command-click or a middle click: a background tab; Shift-Command: one in
-    // front; Shift: a new window, which Yardlet opens as a tab in front) comes here, not as a new window. It opens as
-    // a new window the host made no browser for does: Yardlet opens it as another tab of the task, within the task's
-    // tabs and the tab's profile, and the new tab's own navigation meets the URL policy.
     int newTab = disposition == CEF_WOD_NEW_FOREGROUND_TAB || disposition == CEF_WOD_NEW_BACKGROUND_TAB
               || disposition == CEF_WOD_NEW_WINDOW || disposition == CEF_WOD_NEW_POPUP;
     if (newTab) {
-        // Never loaded in this tab instead: without a slot or an address it opens nothing.
         BrowserSlot *slot = slot_for_browser(browser);
         if (slot && target_url) {
             int tab = slot->tab;
@@ -1688,7 +1476,6 @@ static int CEF_CALLBACK request_on_open_urlfrom_tab(cef_request_handler_t *self,
                 if (is_external_scheme(target_url)) emit_external_protocol(tab, frame, target_url, user_gesture);
                 else emit(tab, YardletCEFEventNavigationBlocked, target_url, NULL, 0);
             } else if (!page_may_pass_on(slot, address) || strncasecmp(address, "data:", 5) == 0) {
-                // As Chromium refuses a page's own move to a `data:` address in a tab, and a web page's to a file.
                 emit(tab, YardletCEFEventNavigationBlocked, target_url, NULL, 0);
             } else {
                 emit(tab, YardletCEFEventPopupBlocked, target_url, NULL,
@@ -1719,7 +1506,6 @@ static void CEF_CALLBACK request_on_render_process_terminated(cef_request_handle
         YARDLET_RELEASE(slot->unresponsive);
         slot->unresponsive = NULL;
         clear_blocked_popups(slot->tab);
-        // The ended renderer's field is gone; the page that loads next reports its own.
         set_field_focus(slot, 0, NULL, 0);
         release_media_prompts(slot->tab);
         slot->capturing = 0;
@@ -1730,7 +1516,6 @@ static void CEF_CALLBACK request_on_render_process_terminated(cef_request_handle
         YARDLET_RELEASE(browser);
         return;
     }
-    // The process's exit code (a signal number, or Chromium's result code) travels as the detail.
     char code[16];
     snprintf(code, sizeof code, "%d", error_code);
     cef_string_t code_string = {0};
@@ -1740,9 +1525,6 @@ static void CEF_CALLBACK request_on_render_process_terminated(cef_request_handle
     YARDLET_RELEASE(browser);
 }
 
-// Chromium's hang monitor: the renderer has not handled input for 15 seconds. The callback is kept
-// (its reference is ours) and Yardlet decides: wait, or end the renderer. Returning 1 keeps Alloy's
-// default of waiting, with no dialog of Chromium's own.
 static int CEF_CALLBACK request_on_render_process_unresponsive(cef_request_handler_t *self,
                                                                cef_browser_t *browser,
                                                                cef_unresponsive_process_callback_t *callback) {
@@ -1773,8 +1555,6 @@ static void CEF_CALLBACK request_on_render_process_responsive(cef_request_handle
 
 static cef_request_handler_t g_request_handler;
 
-// MARK: - JavaScript dialogs
-
 enum { kMaximumPending = 32 };
 typedef struct {
     int id;
@@ -1802,7 +1582,6 @@ static PendingCallback *pending_find(PendingCallback *table, int id) {
 
 #if DEBUG
 #include <sys/time.h>
-// QA trace of dialog handling, in the same local time format as Chromium's log lines.
 static void dialog_trace(const char *what, int value) {
     struct timeval now;
     gettimeofday(&now, NULL);
@@ -1829,7 +1608,7 @@ static int CEF_CALLBACK jsdialog_on_jsdialog(cef_jsdialog_handler_t *self, cef_b
     if (pending == NULL || g_callbacks.javaScriptDialog == NULL) {
         YARDLET_RELEASE(callback);
         YARDLET_RELEASE(browser);
-        return 0;  // CEF's default: the dialog is suppressed.
+        return 0;
     }
     pending->id = g_next_dialog_id++;
     pending->callback = callback;
@@ -1851,9 +1630,6 @@ static int CEF_CALLBACK jsdialog_on_before_unload_dialog(cef_jsdialog_handler_t 
                                                          cef_jsdialog_callback_t *callback) {
     (void)self;
     dialog_trace("on_before_unload_dialog reload", is_reload);
-    // Yardlet already took the tab away (close_browser with force, which still asks the page first): no
-    // panel shows it any more and the close goes ahead whatever the answer, so the page is left at once.
-    // Unanswered, the closed tab's page stayed alive, unseen, until the host ended.
     BrowserSlot *slot = slot_for_browser(browser);
     if (slot && slot->closing) {
         cef_string_t empty = {0};
@@ -1915,8 +1691,6 @@ void yardlet_cef_jsdialog_result(int dialog_id, int accepted, const char *text) 
     YARDLET_RELEASE(callback);
 }
 
-// MARK: - File dialogs
-
 static int CEF_CALLBACK dialog_on_file_dialog(cef_dialog_handler_t *self, cef_browser_t *browser,
                                               cef_file_dialog_mode_t mode, const cef_string_t *title,
                                               const cef_string_t *default_file_path,
@@ -1934,7 +1708,6 @@ static int CEF_CALLBACK dialog_on_file_dialog(cef_dialog_handler_t *self, cef_br
     }
     pending->id = g_next_dialog_id++;
     pending->callback = callback;
-    // accept_extensions holds ";"-joined extension groups, one per accept filter.
     size_t groups = accept_extensions ? p_cef_string_list_size(accept_extensions) : 0;
     char **extensions = calloc(64, sizeof(char *));
     int extension_count = 0;
@@ -1985,8 +1758,6 @@ void yardlet_cef_file_dialog_result(int dialog_id, const char *const *paths, int
     YARDLET_RELEASE(callback);
 }
 
-// MARK: - Downloads
-
 static int CEF_CALLBACK download_can_download(cef_download_handler_t *self, cef_browser_t *browser,
                                               const cef_string_t *url, const cef_string_t *method) {
     (void)self; (void)url; (void)method;
@@ -1994,8 +1765,6 @@ static int CEF_CALLBACK download_can_download(cef_download_handler_t *self, cef_
     return 1;
 }
 
-// Downloads given no path (refused, or no downloads folder): CEF cancels them (Alloy style), and they keep no
-// callback in g_downloads, which holds only kMaximumPending, also when a progress report comes before or after.
 static int g_refused_downloads[kMaximumPending];
 static int g_next_refused_download = 0;
 
@@ -2026,7 +1795,6 @@ static int CEF_CALLBACK download_on_before_download(cef_download_handler_t *self
         char *path = g_callbacks.downloadPath(tab_of(browser), (int)item->get_id(item), name);
         free(name);
         if (path) {
-            // The person's "Save Image As…" asks where to save, starting at the path Yardlet chose.
             BrowserSlot *slot = slot_for_browser(browser);
             int ask = 0;
             if (slot && slot->saveAsURL) {
@@ -2107,14 +1875,6 @@ void yardlet_cef_cancel_download(int download_id) {
     callback->cancel(callback);
 }
 
-// MARK: - Permission prompts
-// A page asks for something Chrome asks the person about in its permission bubble: notifications, the
-// location, a clipboard read, more than one download, another site's cookies … With Alloy style and no
-// handler, CEF leaves the request unanswered (CEF_PERMISSION_RESULT_IGNORE): the page's promise never
-// settled and a second download was dropped without a word. Yardlet asks in the tab's panel and answers
-// with the person's choice; Chromium keeps an allow or a block for the site, as Chrome does. Camera and
-// microphone come the same way below (media prompts), where the host keeps the answer itself.
-
 typedef struct {
     uint64_t id;
     cef_permission_prompt_callback_t *callback;
@@ -2143,7 +1903,6 @@ static int CEF_CALLBACK permission_on_show_permission_prompt(cef_permission_hand
     }
     YARDLET_RELEASE(browser);
     if (tab < 0 || pending == NULL || g_callbacks.permissionPrompt == NULL) {
-        // Nobody to ask: the request ends as a dismissed prompt does, not unanswered.
         callback->cont(callback, CEF_PERMISSION_RESULT_DISMISS);
         YARDLET_RELEASE(callback);
         return 1;
@@ -2156,7 +1915,6 @@ static int CEF_CALLBACK permission_on_show_permission_prompt(cef_permission_hand
     return 1;
 }
 
-// After Yardlet's answer, or without one: the page moved on, the tab closed.
 static void CEF_CALLBACK permission_on_dismiss_permission_prompt(cef_permission_handler_t *self, cef_browser_t *browser,
                                                                  uint64_t prompt_id, cef_permission_request_result_t result) {
     (void)self;
@@ -2171,24 +1929,12 @@ static void CEF_CALLBACK permission_on_dismiss_permission_prompt(cef_permission_
     YARDLET_RELEASE(browser);
 }
 
-// Camera and microphone (getUserMedia): CEF asks on_request_media_access_permission, whose default with
-// Alloy style refused both at once. The host asks Yardlet as for any permission, under its own prompt ids
-// (kMediaPrompt set), and keeps the person's allow or block in Chrome's own site settings for the camera
-// and microphone (the tab's profile), so a site is asked once, as in Chrome. In a tab the agent drives
-// (drivenByAgent) a site allowed before is asked again, and an allow given there is for that request only:
-// tasks share the default profile, and an allow the person gave is for the person's own use of the site. An
-// allow lets Chromium open the device, which is when macOS asks the person for Yardlet's access. Screen
-// sharing (getDisplayMedia) needs Chrome's picker of screens and windows, which a windowless tab has none
-// of: it is refused, as before.
-// A request whose page moves on, closes or ends is let go: CEF refuses what a callback never answered.
-
 static const uint64_t kMediaPrompt = 1ULL << 62;
 static uint64_t g_next_media_prompt = 1;
 
 typedef struct {
     uint64_t id;
     int tab;
-    /// The agent drove the tab when the page asked: an allow is not kept for the site.
     int drivenByAgent;
     uint32_t devices;
     cef_string_t origin, topLevel;
@@ -2218,7 +1964,6 @@ static void free_media_prompt(PendingMedia *pending) {
     memset(pending, 0, sizeof(*pending));
 }
 
-/// Lets go of `tab`'s camera and microphone requests (the page moved on, closed or ended): each is refused.
 static void release_media_prompts(int tab) {
     for (int index = 0; index < kMaximumPending; index++) {
         PendingMedia *pending = &g_media_prompts[index];
@@ -2257,8 +2002,6 @@ static int CEF_CALLBACK permission_on_request_media_access_permission(cef_permis
     cef_string_userfree_t top_level = main_frame ? main_frame->get_url(main_frame) : NULL;
     YARDLET_RELEASE(main_frame);
     YARDLET_RELEASE(browser);
-    // What the person answered for the site before: a block of any device asked for is refused, and an allow for
-    // every one goes on unless the agent drives the tab.
     int allowed = 1, blocked = 0;
     for (size_t index = 0; index < sizeof(kMediaDevices) / sizeof(kMediaDevices[0]); index++) {
         if (!(devices & kMediaDevices[index])) continue;
@@ -2292,8 +2035,6 @@ static int CEF_CALLBACK permission_on_request_media_access_permission(cef_permis
     return 1;
 }
 
-/// The person's answer to a camera or microphone prompt: kept for the site, as Chrome keeps it, except an allow
-/// given while the agent drove the tab.
 static void answer_media_prompt(uint64_t prompt_id, int result) {
     for (int index = 0; index < kMaximumPending; index++) {
         PendingMedia *pending = &g_media_prompts[index];
@@ -2315,7 +2056,6 @@ static void answer_media_prompt(uint64_t prompt_id, int result) {
         pending->callback->cont(pending->callback, result == CEF_PERMISSION_RESULT_ACCEPT ? pending->devices
                                                                                           : CEF_MEDIA_PERMISSION_NONE);
         free_media_prompt(pending);
-        // As CEF tells of its own prompts once answered.
         if (g_callbacks.permissionPromptDismissed) g_callbacks.permissionPromptDismissed(tab, prompt_id);
         return;
     }
@@ -2341,8 +2081,6 @@ void yardlet_cef_permission_result(uint64_t prompt_id, int result) {
     YARDLET_RELEASE(callback);
 }
 
-// MARK: - Find
-
 static void CEF_CALLBACK find_on_find_result(cef_find_handler_t *self, cef_browser_t *browser,
                                              int identifier, int count, const cef_rect_t *selection,
                                              int active_match, int final_update) {
@@ -2353,13 +2091,8 @@ static void CEF_CALLBACK find_on_find_result(cef_find_handler_t *self, cef_brows
 
 static cef_find_handler_t g_find_handler;
 
-// MARK: - Load handler
-
-/// Tells Yardlet the tab's page zoom when it differs from the one told last. Chromium keeps a zoom for each site, so a
-/// page of another site may come with its own.
 static void report_zoom(BrowserSlot *slot, cef_browser_host_t *host) {
     if (slot == NULL || host == NULL) return;
-    // Chromium's zoom level is a power of 1.2: level 0 is 100%, its presets 110%, 125% … round to whole percents.
     int percent = (int)lround(pow(1.2, host->get_zoom_level(host)) * 100.0);
     if (percent == (slot->zoomPercent ? slot->zoomPercent : 100)) return;
     slot->zoomPercent = percent;
@@ -2379,17 +2112,6 @@ static void CEF_CALLBACK load_on_loading_state_change(cef_load_handler_t *self,
     YARDLET_RELEASE(browser);
 }
 
-// A new document in a frame (a page's own move, a reload, a page from the back-forward cache, a frame
-// from another site) comes with a new view or renderer, and Chromium gives it the page's focus only if
-// the old view says it had it. CEF 154's windowless view never says so (`HasFocus` is false, `Focus`
-// does nothing; CEF fixed both in 156, chromiumembedded/cef#4301), so the new page or frame lost the
-// keyboard focus while Yardlet's panel kept it: keys still went in, but no caret was drawn and
-// `document.hasFocus()` was false. Focusing again reaches every frame's renderer (Chromium replicates
-// page focus to the page's other processes) and does nothing where the page is already focused.
-//
-// The new document's focused field is not the old one's. A fresh document reports its field when one
-// takes focus; a page from the back-forward cache comes back with its field focused and reports nothing,
-// so its renderer is asked.
 static void CEF_CALLBACK load_on_load_start(cef_load_handler_t *self, cef_browser_t *browser,
                                             cef_frame_t *frame, cef_transition_type_t transition_type) {
     (void)self; (void)transition_type;
@@ -2403,16 +2125,12 @@ static void CEF_CALLBACK load_on_load_start(cef_load_handler_t *self, cef_browse
         if (slot->fieldKind) set_field_focus(slot, 0, NULL, 0);
         ask_focused_field(frame);
     }
-    // A new document in the main frame (OnLoadStart comes after a commit, never for a same-document move):
-    // what was asked or blocked for the page before goes, as Chrome closes its questions and clears its
-    // blocked pop-ups then.
     if (slot && frame && !frame->is_main(frame)) clear_frame_popups(slot->tab, frame);
     if (slot && frame && frame->is_main(frame)) {
         clear_blocked_popups(slot->tab);
         release_media_prompts(slot->tab);
         slot->audibleAt = 0;
         slot->discarding = 0;
-        // The filled document is gone; the next one was never given the value.
         clear_filled_values(slot);
         cef_string_userfree_t url = frame->get_url(frame);
         emit(slot->tab, YardletCEFEventDocumentStart, url, NULL, 0);
@@ -2448,8 +2166,6 @@ static void CEF_CALLBACK load_on_load_error(cef_load_handler_t *self, cef_browse
 }
 
 static cef_load_handler_t g_load_handler;
-
-// MARK: - Client
 
 static cef_life_span_handler_t *CEF_CALLBACK client_get_life_span_handler(cef_client_t *self) {
     (void)self;
@@ -2500,8 +2216,6 @@ static cef_permission_handler_t *CEF_CALLBACK client_get_permission_handler(cef_
 
 static cef_client_t g_client;
 
-// MARK: - Per-slot client and accessibility
-
 static int slot_index_of_client(const SlotClient *client) {
     long index = client - g_slot_clients;
     return index >= 0 && index < kMaximumBrowsers ? (int)index : -1;
@@ -2523,7 +2237,6 @@ static void forward_accessibility(cef_accessibility_handler_t *self, cef_value_t
     int index = slot_index_of_client(client);
     int tab = index >= 0 && g_browsers[index].inUse ? g_browsers[index].tab : -1;
     if (value != NULL && tab >= 0 && g_callbacks.accessibility != NULL) {
-        // A struct passed into the library gives up one reference; keep ours for the release below.
         value->base.add_ref(&value->base);
         clock_t started = clock();
         cef_string_userfree_t json = p_cef_write_json(value, JSON_WRITER_OMIT_DOUBLE_TYPE_PRESERVATION);
@@ -2550,7 +2263,6 @@ static void CEF_CALLBACK accessibility_on_location_change(cef_accessibility_hand
     forward_accessibility(self, value, 1);
 }
 
-/// Copies the shared handlers into every slot's own client (after prepare_handlers filled them).
 static void prepare_slot_clients(void) {
     for (int index = 0; index < kMaximumBrowsers; index++) {
         SlotClient *client = &g_slot_clients[index];
@@ -2564,8 +2276,6 @@ static void prepare_slot_clients(void) {
         client->accessibilityHandler.on_accessibility_location_change = accessibility_on_location_change;
     }
 }
-
-// MARK: - Application and browser process handler
 
 static void append_switch(cef_command_line_t *command_line, const char *name) {
     cef_string_t value = {0};
@@ -2599,19 +2309,6 @@ static void append_extra_switches(cef_command_line_t *command_line) {
     }
 }
 
-// Chromium features a windowless tab has no Chrome window for, turned off as Chrome's own switch turns them
-// off. Features the extra switches disable stay disabled.
-//
-// NativeNotifications: the browser shows no site notifications: it has no prompt for their permission
-// (docs/BROWSER_HOST.md). Without it Chromium never connects to macOS notifications, so it neither asks for
-// permission at launch nor starts its Alerts helper, and neither app lands in System Settings ›
-// Notifications. Before 2026-10-25 every QA copy, a new identifier each time, put a permission request
-// on the person's screen.
-//
-// WebPayments: the Payment Request API (Google Pay, Apple Pay and other wallet buttons, Secure Payment
-// Confirmation). Its sheet opens only over the tab's active Chrome window (IsBrowserWindowActive), so show()
-// always ended in AbortError here. Without the API (WebContentsImpl sets payment_request_enabled from it) a
-// checkout shows no wallet button and the person pays by card, as in the Claude app.
 static void disable_features(cef_command_line_t *command_line) {
     cef_string_t name = {0};
     set_string(&name, "disable-features");
@@ -2632,13 +2329,6 @@ static void disable_features(cef_command_line_t *command_line) {
     p_cef_string_utf16_clear(&value);
 }
 
-// Chromium sizes each profile's disk caches from the free disk space: on macOS up to 1280 MiB of HTTP cache, 320 MiB
-// of JavaScript and 480 MiB of WebAssembly code cache per profile (disk_cache::PreferredCacheSize), so the browser's
-// folder grew with every task that took a profile of its own. Chrome's --disk-cache-size sets the local state pref
-// kDiskCacheSize, which every profile's HTTP, shared dictionary and code caches take as their size; CEF has no
-// setting of its own for it. 80 MiB is Chromium's base size (disk_cache::kDefaultCacheSize). Chromium evicts the
-// least recently used entries to stay under it; cookies and site storage are no cache and stay
-// (docs/BROWSER_SESSION_ISOLATION.md 5).
 static const char kDiskCacheSize[] = "83886080";
 
 static void CEF_CALLBACK app_on_before_command_line_processing(cef_app_t *self,
@@ -2652,13 +2342,8 @@ static void CEF_CALLBACK app_on_before_command_line_processing(cef_app_t *self,
         command_line->append_switch_with_value(command_line, &name, &value);
         p_cef_string_utf16_clear(&name);
         p_cef_string_utf16_clear(&value);
-        // The host adds use-mock-keychain here unless it is Developer ID signed (CookieKeychain).
         append_extra_switches(command_line);
         disable_features(command_line);
-        // Chrome's pop-up blocker keeps what it blocks for its address bar's "Pop-ups blocked" (PopupBlockerTabHelper),
-        // which a windowless tab has none of, and refuses before CEF asks OnBeforePopup, so the host never heard
-        // of a blocked pop-up. With Chrome's own switch every new-window request reaches life_span_on_before_popup,
-        // which blocks one without a user gesture by Chrome's rule (ShouldBlockPopup's kNoGesture) and tells Yardlet.
         append_switch(command_line, "disable-popup-blocking");
     }
     YARDLET_RELEASE(command_line);
@@ -2798,8 +2483,6 @@ static void prepare_handlers(void) {
     prepare_slot_clients();
 }
 
-// MARK: - Lifecycle
-
 int yardlet_cef_load(const char *framework_binary_path, char *error, size_t error_capacity) {
     if (g_library) return 1;
     void *library = dlopen(framework_binary_path, RTLD_LAZY | RTLD_LOCAL | RTLD_FIRST);
@@ -2816,7 +2499,6 @@ int yardlet_cef_load(const char *framework_binary_path, char *error, size_t erro
     }
     YARDLET_CEF_FUNCTIONS(YARDLET_RESOLVE)
 #undef YARDLET_RESOLVE
-    // The first cef_api_hash call fixes the API version the library serves to this client.
     const char *hash = p_cef_api_hash(CEF_API_VERSION, 0);
     if (hash == NULL || strcmp(hash, CEF_API_HASH_PLATFORM) != 0) {
         snprintf(error, error_capacity, "API hash mismatch: library %s, headers %s",
@@ -2842,7 +2524,6 @@ int yardlet_cef_initialize(const YardletCEFConfiguration *configuration,
     settings.no_sandbox = configuration->noSandbox;
     settings.windowless_rendering_enabled = 1;
     settings.command_line_args_disabled = 1;
-    // The profile persists, so a site stays signed in across host restarts.
     settings.persist_session_cookies = 1;
     settings.disable_signal_handlers = 1;
     settings.log_severity = LOGSEVERITY_WARNING;
@@ -2877,9 +2558,6 @@ void yardlet_cef_run_message_loop(void) { p_cef_run_message_loop(); }
 void yardlet_cef_quit_message_loop(void) { p_cef_quit_message_loop(); }
 void yardlet_cef_shutdown(void) { if (p_cef_shutdown) p_cef_shutdown(); }
 
-// MARK: - Browsers
-
-/// Makes the slot's browser in its request context; on failure the slot is freed and 0 returned.
 static int make_browser(BrowserSlot *slot, const char *url) {
     SlotClient *client = &g_slot_clients[slot - g_browsers];
     slot->identifier = -1;
@@ -2895,12 +2573,10 @@ static int make_browser(BrowserSlot *slot, const char *url) {
     memset(&browser_settings, 0, sizeof(browser_settings));
     browser_settings.size = sizeof(browser_settings);
     browser_settings.windowless_frame_rate = slot->frameRate;
-    browser_settings.background_color = 0xFFFFFFFF;  // Opaque: the panel has no page behind it.
+    browser_settings.background_color = 0xFFFFFFFF;
 
     cef_string_t address = {0};
     set_string(&address, url);
-    // A CEF object passed to a CEF function hands it a reference (its CppToC wrapper releases one), so the
-    // context gets one of its own; NULL keeps the global context.
     int context_handle = slot->contextHandle;
     cef_request_context_t *context = context_handle > 0 ? context_reference(context_handle) : NULL;
     cef_browser_t *browser = p_cef_browser_host_create_browser_sync(
@@ -2912,7 +2588,7 @@ static int make_browser(BrowserSlot *slot, const char *url) {
         return 0;
     }
     slot->identifier = browser->get_identifier(browser);
-    slot->browser = browser;  // Keeps the reference returned by create_browser_sync.
+    slot->browser = browser;
     cef_browser_host_t *host = browser->get_host(browser);
     if (host) {
         slot->devtoolsRegistration = host->add_dev_tools_message_observer(host, &g_devtools_observer);
@@ -3006,9 +2682,7 @@ void yardlet_cef_set_viewport(int tab, double width, double height, double scale
     cef_browser_host_t *host = host_for_tab(tab);
     if (host == NULL) return;
     if (scale_changed || screen_changed) host->notify_screen_info_changed(host);
-    // The panel moved to a display with another refresh rate: paint one frame per refresh there.
     if (rate_changed) host->set_windowless_frame_rate(host, frame_rate);
-    // A move alone changes only where popups and IME windows go; the page needs no relayout.
     if (size_changed || scale_changed) host->was_resized(host);
     YARDLET_RELEASE(host);
 }
@@ -3050,7 +2724,6 @@ int yardlet_cef_cancel_waiting_browser(int tab) {
 }
 
 void yardlet_cef_close_browser(int tab) {
-    // Closed before its profile loaded: no browser was made, so the tab just goes.
     if (yardlet_cef_cancel_waiting_browser(tab)) {
         emit(tab, YardletCEFEventBeforeClose, NULL, NULL, 0);
         return;
@@ -3062,8 +2735,6 @@ void yardlet_cef_close_browser(int tab) {
     int leave = slot ? slot->leaveDialog : 0;
     host->close_browser(host, 1);
     YARDLET_RELEASE(host);
-    // A leave-page question still open (a person's close, yardlet_cef_request_close, or a move) would hold the
-    // close, which CEF only marks accepted while the page is asked: it is answered Leave. No-op once answered.
     if (leave) yardlet_cef_jsdialog_result(leave, 1, "");
 }
 
@@ -3075,16 +2746,9 @@ void yardlet_cef_request_close(int tab) {
     }
     cef_browser_host_t *host = host_for_tab(tab);
     if (host == NULL) return;
-    // Without force, CEF asks the page first (beforeunload) where it has a handler, and closes now where it
-    // has none; the person's Stay keeps the browser open (AlloyBrowserHostImpl::CloseBrowser).
     host->close_browser(host, 0);
     YARDLET_RELEASE(host);
 }
-
-// MARK: - Other apps' addresses
-// Chrome's "Always allow ‹site› to open links of this type in the associated app" lives in the profile's
-// protocol_handler.allowed_origin_protocol_pairs ({origin: {scheme: true}}, ExternalProtocolHandler). The
-// host reads and writes the same setting in the tab's profile, so the answer stays where Chrome keeps it.
 
 static const char kAllowedOriginProtocols[] = "protocol_handler.allowed_origin_protocol_pairs";
 
@@ -3144,11 +2808,10 @@ int yardlet_cef_allow_external_scheme(int tab, const char *origin, const char *s
     } else {
         schemes = p_cef_dictionary_value_create();
         schemes->set_bool(schemes, &scheme_key, 1);
-        pairs->set_dictionary(pairs, &origin_key, schemes);  // takes the new dictionary's reference
+        pairs->set_dictionary(pairs, &origin_key, schemes);
     }
     cef_value_t *value = p_cef_value_create();
-    value->set_dictionary(value, pairs);  // takes the pairs' reference
-    // set_preference takes the value's reference.
+    value->set_dictionary(value, pairs);
     int kept = context->base.set_preference(&context->base, &name, value, &error);
     if (!kept) {
         char *message = copy_string(&error);
@@ -3166,25 +2829,10 @@ int yardlet_cef_allow_external_scheme(int tab, const char *origin, const char *s
 int yardlet_cef_open_browser_count(void) {
     int count = 0;
     for (int index = 0; index < kMaximumBrowsers; index++) {
-        // A popup not made yet has no browser to close.
         if (g_browsers[index].inUse && g_browsers[index].identifier != kPopupPending) count++;
     }
     return count;
 }
-
-// MARK: - Cookie copies
-// A new task profile's context starts with the cookies of another (the default profile or its parent
-// task's; docs/BROWSER_SESSION_ISOLATION.md 3). A copy must leave each cookie as
-// Chromium stored it, or leave it out: Google's accounts site answers a __Host- cookie that is missing,
-// or a sign-in cookie that comes twice, with /CookieMismatch (docs/BROWSER_SESSION_ISOLATION.md 8).
-// A first visitor reads the source's cookies. CEF's cookie struct carries no partition key, and setting
-// one makes an unpartitioned cookie, which every top-level site would get; so the copy then asks the
-// source which of them each cookie's address gets, which CEF answers with unpartitioned cookies only,
-// and sets just those. The target's store is flushed, and the flush's completion reports the copy.
-// An import (another browser's sign-ins the person chose, docs/BROWSER_SESSION_ISOLATION.md 10) has no
-// source context: its cookies come from Yardlet, unpartitioned, and a first visitor deletes the target's
-// cookies of the chosen sites, so each site holds the other browser's cookies alone; they are then set
-// as a copy's are.
 
 typedef struct {
     cef_completion_callback_t callback;
@@ -3192,8 +2840,6 @@ typedef struct {
     int request, copied, sourceHandle, targetHandle;
 } CookieFlush;
 
-/// A source cookie kept until the copy knows whether it is partitioned: its strings in UTF-8, and the
-/// address the copy asks about and sets it at.
 typedef struct {
     cef_cookie_t cookie;
     char *name, *value, *domain, *path, *url;
@@ -3203,8 +2849,6 @@ typedef struct {
 typedef struct {
     int references;
     int request, sourceHandle, targetHandle;
-    /// The sites (each a domain with its subdomains) an import deletes first; none for a copy, which reads every
-    /// site.
     char **sites;
     int siteCount;
     cef_cookie_manager_t *source, *target;
@@ -3212,8 +2856,6 @@ typedef struct {
     int count, capacity;
 } CookieCopy;
 
-/// What a visitor does: reads every source cookie, finds those an address gets, or deletes the target's cookies
-/// of the import's sites.
 enum { kVisitSource, kVisitAddress, kVisitDeleteSites };
 
 typedef struct {
@@ -3264,7 +2906,6 @@ static int cookie_domain_matches(const char *raw, const char *domain) {
         || (length > wanted && host[length - wanted - 1] == '.' && strcasecmp(host + length - wanted, domain) == 0);
 }
 
-/// Whether the copy reads or deletes this cookie: one of its sites', or any when it names none.
 static int copy_covers(const CookieCopy *copy, const char *domain) {
     if (domain[0] == '\0') return 0;
     if (copy->siteCount == 0) return 1;
@@ -3274,8 +2915,6 @@ static int copy_covers(const CookieCopy *copy, const char *domain) {
     return 0;
 }
 
-/// Whether the source also has the host-only cookie of this domain cookie's host, name and path: a copied domain
-/// cookie the copy before 2026-10-25 made beside the site's own cookie, which the copy leaves out.
 static int has_host_only_twin(const CookieCopy *copy, const SourceCookie *item) {
     if (item->domain[0] != '.') return 0;
     for (int index = 0; index < copy->count; index++) {
@@ -3288,13 +2927,9 @@ static int has_host_only_twin(const CookieCopy *copy, const SourceCookie *item) 
     return 0;
 }
 
-/// Deletes the target's cookie of the other kind for this one's host, name and path (the domain cookie for a
-/// host-only one, and the other way round) by setting it already expired, which Chromium takes as deleting that
-/// one cookie. Chromium keeps both kinds side by side, and Google's sign-in refuses a profile with both
-/// (/CookieMismatch).
 static void expire_other_kind(CookieCopy *copy, const SourceCookie *item, const cef_string_t *url) {
     int hostOnly = item->domain[0] != '.';
-    if (hostOnly && strncmp(item->name, "__Host-", 7) == 0) return;  // never a domain cookie
+    if (hostOnly && strncmp(item->name, "__Host-", 7) == 0) return;
     cef_cookie_t other = item->cookie;
     memset(&other.name, 0, sizeof(other.name));
     memset(&other.value, 0, sizeof(other.value));
@@ -3304,14 +2939,13 @@ static void expire_other_kind(CookieCopy *copy, const SourceCookie *item, const 
     set_string(&other.path, item->path);
     if (hostOnly) set_string(&other.domain, item->domain);
     other.has_expires = 1;
-    other.expires.val = 1;  // 1601
+    other.expires.val = 1;
     copy->target->set_cookie(copy->target, url, &other, NULL);
     p_cef_string_utf16_clear(&other.name);
     p_cef_string_utf16_clear(&other.domain);
     p_cef_string_utf16_clear(&other.path);
 }
 
-/// Sets the source cookies no address left out, then flushes the target; the flush reports the copy.
 static void set_copied_cookies(CookieCopy *copy) {
     int copied = 0;
     for (int index = 0; index < copy->count; index++) {
@@ -3325,9 +2959,6 @@ static void set_copied_cookies(CookieCopy *copy) {
         set_string(&cookie.name, item->name);
         set_string(&cookie.value, item->value);
         set_string(&cookie.path, item->path);
-        // Chromium keeps a host-only cookie's domain without the leading dot. Given any domain, CEF
-        // sets a domain cookie, sent to subdomains too and refused for a __Host- name; a host-only
-        // cookie names its host in the address only.
         if (item->domain[0] == '.') set_string(&cookie.domain, item->domain);
         cef_string_t url = {0};
         set_string(&url, item->url);
@@ -3356,7 +2987,6 @@ static void set_copied_cookies(CookieCopy *copy) {
     if (!flushing) finish_cookie_copy(copy->request, copied, copy->sourceHandle, copy->targetHandle);
 }
 
-/// Drops one of the copy's references; the last sets the cookies and frees the copy.
 static void cookie_copy_release_reference(CookieCopy *copy) {
     if (__atomic_sub_fetch(&copy->references, 1, __ATOMIC_ACQ_REL) != 0) return;
     set_copied_cookies(copy);
@@ -3378,7 +3008,6 @@ static void cookie_copy_release_reference(CookieCopy *copy) {
 
 static void start_cookie_visitor(CookieCopy *copy, int mode, const char *url);
 
-/// The address a cookie is asked about and set at: its host, over https when it is Secure.
 static char *cookie_address(const char *domain, const char *path, int secure) {
     const char *host = domain[0] == '.' ? domain + 1 : domain;
     size_t size = strlen(host) + strlen(path) + 16;
@@ -3400,7 +3029,6 @@ static int CEF_CALLBACK cookie_copy_visit(cef_cookie_visitor_t *self, const cef_
     if (visitor->mode == kVisitDeleteSites) {
         if (copy->siteCount > 0 && copy_covers(copy, domain)) *delete_cookie = 1;
     } else if (visitor->mode == kVisitAddress) {
-        // This address gets the cookie, so it is not partitioned.
         for (int index = 0; index < copy->count; index++) {
             SourceCookie *item = &copy->cookies[index];
             if (strcmp(item->name, name) == 0 && strcmp(item->domain, domain) == 0 && strcmp(item->path, path) == 0) {
@@ -3439,8 +3067,6 @@ static int CEF_CALLBACK cookie_copy_release(cef_base_ref_counted_t *self) {
     int mode = visitor->mode;
     free(visitor);
     if (mode == kVisitSource) {
-        // Every source cookie was read: one question per address, while this visitor's reference keeps
-        // the copy from ending under a question CEF answers at once.
         for (int index = 0; index < copy->count; index++) {
             int asked = 0;
             for (int earlier = 0; earlier < index && !asked; earlier++) {
@@ -3461,9 +3087,6 @@ static int CEF_CALLBACK cookie_copy_has_at_least_one_ref(cef_base_ref_counted_t 
     return __atomic_load_n(&((CookieCopyVisitor *)self)->references, __ATOMIC_ACQUIRE) >= 1;
 }
 
-/// Hands CEF a visitor with its one reference, which holds one of the copy's: every source cookie, the
-/// unpartitioned ones `url` gets (`kVisitAddress`), or every cookie of the target, whose sites' it deletes
-/// (`kVisitDeleteSites`). CEF's last release of the visitor ends its part.
 static void start_cookie_visitor(CookieCopy *copy, int mode, const char *url) {
     CookieCopyVisitor *visitor = calloc(1, sizeof(*visitor));
     if (visitor == NULL) return;
@@ -3513,7 +3136,6 @@ int yardlet_cef_copy_cookies(int request, const char *from_path, const char *to_
         release_context(target);
         return 0;
     }
-    // This function's own reference, dropped once the first visitor is with CEF.
     *copy = (CookieCopy){.references = 1, .request = request, .sourceHandle = source, .targetHandle = target,
                          .source = reader, .target = writer};
     start_cookie_visitor(copy, kVisitSource, NULL);
@@ -3535,8 +3157,6 @@ int yardlet_cef_import_cookies(int request, const char *to_path, const char *con
         release_context(target);
         return 0;
     }
-    // The visitor that deletes the sites' cookies reads the target: its manager is the copy's source and target,
-    // with a reference for each.
     manager->base.add_ref(&manager->base);
     *copy = (CookieCopy){.references = 1, .request = request, .targetHandle = target, .source = manager, .target = manager,
                          .sites = calloc((size_t)site_count, sizeof(char *)),
@@ -3672,18 +3292,11 @@ void yardlet_cef_set_hidden(int tab, int hidden) {
     if (host == NULL) return;
     host->was_hidden(host, hidden);
     if (!hidden) {
-        // A panel showing an existing tab needs a frame even if nothing on the page changed. `invalidate` only asks
-        // Chromium's capture to copy the page's last frame, and a tab hidden between a resize and its first frame at the
-        // new size has none to give: CEF holds further resizes until a frame of that size is painted while shown, and
-        // nothing asks the page for one. A new surface (what `notify_screen_info_changed` allocates, as Chromium does for
-        // a surface evicted while hidden) makes the page draw a frame at the view's size now, which also ends the hold.
         host->notify_screen_info_changed(host);
         host->invalidate(host, PET_VIEW);
     }
     YARDLET_RELEASE(host);
 }
-
-// MARK: - Input
 
 void yardlet_cef_send_mouse(int tab, int kind, int x, int y, int button, int click_count,
                             uint32_t modifiers) {
@@ -3848,7 +3461,6 @@ void yardlet_cef_drag(int tab, int phase, int x, int y, const char *const *files
             p_cef_string_utf16_clear(&path);
             p_cef_string_utf16_clear(&name);
         }
-        // A struct passed into the library carries a reference the library releases.
         data->base.add_ref(&data->base);
         host->drag_target_drag_enter(host, data, &event, (cef_drag_operations_mask_t)operations);
         YARDLET_RELEASE(data);
@@ -3876,18 +3488,6 @@ int yardlet_cef_send_devtools_message(int tab, const char *message, size_t lengt
     YARDLET_RELEASE(host);
     return sent;
 }
-
-// MARK: - Memory saver
-// Chrome's Memory Saver discards a tab nobody has looked at for a while: its page goes, while the tab keeps its
-// address, title, icon and history, and the page loads again when the tab is shown (docs/BROWSER_HOST.md §3
-// "Memory saver"). CEF 154 has no discard of its own, so the host ends the tab's main-frame renderer as Chrome's
-// task manager ends a process; the browser and its navigation entries stay, and a reload starts another renderer.
-// Before that the host reads what Chrome would not discard (yardlet_cef_page_signals) and asks the page's
-// renderers (yardlet_cef_ask_page_state).
-//
-// Sound: CEF says nothing of a page playing sound, except that it asks an audio handler for capture parameters
-// each time a page begins to (AlloyBrowserHostImpl::OnAudioStateChanged). The handler notes when and declines, so
-// nothing is captured: capturing would mute the tab (CefAudioLoopbackStreamCreator passes mute_source).
 
 static int CEF_CALLBACK audio_get_audio_parameters(cef_audio_handler_t *self, cef_browser_t *browser,
                                                    cef_audio_parameters_t *params) {
@@ -3917,7 +3517,6 @@ static int is_pdf_viewer_url(const cef_string_t *url) {
     return matches;
 }
 
-/// Calls `visit` with each of the browser's frames (borrowed); stops when it returns 0.
 static void each_frame(cef_browser_t *browser, int (*visit)(cef_frame_t *frame, void *context), void *context) {
     cef_string_list_t identifiers = p_cef_string_list_alloc();
     if (identifiers == NULL) return;
@@ -3986,7 +3585,6 @@ static int ask_frame(cef_frame_t *frame, void *context) {
     cef_list_value_t *arguments = message->get_argument_list(message);
     if (arguments) arguments->set_int(arguments, 0, query->query);
     YARDLET_RELEASE(arguments);
-    // Passing the message gives the frame our reference.
     frame->send_process_message(frame, PID_RENDERER, message);
     query->asked++;
     return 1;
@@ -4013,7 +3611,6 @@ int yardlet_cef_ask_main_frame(int tab, int query) {
 int yardlet_cef_discard(int tab) {
     BrowserSlot *slot = slot_for_tab(tab);
     if (slot == NULL || slot->browser == NULL || p_cef_task_manager_get == NULL) return 0;
-    // Each task manager object samples every process every two seconds while it lives: one for this end only.
     cef_task_manager_t *manager = p_cef_task_manager_get();
     if (manager == NULL) return 0;
     int64_t task = manager->get_task_id_for_browser_id(manager, slot->browser->get_identifier(slot->browser));

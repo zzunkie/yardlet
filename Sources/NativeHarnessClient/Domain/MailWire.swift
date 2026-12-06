@@ -1,12 +1,8 @@
 import Foundation
 
-/// The bytes a mail server sent that its client has not read yet. The IMAP and SMTP clients fill it from
-/// their socket and take whole lines and IMAP literals from it, however the socket split the bytes.
 struct MailReadBuffer {
     private var bytes: [UInt8] = []
     private var start = 0
-    /// Where the search for the next line end resumes, so a long line that arrives a byte at a time is
-    /// scanned once.
     private var scanned = 0
 
     var count: Int { bytes.count - start }
@@ -15,8 +11,6 @@ struct MailReadBuffer {
         bytes.append(contentsOf: data)
     }
 
-    /// The next line without its line end, when all of it has arrived. Lines end in CRLF; a bare LF is
-    /// taken as one too.
     mutating func takeLine() -> [UInt8]? {
         var index = max(start, scanned)
         while index < bytes.count {
@@ -32,7 +26,6 @@ struct MailReadBuffer {
         return nil
     }
 
-    /// The next `count` bytes, when all of them have arrived.
     mutating func take(_ count: Int) -> [UInt8]? {
         guard self.count >= count else { return nil }
         let taken = Array(bytes[start..<start + count])
@@ -40,7 +33,6 @@ struct MailReadBuffer {
         return taken
     }
 
-    /// Forgets what arrived: after STARTTLS, anything the server sent before TLS began is not trusted.
     mutating func removeAll() {
         bytes.removeAll()
         start = 0
@@ -63,9 +55,6 @@ struct MailReadBuffer {
 }
 
 enum MailWireText {
-    /// `message` with every line ending in CRLF, as IMAP and SMTP carry mail, whether it was built with
-    /// bare LF or CR line ends. With `dotStuffed`, a line that starts with a dot gets a second one, so
-    /// SMTP's DATA does not take it for the end of the message (RFC 5321, section 4.5.2).
     static func crlfLines(_ message: Data, dotStuffed: Bool = false) -> [UInt8] {
         var out: [UInt8] = []
         out.reserveCapacity(message.count + message.count / 40 + 8)

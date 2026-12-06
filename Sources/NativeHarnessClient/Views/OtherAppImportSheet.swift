@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Imports the conversations open in the Claude and Codex apps all at once. The list is grouped by
-/// where each one goes in Yardlet (a project, or Chats), each row with a checkbox; one Import brings
-/// in the selection without opening any task and stays until it is done. Each conversation keeps
-/// its session and history where the other app left them. The per-folder import sheet stays the
-/// place for searching Codex history.
 struct OtherAppImportSheet: View {
     let model: AppModel
     let onDismiss: () -> Void
@@ -12,13 +7,11 @@ struct OtherAppImportSheet: View {
     @State private var claudeAccountID: String
     @State private var codexAccountID: String
     @State private var listing = OtherAppConversations()
-    /// The list as shown: where each conversation goes, worked out once per reading.
     @State private var groups: [Group] = []
     @State private var isLoading = true
     @State private var selection = Set<String>()
     @State private var failures: [String: String] = [:]
     @State private var progress: (done: Int, total: Int)?
-    /// The row ↑ and ↓ moved to, whose checkbox Space turns.
     @State private var highlighted: String?
     @FocusState private var isListFocused: Bool
 
@@ -31,10 +24,6 @@ struct OtherAppImportSheet: View {
 
     private var isImporting: Bool { progress != nil }
 
-    // MARK: Accounts
-
-    /// Each harness's accounts, then its folders found with a login or history that are not saved
-    /// (importing under one saves it). Each starts on the account its new tasks start on.
     private var claudeAccounts: [AccountChoice] { model.connections.importChoices(for: .claudeCode) }
     private var codexAccounts: [AccountChoice] { model.connections.importChoices(for: .codex) }
 
@@ -46,15 +35,12 @@ struct OtherAppImportSheet: View {
         (codexAccounts.first { $0.id == codexAccountID } ?? codexAccounts.first)?.connection
     }
 
-    // MARK: Rows
-
     private struct Group: Identifiable {
         let destination: ConversationImportDestination
         let conversations: [ImportableConversation]
         var id: String { destination.id }
     }
 
-    /// Projects by their most recent conversation, then Chats; each group most recent first.
     private func grouped(_ conversations: [ImportableConversation]) -> [Group] {
         let destinations = model.importDestinations(for: conversations)
         return Dictionary(grouping: conversations) { destinations[$0.id] ?? .chats }
@@ -78,7 +64,6 @@ struct OtherAppImportSheet: View {
         return model.existingTask(for: conversation, connection: connection)
     }
 
-    /// The conversations not yet in Yardlet, which the checkboxes choose among.
     private var importable: [ImportableConversation] {
         listing.all.filter { existingTask(for: $0) == nil }
     }
@@ -91,8 +76,6 @@ struct OtherAppImportSheet: View {
             selection = value ? Set(importable.map(\.id)) : []
         })
     }
-
-    // MARK: Body
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -168,7 +151,6 @@ struct OtherAppImportSheet: View {
         .focusEffectDisabled()
         .focused($isListFocused)
         .accessibilityLabel(L10n.string("Import Conversations from Other Apps"))
-        // ↑ ↓ move between conversations and Space checks one; Return stays Import's.
         .modalListNavigation(groups.flatMap(\.conversations).map(\.id), selection: $highlighted, proxy: proxy,
                              toggle: toggle)
         }
@@ -254,8 +236,6 @@ struct OtherAppImportSheet: View {
         }
     }
 
-    // MARK: Actions
-
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -267,8 +247,6 @@ struct OtherAppImportSheet: View {
         selection.formIntersection(ids)
     }
 
-    /// Imports the chosen conversations in the list's order and stays open until they are all done.
-    /// The sheet closes when every one came in; otherwise it shows why each other one did not.
     private func importSelection() async {
         let chosen = groups.flatMap(\.conversations).filter { selection.contains($0.id) && existingTask(for: $0) == nil }
         guard !chosen.isEmpty else { return }

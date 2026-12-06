@@ -1,8 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// The first screen: connect to a Mac by its pairing code or through the account it is signed in to, or look around
-/// with the demo Mac.
 struct WelcomeView: View {
     @Environment(PhoneModel.self) private var model
     @State private var isScanning = false
@@ -59,7 +57,6 @@ struct WelcomeView: View {
                 Button("Try Without a Mac") {
                     Task {
                         await model.startDemo()
-                        // As pairing a Mac asks: the demo shows a notification once the person leaves the app.
                         if model.isDemo { model.requestNotificationPermission() }
                     }
                 }
@@ -112,7 +109,6 @@ struct WelcomeView: View {
     }
 }
 
-/// A pairing link typed or pasted by hand: the one Copy link puts on the Mac's clipboard.
 struct PasteLinkView: View {
     let onLink: (RemoteSecurePairingURL) -> Void
     @Environment(\.dismiss) private var dismiss

@@ -11,8 +11,6 @@ extension AppModelRemoteBridge {
         watchesHostAccounts = watching
         if watching {
             if hostAccountsDefaultsObserver == nil, let model {
-                // Observe off the main queue so a background UserDefaults write cannot deadlock with a
-                // main-thread flush on the same writer queue.
                 hostAccountsDefaultsObserver = NotificationCenter.default.addObserver(
                     forName: UserDefaults.didChangeNotification,
                     object: model.preferences,
@@ -33,8 +31,6 @@ extension AppModelRemoteBridge {
 
     func hostAccounts(refreshHarnesses: [String]) async -> Result<RemoteAccountsState, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable)) }
-        // Refresh rereads accounts as the local button does, at most once a minute per harness, so a paired
-        // device cannot keep the host probing its CLIs and providers.
         let now = Date()
         let requested = Set(refreshHarnesses.contains("*")
             ? HarnessCatalog.builtIns.map(\.id)
@@ -183,8 +179,6 @@ extension AppModelRemoteBridge {
         return .success(readAndWatchHostAccounts(in: model))
     }
 
-    // MARK: - Projection & Observation
-
     func readAndWatchHostAccounts(in model: AppModel) -> RemoteAccountsState {
         let state = observeHostAccountsIfNeeded(in: model)
         if watchesHostAccounts {
@@ -257,7 +251,6 @@ extension AppModelRemoteBridge {
         }
     }
 
-    /// An account's limit windows as another device draws them, without the daily counts Yardlet keeps beside them.
     static func remoteUsage(_ snapshot: HarnessAccountSnapshot?) -> [RemoteAccount.Usage] {
         (snapshot?.usage ?? [])
             .filter { !$0.id.hasPrefix(HarnessAccountBroker.dailyUsageIDPrefix) }
@@ -273,8 +266,6 @@ extension AppModelRemoteBridge {
             }
     }
 
-    /// The reading an account row draws on another device beside its name: its limits, whether it is signed in, when
-    /// it was read and its organization (§15.32, §15.37).
     static func addReading(of choice: AccountChoice, to account: inout RemoteAccount) {
         let snapshot = choice.snapshot
         account.usage = remoteUsage(snapshot)
@@ -305,7 +296,6 @@ extension AppModelRemoteBridge {
         account.connectionName = choice.connection?.name
         account.providerId = choice.connection?.providerID ?? snapshot?.providerID
         account.organization = snapshot?.accountOrganization
-        // A login that names no account now still names the one it last signed in to.
         if snapshot?.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
             account.lastAccount = choice.knownLabel
             account.lastAccountOrganization = choice.knownLabel == nil ? nil : choice.knownOrganization
@@ -470,7 +460,6 @@ extension AppModelRemoteBridge {
             presetId: record.presetID,
             localService: record.localService?.rawValue,
             account: accountOrHost,
-            // A local program's command line and a failure's text can name host paths or secrets.
             programSummary: record.program.map { scheduleText($0.summary, root: nil) },
             serverHost: serverHost,
             usesRegisteredClient: record.usesRegisteredClient ? true : nil,

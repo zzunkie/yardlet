@@ -1,11 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Whether the person shares a task's terminal with its agent: the agent may read the task's terminal
-/// tabs (`read_terminal`), and a selection in the terminal may be attached to the person's message, as
-/// the Claude app and the Codex app give their agents the terminal. On unless turned off; off, the tool
-/// leaves every task's tool list at once (`AgentToolBroker.toolsMayHaveChanged`) and the terminal has no
-/// attach action, with nothing kept in a harness's settings or files.
 enum TerminalSharingPreference {
     static let key = "YardletTerminalSharing"
 
@@ -15,9 +10,6 @@ enum TerminalSharingPreference {
 }
 
 extension AppModel {
-    /// `read_terminal`: the calling task's terminal tabs, and the last lines of one, the shown one unless
-    /// `tab` names another. A subagent reads the terminal of the task it runs in. Reads the tabs Yardlet
-    /// keeps and starts none.
     func readTerminal(_ arguments: JSONValue, caller: SessionToolCaller) -> AgentToolResult {
         let workspace = taskWorkspaces.loadedState(for: caller.hostTaskID)
         let tabs = workspace?.terminals ?? []

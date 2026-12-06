@@ -1,23 +1,12 @@
 import Foundation
 @preconcurrency import SwiftTerm
 
-/// What draws a shell's screen again on a renderer that attaches to it while it runs (docs/REMOTE_PROTOCOL.md §15.29,
-/// "Kept terminals"): the host emulator's screen (the alternate one when it shows), each cell's character and pen, the
-/// scroll region, the cursor and its visibility, and the input modes a renderer encodes keys with (application cursor
-/// keys, bracketed paste, keyboard enhancement flags). It first leaves the renderer's alternate screen, resets its modes
-/// and clears its screen, so a renderer that showed the shell before keeps its scrollback and loses only its stale screen.
-///
-/// Built from the emulator's public cells, not from its parser, so a sequence the shell was in the middle of printing is
-/// not carried over, and neither are mouse reporting and focus reporting, whose encoding the emulator keeps private:
-/// a program that asked for them gets ordinary keys until it asks again. The host emulator stays the only one that
-/// answers terminal queries.
 enum TerminalRepaint {
     static func bytes(of terminal: Terminal, cursorHidden: Bool) -> Data {
         var out = "\u{1b}[?1049l\u{1b}[!p\u{1b}[?2004l\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1006l\u{1b}[?1004l\u{1b}[=0u"
         if terminal.isCurrentBufferAlternate { out += "\u{1b}[?1049h" }
         out += "\u{1b}[H\u{1b}[2J"
         let firstRow = screenTop(of: terminal)
-        // nil: the plain pen the reset left.
         var pen: Attribute?
         for row in 0..<terminal.rows {
             guard let line = terminal.getScrollInvariantLine(row: firstRow + row) else { continue }
@@ -27,7 +16,6 @@ enum TerminalRepaint {
             var column = 0
             while column <= last {
                 let cell = line[column]
-                // The second column of a wide character belongs to the one before it.
                 guard cell.width > 0 else { column += 1; continue }
                 if pen.map({ $0 != cell.attribute }) ?? !isPlain(cell.attribute) {
                     out += sgr(cell.attribute)
@@ -52,8 +40,6 @@ enum TerminalRepaint {
         return Data(out.utf8)
     }
 
-    /// The buffer row the shell's screen starts at. A view scrolled back shows earlier rows (`getLine` reads those), so
-    /// the screen is found as the buffer's last `rows` lines.
     private static func screenTop(of terminal: Terminal) -> Int {
         let top = terminal.buffer.totalLinesTrimmed
         var last = top + terminal.rows - 1
@@ -68,7 +54,6 @@ enum TerminalRepaint {
         return last - terminal.rows + 1
     }
 
-    /// A cell that differs from what the cleared screen already shows there.
     private static func drawn(_ cell: CharData, in terminal: Terminal) -> Bool {
         guard cell.width == 1, isPlain(cell.attribute) else { return true }
         let character = terminal.getCharacter(for: cell)

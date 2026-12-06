@@ -1,13 +1,8 @@
 import Foundation
 
-/// What the task information surface can honestly say about instruction files.
-/// Yardlet never merges, copies, or creates them — it only reports.
 struct TaskInstructionSources: Equatable, Sendable {
     enum Origin: Equatable, Sendable {
-        /// The provider reported the files it loaded for this thread.
         case provider
-        /// Yardlet only checked which instruction files exist in the cwd chain and the extra
-        /// roots. It cannot claim the harness read them.
         case detected
     }
 
@@ -20,9 +15,6 @@ struct TaskInstructionSources: Equatable, Sendable {
 enum InstructionSourceProjection {
     static let fileNames = ["AGENTS.md", "CLAUDE.md"]
 
-    /// Instruction files that exist in the cwd's folder chain and in each extra root. The order
-    /// is deterministic: the cwd chain from the innermost folder outwards, then the extra roots
-    /// in the order the task recorded them.
     static func existingPaths(
         cwd: URL,
         additionalRoots: [URL] = [],
@@ -46,7 +38,6 @@ enum InstructionSourceProjection {
         return result
     }
 
-    /// The cwd and each of its ancestors, innermost first.
     static func folderChain(from cwd: URL) -> [URL] {
         var chain: [URL] = []
         var current = cwd.standardizedFileURL
@@ -60,7 +51,6 @@ enum InstructionSourceProjection {
         return chain
     }
 
-    /// The provider's own answer wins; otherwise report what exists without claiming it was read.
     static func sources(
         providerReported: [String]?,
         cwd: URL,

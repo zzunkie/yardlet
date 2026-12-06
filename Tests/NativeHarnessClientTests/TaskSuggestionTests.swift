@@ -3,11 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Suggested tasks (`spawn_task`, docs/AGENT_BROWSER_TOOLS.md, "Task suggestion tools"): the tools as the Yardlet MCP server lists them
-/// and forwards them, the app's answers, the chip each harness's call becomes, where its Start starts
-/// the task, what Do it here sends, the draft its Options opens and the task that draft starts, and
-/// what the task keeps of each chip. No harness runs and no
-/// model is contacted; the user's preferences are not touched (every store here is in memory).
 @MainActor
 final class TaskSuggestionTests: XCTestCase {
     private static let noted = TaskSuggestionToolCatalog.notedResult(taskID: "task_1a2b3c4d")
@@ -17,8 +12,6 @@ final class TaskSuggestionTests: XCTestCase {
         "prompt": "Delete `retryOnFailure` from Sources/Uploader/UploadOptions.swift and its two call sites.",
         "useWorktree": true
     ]
-
-    // MARK: - The tools
 
     func testTheToolsAreNamedAndDescribedAsTheClaudeAppsAre() throws {
         let spawn = try XCTUnwrap(TaskSuggestionToolCatalog.definition(named: "spawn_task")).json
@@ -57,9 +50,6 @@ final class TaskSuggestionTests: XCTestCase {
                      "The Claude app's own answer is not Yardlet's")
     }
 
-    /// The chip is the person's to read, so its title and summary are asked for in the language the person writes in,
-    /// in the full schema and in Antigravity's compact one, where the Claude app's spawn_task asks for English and for a
-    /// title that starts with a verb, which Korean or Japanese word order does not do.
     func testTheChipIsAskedForInTheLanguageThePersonWritesIn() throws {
         let spawn = try XCTUnwrap(TaskSuggestionToolCatalog.definition(named: "spawn_task"))
         let schemas = [("full", spawn.json), ("compact", AntigravityCompactTools.compact(spawn).json)]
@@ -122,8 +112,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(model.taskSuggestions.resolution(of: id, in: task)?.outcome, .dismissed)
         XCTAssertNil(model.taskSuggestions.resolution(of: id, in: UUID()), "Kept with the task that called")
 
-        // `show_widget` answers at once and keeps nothing; the conversation draws the call. A Codex task, whose model
-        // has its own visualize skill, does not get it.
         let shown = await broker.handle(AgentToolCall(token: token, session: task.uuidString, tool: "show_widget",
                                                       arguments: .object(["title": .string("Chart"),
                                                                           "widget_code": .string("<p>chart</p>")])))
@@ -133,8 +121,6 @@ final class TaskSuggestionTests: XCTestCase {
                                                       arguments: .object(["title": .string("Chart"),
                                                                           "widget_code": .string(" ")])))
         XCTAssertTrue(empty.isError)
-        // Where the app draws the view off screen, the answer carries what it found; arguments that cannot be
-        // drawn are refused before anything is drawn.
         var drawn: [String] = []
         broker.renderWidget = { code in
             drawn.append(code)
@@ -168,7 +154,6 @@ final class TaskSuggestionTests: XCTestCase {
                                                         arguments: .object([:]), method: AgentToolCall.listMethod))
         XCTAssertEqual(codexList?.tools.compactMap { $0["name"]?.stringValue }.contains("show_widget"), false)
 
-        // Over the socket, as yardlet-mcp reaches the app.
         let directory = FileManager.default.temporaryDirectory.appending(path: "yts-\(UUID().uuidString.prefix(8))")
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appending(path: "tools.sock").path(percentEncoded: false)
@@ -219,10 +204,7 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertTrue(try respond("spawn_tasks", [:]).isError)
     }
 
-    // MARK: - The chip
-
     func testEachHarnessCallBecomesAChipOnceYardletAnswered() throws {
-        // Claude Code, through Yardlet's own projector: the `tool_use` block, then its `tool_result`.
         let claude = try claudeActivity(result: Self.noted)
         guard case let .taskSuggestion(chip) = kind(claude.completed, harness: .claudeCode) else {
             return XCTFail("\(kind(claude.completed, harness: .claudeCode))")
@@ -242,14 +224,11 @@ final class TaskSuggestionTests: XCTestCase {
         var failed = claude.completed
         failed.outcome = .failed
         guard case .tool = kind(failed, harness: .claudeCode, phase: .failed) else { return XCTFail("A failed call") }
-        // Every completed call's input is read, a command with a lone `}` before its first `{` among
-        // them (the session rail stopped the app on one).
         var command = claude.completed
         command.input = "sed -n '/^}/,/^{/p' main.c"
         XCTAssertNil(ConversationTaskSuggestionProjection.suggestion(from: command))
         XCTAssertNil(ConversationAgentRunProjection.arguments(in: command.input))
 
-        // An ACP agent, in its own title, through the ACP projector.
         let acp = try XCTUnwrap(ACPEventProjector().activity(from: .object([
             "toolCallId": .string("call_7"), "title": .string("yardlet_spawn_task"), "kind": .string("other"),
             "status": .string("completed"), "rawInput": JSONValue(try suggestionToolJSON(Self.arguments)),
@@ -262,7 +241,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(acpChip.id, "task_1a2b3c4d")
         XCTAssertTrue(acpChip.startsInNewWorktree)
 
-        // Codex, through its decoder and conversation projection.
         let presentation = CodexConversationProjection.presentation(
             codexThread(items: [try codexCall(id: "mcp-1", server: "yardlet"), try codexCall(id: "mcp-2", server: "other")]),
             workspaceURL: URL(filePath: "/work/app"), historySelection: nil
@@ -295,9 +273,6 @@ final class TaskSuggestionTests: XCTestCase {
                        ["suggestions-a1"], "A folded turn keeps its chips, still one card")
     }
 
-    // MARK: - Start
-
-    /// A draft saved while a chip's Options opened one (until 2026-10-22) still holds its suggestion.
     func testADraftHoldingASuggestionStartsTheSuggestionsTask() throws {
         let project = Project(name: "Uploader", primaryRoot: URL(filePath: "/work/uploader", directoryHint: .isDirectory))
         let source = UUID()
@@ -314,7 +289,6 @@ final class TaskSuggestionTests: XCTestCase {
         let older = try JSONDecoder().decode(HomeDraftSnapshot.self, from: Data(#"{"text":"x","hasPreparedWorkspace":true}"#.utf8))
         XCTAssertNil(older.suggestion, "Drafts saved before it existed still load")
 
-        // Sent as written, the task takes the suggestion's title and keeps it; edited, the request names it.
         let submission = try XCTUnwrap(draft.beginSubmission(runtimeURL: URL(filePath: "/tmp/claude"),
                                                              startsInNewWorktree: true))
         XCTAssertEqual(submission.suggestion, draft.suggestion)
@@ -380,8 +354,6 @@ final class TaskSuggestionTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Start, Do it here
-
     func testASuggestionStartsInTheSuggestingTasksRepositoryAndProject() {
         let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
         let repository = URL(filePath: "/work/uploader", directoryHint: .isDirectory)
@@ -412,8 +384,6 @@ final class TaskSuggestionTests: XCTestCase {
                        SuggestedTaskPlace(folder: nil, project: nil, startsInNewWorktree: false),
                        "The agent asked for a chat: no project, a folder made for it when it starts")
 
-        // The Claude app's worktree sessions are kept as hidden one-folder projects of their own;
-        // a child goes to the repository's project, in a worktree of its own, as the Claude app starts one.
         let worktree = repository.appending(path: ".claude/worktrees/brave-fox", directoryHint: .isDirectory)
         let hidden = Project(name: "brave-fox", primaryRoot: worktree, isHidden: true)
         XCTAssertEqual(SuggestedTaskPlace.of(local, from: task(worktree, origin: repository, projectID: hidden.id),
@@ -424,7 +394,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(SuggestedTaskPlace.of(local, from: chat, in: [project], home: home),
                        SuggestedTaskPlace(folder: nil, project: nil, startsInNewWorktree: false), "A chat's starts a chat")
 
-        // A project the person hid is suggested to nobody: the task starts in its folder as a chat.
         var hiddenProject = project
         hiddenProject.isHidden = true
         XCTAssertEqual(SuggestedTaskPlace.of(local, from: inRepository, in: [hiddenProject], isRepository: git, home: home),
@@ -485,8 +454,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertNil(model.taskSuggestions.resolution(of: chip.id, in: source.id), "Start can try again")
         XCTAssertEqual(model.store.sessions.map(\.id), [source.id], "Nothing started")
 
-        // The agent asked for a worktree, but the folder is not in Git: it starts here, locally,
-        // and the row says so quietly, as the new-task screen starts such a folder's tasks.
         let start = try XCTUnwrap(try? model.suggestedTaskStart(for: chip, from: source).get())
         XCTAssertFalse(start.place.startsInNewWorktree)
         let choice = model.suggestedTaskChoice(for: chip, start: start, in: source.id)
@@ -523,7 +490,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertTrue(answer.text.contains("done here"), answer.text)
         await model.shutdown()
 
-        // Untitled, the summary names it, then the prompt's first line; quotes become the app's own.
         var untitled = suggestion(startsInNewWorktree: false)
         untitled.title = nil
         XCTAssertEqual(TaskSuggestionHereMessage.text(for: untitled),
@@ -535,8 +501,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(TaskSuggestionHereMessage.text(for: untitled),
                        L10n.format("Do this task here: “%@”", String(repeating: "a", count: 199) + "\u{2026}"))
     }
-
-    // MARK: - Where the agent says it starts
 
     func testThePlaceArgumentsAreCheckedAsTheClaudeAppChecksCwd() throws {
         func parsed(_ extra: [String: Any]) throws -> Result<TaskSuggestionToolCall.Suggestion, TaskSuggestionToolCall.SuggestionError> {
@@ -550,7 +514,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(try parsed(["parent_task_id": "CS"]), .failure(.parentNotATaskID("CS")))
         XCTAssertEqual(TaskSuggestionToolCall.SuggestionError.cwdNotAbsolute("x").message,
                        "cwd must be an absolute path (got \"x\"). Omit cwd to use the current project.")
-        // A chat, as New Task's "No project": no other place with it, and no worktree to start in.
         XCTAssertEqual(try parsed(["chat": true]).map(\.startsAsChat), .success(true))
         XCTAssertEqual(try parsed([:]).map(\.startsAsChat), .success(false))
         XCTAssertEqual(try parsed(["chat": true, "cwd": "/work"]), .failure(.chatAndPlace))
@@ -644,7 +607,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(task.workspaceURL.standardizedFileURL, there.standardizedFileURL, "That task's folder")
         XCTAssertEqual(task.providerOptions, options, "That task's model and effort")
 
-        // The named task went away before Start: the row says so and nothing starts.
         var orphan = suggestion(startsInNewWorktree: false)
         orphan.id = "task_00000bad"
         orphan.parentTaskID = UUID()
@@ -683,15 +645,12 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertNotNil(model.worktrees.layout.worktreeURL(containing: task.workspaceURL), "A fresh worktree")
         await model.shutdown()
 
-        // A folder that is no repository is the folder itself, even when the agent asked for a worktree.
         let plain = fixture.root.appending(path: "docs", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
         chip.cwd = plain.path(percentEncoded: false)
         chip.startsInNewWorktree = true
         XCTAssertFalse(SuggestedTaskPlace.of(chip, from: source, in: []).startsInNewWorktree)
     }
-
-    // MARK: - Options
 
     func testOptionsReadAndWriteWhatTheNewTaskControlsChoose() throws {
         let claude = ["model": "opus", "effort": "high", "permissionMode": "bypassPermissions", "other": "kept"]
@@ -704,7 +663,6 @@ final class TaskSuggestionTests: XCTestCase {
                        "What the controls do not show stays")
         XCTAssertEqual(TaskSuggestionStartOptions.providerOptions(claude, harness: .claudeCode, choice: nil), ["other": "kept"])
 
-        // Codex's permission is the new-task screen's choice too.
         let codex = [CodexRunLocation.storageKey: CodexRunLocation.dangerFullAccess.rawValue]
         XCTAssertEqual(TaskSuggestionStartOptions.modelChoice(from: codex, harness: .codex),
                        NewTaskModelChoice(model: nil, permissionMode: CodexRunLocation.dangerFullAccess.rawValue))
@@ -726,7 +684,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(TaskSuggestionStartOptions.summary(harness: .claudeCode, options: claudeOptions),
                        HarnessKind.claudeCode.displayName + " · " + L10n.string("Bypass permissions"))
 
-        // A pick in Options is the start's choice at once, by the new-task screen's rule.
         let repository = URL(filePath: "/work/uploader", directoryHint: .isDirectory)
         let notes = URL(filePath: "/work/notes", directoryHint: .isDirectory)
         let git: (URL) -> Bool = { $0 == repository }
@@ -789,7 +746,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(defaults.connection, source.connection, "The parent's account")
         XCTAssertTrue(model.suggestedTaskSettingsLabel(defaults, for: chip).hasPrefix(HarnessKind.openCode.displayName))
 
-        // Options chose another harness and project: the row's Start starts with them.
         let chosen = TaskSuggestionStartChoice(
             harness: .kimiCode, providerOptions: ["model": "k2"],
             place: SuggestedTaskPlace(folder: there, project: thereProject, startsInNewWorktree: false))
@@ -840,7 +796,6 @@ final class TaskSuggestionTests: XCTestCase {
         let registered = try XCTUnwrap(model.projects.project(containingRoot: chosenRepo))
         XCTAssertEqual(task.projectID, registered.id)
 
-        // Switching harness in Options after Choose folder… preserves project registration on Start.
         var switchedChip = suggestion(startsInNewWorktree: false)
         switchedChip.id = "task_3c4d5e6f"
         let pickedThenSwitched = try XCTUnwrap(TaskSuggestionStartOptions.choosing(
@@ -861,7 +816,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertEqual(switchedTask.harness, .kimiCode)
         XCTAssertEqual(switchedTask.projectID, switchedProject.id)
 
-        // Choosing a hidden project's folder via Options keeps it hidden and starts in Chats.
         var secondChip = suggestion(startsInNewWorktree: false)
         secondChip.id = "task_2b3c4d5e"
         let pickedHidden = defaults.moving(to: hiddenRepo, project: nil, isRepository: SuggestedTaskPlace.isInRepository,
@@ -876,8 +830,6 @@ final class TaskSuggestionTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Dismiss
-
     func testADismissalIsKeptWithTheTaskThroughARelaunchAndArchiveAndGoesWithDeletion() async throws {
         let defaults = SuggestionVolatileDefaults()
         let repository = UserDefaultsTaskSuggestionRepository(defaults: defaults)
@@ -890,7 +842,6 @@ final class TaskSuggestionTests: XCTestCase {
                        .dismissed, "A relaunch reads it back")
         XCTAssertNotNil(defaults.data(forKey: "Yardlet.taskSuggestions.\(task.uuidString)"))
 
-        // The latest hundred are kept, as the Claude app keeps them.
         let many = TaskSuggestionStore(repository: InMemoryTaskSuggestionRepository())
         var clock = Date(timeIntervalSince1970: 0)
         many.now = { clock.addTimeInterval(1); return clock }
@@ -898,7 +849,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertNil(many.resolution(of: "task_00000000", in: task))
         XCTAssertNotNil(many.resolution(of: "task_00000068", in: task))
 
-        // Through the app: archiving keeps it, deleting takes it along.
         let suggestions = InMemoryTaskSuggestionRepository()
         let model = makeModel(repository: suggestions)
         let kept = try await model.store.createSession(harness: .openCode, workspaceURL: URL(filePath: "/tmp/kept"),
@@ -914,8 +864,6 @@ final class TaskSuggestionTests: XCTestCase {
         XCTAssertNil(model.taskSuggestions.resolution(of: "task_0000cccc", in: gone.id))
         await model.shutdown()
     }
-
-    // MARK: - Fixtures
 
     static let claudeAppResult = "Noted (position 1, task_id: task_1a2b3c4d). A chip is showing for the user \u{2014} "
         + "they can start it in a fresh worktree with one click, or dismiss it. Continue your current work."
@@ -933,7 +881,6 @@ final class TaskSuggestionTests: XCTestCase {
         ConversationActivityProjection.kind(activity, harness: harness, phase: phase, isApproved: false)
     }
 
-    /// A Claude Code MCP call as Yardlet's Claude projector reads its `tool_use` and `tool_result`.
     private func claudeActivity(result: String, server: String = "yardlet") throws
         -> (started: HarnessActivity, completed: HarnessActivity) {
         let id = "toolu_\(UUID().uuidString.prefix(8))"
@@ -1022,9 +969,6 @@ func suggestionToolJSON(_ object: [String: Any]) throws -> ToolJSON {
     try JSONDecoder().decode(ToolJSON.self, from: JSONSerialization.data(withJSONObject: object))
 }
 
-/// Preferences held in memory, so nothing reaches the user's preferences. Safe from any thread, as
-/// `UserDefaults` is: the app writes some of them from queues of its own, as `CodexCardWriter`
-/// and `TranscriptSnapshotWriter` do.
 final class SuggestionVolatileDefaults: UserDefaults {
     private let lock = NSLock()
     private var values: [String: Any] = [:]
@@ -1053,7 +997,6 @@ private actor ForwardingInvoker: AgentToolInvoking {
     private func record(_ tool: String, _ arguments: ToolJSON) { calls.append((tool, arguments)) }
 }
 
-/// A connector whose slug and tool spell one of Yardlet's own tools, beside an ordinary one.
 @MainActor
 private final class ClashingConnectors: ConnectorToolProviding {
     private(set) var calls: [String] = []
@@ -1067,12 +1010,10 @@ private final class ClashingConnectors: ConnectorToolProviding {
     }
 }
 
-/// Starts sessions without a runtime and records what it was asked to send.
 actor SuggestionRecordingAdapter: HarnessAdapter {
     nonisolated let kind: HarnessKind = .openCode
     private(set) var prompts: [String] = []
     private var streams: [UUID: AsyncStream<HarnessEventEnvelope>.Continuation] = [:]
-    /// Set, the harness does not start, with this reason.
     private let startFailure: String?
 
     init(startFailure: String? = nil) {

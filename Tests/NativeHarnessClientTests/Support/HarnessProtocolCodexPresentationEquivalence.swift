@@ -1,10 +1,6 @@
 import Foundation
 @testable import NativeHarnessClient
 
-/// Read-only shadow gate used before routing Codex presentation through YHP.
-///
-/// The native reducer remains authoritative. A migration candidate reads the
-/// typed `yardlet.codex` snapshot alongside it and must produce no differences.
 enum HarnessProtocolCodexPresentationEquivalence {
     static func differences(
         native: CodexTaskState,

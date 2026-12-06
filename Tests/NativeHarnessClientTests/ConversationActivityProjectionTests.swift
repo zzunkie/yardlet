@@ -2,13 +2,8 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Plan M12b: each harness's calls projected onto the cards they converge on, the file changes in
-/// the Codex card's rows, Claude Code's edits carrying their change from its own frames, and a
-/// transcript's latest turn as the review panel's Last turn (D8).
 final class ConversationActivityProjectionTests: XCTestCase {
     private let workspace = URL(filePath: "/tmp/yardlet-activity-fixture", directoryHint: .isDirectory)
-
-    // MARK: - Cards
 
     func testClaudeCallsProjectToTheirCards() throws {
         let path = workspace.appending(path: "calc.py").path(percentEncoded: false)
@@ -86,8 +81,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         XCTAssertEqual(turn.work[0].copyDetails, "Bash\npython3 test_calc.py\n\ndescription: Run the calc tests\nRan 3 tests")
     }
 
-    /// Only Claude Code's Bash call names its command apart from its arguments; another harness's
-    /// call of the same name stays a tool card. Every harness's file change is the file change card.
     func testOtherHarnessesKeepTheToolCardAndShareTheFileChangeCard() throws {
         let bash = HarnessActivity(id: "bash", kind: "Bash", title: "Bash", detail: "ls", input: "ls")
         let edit = HarnessActivity(id: "edit", kind: "edit", title: "Apply the patch",
@@ -122,8 +115,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         XCTAssertEqual(change.errorMessage, "String to replace not found")
     }
 
-    /// An applied Claude edit carries the hunks its result named; the card reads them as Codex reads
-    /// a patch, with their line numbers.
     func testHunksKeepTheirLineNumbers() throws {
         let diff = HarnessActivityDiff(
             path: "/tmp/calc.py",
@@ -164,7 +155,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         XCTAssertEqual(preview.lines.filter { $0.kind == .addition }.map(\.text), ["let changed = 2", "let added = 3"])
         XCTAssertEqual(preview.lines.filter { $0.kind == .context }.count, 6)
 
-        // CRLF, trailing newline, add-only, delete-only, and identical edge cases match exact line counts.
         let crlf = ConversationFileChangeProjection.row(
             for: HarnessActivityDiff(path: "/tmp/win.txt", oldText: "a\r\nb\r\n", newText: "a\r\nc\r\nd\r\n"),
             phase: .completed, workspaceURL: nil
@@ -187,7 +177,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         )
         XCTAssertNil(unchanged.lineCounts)
 
-        // Large LF <-> CRLF file over maxDiffLines agrees with changedLines (0 changes, not +2500 -2500).
         let manyLF = (1...2500).map { "line \($0)" }.joined(separator: "\n") + "\n"
         let manyCRLF = (1...2500).map { "line \($0)" }.joined(separator: "\r\n") + "\r\n"
         let eolOnly = ConversationFileChangeProjection.row(
@@ -197,8 +186,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         XCTAssertNil(eolOnly.lineCounts)
         XCTAssertTrue(eolOnly.previewLines.lines.isEmpty)
     }
-
-    // MARK: - Codex
 
     func testCodexToolsAndSubagentsCarryWhatTheirCardsShow() throws {
         let decoder = CodexTaskDecoder()
@@ -233,11 +220,8 @@ final class ConversationActivityProjectionTests: XCTestCase {
         let message = item(.object([
             "id": .string("m1"), "type": .string("agentMessage"), "text": .string("Done"), "phase": .string("final_answer")
         ]))
-        // A message offers its item details in its context menu (M12f), beside its own copy button.
         XCTAssertEqual(message.copyDetails?.contains("Done"), true, "\(String(describing: message.copyDetails))")
     }
-
-    // MARK: - Claude Code frames
 
     func testClaudeEditAndWriteCallsCarryTheirChange() throws {
         let edit = try decode(##"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"edit-1","name":"Edit","input":{"file_path":"/tmp/calc.py","old_string":"a - b","new_string":"a + b"}},{"type":"tool_use","id":"write-1","name":"Write","input":{"file_path":"/tmp/notes.md","content":"# Notes\n"}},{"type":"tool_use","id":"bash-1","name":"Bash","input":{"command":"ls"}}]}}"##)
@@ -252,8 +236,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         ])
     }
 
-    /// The result's typed form names the hunks the edit applied; they replace the call's text. A new
-    /// file's result names none, and a result that is not the frame's only one is not read.
     func testAnAppliedClaudeEditCarriesTheHunksItsResultNamed() throws {
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
@@ -277,8 +259,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         ))
         XCTAssertEqual(activities[1].0.diff, HarnessActivityDiff(path: "/tmp/new.md", newText: "hello\n"))
     }
-
-    // MARK: - Last turn (D8)
 
     func testWholeFileContentsBecomeNumberedHunks() {
         let old = (1...10).map { "line \($0)" }
@@ -330,8 +310,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
                        "an Edit call's text alone does not say where in the file it landed")
         XCTAssertEqual(files.map(\.status), [L10n.string("Modified"), L10n.string("Added")])
 
-        // Another harness's old and new contents are the whole file. (Its tasks have no bash
-        // commands; the last entry would be a request of its own.)
         let other = try XCTUnwrap(ConversationFileChangeProjection.lastTurnDiff(
             entries: Array(entries.dropLast()), harness: .openCode, isRunning: true, workspaceURL: workspace
         ))
@@ -344,8 +322,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         XCTAssertFalse(ConversationFileChangeProjection.carriesFileChanges([latest]))
     }
 
-    /// D8: the review panel offers Last turn to a harness other than Codex once its calls report
-    /// the file changes they made, and not before.
     func testLastTurnIsOfferedOnceCallsReportFileChanges() {
         let request = TranscriptEntry(content: .user(text: "Fix it"))
         let read = TranscriptEntry(content: .activity(HarnessActivity(id: "r", kind: "Read", title: "Read"),
@@ -362,7 +338,6 @@ final class ConversationActivityProjectionTests: XCTestCase {
         XCTAssertEqual(offered.diff?.turnID, request.id.uuidString)
         XCTAssertEqual(offered.diff?.isRunning, true)
         XCTAssertEqual(UnifiedDiffParser().parse(offered.diff?.text ?? "").files.map(\.path), ["a.txt"])
-        // A later request with no changes yet reads as an empty last turn, which the panel names.
         let next = TranscriptEntry(content: .user(text: "Now the tests"))
         XCTAssertEqual(ReviewLastTurn.transcript([request, read, edit, next], harness: .claudeCode, isRunning: true,
                                                  workspaceURL: workspace).diff?.text, "")

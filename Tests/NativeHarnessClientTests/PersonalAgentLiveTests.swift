@@ -1,11 +1,7 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Live acceptance is opt-in. Reading and a separately approved real message
-/// use different switches. Credentials and message text are never logged.
 final class PersonalAgentLiveTests: XCTestCase {
-    /// This opt-in is separate from read-only acceptance. Enable only after the
-    /// person approves the exact text and a real turn on the existing dot.
     func testSendingAndReceivingOnlyWhenExplicitlyApproved() async throws {
         let env = ProcessInfo.processInfo.environment
         guard env["YARDLET_DOTS_LIVE_SEND"] == "1", let runtime = env["YARDLET_DOTS_RUNTIME"],
@@ -57,11 +53,6 @@ final class PersonalAgentLiveTests: XCTestCase {
         }
     }
 
-    /// Reads one existing Activity task's record of the primary dot as the window reads it, GETs only:
-    /// its Activity's first page, the task's metadata (another than the root where there is one), its
-    /// newest turns and the first items of its newest turn. No socket, receipt, resume or write. Only
-    /// counts and whether the task is the root are printed; no identifier, token or text. A task with
-    /// no turns or items is a skip that says how far the read went, not a pass.
     func testExistingDotsActivityRecordReadsOnly() async throws {
         let env = ProcessInfo.processInfo.environment
         guard env["YARDLET_DOTS_LIVE_ACTIVITY"] == "1", let runtime = env["YARDLET_DOTS_RUNTIME"] else {
@@ -86,7 +77,6 @@ final class PersonalAgentLiveTests: XCTestCase {
                 throw XCTSkip("The primary dot's Activity is empty; no task record was read.")
             }
             let isRoot = task.id == agent.rootThreadID
-            // The transport refuses metadata of another thread; nothing here compares identifiers in the open.
             let thread = try await reader.activityThread(task.id, for: agent)
             XCTAssertTrue(thread.turns.isEmpty, "The metadata carries no turns")
             let turns = try await reader.activityTurns(task.id, cursor: nil, for: agent)
@@ -109,20 +99,12 @@ final class PersonalAgentLiveTests: XCTestCase {
         }
     }
 
-    /// Reads at most one existing output of the primary dot as the Outputs read it: the room's latest
-    /// page and the first look at its tasks' work, then one file found there, a file on the dot's
-    /// computer before a file of its room, read into memory and dropped. GETs and the execution host's
-    /// read-only socket only: no message, typing, receipt, resume, start, answer or new computer. Only
-    /// counts, whether each part was found, a refusal's kind and the bytes read are printed; no name,
-    /// path, identifier, token or content. A refusal ends the check; nothing is tried another way.
     @MainActor
     func testExistingDotsOutputReadsOnly() async throws {
         let env = ProcessInfo.processInfo.environment
         guard env["YARDLET_DOTS_LIVE_OUTPUTS"] == "1", let runtime = env["YARDLET_DOTS_RUNTIME"] else {
             throw XCTSkip("Set YARDLET_DOTS_LIVE_OUTPUTS and YARDLET_DOTS_RUNTIME for a read-only Outputs check.")
         }
-        // The product's own socket, handed through unchanged; only the fixed words below are noted from
-        // a small error frame, never the host's message, a path, an identifier or a credential.
         let hints = DotsRemoteErrorHints()
         let reader = DotsService(executable: URL(filePath: runtime),
                                  environmentManager: CodexEnvironmentManager(paths: .live()), connection: nil,
@@ -160,7 +142,6 @@ final class PersonalAgentLiveTests: XCTestCase {
                 do { data = try await reader.outputFile(file, for: agent).data }
                 catch {
                     await reader.stop()
-                    // The step, the kind of failure and the host's numeric code only.
                     let reason = (error as? DotsRemoteFileError)?.description ?? (error as? PersonalAgentFailure).map { "\($0)" } ?? "other"
                     print("Dots outputs: remote error hints: \(hints.names)")
                     throw XCTSkip("The remote file was not read: \(reason).")
@@ -200,13 +181,11 @@ final class PersonalAgentLiveTests: XCTestCase {
                 XCTAssertFalse(previous.messages.contains { $0.id == before })
                 XCTAssertEqual(Set(previous.messages.map(\.id)).count, previous.messages.count)
             }
-            // The dot's picture and details read as the window reads them; nothing is printed or saved.
             if agent.avatar != nil {
                 let picture = try await reader.avatar(for: agent)
                 let decoded = await MainActor.run { PersonalAgentAvatarView.decode(picture) != nil }
                 XCTAssertTrue(decoded, "The profile picture is a bounded image")
             }
-            // The pet the profile names, found among the account's pets, has a sheet of a known size.
             if let petID = agent.petID {
                 let found = try await reader.pet(petID, for: agent)
                 let pet = try XCTUnwrap(found, "The profile's pet is among the account's pets")
@@ -239,11 +218,6 @@ final class PersonalAgentLiveTests: XCTestCase {
         }
     }
 
-    /// Registers the room observer on the existing primary dot and reads its first bound state, then
-    /// leaves. It sends no message, typing, read receipt, approval or pause, and starts no work. This
-    /// opt-in is separate from the read-only check above, since registering is a request of its own.
-    /// Only whether a state bound to the room arrived is checked; nothing of it is printed or saved. A
-    /// registration that never yields a state fails here rather than passing as a quiet room.
     func testExistingDotsRoomObserverOnlyWhenSeparatelyApproved() async throws {
         let env = ProcessInfo.processInfo.environment
         guard env["YARDLET_DOTS_LIVE_ROOM"] == "1", let runtime = env["YARDLET_DOTS_RUNTIME"] else {
@@ -251,7 +225,6 @@ final class PersonalAgentLiveTests: XCTestCase {
         }
         let reader = DotsService(executable: URL(filePath: runtime),
                                  environmentManager: CodexEnvironmentManager(paths: .live()), connection: nil)
-        // The provider's own first wait is 30 seconds; this allows one attempt beyond it.
         let timeout = Task {
             try? await Task.sleep(for: .seconds(70))
             if !Task.isCancelled { await reader.stop() }
@@ -296,7 +269,6 @@ final class PersonalAgentLiveTests: XCTestCase {
     }
 }
 
-/// The fixed technical words looked for in the host's error message. Only which of them appear is kept.
 private final class DotsRemoteErrorHints: @unchecked Sendable {
     static let words = ["invalid utf-8", "utf8", "encoding", "binary", "base64", "permission denied", "forbidden",
                         "not authorized", "no such file", "not found", "environment", "executor", "offline",
@@ -306,7 +278,6 @@ private final class DotsRemoteErrorHints: @unchecked Sendable {
     private var found = Set<String>()
     var names: [String] { lock.withLock { Self.words.filter(found.contains) } }
 
-    /// Notes the words a small JSON error frame's message holds; any other frame is passed over.
     func note(_ message: URLSessionWebSocketTask.Message) {
         let data: Data
         switch message {
@@ -321,8 +292,6 @@ private final class DotsRemoteErrorHints: @unchecked Sendable {
     }
 }
 
-/// The product's socket with nothing changed: every call is the task's own, and what it receives is
-/// handed on as it arrived, after `hints` looked at it.
 private final class DotsHintingSocket: DotsEventSocket, @unchecked Sendable {
     let task: URLSessionWebSocketTask
     let hints: DotsRemoteErrorHints

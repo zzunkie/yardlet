@@ -1,16 +1,4 @@
 #!/bin/zsh
-# Connector QA without a real service or a model turn: serves the stand-in connector, launches a QA
-# bundle (made by ../browser-host-qa/prepare-qa.sh) in the background with a temporary home and the
-# Connectors settings fixture, lets it add and sign in to the stand-in (following the redirects
-# itself), then starts yardlet-mcp as a harness would and lists and calls the connector's tools.
-# A temporary home has no login keychain, so the QA run keeps credentials in memory
-# (YARDLET_CONNECTOR_QA_MEMORY_CREDENTIALS=1); the keychain store has its own opt-in test.
-# The app is left running for a look at the settings screen; `finish` quits it, relaunches it once to
-# remove the connector, and stops the server.
-# The output directory must be under a directory named browser-host-qa; the QA home is its sibling
-# qa-home.
-# usage: run-check.sh <qa app> <output dir>
-#        run-check.sh finish <qa app> <output dir>
 set -uo pipefail
 TOOLS=${0:A:h}
 BROWSER_QA=${TOOLS:h}/browser-host-qa

@@ -3,7 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Google Calendar and Drive discovery, account routing and native Calendar paging.
 @MainActor
 final class GoogleCalendarDriveConnectorTests: XCTestCase {
     nonisolated private static let seoul = TimeZone(identifier: "Asia/Seoul")!
@@ -24,7 +23,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         return ConnectorCenter(environment: environment)
     }
 
-    /// A center with the Google app saved and one account signed in with `services`.
     private func signedIn(
         _ address: String = "person@example.test",
         services: Set<LocalConnectorService> = Set(LocalConnectorService.googleDefaults),
@@ -56,10 +54,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
                    uniquingKeysWith: { first, _ in first })
     }
 
-    // MARK: - One sign-in for three services
-
-    /// The account chooser asks once for every chosen service's scopes, offline and incremental;
-    /// the account's services share one sign-in, each a connector with its own tools.
     func testOneSignInAsksForEveryChosenServicesScopesAndConnectsEach() async throws {
         let google = FakeGoogleWorkspace()
         let agent = FakeUserAgent()
@@ -100,13 +94,11 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(label.account(named: "person@example.test"), "person@example.test")
         XCTAssertEqual(label.connector, "Google Drive")
 
-        // Every call goes with the account's one token, to its own Calendar and Drive.
         _ = try json(try await call(center, "calendar_list_calendars"))
         _ = try json(try await call(center, "drive_list_recent_files"))
         XCTAssertEqual(Set(google.google.requests.compactMap { google.google.account(of: $0) }), ["person@example.test"])
     }
 
-    /// An account with Calendar or Drive alone is named by what that service says, not by Gmail.
     func testAnAccountWithoutGmailIsNamedByCalendarOrDrive() async throws {
         let calendarOnly = FakeGoogleWorkspace(granting: GoogleOAuth.scope(for: [.googleCalendar]))
         let (_, calendarAccount) = try await signedIn("cal@company.test", services: [.googleCalendar], google: calendarOnly)
@@ -123,10 +115,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(about.value("fields"), "user(emailAddress)")
     }
 
-    // MARK: - Scopes
-
-    /// With granular consent the person can leave Drive unchecked: Gmail and Calendar connect,
-    /// Drive says what is missing and gives no tools; Reconnect asks again for all three.
     func testAScopeLeftUncheckedLeavesOnlyThatServiceNeedingSignIn() async throws {
         let google = FakeGoogleWorkspace(granting: GoogleOAuth.scope(for: [.gmail, .googleCalendar]))
         let agent = FakeUserAgent()
@@ -151,7 +139,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(settled.services.map(\.status), [.connected, .connected, .connected])
         XCTAssertNil(center.failures[drive.id])
 
-        // Nothing granted at all is no sign-in.
         let none = FakeGoogleWorkspace(granting: "openid")
         let empty = makeCenter(google: none)
         try await empty.saveGoogleApp(clientID: FakeGoogle.clientID, secret: FakeGoogle.clientSecret)
@@ -162,9 +149,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertNotEqual(empty.record(lone.id)?.status, .connected)
     }
 
-    /// Turning a service on asks Google again only when the account's sign-in lacks its scopes
-    /// (incremental authorization, the account named); off removes its connector and keeps the
-    /// sign-in for the others; removing the account removes all of it.
     func testTurningAServiceOnAsksOnlyWhenTheSignInLacksItsScopes() async throws {
         let google = FakeGoogleWorkspace(granting: GoogleOAuth.scope(for: [.gmail]))
         let agent = FakeUserAgent()
@@ -186,7 +170,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(center.record(calendar.id)?.credentialID, account.id)
         XCTAssertEqual(center.record(account.id)?.status, .connected)
 
-        // That sign-in granted Drive too, so turning Drive on needs no browser.
         await center.setService(.googleDrive, on: true, account: account.id)
         let drive = try XCTUnwrap(center.googleAccounts.first?.record(.googleDrive))
         await center.waitForConnection(drive.id)
@@ -195,7 +178,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(center.record(drive.id)?.account, "person@example.test")
         _ = try json(try await call(center, "drive_search_files", ["query": .string("plan")]))
 
-        // Off: Calendar's connector goes, the sign-in stays for Gmail and Drive.
         await center.setService(.googleCalendar, on: false, account: account.id)
         await center.waitForPendingDeletions()
         XCTAssertNil(center.record(calendar.id))
@@ -206,7 +188,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
                                                   for: ConnectorToolContext())
         XCTAssertNil(gone, "No connector answers for Calendar any more")
 
-        // Even Gmail's own connector, whose ID the sign-in is under, can go while Drive stays.
         await center.setService(.gmail, on: false, account: account.id)
         await center.waitForPendingDeletions()
         XCTAssertNotNil(try credentials.load(account.id))
@@ -258,7 +239,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(center.googleAccounts.map(\.address), ["person@example.test", "developer@company.test"])
         XCTAssertNotEqual(try credentials.load(personal.id)?.accessToken, try credentials.load(work.id)?.accessToken)
 
-        // Both accounts' Calendar and Drive share one set of tools, each call naming its account.
         let both = await center.connectorTools(for: ConnectorToolContext())
         XCTAssertEqual(both.count, 3 + 3 + 6)
         func accounts(_ tools: [ToolJSON], _ name: String) -> ToolJSON? {
@@ -273,7 +253,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(google.google.requests.last.flatMap { google.google.account(of: $0) }, "developer@company.test")
         XCTAssertEqual(theirs["account"], .string("developer@company.test"))
 
-        // Turned off in one task, only that account's Calendar leaves it.
         let task = UUID()
         let workCalendar = try XCTUnwrap(settled.record(.googleCalendar))
         center.setConnector(workCalendar.id, on: false, inTask: task)
@@ -282,7 +261,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(accounts(inTask, "drive_search_files"),
                        .array([.string("person@example.test"), .string("developer@company.test")]))
 
-        // Gmail turned on for the second account joins the Gmail tools the first has.
         await center.setService(.gmail, on: true, account: work.id)
         let workGmail = try XCTUnwrap(center.googleAccounts.first { $0.id == work.id }?.record(.gmail))
         await center.waitForConnection(workGmail.id)
@@ -291,7 +269,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertEqual(accounts(withGmail, "gmail_list_labels"),
                        .array([.string("person@example.test"), .string("developer@company.test")]))
 
-        // Signing in to an account that is here already adds its services to that account.
         google.google.signInAs = "Person@example.test"
         let again = try XCTUnwrap(center.addAccount(services: [.googleDrive]))
         await center.waitForConnection(again.id)
@@ -299,7 +276,6 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertNil(center.record(again.id), "Drive was on for that account already")
         XCTAssertNil(try credentials.load(again.id))
 
-        // A revoked sign-in leaves all that account's services needing sign-in, not the other's.
         google.google.revoke("developer@company.test")
         let refused = try await call(center, "drive_search_files",
                                      ["account": .string("developer@company.test"), "query": .string("x")])
@@ -364,11 +340,8 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         XCTAssertTrue(unavailable.isEmpty)
     }
 
-    // MARK: - Pieces
-
     func testFreeSlotsKeepToWorkingHoursAndWeekdays() throws {
         let zone = Self.seoul
-        // Friday 2026-10-23 16:00 to Monday 2026-10-26 12:00, Seoul.
         let from = try XCTUnwrap(CalendarTime.parse("2026-10-23T16:00:00", in: zone)?.date)
         let to = try XCTUnwrap(CalendarTime.parse("2026-10-26T12:00:00", in: zone)?.date)
         let busy = [DateInterval(start: try XCTUnwrap(CalendarTime.parse("2026-10-26T09:00:00", in: zone)?.date), duration: 3_600)]

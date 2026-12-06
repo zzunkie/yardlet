@@ -4,9 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class PipeReadingTests: XCTestCase {
-    /// A child that writes and exits at once leaves its pipe readable for good. Reading stops at
-    /// the end: a handler left in place would run again and again with no data and keep a core
-    /// busy long after the process is gone.
     func testAPipeIsReadToItsEndOnceAfterTheProcessExits() async throws {
         let process = Process()
         let output = Pipe()

@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// A window frame in screen coordinates, kept between launches.
 struct SavedWindowFrame: Codable, Equatable {
     var x: Double
     var y: Double
     var width: Double
     var height: Double
-    /// Filled its screen with the zoom button, so it fills the screen it reopens on.
     var isZoomed: Bool
 
     init(_ frame: NSRect, isZoomed: Bool = false) {
@@ -21,9 +19,6 @@ struct SavedWindowFrame: Codable, Equatable {
     var frame: NSRect { NSRect(x: x, y: y, width: width, height: height) }
 }
 
-/// The main window's frame in the user's defaults. SwiftUI keys its own saved frame by the type of
-/// the window's root view, which changes whenever a build adds a modifier there; that is why an
-/// updated Yardlet opened at the default size in the middle of the screen.
 struct WindowFrameStore {
     static let mainWindowKey = "Yardlet.mainWindowFrame"
     let defaults: UserDefaults
@@ -44,10 +39,6 @@ struct WindowFrameStore {
 }
 
 enum WindowFramePlacement {
-    /// Puts a saved frame back on the screens attached now (their visible frames, the main screen
-    /// first). A frame that still lies on those screens comes back unchanged. Otherwise it moves onto
-    /// the screen showing most of it, or onto the main screen when its own screen is gone, shrinking
-    /// to fit there. A zoomed window that had to move fills its new screen.
     static func restoredFrame(_ saved: SavedWindowFrame, screens: [NSRect], minimumSize: NSSize) -> NSRect {
         var frame = saved.frame
         frame.size.width = max(frame.width, minimumSize.width)
@@ -81,10 +72,6 @@ enum WindowFramePlacement {
     }
 }
 
-/// Restores one window's saved frame when it opens and saves the frame whenever it moves or
-/// resizes. Only one window keeps a given frame at a time; another window (File › New Window)
-/// opens where AppKit places it. Full screen is not restored, as in the Codex app; the frame
-/// from before full screen is the one kept.
 @MainActor
 final class WindowFrameKeeper {
     private static var owners: [String: ObjectIdentifier] = [:]
@@ -92,10 +79,8 @@ final class WindowFrameKeeper {
     private let screens: () -> [NSRect]
     private weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
-    /// From entering full screen until it has been left, the frames are AppKit's, not the person's.
     private var isInFullScreen = false
 
-    /// Returns nil when another window already keeps this frame.
     static func attach(
         to window: NSWindow,
         store: WindowFrameStore,
@@ -170,7 +155,6 @@ final class WindowFrameKeeper {
     }
 }
 
-/// Keeps the main window's frame across launches. Placed behind the window's content.
 struct MainWindowFrameAutosave: NSViewRepresentable {
     var store = WindowFrameStore(defaults: .yardlet)
 
@@ -195,8 +179,6 @@ final class WindowFrameAutosaveView: NSView {
         super.viewDidMoveToWindow()
         guard window != nil, !attempted else { return }
         attempted = true
-        // SwiftUI finishes placing a new window (its default size, centered) in the same turn it adds
-        // the content; the saved frame goes on after that, and nothing is saved before it does.
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
             self.keeper = WindowFrameKeeper.attach(to: window, store: self.store)

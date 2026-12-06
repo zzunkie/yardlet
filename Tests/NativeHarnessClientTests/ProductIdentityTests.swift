@@ -20,7 +20,6 @@ final class ProductIdentityTests: XCTestCase {
 
         XCTAssertEqual(destination, home.appending(path: ".yardlet", directoryHint: .isDirectory))
 
-        // The folder is the person's alone, also one that was made open to the Mac's other accounts.
         func permissions() throws -> Int? {
             try FileManager.default.attributesOfItem(atPath: destination.path(percentEncoded: false))[.posixPermissions] as? Int
         }

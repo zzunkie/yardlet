@@ -1,10 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Runs the Apple Calendar, Reminders, and Contacts tools against the Mac's store and answers
-/// with compact JSON text. Arguments are checked before the store is touched; a mistake the model
-/// can fix is an error result. Times without an offset are read in the call's `timeZone`, else the
-/// Mac's, as the Google Calendar tools read them.
 struct MacDataToolRunner: Sendable {
     let service: LocalConnectorService
     let store: any MacDataStoring
@@ -14,7 +10,6 @@ struct MacDataToolRunner: Sendable {
     typealias Problem = ConnectorToolArguments.Problem
     private typealias Arguments = ConnectorToolArguments
 
-    /// The kind of data a service's tools reach.
     static func kind(of service: LocalConnectorService) -> MacDataKind? {
         switch service {
         case .appleCalendar: .calendars
@@ -50,8 +45,6 @@ struct MacDataToolRunner: Sendable {
         }
     }
 
-    // MARK: Calendars
-
     private func calendars(_ kind: MacDataKind, key: String) throws -> ToolJSON {
         .object([key: .array(try store.calendars(kind).map { calendar in
             var fields: [String: ToolJSON] = [
@@ -70,7 +63,6 @@ struct MacDataToolRunner: Sendable {
         let end = try Arguments.string(arguments, "endTime").map { try time($0, in: zone, name: "endTime").date }
             ?? start.addingTimeInterval(7 * 86_400)
         guard end > start else { throw Problem.invalid("endTime is after startTime.") }
-        // EventKit looks at four years at most in one search.
         guard end.timeIntervalSince(start) <= 4 * 365 * 86_400 else { throw Problem.invalid("The range is four years at most.") }
         let calendars = Arguments.string(arguments, "calendarId").map { [$0] }
         let limit = Arguments.pageSize(arguments, range: 1...250, fallback: 50)
@@ -124,14 +116,12 @@ struct MacDataToolRunner: Sendable {
         let end = try Arguments.string(arguments, "endTime").map { try time($0, in: zone, name: "endTime") }
         if creating, start == nil || end == nil { throw Problem.missing(start == nil ? "startTime" : "endTime") }
         if allDay {
-            // The days named, the end's day included, as an all-day event spans them.
             change.start = start.map { CalendarTime.day($0.date, in: zone) }
             change.end = end.map { CalendarTime.nextDay($0.date, in: zone).addingTimeInterval(-1) }
         } else {
             change.start = start?.date
             change.end = end?.date
         }
-        // Moving only the start keeps the event's length.
         if let existing, let newStart = change.start, change.end == nil {
             change.end = newStart.addingTimeInterval(existing.end.timeIntervalSince(existing.start))
         }
@@ -169,8 +159,6 @@ struct MacDataToolRunner: Sendable {
         }
     }
 
-    /// An occurrence of a recurring event is `<event ID>@<its start>`, since the occurrences share
-    /// the event's own ID.
     static func eventID(_ event: MacEvent) -> String {
         guard let occurrence = event.occurrence else { return event.id }
         return "\(event.id)@\(CalendarTime.rfc3339(occurrence, in: TimeZone(identifier: "UTC")!))"
@@ -222,8 +210,6 @@ struct MacDataToolRunner: Sendable {
         return .object(fields)
     }
 
-    // MARK: Reminders
-
     private func listReminders(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         var query = MacReminderQuery()
         if let list = Arguments.string(arguments, "listId") { query.listIDs = [list] }
@@ -260,7 +246,6 @@ struct MacDataToolRunner: Sendable {
             change.due = dateComponents
         }
         if let priority = Arguments.string(arguments, "priority") {
-            // EventKit's scale: 0 none, 9 low, 5 medium, 1 high (RFC 5545).
             guard let value = ["none": 0, "low": 9, "medium": 5, "high": 1][priority] else {
                 throw Problem.invalid("priority is none, low, medium, or high.")
             }
@@ -294,15 +279,12 @@ struct MacDataToolRunner: Sendable {
         return .object(fields)
     }
 
-    /// A due day as `2026-04-30`, and with its time in the Mac's zone when it has one.
     static func dueText(_ due: DateComponents, zone: TimeZone) -> String? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = due.timeZone ?? zone
         guard let date = calendar.date(from: due) else { return nil }
         return due.hour == nil ? CalendarTime.dateString(date, in: calendar.timeZone) : CalendarTime.rfc3339(date, in: zone)
     }
-
-    // MARK: Contacts
 
     private func searchContacts(_ arguments: [String: ToolJSON]) throws -> ToolJSON {
         let query = try Arguments.required(arguments, "query")
@@ -341,8 +323,6 @@ struct MacDataToolRunner: Sendable {
         }
         return .object(fields)
     }
-
-    // MARK: Time
 
     private func zone(_ arguments: [String: ToolJSON]) throws -> TimeZone {
         guard let name = Arguments.string(arguments, "timeZone") else { return timeZone }

@@ -3,8 +3,6 @@ import SwiftTerm
 import XCTest
 @testable import NativeHarnessClient
 
-/// The new-task screen's terminal, browser and side panel, and the task it starts taking them over
-/// as they are (the Codex app's thread takes over its draft's tabs).
 @MainActor
 final class DraftToolsTests: XCTestCase {
     private final class FakeConnection: BrowserHostConnection {
@@ -13,8 +11,6 @@ final class DraftToolsTests: XCTestCase {
         func send(_ command: BrowserHostCommand) { sent.append(command) }
         func terminate() {}
     }
-
-    // MARK: - Browser tabs
 
     func testABrowserTabMovesToAnotherTaskWithItsPage() throws {
         let connection = FakeConnection()
@@ -31,7 +27,6 @@ final class DraftToolsTests: XCTestCase {
         _ = client.addTabsObserver(forSession: draft) { draftChanges += 1 }
         _ = client.addTabsObserver(forSession: task) { taskChanges += 1 }
 
-        // One tab: it leaves the draft's strip and joins the task's, page and all.
         try client.move(first, toSession: task, select: false)
         XCTAssertEqual(first.session, task)
         XCTAssertEqual(client.tabs(forSession: draft).map(\.id), [second.id, third.id])
@@ -43,7 +38,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertGreaterThan(draftChanges, 0)
         XCTAssertGreaterThan(taskChanges, 0)
 
-        // The rest in strip order, the draft's front still in front.
         client.moveTabs(fromSession: draft, toSession: task)
         XCTAssertEqual(client.tabs(forSession: task).map(\.id), [first.id, second.id, third.id])
         XCTAssertTrue(client.tab(forSession: task) === second, "the draft's front is the task's front")
@@ -51,7 +45,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertFalse(connection.sent.contains { if case .close = $0 { true } else { false } }, "no tab closed")
         XCTAssertEqual(connection.sent.count, sentBefore)
 
-        // A task that already has as many tabs as one can keep does not take another.
         let full = UUID()
         for index in 0..<BrowserHostClient.maxTabsPerSession {
             _ = try client.newTab(forSession: full, url: "https://\(index).test", viewport: .offscreenDefault, select: false)
@@ -59,8 +52,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertThrowsError(try client.move(first, toSession: full, select: true))
         XCTAssertEqual(first.session, task)
     }
-
-    // MARK: - Workspace state
 
     func testTheTaskTakesOverTheNewTaskScreensPanelsAndShell() throws {
         let store = TaskWorkspaceStore()
@@ -93,7 +84,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertEqual(first.taskID, taskID)
         XCTAssertEqual(task.snapshot.browser?.pages, [BrowserTabPage(key: browserKey, address: "https://example.test", title: "")])
 
-        // The new-task screen starts over empty, as the Codex app's does with a new draft.
         XCTAssertEqual(draft.panels, .init())
         XCTAssertFalse(draft.terminalStartRequested)
         XCTAssertFalse(draft.files === files)
@@ -107,10 +97,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertTrue(task.terminals.elementsEqual([shell], by: ===), "a tab that ends leaves the task's tabs")
     }
 
-    /// Each task keeps several terminal tabs, as the Claude app's sessions and the Codex app's threads
-    /// do: + opens one in the task's folder and shows it, each takes the lowest number no tab has for
-    /// its title, and closing one shows the tab after it, else the one before. A tab whose shell ended
-    /// leaves; with none left the panel hides, and the next opens a new tab.
     func testATaskKeepsSeveralTerminalTabs() throws {
         let workspace = TaskWorkspaceState()
         let folder = URL(filePath: "/tmp/yardlet")
@@ -143,7 +129,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertEqual(restarted.number, 2)
         XCTAssertEqual(restarted.workspaceURL.path(percentEncoded: false), "/tmp/elsewhere")
 
-        // Split: a new tab beside the shown one; showing it changes the two sides; closing it ends the split.
         workspace.showTerminalTab(first)
         workspace.splitTerminal(in: folder, launch: .userLoginShell(), taskID: nil)
         let beside = try XCTUnwrap(workspace.splitTerminal)
@@ -171,10 +156,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertTrue(workspace.terminals.elementsEqual([next], by: ===))
     }
 
-    /// A running shell goes on while no panel shows it, as a thread's terminal does in the Codex app,
-    /// and counts toward its task meanwhile. It ends with its task (archived or deleted) and when
-    /// Yardlet quits. One that never started, or exited, ends once no panel shows it, so the next
-    /// panel opens a new one.
     func testAShellGoesOnWithoutAPanelAndEndsWithItsTask() async throws {
         let home = FileManager.default.temporaryDirectory.appending(path: "nhc-terminal-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -202,7 +183,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertFalse(shell.isRunning)
         XCTAssertNil(TaskProcessRegistry.shared.registered[shellPID])
 
-        // Quitting ends the shells no panel shows.
         let other = TaskWorkspaceState().terminal(in: folder, launch: launch, taskID: nil)
         defer { other.stop() }
         _ = other.view { Self.terminalView() }
@@ -210,7 +190,6 @@ final class DraftToolsTests: XCTestCase {
         NativeSurfaceResourceRegistry.shared.stopAll()
         XCTAssertFalse(other.isRunning)
 
-        // A shell that exited ends once no panel shows it; one shown again in the same update stays.
         let workspace = TaskWorkspaceState()
         let exited = workspace.terminal(in: folder, launch: launch, taskID: nil)
         defer { exited.stop() }
@@ -232,7 +211,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertFalse(workspace.terminal(in: folder, launch: launch, taskID: nil) === exited,
                        "the next panel opens a new shell")
 
-        // "Restart in …" ends the shell and asks for the next one.
         let next = workspace.terminal(in: folder, launch: .userLoginShell(), taskID: nil)
         let revision = workspace.terminalRevision
         workspace.terminalStartRequested = false
@@ -259,8 +237,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertFalse(context.contains(URL(filePath: "/tmp/project/worktree")))
     }
 
-    // MARK: - Starting a task
-
     func testATaskStartedFromTheNewTaskScreenTakesOverItsPanels() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "draft-tools-\(UUID().uuidString)")
         let folder = root.appending(path: "project")
@@ -281,7 +257,6 @@ final class DraftToolsTests: XCTestCase {
         let shell = draftWorkspace.terminal(in: folder, launch: .userLoginShell(), taskID: nil)
         let panels = draftWorkspace.panels
 
-        // A start the new-task screen did not make (a schedule, a suggested task) leaves them alone.
         let draft = NewTaskDraft()
         draft.workspaceURL = folder
         draft.prepare(defaultWorkspaceURL: folder, availableHarnesses: [.claudeCode])
@@ -305,7 +280,6 @@ final class DraftToolsTests: XCTestCase {
         XCTAssertEqual(draftWorkspace.panels, .init(), "the new-task screen starts over")
     }
 
-    /// A Claude adapter that starts sessions and sends nothing.
     private actor Recorder: HarnessAdapter {
         nonisolated let kind = HarnessKind.claudeCode
         func probeRuntime() async throws -> HarnessRuntimeDescriptor {

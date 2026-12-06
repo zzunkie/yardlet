@@ -1,4 +1,3 @@
-/// Keys of a US hardware keyboard, as HID keyboard usages (page 0x07).
 public enum SimulatorKeyboard {
     public static let returnKey = SimulatorKeyUsage(0x28)!
     public static let escape = SimulatorKeyUsage(0x29)!
@@ -15,14 +14,13 @@ public enum SimulatorKeyboard {
     public static let letterA = SimulatorKeyUsage(0x04)!
     public static let letterV = SimulatorKeyUsage(0x19)!
 
-    /// The key that types `scalar` and whether it takes Shift; nil for anything but printable ASCII, a newline or a tab.
     public static func stroke(for scalar: Unicode.Scalar) -> (usage: SimulatorKeyUsage, shift: Bool)? {
         let value = scalar.value
         switch value {
-        case 0x61...0x7A: return (SimulatorKeyUsage(0x04 + value - 0x61)!, false)  // a-z
-        case 0x41...0x5A: return (SimulatorKeyUsage(0x04 + value - 0x41)!, true)  // A-Z
-        case 0x31...0x39: return (SimulatorKeyUsage(0x1E + value - 0x31)!, false)  // 1-9
-        case 0x30: return (SimulatorKeyUsage(0x27)!, false)  // 0
+        case 0x61...0x7A: return (SimulatorKeyUsage(0x04 + value - 0x61)!, false)
+        case 0x41...0x5A: return (SimulatorKeyUsage(0x04 + value - 0x41)!, true)
+        case 0x31...0x39: return (SimulatorKeyUsage(0x1E + value - 0x31)!, false)
+        case 0x30: return (SimulatorKeyUsage(0x27)!, false)
         case 0x0A, 0x0D: return (returnKey, false)
         case 0x09: return (tab, false)
         case 0x20: return (space, false)

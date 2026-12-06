@@ -26,7 +26,6 @@ import sys
 
 FLOORS = {'Ms': 2.0, 'Percent': 1.0, 'MiB': 15.0, 'PerSecond': 20.0, 'Count': 2.0}
 LAUNCH_FLOOR_MS = 50.0
-# The numbers the summary table shows for each phase; the rest are compared all the same.
 HEADLINE = ['process.yardletCPUPercent', 'process.appFootprintMiB', 'mainThread.cpuPercent',
             'mainThread.passP95Ms', 'mainThread.passesOver50MsCount', 'frames.missedPercent', 'frames.latenessP95Ms',
             'events.codexState.cpuP95Ms', 'events.transcriptPublication.cpuP95Ms', 'events.agentRunState.cpuP95Ms',
@@ -75,8 +74,6 @@ def process_numbers(sample, app_pid):
     numbers['yardletCPUPercent'] = round(numbers['appCPUPercent'] + numbers['browserCPUPercent'], 2)
     numbers['yardletFootprintMiB'] = round(numbers['appFootprintMiB'] + numbers['browserFootprintMiB'], 2)
     numbers['browserProcessCount'] = sum(process.get('isRunning', True) for process in groups['browser'])
-    # The main process has one identity. A sum of other processes' individual peaks is not
-    # a simultaneous browser peak, so their raw samples stay in roundData instead.
     for key, value in sample.get('aggregate', {}).items():
         if key in ('appPeakFootprintMiB', 'browserPeakFootprintMiB', 'yardletPeakFootprintMiB'):
             numbers[key] = value
@@ -309,8 +306,6 @@ def check_budgets(result, budgets):
                 failures.append({'where': where, 'metric': name, 'limit': limit, 'value': None})
             elif value > limit:
                 failures.append({'where': where, 'metric': name, 'limit': limit, 'value': value})
-            # Budgets use the median of repeats. Every planned repeat must nevertheless
-            # contain the measurement; one missing value must not be hidden by that median.
             for index, run in enumerate(data.get('roundData', []), 1):
                 round_values = run.get('launch', {}) if phase == 'launch' else run.get('phases', {}).get(phase, {}).get('numbers', {})
                 if not finite(round_values.get(name)):

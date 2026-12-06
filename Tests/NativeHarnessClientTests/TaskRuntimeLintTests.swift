@@ -1,20 +1,11 @@
 import Foundation
 import XCTest
 
-/// Keeps a task's recorded CLI path from being run as it is. The CLI a task recorded can go while
-/// Yardlet runs (a desktop app that bundles it removes the version when it updates), so whatever
-/// starts a task's CLI, asks it something or looks up its adapter gets the CLI from
-/// `AppModel+TaskRuntime.swift` (`runtime(of:)`, `registryAdapter(for:)`, `startedExecutable(of:)`),
-/// which follows a missing one. A new feature that passes `runtimeExecutableURL` on as an executable
-/// works until the next update of that app and then fails for every task that recorded the old path.
 final class TaskRuntimeLintTests: XCTestCase {
-    /// The one file that reads the recorded path to decide what runs.
     private static let owner = "AppModel+TaskRuntime.swift"
 
     private static let patterns = [
-        // `executableURL: session.runtimeExecutableURL`, `requested: task.runtimeExecutableURL`
         #"(?<![A-Za-z])(?:executableURL|requested):\s*[\w.$?!]*\.runtimeExecutableURL\b"#,
-        // `isProgram(session.runtimeExecutableURL)`
         #"\bisProgram\(\s*[\w.$?!]*\.runtimeExecutableURL\b"#
     ]
 

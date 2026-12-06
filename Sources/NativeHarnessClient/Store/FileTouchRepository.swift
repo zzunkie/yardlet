@@ -1,9 +1,5 @@
 import Foundation
 
-/// Each task's file touches (`FileTouches`), one JSON file per task in Yardlet's own folder:
-/// `~/.yardlet/file-activity/<task UUID>.json`. Nothing else reads them, and the folder can go at any
-/// time: a Claude Code task's touches are read again from its transcript, another task's start over
-/// with what Yardlet reads of it next. A deleted task's file goes with it.
 struct FileTouchRepository: Sendable {
     let directoryURL: URL
 
@@ -22,7 +18,6 @@ struct FileTouchRepository: Sendable {
             try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
             try data.write(to: fileURL(for: taskID), options: .atomic)
         } catch {
-            // The touches are read again from the transcript, or from what Yardlet reads next.
         }
     }
 

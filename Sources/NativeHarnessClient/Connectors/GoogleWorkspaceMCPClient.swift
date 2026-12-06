@@ -4,7 +4,6 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// Each POST stands alone. Only the caller holds the account, token and continuation state.
 struct GoogleWorkspaceMCPClient: Sendable {
     static let protocolVersion = "2026-07-28"
     static let maxElicitationRounds = 3
@@ -85,7 +84,6 @@ struct GoogleWorkspaceMCPClient: Sendable {
             params["requestState"] = .string(state)
             params["inputResponses"] = .object(responses)
             if !allowed {
-                // A cancellation is terminal even if a server returns another form.
                 let denied: ToolJSON
                 do {
                     denied = try await post("tools/call", params, token: &bearer, refreshToken: refreshToken)
@@ -169,7 +167,6 @@ struct GoogleWorkspaceMCPClient: Sendable {
     }
 }
 
-/// Refuse redirects, including redirects that would turn the authenticated POST into a GET.
 struct GoogleWorkspaceTransport: ConnectorHTTPTransport {
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

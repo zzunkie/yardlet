@@ -1,9 +1,5 @@
 import AppKit
 
-/// The provider's app that Dots run in: found by its identifier wherever it is installed, and taken only
-/// when its bundle says so and claims the scheme of the Dots home. Looking it up launches nothing; the
-/// Dots home opens in that app, not in whatever else handles the scheme, only when the person asks. A
-/// QA run opens nothing.
 @MainActor
 enum DotsApp {
     static func location() -> URL? {
@@ -15,8 +11,6 @@ enum DotsApp {
         return app
     }
 
-    /// Hands the Dots home to the app. Success means the app took the address, not that it shows any
-    /// particular dot or account.
     static func openHome(in app: URL, done: @escaping @MainActor (Bool) -> Void) {
         guard !QABackground.isOn else {
             NSLog("Yardlet QA: not opening the Dots app")
@@ -28,8 +22,6 @@ enum DotsApp {
         }
     }
 
-    /// The dot's page, as a link in a conversation opens: in the Mac's default browser, which may be
-    /// Yardlet's own.
     static func openWeb(_ url: URL) -> Bool {
         guard !QABackground.isOn else {
             NSLog("Yardlet QA: not opening a dot's page")

@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// One row of the composer's "+" menu and the lists it opens, drawn as the Claude app draws its
-/// composer menus (2.42304.0 `Fi`): an icon, the name, an optional second line, and at the end a
-/// chevron with its hint, a switch, or a button.
 struct ComposerMenuEntry: Identifiable {
     enum Icon {
         case symbol(String)
@@ -12,11 +9,8 @@ struct ComposerMenuEntry: Identifiable {
 
     enum Accessory {
         case none
-        /// Opens a list in place; the hint ("2 need reconnection") sits before the chevron.
         case submenu(hint: String?)
-        /// The row's switch; clicking the row flips it too, and the menu stays open.
         case toggle(isOn: Bool, label: String)
-        /// A button at the row's end that does what clicking the row does ("Reconnect").
         case button(String)
     }
 
@@ -32,10 +26,8 @@ struct ComposerMenuEntry: Identifiable {
     var subtitleTone: Tone = .secondary
     var icon: Icon? = nil
     var accessory: Accessory = .none
-    /// A divider above the row, with the group's heading when it has one.
     var startsGroup = false
     var groupTitle: String? = nil
-    /// What clicking the row, Return, or Space does. Nil for a row that only shows a state.
     var action: (() -> Void)? = nil
     var accessibilityValue: String? = nil
 
@@ -45,17 +37,12 @@ struct ComposerMenuEntry: Identifiable {
     }
 }
 
-/// A list of menu rows with the keys of a menu: ↑ and ↓ move the highlight, Return and Space
-/// choose, → opens a list, ← goes back from one, and Escape closes the menu. The pointer
-/// highlights the row under it, as in a menu.
 struct ComposerMenuList: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let entries: [ComposerMenuEntry]
-    /// The list's title with a way back, for a list opened from the "+" menu.
     var title: String? = nil
     var footnotes: [String] = []
     var width: CGFloat = 248
-    /// Opened from the keyboard: the first row starts highlighted.
     var highlightsFirstRow = false
     var onBack: (() -> Void)? = nil
     let onDismiss: () -> Void
@@ -149,7 +136,6 @@ struct ComposerMenuList: View {
     }
 }
 
-/// "‹ Connectors": a list's title, which goes back to the "+" menu.
 struct ComposerMenuBackHeader: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
@@ -177,7 +163,6 @@ struct ComposerMenuBackHeader: View {
     }
 }
 
-/// One row: the whole row chooses; a switch or button at its end does the same.
 struct ComposerMenuRow: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let entry: ComposerMenuEntry
@@ -191,7 +176,6 @@ struct ComposerMenuRow: View {
                     .accessibilityLabel(entry.title)
                     .accessibilityValue(entry.accessibilityValue ?? entry.subtitle ?? "")
             } else {
-                // A row that only shows a state is not a button.
                 label
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel([entry.title, entry.accessibilityValue ?? entry.subtitle]
@@ -274,7 +258,6 @@ struct ComposerMenuRow: View {
     }
 }
 
-/// The hand pointer only over a row that does something.
 private struct MenuRowPointer: ViewModifier {
     let isChoosable: Bool
 
@@ -283,13 +266,9 @@ private struct MenuRowPointer: ViewModifier {
     }
 }
 
-/// The composer's "+" menu, in the order of the Claude app's Code composer (2.42304.0 `xj`, `pj`):
-/// files or photos and a folder, then slash commands and connectors, which open their lists in
-/// place. The chat composer's menu draws the same line between what is added and the tools.
 enum ComposerPlusMenu {
     struct Actions {
         var addFiles: (() -> Void)?
-        /// Nil where a folder cannot go with a message (another Mac's task).
         var addFolder: (() -> Void)?
         var openCommands: (() -> Void)?
         var openConnectors: (() -> Void)?
@@ -322,17 +301,12 @@ enum ComposerPlusMenu {
     }
 }
 
-/// The pickers behind the "+" menu's first rows, for the task composer and the new-task composer.
-/// Each returns nil when the person cancels.
 @MainActor
 enum ComposerFilePicker {
-    /// "Add files or photos": an image (or, for Codex, audio) the harness carries joins as an
-    /// attachment; any other file joins as context, a path the agent can read.
     static func chooseFiles(policy: HarnessComposerInputPolicy) -> [CodexUserInput]? {
         choose(folders: false).map { ComposerAttachmentIntake.chosenInputs($0, policy: policy) }
     }
 
-    /// "Add folder": folders join as context.
     static func chooseFolders() -> [CodexUserInput]? {
         choose(folders: true).map(ComposerAttachmentIntake.chosenFolders)
     }
@@ -347,10 +321,6 @@ enum ComposerFilePicker {
     }
 }
 
-/// The list "+" → "Connectors" opens, as the Claude app's Code composer lists them: "Manage
-/// connectors" and "Add connectors" first, then each of Yardlet's connectors with this task's switch, those that need
-/// a sign-in with "Reconnect", and under their own heading the servers the harness loaded itself,
-/// read-only.
 struct ComposerConnectorsMenu: View {
     let list: ComposerConnectorList
     let onManage: (() -> Void)?
@@ -389,12 +359,10 @@ struct ComposerConnectorsMenu: View {
             entries.append(ComposerMenuEntry(id: "manage", title: L10n.string("Manage connectors"),
                                              icon: .symbol("wrench.and.screwdriver"), action: onManage))
         }
-        // The Claude app's "Add connectors": the directory, without Settings.
         if let onAdd {
             entries.append(ComposerMenuEntry(id: "add", title: L10n.string("Add connectors"),
                                              icon: .symbol("plus"), action: onAdd))
         }
-        // Switches first, then what needs a sign-in, as the Claude app lists them.
         let yardlet = list.rows.filter { $0.source == .yardlet }
         let ordered = yardlet.filter { !$0.canReconnect } + yardlet.filter(\.canReconnect)
         for (index, row) in ordered.enumerated() {
@@ -420,7 +388,6 @@ struct ComposerConnectorsMenu: View {
                                       accessibilityValue: row.statusText)
         switch row.state {
         case .connected, .offInTask:
-            // The switch says it; a harness's own server says it is connected.
             if row.source == .session { entry.subtitle = L10n.string("Connected") }
         case .pending:
             entry.subtitle = L10n.string("Connecting…")

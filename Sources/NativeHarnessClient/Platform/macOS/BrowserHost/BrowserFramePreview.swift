@@ -2,10 +2,6 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// A small live view of a task's browser tab: the frames the host sends for the tab, put into a
-/// layer of the rail by the event pipe's queue as the panel's are (`BrowserFrameRouter.route`), and
-/// fit into the layer by Core Animation. It sends nothing to the host and draws nothing on the main
-/// thread; while the tab paints no frames (no one shows it and the agent left it), the last one stays.
 struct BrowserFramePreview: NSViewRepresentable {
     let tab: BrowserTabID
 
@@ -33,7 +29,6 @@ final class BrowserFramePreviewView: NSView {
         didSet { if tab != oldValue { attach() } }
     }
 
-    /// A frame is on the preview's layer (QA).
     var hasFrame: Bool { contentLayer.contents != nil }
 
     override init(frame: NSRect) {
@@ -72,7 +67,6 @@ final class BrowserFramePreviewView: NSView {
 
     override var wantsUpdateLayer: Bool { true }
 
-    /// Follows the tab while the view is in a window; away from one it holds no frame.
     private func attach() {
         let target = window == nil ? nil : tab
         guard target != shownTab else { return }

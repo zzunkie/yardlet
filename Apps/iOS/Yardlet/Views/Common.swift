@@ -1,8 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// A task's mark, as the Mac's sidebar draws it (`indicator`, docs/REMOTE_PROTOCOL.md §4.1),
-/// using Yardlet's restricted status indicator colors.
 struct TaskMark: View {
     let indicator: RemoteIndicator?
 
@@ -29,7 +27,6 @@ struct TaskMark: View {
         .accessibilityLabel(Self.label(indicator) ?? Text(verbatim: ""))
     }
 
-    /// What the mark says: for VoiceOver on the mark, or on a row that reads it with its own words.
     static func label(_ indicator: RemoteIndicator?) -> Text? {
         switch indicator {
         case .awaitingApproval?: Text("Awaiting approval")
@@ -44,7 +41,6 @@ struct TaskMark: View {
 }
 
 enum Formatting {
-    /// "now", "5m ago", "3h ago", "Tue", "Oct 3": how long ago, as a list says it.
     static func shortAge(_ date: Date, now: Date = Date()) -> String {
         let seconds = max(0, now.timeIntervalSince(date))
         if seconds < 60 { return String(localized: "now") }
@@ -57,7 +53,6 @@ enum Formatting {
         return date.formatted(.dateTime.month(.abbreviated).day())
     }
 
-    /// "1m 30s": the work time of a turn.
     static func duration(milliseconds: Int64) -> String {
         let seconds = Double(milliseconds) / 1000
         let units: Set<Duration.UnitsFormatStyle.Unit> = seconds >= 3600 ? [.hours, .minutes] : [.minutes, .seconds]
@@ -65,7 +60,6 @@ enum Formatting {
     }
 }
 
-/// A line under the navigation bar while the Mac cannot be reached.
 struct ConnectionBanner: View {
     let session: HostSession
 
@@ -98,7 +92,6 @@ struct ConnectionBanner: View {
         }
     }
 
-    /// What the connection to the Mac is doing, or nil once it is up.
     static func text(_ session: HostSession) -> String? {
         switch session.connection {
         case .connected: nil
@@ -115,7 +108,6 @@ struct ConnectionBanner: View {
     }
 }
 
-/// A refusal from the Mac, shown for a moment.
 struct CommandErrorBanner: View {
     @Bindable var session: HostSession
 
@@ -146,7 +138,6 @@ struct CommandErrorBanner: View {
             )
             .padding(.horizontal, 12)
             .task(id: message) {
-                // Gone after a while; not when the banner is merely drawn again, which cancels this.
                 do { try await Task.sleep(for: .seconds(6)) } catch { return }
                 if session.commandError == message { session.commandError = nil }
             }
@@ -155,8 +146,6 @@ struct CommandErrorBanner: View {
 }
 
 extension View {
-    /// `.borderedProminent` on the app's monochrome accent, which is near white in dark mode, where the system's white
-    /// label would not read: the label takes `onPrimary`, as a card's primary answer does.
     func prominentButton() -> some View {
         buttonStyle(.borderedProminent)
             .tint(YardletPalette.primary)
@@ -164,7 +153,6 @@ extension View {
     }
 }
 
-/// A page of the Mac's that could not be read: why, and Try Again, in place of a loading card that would never end.
 struct ReadFailureCard: View {
     let message: String
     let retry: () -> Void
@@ -187,7 +175,6 @@ struct ReadFailureCard: View {
     }
 }
 
-/// Views side by side, starting a new line where the next one would not fit.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 

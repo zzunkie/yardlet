@@ -3,16 +3,10 @@ import Contacts
 import EventKit
 import Foundation
 
-/// The Mac's calendars and reminders through EventKit, and its contacts through Contacts
-/// (`MacDataStoring`). macOS asks the person once per kind, when they turn its connector on
-/// (`requestAccess`); everything else only reads whether it may. A build without the usage
-/// strings in its Info.plist never asks, since macOS ends an app that asks without one.
 final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
     static let shared = MacEventKitStore()
 
     private let lock = NSLock()
-    /// Made when first used, not with this store: making one reaches the Mac's calendar or contacts service, which
-    /// nothing should do until a connector of theirs, or the calendar reading Apple Calendar, uses it.
     private var eventStore: EKEventStore?
     private var contactStore: CNContactStore?
     private let info: [String: Any]
@@ -21,7 +15,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
         self.info = info
     }
 
-    /// The usage string macOS shows in the kind's prompt.
     static func usageKey(_ kind: MacDataKind) -> String {
         switch kind {
         case .calendars: "NSCalendarsFullAccessUsageDescription"
@@ -29,8 +22,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
         case .contacts: "NSContactsUsageDescription"
         }
     }
-
-    // MARK: Access
 
     func access(_ kind: MacDataKind) -> MacDataAccess {
         let access: MacDataAccess = switch kind {
@@ -52,7 +43,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
         case .reminders: try await currentEventStore().requestFullAccessToReminders()
         case .contacts: try await currentContactStore().requestAccess(for: .contacts)
         }
-        // A store made before the grant may not see the data yet: the next use makes another.
         if granted, kind != .contacts { lock.withLock { eventStore = nil } }
         return granted
     }
@@ -82,7 +72,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
         lock.withLock { madeEventStore() }
     }
 
-    /// The event store, made now if it was not; called with `lock` held.
     private func madeEventStore() -> EKEventStore {
         if let eventStore { return eventStore }
         let store = EKEventStore()
@@ -99,14 +88,11 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
         }
     }
 
-    /// Runs `body` on the store once macOS lets Yardlet reach the kind.
     private func withStore<T>(_ kind: MacDataKind, _ body: (EKEventStore) throws -> T) throws -> T {
         let access = access(kind)
         guard access == .granted else { throw MacDataError.notAllowed(kind, access) }
         return try lock.withLock { try body(madeEventStore()) }
     }
-
-    // MARK: Calendars
 
     func calendars(_ kind: MacDataKind) throws -> [MacCalendarInfo] {
         try withStore(kind) { store in
@@ -185,7 +171,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
         return calendar
     }
 
-    /// The event, or the occurrence of a recurring one that falls at `occurrence`.
     private static func ekEvent(_ id: String, _ occurrence: Date?, in store: EKEventStore) throws -> EKEvent? {
         guard let first = store.event(withIdentifier: id) else { return nil }
         guard let occurrence else { return first }
@@ -251,8 +236,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
                       Int(color.blueComponent * 255))
     }
 
-    // MARK: Reminders
-
     func reminders(_ query: MacReminderQuery) async throws -> [MacReminder] {
         let predicate = try withStore(.reminders) { store -> NSPredicate in
             let lists = try query.listIDs.map { ids in try ids.map { try Self.calendar($0, in: store, entity: .reminder) } }
@@ -305,8 +288,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
                     due: reminder.dueDateComponents, priority: reminder.priority, completed: reminder.isCompleted,
                     completionDate: reminder.completionDate, url: reminder.url)
     }
-
-    // MARK: Contacts
 
     private static var contactKeys: [CNKeyDescriptor] {
         [
@@ -371,7 +352,6 @@ final class MacEventKitStore: MacDataStoring, @unchecked Sendable {
 }
 
 extension MacDataKind {
-    /// The pane of Privacy & Security in System Settings that lists it.
     var privacySettingsURL: URL {
         let anchor = switch self {
         case .calendars: "Privacy_Calendars"

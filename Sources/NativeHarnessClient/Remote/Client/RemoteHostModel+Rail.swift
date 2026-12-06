@@ -2,7 +2,6 @@ import Foundation
 import YardletRemote
 
 extension RemoteHostModel {
-    /// Reads only the task on screen. Concurrent invalidations coalesce into one further read.
     func readTaskRail(_ taskID: String) async {
         guard offersTaskRail, isConnected, selection == .task(taskID) else { return }
         guard readingTaskRails.insert(taskID).inserted else {
@@ -20,7 +19,6 @@ extension RemoteHostModel {
         } while dirtyTaskRails.contains(taskID) && isConnected
     }
 
-    /// The ring and rail share the same context facts and the existing settings projection.
     func railComposerOptions(_ taskID: String) -> ComposerSessionOptions? {
         guard taskSettings[taskID] != nil || taskRailFacts[taskID] != nil else { return nil }
         var options = RemoteTaskSettingsProjection.options(taskSettings[taskID] ?? [], task: task(taskID))
@@ -28,8 +26,6 @@ extension RemoteHostModel {
         return options
     }
 
-    /// The context window's "Compact session" for the task, where the host offers its compact command: available while
-    /// connected and once the task's turn has ended, with why it waits otherwise.
     func compactOffer(_ taskID: String) -> (isAvailable: Bool, unavailableReason: String)? {
         guard taskControls, let facts = taskRailFacts[taskID], facts.compactOffered else { return nil }
         let running = task(taskID)?.running == true
@@ -38,7 +34,6 @@ extension RemoteHostModel {
                     : L10n.string("Available when reconnected"))
     }
 
-    /// Runs the host's compact command for the task.
     func compact(_ taskID: String) {
         Task { _ = await runComposerCommand(taskID, name: "compact", arguments: nil) }
     }
@@ -58,7 +53,6 @@ extension RemoteHostModel {
 
 }
 
-/// Host facts enter the same local projections; no disk or provider reads happen here.
 enum RemoteRailProjection {
     static func outputRows(_ outputs: [RemoteOutput]) -> [SessionRailContent.Output] {
         outputs.map { output in
@@ -209,7 +203,6 @@ enum RemoteRailProjection {
         content.environment.folderName = facts?.folderName ?? projectName
         content.environment.additionalRoots = facts?.additionalRoots ?? []
         content.outputs = outputRows(outputs)
-        // The host's suggested tasks still open, as the task's chips read them (§15.9).
         content.suggestions = suggestions
         if let facts, !facts.agents.isEmpty {
             content.agents = SessionRailAgents(agents: facts.agents.compactMap(agent))

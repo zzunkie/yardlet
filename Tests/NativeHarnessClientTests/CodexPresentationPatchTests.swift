@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Live Codex presentation patches across the YHP boundary must leave the host with exactly the
-/// presentation a complete snapshot would have given it.
 final class CodexPresentationPatchTests: XCTestCase {
     private let localSessionID = UUID()
     private let codec = HarnessProtocolPayloadCodec()
@@ -33,7 +31,6 @@ final class CodexPresentationPatchTests: XCTestCase {
                     sentSnapshot = false
                 case let .patch(patch):
                     outcomes.append("patch")
-                    // Across the wire, exactly as the bridge sends it.
                     let decoded = try codec.decode(
                         HarnessProtocolCodexPresentationPatch.self, from: try codec.encode(patch)
                     )
@@ -82,7 +79,6 @@ final class CodexPresentationPatchTests: XCTestCase {
             from: base, baseAnswerableServerRequestIDs: [], to: next, answerableServerRequestIDs: [],
             localSessionID: localSessionID, baseRevision: 1, revision: 2
         ) else { return XCTFail("expected a patch") }
-        // A host holding an older presentation lacks the item the patch changes.
         var stale = CodexYHPPresentationChain(
             revision: 1,
             state: CodexYHPProjection.presentation(CodexPresentationWire.snapshot(
@@ -138,14 +134,12 @@ final class CodexPresentationPatchTests: XCTestCase {
             "presentation.superseded", "presentation.superseded", nil, "presentation.superseded",
             "presentation.updated", "presentation.patched", nil, "presentation.patched"
         ])
-        // Overflow drops the oldest events and keeps tracking the ones left.
         for sequence in 8..<14 { history.append(event(UInt64(sequence), sequence == 13 ? "presentation.updated" : nil)) }
         XCTAssertEqual(history.events.count, 10)
         XCTAssertEqual(history.events.filter(\.isCodexPresentationPatch).count, 0)
         XCTAssertEqual(history.events.filter(\.isCodexPresentationSnapshot).count, 1)
         XCTAssertEqual(history.events.last?.payload.extensionEvent?.name, "presentation.updated")
 
-        // A long stream of patches keeps a bounded number; the snapshot they need goes with them.
         var streaming = HarnessProtocolEventHistory(limit: 500)
         streaming.append(event(0, "presentation.updated"))
         let limit = HarnessProtocolEventHistory.presentationPatchLimit
@@ -159,17 +153,12 @@ final class CodexPresentationPatchTests: XCTestCase {
         XCTAssertEqual(streaming.events.last?.sequence, UInt64(limit + 10))
     }
 
-    // MARK: - Fixture
-
     struct Step {
         let name: String
         let state: CodexTaskState
         let expectedOutcome: String
     }
 
-    /// Turns starting and finishing, items streaming, settling, deleted and reordered, turns
-    /// reordered and rolled back, approvals and server requests coming and going, and the cases
-    /// that need a complete snapshot.
     static func fixtureStream() -> [Step] {
         var steps: [Step] = []
         var state = CodexTaskState.empty
@@ -340,8 +329,6 @@ final class CodexPresentationPatchTests: XCTestCase {
     }
 }
 
-/// The product route with live patches against the same route sending complete snapshots, and
-/// against the Codex adapter itself, over one provider stream.
 final class CodexPresentationPatchRouteTests: XCTestCase {
     private static let threadID = "codex-thread-1"
 
@@ -360,7 +347,6 @@ final class CodexPresentationPatchRouteTests: XCTestCase {
             params["threadId"] = .string(Self.threadID)
             await everyRoute { await $0.transport.emit(method: method, params: .object(params)) }
         }
-        /// Waits until every route shows `reached` and they all agree, as does what each streamed last.
         func settle(_ phase: String, _ reached: @escaping @Sendable (CodexTaskState) -> Bool) async throws {
             try await waitUntil(phase) {
                 let states = await routes.asyncMap { try? await $0.adapter.presentationState(for: $0.handle) }
@@ -435,7 +421,6 @@ final class CodexPresentationPatchRouteTests: XCTestCase {
             $0.thread?.turns.count == 2 && $0.thread?.turns.last?.status == .completed
         }
 
-        // The provider's own history: turns in another order and a card it does not keep.
         _ = try await routes.asyncMap { try await $0.adapter.refreshPresentationState(for: $0.handle) }
         try await settle("refreshed from provider history") { $0.thread?.name == "Build fixes" }
 
@@ -447,7 +432,6 @@ final class CodexPresentationPatchRouteTests: XCTestCase {
         let final = try await patched.adapter.presentationState(for: patched.handle)
         let directFinal = try await direct.adapter.presentationState(for: direct.handle)
         XCTAssertEqual(final, directFinal)
-        // The refresh moved a turn, dropped the reasoning card, and reordered the cards left.
         XCTAssertEqual(final.thread?.turns.map(\.id), ["turn-2", "turn-1", "turn-3"])
         XCTAssertEqual(final.thread?.turns[1].items.map(\.id), ["a1", "c1"])
         let yhp = try XCTUnwrap(patched.adapter as? YHPCodexCompatibilityAdapter)
@@ -470,8 +454,6 @@ final class CodexPresentationPatchRouteTests: XCTestCase {
             "threadId": .string(Self.threadID),
             "turn": .object(["id": .string("turn-1"), "status": .string("inProgress"), "items": .array([])])
         ]))
-        // More patches than the protocol history keeps, so its replay starts after the snapshot.
-        // Waiting for each one keeps the adapter from folding them into fewer updates.
         for index in 0..<700 {
             await route.transport.emit(method: "item/completed", params: .object([
                 "threadId": .string(Self.threadID), "turnId": .string("turn-1"),
@@ -498,7 +480,6 @@ final class CodexPresentationPatchRouteTests: XCTestCase {
             "threadId": .string(Self.threadID), "turnId": .string("turn-1"),
             "item": Self.command("after-gap", status: "completed", output: "ok\n")
         ]))
-        // The complete snapshot comes first; what follows it is patched onto it.
         try await waitUntil("snapshot after the gap") {
             await recorder.states.last?.thread?.turns.first?.items.count == 701
         }
@@ -523,8 +504,6 @@ final class CodexPresentationPatchRouteTests: XCTestCase {
         XCTAssertEqual(resyncs, 1, "Stale patches before the new snapshot do not ask again")
         await route.adapter.close(route.handle)
     }
-
-    // MARK: - Routes
 
     private enum RouteKind {
         case patches

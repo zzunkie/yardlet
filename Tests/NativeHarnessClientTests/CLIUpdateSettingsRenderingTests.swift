@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders Settings › CLI Updates offscreen into `.build/cli-update-qa`, light and dark, from
-/// fixture installs and a fake runner.
 @MainActor
 final class CLIUpdateSettingsRenderingTests: XCTestCase {
     private var root: URL!
@@ -60,12 +58,10 @@ final class CLIUpdateSettingsRenderingTests: XCTestCase {
         }
         for bar in bars { XCTAssertTrue(WindowlessRender.drawsContent(bar.bitmap, step: 4)) }
 
-        // Using it drops the person's choice: Codex follows its newest install again.
         XCTAssertTrue(host.hosting.pressButton(labeled: L10n.format("Use %1$@ %2$@", "Codex", "0.164.0-alpha.11.1")))
         await host.settle { runtimes.selectedURL(for: .codex) == chatGPT.url }
         XCTAssertEqual(runtimes.selectedURL(for: .codex), chatGPT.url)
         XCTAssertNil(runtimes.newerInstalls[.codex])
-        // Queued after the check the button started, so that one ends before the fixtures go.
         await center.check(.codex)
     }
 
@@ -77,10 +73,6 @@ final class CLIUpdateSettingsRenderingTests: XCTestCase {
                            cliUpdates: center)
     }
 
-    // MARK: - Fixtures
-
-    /// The Homebrew Codex chosen in Settings, and the ChatGPT app's newer one beside it. Versions
-    /// come from the fixture files; nothing runs.
     private func chosenHomebrewCodex() async throws -> RuntimeSelectionStore {
         let homebrew = root.appending(path: "opt/homebrew/bin/codex")
         let chatGPT = try write("Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", version: "0.164.0-alpha.11.1")

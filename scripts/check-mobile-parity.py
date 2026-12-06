@@ -27,7 +27,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "mobile-contract"
 IOS = ROOT / "Apps" / "iOS"
 PROTOCOL = ROOT / "Sources" / "YardletRemote" / "RemoteProtocol.swift"
-# The phone's connection lives in YardletRemote; the iPhone app sends `ping` and `revealLink` through it.
 IOS_CLIENT = [ROOT / "Sources" / "YardletRemote" / "RemoteHostConnection.swift"]
 THEME = IOS / "Yardlet" / "Views" / "YardletTheme.swift"
 WIDGET = IOS / "Yardlet" / "Views" / "WidgetView.swift"
@@ -55,9 +54,6 @@ def load(path, report):
     except (OSError, ValueError) as error:
         report.fail(f"{path.relative_to(ROOT)}: {error}")
         return None
-
-
-# MARK: - Shape
 
 
 def check_manifest(manifest, report):
@@ -163,9 +159,6 @@ def check_widget_policy(policy, report):
             report.fail(f"widget-policy.json: allowedHosts.{kind} is not the https sources of {name}")
     if policy.get("storage", {}).get("persistent") is not False:
         report.fail("widget-policy.json: a widget's storage must not persist")
-
-
-# MARK: - The iPhone app
 
 
 def request_cases():
@@ -324,9 +317,6 @@ def check_readme_screens(manifest, report):
         report.fail("mobile-contract/README.md's screen table is not manifest.json's screens")
 
 
-# MARK: - Parity debt
-
-
 def parity_debt(manifest, report):
     rows = []
     for feature in manifest.get("features", []):
@@ -350,9 +340,6 @@ def print_debt(rows):
     print(f"  {'feature'.ljust(width)}  {'ios':8}  {'android':8}  tracking")
     for fid, ios, android, tracking in rows:
         print(f"  {fid.ljust(width)}  {ios:8}  {android:8}  {tracking}")
-
-
-# MARK: - Android
 
 
 def lock_for_contract():
@@ -390,7 +377,6 @@ def check_android(directory, manifest, tokens, policy, report):
         return
     source = frames[0].parent.parent
 
-    # The vendored contract.
     lock_path = android / "mobile-contract" / "contract-lock.json"
     expected = lock_for_contract()["files"]
     if not lock_path.is_file():
@@ -408,7 +394,6 @@ def check_android(directory, manifest, tokens, policy, report):
             if not vendored.is_file() or hashlib.sha256(vendored.read_bytes()).hexdigest() != digest:
                 report.fail(f"Android's mobile-contract/{name} does not match its lock")
 
-    # Requests.
     sent = set(re.findall(r'RemoteRequest\(\s*"(\w+)"', frames[0].read_text(encoding="utf-8")))
     for feature in manifest.get("features", []):
         for request in feature.get("requests", []):
@@ -420,13 +405,11 @@ def check_android(directory, manifest, tokens, policy, report):
     for request in sorted(sent - listed):
         report.fail(f"Android's Frames.kt has {request}, which no manifest feature lists")
 
-    # Screens.
     for screen in manifest.get("screens", []):
         for path in screen.get("android", []):
             if not (source / path).is_file():
                 report.fail(f"manifest.json: screen {screen['id']}: Android's {path} does not exist")
 
-    # Palette.
     theme = (source / "ui" / "theme" / "Theme.kt").read_text(encoding="utf-8")
     schemes = {mode: kotlin_colors(theme, prefix + "Colors") for mode, prefix in (("light", "Light"), ("dark", "Dark"))}
     states = {mode: kotlin_colors(theme, prefix + "Status") for mode, prefix in (("light", "Light"), ("dark", "Dark"))}
@@ -449,7 +432,6 @@ def check_android(directory, manifest, tokens, policy, report):
     if android_type.get("wordBreak") and android_type["wordBreak"] not in theme:
         report.fail(f"Theme.kt does not use {android_type['wordBreak']} (tokens.json typography.android)")
 
-    # Widget policy.
     card = source / "ui" / "conversation" / "WidgetCard.kt"
     csp = kotlin_string(card.read_text(encoding="utf-8"), "CSP") if card.is_file() else None
     if csp is None:
@@ -464,7 +446,6 @@ def check_android(directory, manifest, tokens, policy, report):
         report.note(f"Android's widget CSP leaves out {', '.join(left_out)}, which its default-src covers")
 
 
-# Fetch directives a policy without them takes from default-src (CSP Level 3); base-uri and form-action take nothing.
 FETCH_DIRECTIVES = ["child-src", "connect-src", "font-src", "frame-src", "img-src", "manifest-src", "media-src",
                     "object-src", "script-src", "style-src", "worker-src"]
 

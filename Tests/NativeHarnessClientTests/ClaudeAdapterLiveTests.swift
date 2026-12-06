@@ -40,8 +40,6 @@ final class ClaudeAdapterLiveTests: XCTestCase {
         try? FileManager.default.removeItem(at: workspaceURL)
     }
 
-    /// A task launched with its saved mode starts in it, and the CLI answers the context-usage
-    /// request the adapter sends after each turn. No prompt is sent and no model turn runs.
     func testLiveLaunchKeepsTheSavedModeAndAnswersContextUsage() async throws {
         guard let binaryPath = ProcessInfo.processInfo.environment["NHC_CLAUDE_LIVE_BINARY"] else {
             throw XCTSkip("Set NHC_CLAUDE_LIVE_BINARY for the bounded live smoke")
@@ -80,8 +78,6 @@ final class ClaudeAdapterLiveTests: XCTestCase {
         await transport.stop()
     }
 
-    /// The CLI's own announcement of a mode change, which the selector follows when an approval
-    /// switches the mode. Read at the wire, with no prompt sent and no model turn.
     func testLivePermissionModeChangeIsAnnouncedOnTheStream() async throws {
         guard let binaryPath = ProcessInfo.processInfo.environment["NHC_CLAUDE_LIVE_BINARY"] else {
             throw XCTSkip("Set NHC_CLAUDE_LIVE_BINARY for the bounded live smoke")
@@ -133,7 +129,6 @@ final class ClaudeAdapterLiveTests: XCTestCase {
         let modes = await announcements.value
         deadline.cancel()
         await transport.stop()
-        // Manual comes back as `default`, which is read in the selector's value.
         XCTAssertEqual(modes.suffix(2), ["acceptEdits", "manual"])
     }
 
@@ -285,9 +280,6 @@ final class ClaudeAdapterLiveTests: XCTestCase {
         }
     }
 
-    /// The account's plugins listed and switched with the CLI's own commands, in a temporary home
-    /// and config folder holding one plugin from a local marketplace. Nothing signs in, no session
-    /// starts and no model turn runs.
     func testLiveAccountPluginSwitchesInATemporaryConfigFolder() async throws {
         guard let binaryPath = ProcessInfo.processInfo.environment["NHC_CLAUDE_LIVE_BINARY"] else {
             throw XCTSkip("Set NHC_CLAUDE_LIVE_BINARY for the bounded live smoke")

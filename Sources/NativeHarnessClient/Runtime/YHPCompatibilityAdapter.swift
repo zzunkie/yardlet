@@ -5,9 +5,6 @@ enum YHPCanceledTurnProjection: Sendable {
     case complete
 }
 
-/// Product-facing adapter for a built-in harness that has moved onto the Yardlet Harness
-/// Protocol boundary. The wrapped legacy adapter still owns the provider process while this
-/// adapter proves that AppModel can depend on YHP requests and canonical events exclusively.
 actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
     nonisolated let kind: HarnessKind
     nonisolated let protocolManifest: HarnessAdapterManifest
@@ -107,9 +104,6 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
         try await submit([.text(prompt)], to: session)
     }
 
-    /// Attachments cross YHP as content blocks. Mentions have no block of their own, so they
-    /// travel inside the prompt exactly as `HarnessUserInput` projects them, and an adapter
-    /// family whose manifest withholds `.images` refuses before anything is transmitted.
     func send(_ input: HarnessUserInput, to session: HarnessSessionHandle) async throws {
         guard input.images.isEmpty || protocolManifest.supports(.images) else {
             throw HarnessAdapterError.capabilityUnavailable(
@@ -201,8 +195,6 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
         )
     }
 
-    /// Carries an answer to a provider question or plan across YHP. The behavior still picks one
-    /// of the request's own actions, so a family that offered several keeps its narrowest choice.
     func respond(
         to permissionRequestID: String,
         answer: PermissionStructuredAnswer,
@@ -346,7 +338,6 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
                 params: HarnessProtocolSessionReference(localSessionID: session.localSessionID)
             )
         } catch {
-            // The legacy close contract is non-throwing. Cleanup must still be deterministic.
         }
         relayTasks.removeValue(forKey: session.localSessionID)?.cancel()
         handles.removeValue(forKey: session.localSessionID)
@@ -708,9 +699,6 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
     }
 }
 
-/// Adds the optional product-control protocols only for families whose YHP manifest actually
-/// exposes the corresponding provider extension methods. Keeping this wrapper separate prevents
-/// structured-headless adapters from appearing to have selectors merely because they use YHP.
 actor YHPProviderCompatibilityAdapter:
     VersionedHarnessAdapter,
     ProviderCapabilityProviding,
@@ -735,19 +723,12 @@ actor YHPProviderCompatibilityAdapter:
 {
     nonisolated let kind: HarnessKind
     nonisolated let protocolManifest: HarnessAdapterManifest
-    /// The wrapped adapter's answer, read as it is asked: an ACP agent's comes with its `initialize`.
-    /// The fork source it needs at launch crosses this wrapper to it.
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { sessionBranching?.sessionBranchMethod }
     nonisolated var knowsSessionBranchMethod: Bool { sessionBranching?.knowsSessionBranchMethod ?? true }
     private nonisolated let sessionBranching: (any HarnessSessionBranching)?
 
     private let core: YHPCompatibilityAdapter
-    /// Launch flags, extra roots, the Yardlet MCP server (`--mcp-config`, ACP `mcpServers`) and
-    /// the loaded instruction files belong to the wrapped adapter.
     nonisolated let launchFacets: WrappedAdapterLaunchFacets
-    /// The YHP option and action catalogs describe selectors, not what the agent negotiated for
-    /// image input, so that answer would stop at this wrapper unless it is read from the
-    /// wrapped adapter and laid back onto every capability state this wrapper returns.
     private let imageInputReporting: (any HarnessImageInputReporting)?
     private let subtaskControlling: (any HarnessSubtaskControlling)?
     private let sessionForkConfiguring: (any HarnessSessionForkConfiguring)?
@@ -755,26 +736,12 @@ actor YHPProviderCompatibilityAdapter:
     private let newSessionConfiguring: (any HarnessNewSessionConfiguring)?
     private let conversationQuiescing: (any HarnessConversationQuiescing)?
     private let fileRewinding: (any HarnessFileRewinding)?
-    /// A follow-up carries its own message ID and priority, which a YHP send has no place for, so
-    /// it goes to the wrapped adapter directly. What became of it returns on the event stream.
     private let followUpQueueing: (any HarnessFollowUpQueueing)?
-    /// The YHP option catalog carries the current model's effort levels only; the whole list the
-    /// runtime advertised stays with the wrapped adapter.
     private let modelCatalogReporting: (any HarnessModelCatalogReporting)?
-    /// The session's MCP servers have no place in YHP's catalogs; they are read from the wrapped
-    /// adapter and laid back onto every capability state, like the image answer.
     private let mcpStatusReading: (any HarnessMCPServerStatusReading)?
-    /// A restart continuation carries its own provenance (Claude Code's `origin`), which a YHP send
-    /// has no place for, so it goes to the wrapped adapter directly, as a follow-up does.
     private let interruptedTurnContinuing: (any HarnessInterruptedTurnContinuing)?
-    /// What the prompt cache holds and the provider's compaction settings have no place in YHP; they
-    /// are read from the wrapped adapter, and the compaction itself is sent as any message.
     private let idleCompacting: (any HarnessIdleCompacting)?
-    /// YHP has no request that renames a running session, so the person's rename goes to the
-    /// wrapped adapter directly.
     private let runningSessionRenaming: (any HarnessRunningSessionRenaming)?
-    /// Nor has listing an account's plugins or turning one on or off, which the harness does with its
-    /// own command outside any session (Claude Code's `claude plugin`).
     private let accountPluginSwitching: (any HarnessAccountPluginSwitching)?
     nonisolated let switchesAccountPlugins: Bool
 
@@ -1028,9 +995,6 @@ actor YHPProviderCompatibilityAdapter:
         )
     }
 
-    /// The catalogs YHP returns are rebuilt from option and action lists, so the agent's own
-    /// image answer, and the MCP servers its session reported, have to be laid back on rather
-    /// than surviving on their own.
     private func carryingNegotiatedImageInput(
         _ state: ProviderCapabilityState,
         for session: HarnessSessionHandle

@@ -4,16 +4,9 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The one launch Yardlet's two shells share (plan B10): the terminal panel's interactive shell and
-/// bash mode's per-task shell start the person's login shell the same way, in the task's folder,
-/// with the same terminal variables. The shells here are zsh with a temporary `ZDOTDIR`, so no rc
-/// file of the person's runs and nothing typed reaches their `~/.zsh_history`.
 @MainActor
 final class ShellLaunchEnvironmentTests: XCTestCase {
-    // MARK: - The launch
 
-    /// The app's variables, then the terminal variables, then what a runner adds, then the
-    /// overrides, each over the one before.
     func testTheEnvironmentLayersTheAppsTheTerminalsTheRunnersAndTheOverrides() {
         let launch = ShellLaunchEnvironment(executable: "/bin/zsh", arguments: ["-l"],
                                             overrides: ["ZDOTDIR": "/tmp/zdot", "GIT_PAGER": "less"])
@@ -33,8 +26,6 @@ final class ShellLaunchEnvironmentTests: XCTestCase {
                        ["TERM": "xterm-256color", "COLORTERM": "truecolor", "PAGER": "cat", "GIT_PAGER": "cat"])
     }
 
-    /// What a runner hands SwiftTerm: the shell, `-l`, the variables as sorted `NAME=value` lines,
-    /// the shell's name, and the folder without its trailing slash.
     func testTheStartIsALoginShellInTheFolder() {
         let launch = ShellLaunchEnvironment(executable: "/bin/zsh", arguments: ["-l"], overrides: ["B": "2"])
         let start = launch.start(in: URL(filePath: "/tmp/yardlet/../yardlet-b10/", directoryHint: .isDirectory),
@@ -50,8 +41,6 @@ final class ShellLaunchEnvironmentTests: XCTestCase {
         XCTAssertEqual(ShellLaunchEnvironment.directoryPath(URL(filePath: "/")), "/")
     }
 
-    /// The person's login shell is the account's, whatever `$SHELL` says, and both shells start it
-    /// unless a test gives them another.
     func testBothShellsStartThePersonsLoginShell() async {
         let login = ShellLaunchEnvironment.userLoginShell(environment: ["SHELL": "/no/such/shell"])
         XCTAssertEqual(login.arguments, ["-l"])
@@ -69,11 +58,6 @@ final class ShellLaunchEnvironmentTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - The two shells
-
-    /// Started from one launch, the terminal panel's shell and a bash-mode shell are the same login
-    /// shell in the same folder with the same terminal variables. What the test types into either
-    /// stays out of the person's `~/.zsh_history`.
     func testTheTerminalAndBashModeShellsRunWithTheSameEnvironment() async throws {
         let folder = try temporaryFolder()
         let launch = ShellLaunchEnvironment.isolatedZsh(in: try temporaryFolder())
@@ -111,8 +95,6 @@ final class ShellLaunchEnvironmentTests: XCTestCase {
             XCTAssertNil(saved.range(of: Data(token.utf8)), "A test's command reached ~/.zsh_history")
         }
     }
-
-    // MARK: - Helpers
 
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-launch-test-\(UUID().uuidString)")

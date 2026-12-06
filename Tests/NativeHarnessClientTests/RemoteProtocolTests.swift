@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import YardletRemote
 
-/// The phone remote's wire contract (docs/REMOTE_PROTOCOL.md) without a connection: requests decode
-/// and encode back the same, responses and events are the documented JSON, devices are kept by their
-/// public keys in a file only the person reads, Tailscale and LAN addresses are told apart, and a
-/// conversation window pages whole turns and describes updates as changes a client can apply.
 final class RemoteProtocolTests: XCTestCase {
     func testFileRestoreAndReviewChangesRequireDeviceWritesButReadingDoesNot() {
         for action in [RemoteFileRewindAction.points, .preview, .restore] {
@@ -22,7 +18,6 @@ final class RemoteProtocolTests: XCTestCase {
             XCTAssertEqual(request.taskID, "T")
             XCTAssertTrue(request.isCommand)
         }
-        // A change names no path or Git expression; what it expects is the hash of the diff the client read.
         XCTAssertEqual(RemoteReviewChange.fingerprint(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         for json in [#"{"id":"1","type":"writeReview","taskId":"T","reviewChange":{"action":"stage","expected":"HEAD"}}"#,
                      #"{"id":"2","type":"writeReview","taskId":"T","reviewChange":{"action":"reset","expected":"\#(Self.fingerprint)"}}"#,
@@ -39,8 +34,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertTrue(RemoteRequest.subtask(taskID: "T", activityID: "A", stop: true).isCommand)
         XCTAssertTrue(RemoteRequest.cancelAccountMove(taskID: "T").isCommand)
     }
-
-    // MARK: - Requests
 
     func testEveryRequestDecodesWhatItEncodes() throws {
         let requests: [RemoteRequest] = [
@@ -205,15 +198,12 @@ final class RemoteProtocolTests: XCTestCase {
             let envelope = RemoteRequestEnvelope(id: "\(index)", request: request)
             XCTAssertEqual(try RemoteRequestEnvelope.decode(envelope.encoded()).get(), envelope, "\(request)")
         }
-        // "Every": a case added to `RemoteRequest` fails here until the list above has a request of it.
         let covered = Set(requests.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
         let declared = try Self.declaredRequestCases()
         XCTAssertEqual(declared.subtracting(covered).sorted(), [], "Requests this test does not encode and decode")
         XCTAssertEqual(covered.subtracting(declared).sorted(), [], "Requests the declaration was not read for")
     }
 
-    /// The names of `RemoteRequest`'s cases, read from its declaration: an enum whose cases carry values
-    /// cannot list them itself.
     private static func declaredRequestCases() throws -> Set<String> {
         let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "Sources/YardletRemote/RemoteProtocol.swift")
@@ -289,7 +279,6 @@ final class RemoteProtocolTests: XCTestCase {
     func testTheDocumentedRequestsDecode() throws {
         let markRead = try decode(#"{"id": "17", "type": "markRead", "taskId": "4C1F"}"#)
         XCTAssertEqual(markRead, RemoteRequestEnvelope(id: "17", request: .markRead(taskID: "4C1F")))
-        // §15.9: a Start with the chip's Options carries its choices; a Start with none, or another action, carries none.
         let options = try decode(#"{"id": "41", "type": "actOnSuggestion", "taskId": "4C1F", "suggestionId": "task_1a2b3c4d", "action": "start", "harness": "codex", "settings": {"model": "gpt-6", "reasoningEffort": "high"}, "worktree": false}"#)
         XCTAssertEqual(options.request, .actOnSuggestion(taskID: "4C1F", suggestionID: "task_1a2b3c4d", action: .start,
             start: RemoteSuggestionStart(harness: "codex", settings: ["model": "gpt-6", "reasoningEffort": "high"], worktree: false)))
@@ -304,7 +293,6 @@ final class RemoteProtocolTests: XCTestCase {
         let reveal = try decode(#"{"id":"1","type":"revealLink","nonce":"\#(RemoteEncoding.base64url(Data(repeating: 1, count: 32)))"}"#)
         XCTAssertEqual(reveal.request, .revealLink(nonce: Data(repeating: 1, count: 32)))
 
-        // §15.21's requests decode as written and encode back to the same JSON.
         let schedules: [(String, RemoteRequest)] = [
             (#"{"id": "31", "type": "scheduledTasks"}"#, .scheduledTasks),
             (#"{"id": "32", "type": "runScheduledTask", "scheduleId": "6B0E…"}"#, .runScheduledTask(scheduleID: "6B0E…")),
@@ -336,20 +324,16 @@ final class RemoteProtocolTests: XCTestCase {
             id: "6B0E…", name: "Morning check", when: "Every day at 9:00 AM", enabled: true, running: false,
             nextRunAt: 1_792_200_000_000, status: "Next run tomorrow at 9:00 AM", projectName: "acme-web", harnessName: "Codex",
             lastRun: RemoteSchedule.Run(at: 1_792_158_000_000, outcome: .started, taskId: "4C1F…", line: "Last run today at 9:00 AM")))
-        // Written back, it is the same JSON.
         let written = try XCTUnwrap(JSONSerialization.jsonObject(with: RemoteJSON.encoder.encode(response)) as? NSDictionary)
         XCTAssertEqual(written, try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary))
         for outcome in [RemoteSchedule.Run.Outcome.deferred, .expired] {
             let run = RemoteSchedule.Run(at: 1, outcome: outcome, line: "Pending or expired")
             XCTAssertEqual(try JSONDecoder().decode(RemoteSchedule.Run.self, from: RemoteJSON.encoder.encode(run)), run)
         }
-        // An outcome a later Mac adds reads as a failure.
         let later = try JSONDecoder().decode(RemoteSchedule.Run.self, from: Data(#"{"at": 1, "outcome": "futureOutcome", "line": "x"}"#.utf8))
         XCTAssertEqual(later.outcome, .failed)
     }
 
-    /// §15.25 as the contract writes it: its requests and events read and write back the same JSON, none is a command,
-    /// and they have a rate of their own; an input that lacks what its kind needs is refused before it reaches a tab.
     func testTheDocumentedBrowserTabRequestsDecode() throws {
         let requests: [(String, RemoteRequest)] = [
             (#"{"id": "40", "type": "watchTab", "taskId": "4C1F…", "maxWidth": 1080, "maxHeight": 2000}"#,
@@ -394,13 +378,10 @@ final class RemoteProtocolTests: XCTestCase {
             (RemoteTabInput(kind: .mouse, x: 1, y: 2, action: "down"), nil), (RemoteTabInput(kind: .mouse, x: 1, y: 2), .badRequest),
             (RemoteTabInput(kind: .scroll, x: 1, y: 2), .badRequest), (RemoteTabInput(kind: .scroll, x: 1, y: 2, deltaX: 3), nil),
             (.text(""), .badRequest), (.text(String(repeating: "a", count: 4_001)), .tooLarge), (.key(""), .badRequest),
-            // Under 4,000 characters, but each a family of several scalars: past the bytes.
             (.text(String(repeating: "👨‍👩‍👧‍👦", count: 1_000)), .tooLarge),
-            // One character with a mark combined onto it many times: a key name of one character, past its bytes.
             (.key("e" + String(repeating: "\u{301}", count: 40)), .badRequest), (.key("Shift+ArrowLeft"), nil),
             (RemoteTabInput(kind: .navigate, action: "home"), .badRequest), (RemoteTabInput(kind: .navigate, action: "back"), nil),
             (RemoteTabInput(kind: .click, x: 1, y: 2, modifiers: ["hyper"]), .badRequest),
-            // A field its kind does not take, such as text riding on a click, is refused.
             (RemoteTabInput(kind: .click, x: 1, y: 2, text: String(repeating: "a", count: 3_000)), .badRequest),
             (RemoteTabInput(kind: .text, x: 1, text: "a"), .badRequest), (RemoteTabInput(kind: .key, text: "a", key: "a"), .badRequest),
             (RemoteTabInput(kind: .navigate, x: 1, action: "back"), .badRequest)
@@ -426,11 +407,9 @@ final class RemoteProtocolTests: XCTestCase {
                                                         active: true, waiting: "handoff", requestId: "h", reason: "Sign in",
                                                         passwordField: true, editableField: true, inputMode: "password",
                                                         editableFocusCount: 2)])
-        // An older Mac's tab, with none of the focused field's words, still decodes.
         let older = try JSONDecoder().decode(RemoteBrowserTab.self, from: Data(#"{"tabId": "9B21…", "passwordField": true}"#.utf8))
         XCTAssertNil(older.editableField)
         XCTAssertNil(older.editableFocusCount)
-        // The agent's mark and hold: absent from an older Mac, and from a tab the agent neither drives nor holds.
         XCTAssertNil(older.agentDriving)
         XCTAssertNil(older.agentHolding)
         let held = String(decoding: try JSONEncoder().encode(RemoteBrowserTab(tabId: "K", agentDriving: true, agentHolding: true)),
@@ -440,8 +419,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertFalse(free.contains("agent"), free)
     }
 
-    /// §15.25 "What a phone needs": the keyboard comes up when a text field takes focus, again when the count goes up,
-    /// and goes down when the field loses focus; where the Mac says nothing of the field, the person's keyboard stays.
     func testAPhonesKeyboardFollowsTheWatchedTabsFocusedField() {
         func state(_ tab: String = "a", editable: Bool?, count: Int? = nil) -> RemoteTabKeyboard {
             RemoteTabKeyboard(RemoteBrowserTab(tabId: tab, editableField: editable, editableFocusCount: count))
@@ -459,9 +436,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertEqual(change(state(editable: true, count: 3), nil), .dismiss)
     }
 
-    /// §15.22 and §15.27 as the contract writes them: the reads read and write back the same JSON and are not commands,
-    /// and both answers decode and encode back the same, the part's bytes as base64. A save is a command that takes the
-    /// device's Write files, with its bytes in strict base64 and the SHA-256 of what was read.
     func testTheDocumentedTaskFilesDecode() throws {
         let requests: [(String, RemoteRequest)] = [
             (#"{"id": "34", "type": "taskOutputs", "taskId": "4C1F…"}"#, .taskOutputs(taskID: "4C1F…")),
@@ -522,7 +496,6 @@ final class RemoteProtocolTests: XCTestCase {
         let listed = try XCTUnwrap(JSONSerialization.jsonObject(with: RemoteJSON.encoder.encode(listing)) as? NSDictionary)
         XCTAssertEqual(listed, try XCTUnwrap(JSONSerialization.jsonObject(with: Data(outputs.utf8)) as? NSDictionary))
 
-        // The contract's placeholder stands for the part's bytes in base64.
         let bytes = Data("%PDF-1.4\n".utf8)
         let part = #"""
         {"re": "35", "ok": true, "path": "/Users/example/Desktop/report.pdf", "name": "report.pdf",
@@ -541,8 +514,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertEqual(written, try XCTUnwrap(JSONSerialization.jsonObject(with: Data(part.utf8)) as? NSDictionary))
     }
 
-    /// §15.23 as the contract writes it: the requests read and write back the same JSON, the reads are not commands and
-    /// the changes are, and the settings and commands answers decode and encode back the same.
     func testTheDocumentedTaskControlsDecode() throws {
         let requests: [(String, RemoteRequest)] = [
             (#"{"id": "40", "type": "taskSettings", "taskId": "4C1F…"}"#, .taskSettings(taskID: "4C1F…")),
@@ -616,10 +587,8 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertEqual(failure(#"{"id":"4","type":"markRead"}"#)?.error.code, .badRequest)
         XCTAssertEqual(failure(#"{"id":"5","type":"answerApproval","taskId":"T","requestId":"r","answer":"allowAlways"}"#)?.error.code, .badRequest)
         XCTAssertEqual(failure(#"{"id":6,"type":"ping"}"#)?.error.code, .badRequest)
-        // Protocol 1's requests are gone.
         XCTAssertEqual(failure(#"{"id":"7","type":"hello","token":"x"}"#), .init(id: "7", error: RemoteError(.unknownType, "Unknown type hello")))
         XCTAssertEqual(failure(#"{"id":"8","type":"revealLink","nonce":"AAAA"}"#)?.error.code, .badRequest)
-        // An ID longer than any the Mac makes, whatever the request (§7).
         let task = String(repeating: "T", count: RemoteProtocol.maxOwnIDBytes)
         XCTAssertNil(failure(#"{"id":"9","type":"readFile","taskId":"\#(task)","path":"a.txt","offset":0}"#))
         XCTAssertEqual(failure(#"{"id":"9","type":"readFile","taskId":"\#(task)X","path":"a.txt","offset":0}"#)?.error,
@@ -629,8 +598,6 @@ final class RemoteProtocolTests: XCTestCase {
                        RemoteError(.badRequest, "requestId is too long"))
         XCTAssertEqual(failure(#"{"id":"11","type":"snapshot","scheduleId":"\#(task)X"}"#)?.error.code, .badRequest)
     }
-
-    // MARK: - Responses and events
 
     func testResponsesAndEventsAreTheDocumentedJSON() throws {
         XCTAssertEqual(RemoteJSON.string(RemoteResponse(re: "17")), #"{"ok":true,"re":"17"}"#)
@@ -673,7 +640,6 @@ final class RemoteProtocolTests: XCTestCase {
         for code in RemoteErrorCode.allCases {
             XCTAssertTrue(document.contains("| `\(code.rawValue)` |"), "\(code.rawValue) is missing from the error table")
         }
-        // A client words a refusal by its reason (§2), so every reason is in the reasons table.
         for reason in RemoteRefusal.allCases {
             XCTAssertTrue(document.contains("| `\(reason.rawValue)` |"), "\(reason.rawValue) is missing from the reasons table")
         }
@@ -684,8 +650,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertTrue(document.contains("port **\(RemoteProtocol.securePort)**"))
         XCTAssertTrue(document.contains("prologue the 16 ASCII bytes `\(String(decoding: RemoteNoise.prologue, as: UTF8.self))`"))
     }
-
-    // MARK: - Pairing
 
     func testDevicesAreKeptByPublicKeyInAFileOnlyThePersonReads() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-devices-\(UUID().uuidString)")
@@ -707,13 +671,10 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertNil(removed)
     }
 
-    // MARK: - Addresses
-
     func testTailscaleAndLANAddressesAreToldApart() {
         XCTAssertTrue(RemoteAddressSelection.isTailscale("100.64.0.0"))
         XCTAssertTrue(RemoteAddressSelection.isTailscale("100.127.255.255"))
         XCTAssertTrue(RemoteAddressSelection.isTailscale("fd7a:115c:a1e0::1234"))
-        // Outside Tailscale's ranges: CGNAT's neighbours, another ULA, a malformed address.
         XCTAssertFalse(RemoteAddressSelection.isTailscale("100.128.0.1"))
         XCTAssertFalse(RemoteAddressSelection.isTailscale("100.63.255.255"))
         XCTAssertFalse(RemoteAddressSelection.isTailscale("fd7a:115c:a1e1::1"))
@@ -724,11 +685,8 @@ final class RemoteProtocolTests: XCTestCase {
     }
 
     func testTheSystemInterfacesIncludeLoopback() {
-        // Reads only; nothing binds.
         XCTAssertTrue(RemoteAddressSelection.systemInterfaces().contains { $0.address == "127.0.0.1" })
     }
-
-    // MARK: - Messages and limits
 
     func testAFilesNameKeepsNoPathAndNoHiddenStart() {
         XCTAssertEqual(RemoteUploadStore.safeName("../../etc/passwd"), "passwd")
@@ -757,19 +715,15 @@ final class RemoteProtocolTests: XCTestCase {
         let file = try store.claim([taken], from: "phone").get()[0]
         XCTAssertEqual(store.claim([taken], from: "other").map { _ in true }, .failure(RemoteError(.notFound, "An upload is not finished or has expired")))
         store.release([taken])
-        // The same ID again, from any device, is refused and leaves the taken file alone.
         let reuse = store.receive(RemoteUploadPart(uploadID: taken, name: "a.txt", size: 2, offset: 0, data: Data("no".utf8)),
                                   from: "other", now: now)
         XCTAssertEqual((try? reuse.get()), nil)
         XCTAssertEqual(try String(contentsOf: file.url, encoding: .utf8), "hi")
-        // A new run keeps what a message took and removes the rest.
         _ = RemoteUploadStore(directory: directory)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.url.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appending(path: left).path))
     }
 
-    /// A phone that gave up on files (removed them, or started them again under new IDs) leaves them unfinished: a
-    /// fifth upload drops the one that went longest without a part instead of every later file being busy.
     func testAFifthUploadMakesRoomByDroppingTheStalestUnfinishedOne() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "remote-store-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -781,7 +735,6 @@ final class RemoteProtocolTests: XCTestCase {
                           from: device, now: start.addingTimeInterval(seconds))
         }
         for (index, id) in ids.prefix(4).enumerated() { XCTAssertEqual(try first(id, at: Double(index)).get(), 2) }
-        // The first one goes on, so the second is the stalest.
         XCTAssertEqual(try store.receive(RemoteUploadPart(uploadID: ids[0], offset: 2, data: Data("ab".utf8)), from: "phone",
                                          now: start.addingTimeInterval(10)).get(), 4)
         XCTAssertEqual(try first(ids[4], at: 11).get(), 2)
@@ -791,13 +744,10 @@ final class RemoteProtocolTests: XCTestCase {
                                     now: start.addingTimeInterval(12))
         guard case let .failure(error) = dropped else { return XCTFail("The dropped upload took a part") }
         XCTAssertEqual(error.code, .notFound)
-        // Another device's uploads are not its to drop.
         XCTAssertEqual(try first(ids[5], at: 13, device: "other").get(), 2)
         XCTAssertEqual(store.uploads.values.filter { $0.deviceID == "phone" }.count, 4)
     }
 
-    /// Finished files no message took are limited as well, past what one message can carry, and the stalest makes room.
-    /// A file a message claimed stays through that, and through the idle limit, until the message went or failed.
     func testFinishedFilesAreLimitedAndAClaimedOneStaysUntilItsMessageEnds() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "remote-store-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -828,7 +778,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: name), "A message on its way keeps its file")
         XCTAssertEqual(store.uploads.keys.sorted(), [claimed])
 
-        // Its message failed: the file waits for the next one, for a whole idle time.
         let failed = start.addingTimeInterval(RemoteUploadStore.idleLimit + 3700)
         store.unclaim([claimed], now: failed)
         store.sweep(now: failed.addingTimeInterval(RemoteUploadStore.idleLimit - 1))
@@ -872,8 +821,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertEqual(entries.last?.type, "markRead")
     }
 
-    // MARK: - Summaries
-
     func testASummaryIsOneShortLineWithSecretsMasked() {
         XCTAssertEqual(RemoteSummary.line(["Bash", "Run the migration tests"]), "Bash: Run the migration tests")
         XCTAssertEqual(RemoteSummary.line(["Question", nil, "Which layout?\nGrid or list"]), "Question: Which layout?")
@@ -890,7 +837,6 @@ final class RemoteProtocolTests: XCTestCase {
         let assignments = RemoteSummary.masked("export GITHUB_TOKEN=ghp_abc123 API_KEY: \"s3cr3t\" --password hunter2 ls")
         XCTAssertFalse(assignments.contains("ghp_abc123") || assignments.contains("s3cr3t") || assignments.contains("hunter2"), assignments)
         XCTAssertTrue(assignments.hasSuffix("ls"))
-        // A scheme or a name joined to what precedes it is still found.
         XCTAssertEqual(RemoteSummary.masked(#"1git+ssh://deploy:hunter2@host my.db_password="a"next_token=b"#),
                        #"1git+ssh://•••@host my.db_password=•••next_token=•••"#)
         XCTAssertEqual(RemoteSummary.masked("key 9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddcc"), "key •••")
@@ -898,8 +844,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertEqual(RemoteSummary.masked("cat /Users/me/project2/Sources/Remote/RemoteServer.swift"),
                        "cat /Users/me/project2/Sources/Remote/RemoteServer.swift")
     }
-
-    // MARK: - Conversation window
 
     func testAPageIsWholeTurnsFromTheLatestAndOlderPagesComeBefore() {
         let conversation = RemoteConversation(turns: (1...25).map { Self.turn("t\($0)", items: 3) })
@@ -955,7 +899,6 @@ final class RemoteProtocolTests: XCTestCase {
     }
 
     func testATurnTooLargeForAMessageSendsItsOldestWorkAsTheBasicDetail() throws {
-        // A full-detail turn of 300 lines with 64 KB bodies each (base64 written out by commands), about 19 MiB.
         func turn(lines: Int) -> RemoteTurn {
             var prompt = RemoteItem(id: "i:prompt", turnId: "big", kind: .user)
             prompt.text = "Fix the art"
@@ -981,20 +924,17 @@ final class RemoteProtocolTests: XCTestCase {
         response.items = page.items
         let bytes = RemoteJSON.string(response).utf8.count
         XCTAssertLessThan(bytes, 3 * 1024 * 1024)
-        // Every line is there, in order; the oldest without its body, which `itemDetail` reads, the newest whole.
         XCTAssertEqual(page.items.map(\.id), turn(lines: 300).items.map(\.id))
         XCTAssertNil(page.items[2].body)
         XCTAssertEqual(page.items[2].hasDetail, true)
         XCTAssertNotNil(page.items[301].body)
         XCTAssertEqual(page.items.last?.text, "Done")
 
-        // Each update reads the same: no change sends the window again, and a new line sends the few it moves.
         XCTAssertEqual(window.update(RemoteConversation(turns: [turn(lines: 300)])), .unchanged)
         guard case let .changes(changes) = window.update(RemoteConversation(turns: [turn(lines: 301)])) else { return XCTFail() }
         XCTAssertLessThan(changes.count, 10)
         XCTAssertEqual(Self.strictlyApplying(changes, to: page.items), window.sent)
 
-        // Lines too many even so leave out the oldest work, never what was sent or answered.
         var lines = RemoteConversationWindow(limits: .init(maxTurnBytes: 20_000))
         let kept = lines.open(RemoteConversation(turns: [turn(lines: 300)])).items
         XCTAssertLessThan(kept.reduce(0) { $0 + RemoteConversationWindow.estimatedBytes($1) }, 20_000)
@@ -1007,7 +947,6 @@ final class RemoteProtocolTests: XCTestCase {
         var window = RemoteConversationWindow()
         var client = window.open(RemoteConversation(turns: turns)).items
 
-        // Streaming: an item changes in place, a new one arrives, a request moves into the work.
         turns[3].items[1].text = "streamed further"
         var answer = RemoteItem(id: "i:t4-answer", turnId: "t4", kind: .assistant)
         answer.text = "Done"
@@ -1022,7 +961,6 @@ final class RemoteProtocolTests: XCTestCase {
 
         XCTAssertEqual(window.update(RemoteConversation(turns: turns)), .unchanged)
 
-        // An item goes away.
         turns[1].items.remove(at: 1)
         guard case let .changes(removal) = window.update(RemoteConversation(turns: turns)) else { return XCTFail() }
         XCTAssertEqual(removal, [.remove("i:t2-1")])
@@ -1045,8 +983,6 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertNil(RemoteConversationWindow.changes(from: [Self.item("a"), Self.item("a")], to: []))
     }
 
-    // MARK: - Helpers
-
     static func turn(_ id: String, items count: Int) -> RemoteTurn {
         RemoteTurn(id: id, items: (0..<count).map { index in
             var item = RemoteItem(id: "i:\(id)-\(index)", turnId: id, kind: index == 0 ? .user : .activity)
@@ -1057,13 +993,10 @@ final class RemoteProtocolTests: XCTestCase {
 
     static func item(_ id: String) -> RemoteItem { RemoteItem(id: id, turnId: "t", kind: .notice) }
 
-    /// The changes applied as §5.3 says, failing when an `upsert` names an `after` the client does
-    /// not hold: the server must never send one.
     static func strictlyApplying(_ changes: [RemoteChange], to items: [RemoteItem],
                                  file: StaticString = #filePath, line: UInt = #line) -> [RemoteItem] {
         var items = items
         for change in changes {
-            // An item new to the client goes after one it holds once the changes before are applied.
             if change.op == .upsert, let item = change.item, !items.contains(where: { $0.id == item.id }),
                let after = change.after {
                 XCTAssertTrue(items.contains { $0.id == after },

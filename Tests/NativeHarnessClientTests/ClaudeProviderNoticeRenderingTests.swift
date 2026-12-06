@@ -3,19 +3,12 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude's provider notices: the cards on their own, and as the conversation draws them (images in
-/// `.build/claude-provider-notices-qa`). The limit card is every harness's; a Codex one is drawn with
-/// them.
 @MainActor
 final class ClaudeProviderNoticeRenderingTests: XCTestCase {
     private static let moveWaits: [AccountMoveBlocker] = [
         .turn, .request, .messages, .shellCommand, .backgroundWork, .agents, .edit, .otherChange
     ]
 
-    /// The limit cards, compaction markers (Yardlet's of an idle task too) and the lines above the composer (a limit warning, and a
-    /// task moving to another account in its turn and after it, naming what it waits for), in both
-    /// appearances.
-    /// Rendered without a window into `.build/claude-provider-notices-qa`.
     func testLimitCardsCompactionMarkersAndNoticeLinesRender() throws {
         let directory = try WindowlessRender.directory("claude-provider-notices-qa")
         let account = ProviderConnection(id: "work", name: "work@example.test", harness: .claudeCode, providerID: nil,
@@ -44,8 +37,6 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
             canContinue: true,
             accounts: { accounts }
         )
-        // A Codex task stopped by its weekly limit, whose account holds two resets (D7: no reset
-        // time, no other account).
         let resetsStore = ProviderConnectionStore()
         resetsStore.usesFixtureSnapshots = true
         resetsStore.publishDefaults([HarnessAccountSnapshot(id: "codex", harness: .codex, providerID: "openai-codex",
@@ -65,7 +56,6 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
                 UsageLimitCard(entryID: armed, limit: model, isLatest: true, notices: notices)
                 UsageLimitCard(entryID: UUID(), limit: HarnessRateLimit(status: .rejected,
                     message: "You've hit your limit · resets 3pm"), isLatest: false, notices: notices)
-                // Resets that passed read as past, whichever limit it was.
                 ForEach(Array(passed.enumerated()), id: \.offset) { _, limit in
                     UsageLimitCard(entryID: UUID(), limit: limit, isLatest: false, notices: notices)
                 }
@@ -78,7 +68,6 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
                 CompactionMarker(compaction: HarnessContextCompaction(phase: .completed,
                     tokensBefore: 254_503, tokensAfter: 20_114, whileIdle: true))
                 ProviderNoticeLines(notices: notices)
-                // In its turn, then each thing the move can wait for after it.
                 ForEach(Array(Self.moveWaits.enumerated()), id: \.offset) { _, wait in
                     TaskAccountMoveLine(notice: TaskAccountMoveNotice(accountName: "work@example.test", waitsFor: wait,
                                                                       cancel: {}))
@@ -88,8 +77,6 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
             .frame(width: 720)
             .background(ParityTheme.canvas)
             .environment(\.colorScheme, appearance)
-            // ImageRenderer leaves AppKit-backed controls (the menu, the switch, the spinners) as
-            // placeholders, so the view is also drawn through a hosting view that draws them.
             let host = NSHostingView(rootView: view)
             host.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
             host.frame = CGRect(origin: .zero, size: host.fittingSize)
@@ -100,11 +87,6 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
         }
     }
 
-    /// What a task a limit stopped shows when Yardlet moves tasks to an account with room on its own:
-    /// a limit that resets before its cache expires leaves the card armed to continue at the reset;
-    /// one that resets later moves the task, and while the move waits for its background work the
-    /// line above the composer says where it goes, with Cancel. Rendered without a window into
-    /// `.build/claude-provider-notices-qa/automatic-move-*.png`.
     func testAnAutomaticMoveWaitsForTheResetOrSaysWhereTheTaskGoes() throws {
         let directory = try WindowlessRender.directory("claude-provider-notices-qa")
         let soon = Date().addingTimeInterval(20 * 60)
@@ -146,13 +128,6 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
         }
     }
 
-    /// In the conversation, only the latest entry's limit card offers to continue, the armed one
-    /// shows its switch on, and compactions read where they happened. Once the latest limit has
-    /// reset, as for a task the person comes back to after it, that card offers Resume in place of
-    /// the switch, and Resume continues from that card; a reset that passed reads as past, one ahead
-    /// as ahead. So does a card followed only by the notice
-    /// of a subagent the same limit stopped, which Claude has not answered (a saved conversation
-    /// read back after a relaunch shows it after the card).
     func testTheConversationOffersToContinueOnlyFromTheLatestLimit() throws {
         let directory = try WindowlessRender.directory("claude-provider-notices-qa")
         let earlier = TranscriptEntry(content: .usageLimit(HarnessRateLimit(
@@ -204,10 +179,8 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
                     try WindowlessRender.writePNG(drawing.capture.bitmap, to: directory.appending(
                         path: "\(name)-\(Int(size.width))-\(appearance.suffix).png"))
                     let listed = drawing.elements.map(\.description).joined(separator: "\n")
-                    // The switch reads as one check box named by its label, as the parity switch does.
                     let switches = drawing.elements.filter { $0.role == "AXCheckBox" }
                     let resumes = drawing.elements.filter { $0.role == "AXButton" && $0.label == L10n.string("Resume") }
-                    // The earlier card's reset passed: it says so, as the latest one does once its own has.
                     let pastResets = [earlier, latest].compactMap { entry -> String? in
                         guard case let .usageLimit(limit) = entry.content, let resetsAt = limit.resetsAt,
                               resetsAt <= Date() else { return nil }
@@ -227,7 +200,6 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
                         XCTAssertTrue(switches.isEmpty, "A reset that passed has nothing to wait for\n\(listed)")
                         XCTAssertEqual(resumes.count, 1, "Only the latest card resumes\n\(listed)")
                     }
-                    // Both cards report their limit, and the compaction reads between them.
                     let images = drawing.elements.filter { $0.role == "AXImage" }.count
                     XCTAssertEqual(images, 2, listed)
                 }

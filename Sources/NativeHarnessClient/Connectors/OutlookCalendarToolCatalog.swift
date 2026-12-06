@@ -1,15 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Yardlet's own Outlook calendar server: the tools it offers each signed-in Microsoft account, over
-/// Microsoft Graph's calendar API (learn.microsoft.com/graph/api/resources/calendar). Names and
-/// arguments follow Yardlet's Google Calendar tools (`list_events`, `suggest_time`, `create_event`
-/// with `summary`, `startTime`, `endTime`, `timeZone`, `attendeeEmails`), so a model uses both
-/// calendars alike. Each reaches a harness under the account's slug (`outlook_calendar_list_events`).
-///
-/// One delegated permission that needs no administrator's consent, `Calendars.ReadWrite`; free and
-/// busy times come from `getSchedule` with it. Creating, changing, deleting, and answering an event
-/// ask the person before every call through the harness's own approval (`approvalRequired`).
 enum OutlookCalendarToolCatalog {
     static let listCalendars = "list_calendars"
     static let listEvents = "list_events"

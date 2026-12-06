@@ -3,13 +3,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude bash mode (`!`), as the Claude app's Code tab has it: the composer switch, the command
-/// running in the task's folder in a pseudo-terminal, its output and its limit, stopping it, the
-/// one message Claude receives, and saved bash commands read back from Claude's history. The CLI
-/// is a fake transport speaking 2.1.291's frames; commands are `printf`, `seq` and `sleep` in
-/// temporary folders, and no model is asked anything.
 @MainActor final class ClaudeBashModeTests: XCTestCase {
-    // MARK: - The message
 
     func testTheMessageIsTheClaudeAppsBashMessageAndReadsBackAsTheCommandAndItsOutput() throws {
         let text = ClaudeBashMessage.text(command: "npm i @types/node", stdout: "added <1> package & @scope/x", stderr: "warn")
@@ -21,10 +15,8 @@ import XCTest
         XCTAssertEqual(message.output, "added <1> package & \u{FF20}scope/x\nwarn")
         XCTAssertTrue(message.hasOutput)
 
-        // An @ inside a word, an address or a lone @ stays as typed.
         XCTAssertEqual(ClaudeBashMessage.neutralizingMentions("a@b.c @ x\t@y"), "a@b.c @ x\t\u{FF20}y")
 
-        // Nothing but bash tags: mixed text, slash-command tags or a missing command is a message.
         XCTAssertNil(ClaudeBashMessage.parse("Please look: <bash-input>ls</bash-input>"))
         XCTAssertNil(ClaudeBashMessage.parse("<bash-stdout>out</bash-stdout>"))
         XCTAssertNil(ClaudeBashMessage.parse("<command-name>/x</command-name><bash-input>ls</bash-input>"))
@@ -48,8 +40,6 @@ import XCTest
         XCTAssertEqual(ClaudeBashMessage.capped("short"), "short")
     }
 
-    // MARK: - The composer switch
-
     func testTypingBangIntoTheEmptyComposerEntersBashModeAndBackspaceEscapeOrSendingLeavesIt() throws {
         let draft = TaskComposerDraft()
         draft.text = "!"
@@ -57,7 +47,6 @@ import XCTest
         XCTAssertTrue(draft.isBashMode)
         XCTAssertEqual(draft.text, "", "The ! is the switch, not part of the command")
 
-        // Only a ! typed into an empty composer, and never twice.
         XCTAssertFalse(draft.enterBashModeIfTyped(after: ""))
         let typing = TaskComposerDraft()
         typing.text = "echo"
@@ -67,19 +56,16 @@ import XCTest
         XCTAssertFalse(typing.enterBashModeIfTyped(after: "hi"))
         XCTAssertFalse(typing.isBashMode)
 
-        // Backspace in the empty composer, or Escape, returns to chat.
         XCTAssertTrue(draft.leaveBashMode())
         XCTAssertFalse(draft.isBashMode)
         XCTAssertFalse(draft.leaveBashMode())
 
-        // Running the command clears the composer back to chat.
         draft.text = "!"
         draft.enterBashModeIfTyped(after: "")
         draft.text = "ls -la"
         draft.clear()
         XCTAssertFalse(draft.isBashMode)
 
-        // Not while a message is being edited.
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Edit")
         let editing = TaskComposerDraft()
@@ -108,8 +94,6 @@ import XCTest
         XCTAssertNil(TaskComposerDraft().snapshot.isBashMode, "Chat drafts save as they always did")
     }
 
-    // MARK: - Running a command
-
     func testACommandRunsInTheTaskFolderWithTheUsersLoginShell() async throws {
         let folder = try temporaryFolder()
         let launch = ShellLaunchEnvironment.userLoginShell()
@@ -137,7 +121,6 @@ import XCTest
         XCTAssertEqual(empty.output, "")
         XCTAssertEqual(empty.exitCode, 0)
 
-        // `exit` ends the task's shell, as typing it into a terminal would; its status is the result.
         let shell = TaskShellProcess(workingDirectory: folder, launch: try plainShell())
         let exited = try await run("printf 'bye\\n'; exit 4", in: shell)
         XCTAssertEqual(exited.output, "bye")
@@ -173,14 +156,12 @@ import XCTest
         try await waitUntil { finished != nil }
         XCTAssertLessThan(ContinuousClock.now - stoppedAt, .seconds(1), "Control-C ended it")
         XCTAssertEqual(finished?.wasStopped, true)
-        // The terminal echoes the Control-C, as the terminal panel would show it.
         XCTAssertEqual(finished?.output.hasPrefix("started"), true)
         XCTAssertEqual(finished?.output.contains("never"), false, "Control-C ended the whole line")
         XCTAssertEqual(finished?.exitCode, 130)
         XCTAssertFalse(shell.isRunningCommand)
         XCTAssertTrue(shell.isAlive, "Control-C stops the command, not the task's shell")
 
-        // A program that ignores Control-C: its process group is ended, and the shell goes on.
         shell.stopGracePeriod = .milliseconds(200)
         let stubborn = shell.command("cd /; sh -c \"trap '' INT; printf 'ready\\\\n'; sleep 30\"", note: nil)
         var ready = false
@@ -214,7 +195,6 @@ import XCTest
         let first = try XCTUnwrap(shells.shell(for: task) as? TaskShellProcess)
         let pid = first.processID
 
-        // The shell itself ignores Control-C and is busy: nothing but ending it stops this.
         let hung = shells.command("trap '' INT; printf 'looping\\n'; while :; do :; done", for: task, in: folder)
         var looping = false
         var ended: ShellCommandResult?
@@ -249,8 +229,6 @@ import XCTest
         XCTAssertFalse(shell.isAlive, "A shell is not kept for a folder that is gone")
         XCTAssertEqual(shell.processID, 0, "Nothing was started")
     }
-
-    // MARK: - Claude receives it
 
     func testACommandShowsInTheConversationAndItsOutputIsSentToClaudeAsOneMessage() async throws {
         let fixture = try await makeFixture(idle: true)
@@ -292,19 +270,15 @@ import XCTest
         let whileRunning = await transport.sentValues.count
         XCTAssertEqual(whileRunning, sentBefore, "Claude's turn is still running; the output waits")
 
-        // A second command while one runs is refused, and the composer says so.
         model.runShellCommand("sleep 30", in: task)
         let sleeping = try XCTUnwrap(model.transcriptBySessionID[task.id]?.last?.id)
         model.runShellCommand("printf again", in: task)
         XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).notice, L10n.string("A shell command is already running"))
         XCTAssertEqual(model.transcriptBySessionID[task.id]?.last?.id, sleeping)
 
-        // Stopped: kept in the conversation as stopped, never sent.
         model.stopShellCommand(in: task)
         try await waitUntil { model.shellCommandRun(entryID: sleeping)?.state == .stopped }
 
-        // An earlier message being edited when the turn ends holds the output too, which would cut in front of
-        // the edit; cancelling the edit lets it go.
         model.composerDrafts.tasks.draft(for: task.id).editState = ConversationEditState(session: task, targetID: "t",
             previousID: nil, originalText: "Earlier", draft: TaskDraftSnapshot(), entries: [])
         await transport.emit(try json(result))
@@ -324,8 +298,6 @@ import XCTest
         let afterStopped = await transport.sentValues.count
         XCTAssertEqual(afterStopped, sentBefore + 1, "The stopped command was not sent")
 
-        // A change of the conversation that begins while a command runs (files being restored, say) holds its output
-        // the same way, and its end lets it go: nothing else would send it before the next turn ends.
         model.runShellCommand("printf later", in: task)
         let later = try XCTUnwrap(model.transcriptBySessionID[task.id]?.last?.id)
         XCTAssertTrue(model.beginConversationChange(of: task.id))
@@ -369,7 +341,6 @@ import XCTest
         let sub = task.workspaceURL.appending(path: "sub")
         try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
 
-        // The directory and an exported variable carry to the next command, as in a terminal.
         for (index, command) in ["cd sub && export YARDLET_BASH=kept",
                                  "printf '%s %s\\n' \"$(pwd -P)\" \"$YARDLET_BASH\""].enumerated() {
             let sentBefore = await transport.sentValues.count
@@ -387,8 +358,6 @@ import XCTest
         let shell = try XCTUnwrap(model.taskShells.shell(for: task.id) as? TaskShellProcess)
         let pid = shell.processID
 
-        // While a command runs the task reads as running in the sidebar and keeps the Mac awake;
-        // the provider's status is Claude's and stays as it is.
         let activity = RunningWorkActivity()
         defer { activity.update(isWorking: false) }
         activity.update(isWorking: model.hasRunningWork)
@@ -419,7 +388,6 @@ import XCTest
             of: idleRecord, isShellBusy: model.shellBusySessionIDs.contains(task.id)))
         XCTAssertTrue(shell.isAlive, "Stopping a command keeps the task's shell")
 
-        // Archiving the task ends its shell.
         await model.archive(task)
         XCTAssertNil(model.taskShells.shell(for: task.id))
         XCTAssertFalse(shell.isAlive)
@@ -484,8 +452,6 @@ import XCTest
         XCTAssertEqual(context.messages.first?.text, "! make\nerror 2")
     }
 
-    // MARK: - Saved history
-
     func testSavedBashCommandsFromTheAppAndTheCLIReadAsCommandsWithTheirOutput() throws {
         let root = try temporaryFolder()
         let sessionID = "11111111-2222-4333-8444-555555555555"
@@ -503,10 +469,8 @@ import XCTest
         }
         add("user", "Check the repo")
         add("assistant", [["type": "text", "text": "Looking."]])
-        // The Claude app: one message, which Claude answered.
         add("user", desktop)
         add("assistant", [["type": "text", "text": "Clean tree."]])
-        // The CLI with respondToBashCommands off: a caveat, the command, then its output.
         add("user", "<local-command-caveat>Caveat: The messages below were generated by the user while running local commands.</local-command-caveat>", meta: true)
         add("user", "<bash-input>echo '<x>' && false</bash-input>")
         add("user", "<bash-stdout><x></bash-stdout><bash-stderr>exit 1</bash-stderr>")
@@ -530,21 +494,15 @@ import XCTest
         XCTAssertEqual(users[3], "Thanks")
         XCTAssertFalse(users.contains { $0.contains("local-command-caveat") })
 
-        // The output half is not a separate checkpoint; the command reads as `! command`.
         let points = try reader.conversationPoints(sessionID: sessionID)
         XCTAssertEqual(points.map { ClaudeBashMessage.summary(of: $0.text) ?? $0.text },
                        ["Check the repo", "! git status", "! echo '<x>' && false", "Thanks"])
     }
 
-    // MARK: - Fixture
-
-    /// macOS's zsh as a login shell, with startup files from an empty folder instead of the
-    /// user's, so the tests do not depend on what the user's rc files print or take.
     private func plainShell() throws -> ShellLaunchEnvironment {
         ShellLaunchEnvironment(executable: "/bin/zsh", arguments: ["-l"], overrides: ["ZDOTDIR": try temporaryFolder().path])
     }
 
-    /// One command in a new shell, which is closed afterwards.
     private func run(_ command: String, in folder: URL, launch: ShellLaunchEnvironment? = nil) async throws -> ShellCommandResult {
         let shell = TaskShellProcess(workingDirectory: folder, launch: try launch ?? plainShell())
         defer { shell.close() }
@@ -600,7 +558,6 @@ import XCTest
         var all: [FakeClaudeTransport] { lock.withLock { transports } }
     }
 
-    /// A Claude task on the product route after its first request; idle when that turn ended.
     private func makeFixture(idle: Bool, followUps mode: CodexFollowUpMode? = nil) async throws -> Fixture {
         let root = try temporaryFolder()
         let cli = root.appending(path: "claude-fixture")
@@ -637,7 +594,6 @@ import XCTest
                        defaults: defaults, queueRepository: queueRepository)
     }
 
-    /// The product route to a fake Claude Code, with the queue and conversation saved in `defaults`.
     private func makeModel(store: SessionStore, defaults: UserDefaults, queueRepository: UserDefaultsCodexQueueRepository,
                            transports: TransportLog, restoresIndex: Bool) -> AppModel {
         AppModel(

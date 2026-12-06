@@ -1,14 +1,12 @@
 import Foundation
 @testable import NativeHarnessClient
 
-/// Claude Code conversations that reach the controls a task's conversation offers.
 @MainActor
 enum ClaudeConversationFixture {
     static let workspace = URL(filePath: "/tmp/yardlet-claude-fixture", directoryHint: .isDirectory)
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
     static let runningShellID = UUID(uuidString: "5A5A5A5A-0000-4000-8000-0000000000B1")!
 
-    /// Every action a Claude task's conversation can take, each doing nothing.
     static func actions() -> ConversationActions {
         let rewind = ConversationRewindActions(
             beginCodexEdit: { _ in }, beginClaudeEdit: { _ in }, cancelEdit: {}, loadFilePoints: { [] },
@@ -24,7 +22,6 @@ enum ClaudeConversationFixture {
         return actions
     }
 
-    /// A bash-mode command still running, read from the task's shell.
     static func shellCommands() -> ClaudeShellCommandActions {
         let run = ClaudeShellCommandRun(id: runningShellID, sessionID: UUID(), command: "npm test")
         run.output = "> yardlet@1.0.0 test\n> jest\n\nPASS  src/a.test.ts"
@@ -32,10 +29,6 @@ enum ClaudeConversationFixture {
                                          runForEntry: { $0 == runningShellID ? run : nil })
     }
 
-    /// A Claude task waiting on its requests: a compaction before the first request, a finished
-    /// turn whose settled work folds (an approved call, thinking, its plan), bash commands, a turn
-    /// whose failed edit keeps its work open, an image-only request, and the latest turn with a
-    /// running subagent and three requests (provider options, questions, a plan to review).
     static func waiting() -> [TranscriptEntry] {
         var offset = 0.0
         func entry(_ content: TranscriptEntryContent, id: UUID = UUID()) -> TranscriptEntry {
@@ -105,8 +98,6 @@ enum ClaudeConversationFixture {
         ]
     }
 
-    /// A Claude task whose earlier turn hit a limit and whose latest turn failed: the limit card in
-    /// the work of a turn that went on, and the error whose request can be edited.
     static func failed() -> [TranscriptEntry] {
         var offset = 0.0
         func entry(_ content: TranscriptEntryContent) -> TranscriptEntry {

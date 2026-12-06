@@ -1,6 +1,5 @@
 import Foundation
 
-/// How a harness runtime version is matched against the list Yardlet actually verified.
 enum HarnessRuntimeVersionRule: Equatable, Sendable {
     case exact(String)
     case prefix(String)
@@ -15,8 +14,6 @@ enum HarnessRuntimeVersionRule: Equatable, Sendable {
     }
 }
 
-/// `major.minor.patch` of a harness runtime version. Pre-release tags are kept for display only;
-/// the floor compares the release core so an alpha of the floor's minor family still qualifies.
 struct HarnessRuntimeVersion: Equatable, Sendable {
     let major: Int
     let minor: Int
@@ -42,16 +39,9 @@ struct HarnessRuntimeVersion: Equatable, Sendable {
     }
 }
 
-/// A harness runtime policy: the lowest release core Yardlet supports plus the versions whose
-/// live behaviour was verified against this source. Pinning exact versions blocks every provider
-/// update, so each harness keeps a floor and reports verification separately.
 protocol HarnessRuntimeCompatibility: Sendable {
-    /// Lowest release core whose contract this source supports.
     var minimum: String { get }
-    /// Versions whose live behaviour was verified against this source.
     var verified: [HarnessRuntimeVersionRule] { get }
-    /// Extracts the runtime version from that harness' `--version` output, or `nil` when the
-    /// output carries no marker identifying the expected runtime.
     func version(from output: String) -> String?
 }
 
@@ -74,13 +64,7 @@ extension HarnessRuntimeCompatibility {
     }
 }
 
-/// Runs `<runtime> --version` and returns its trimmed output. No home, account, or thread is
-/// touched, and no model turn is started.
 enum HarnessRuntimeVersionProbe {
-    /// The CLI runs with the environment every other run of the runtime has: a CLI installed as a Node
-    /// script (npm's `claude` and `codex`) finds `node` beside it or on the login shell's `PATH`, not in
-    /// launchd's. `inheritsAppEnvironment` gives it the app's own instead, for an adapter whose
-    /// version check has always run that way.
     static func output(executableURL: URL, inheritsAppEnvironment: Bool = false) throws -> String {
         let process = Process()
         let pipe = Pipe()

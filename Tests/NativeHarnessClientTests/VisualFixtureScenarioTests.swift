@@ -281,7 +281,6 @@ final class VisualFixtureScenarioTests: XCTestCase {
             "--ui-fixture-additional-root=/tmp/native-harness-fixture"
         ]))
         XCTAssertEqual(fixture.initialTaskSurface, "diff")
-        // The cwd never repeats as an extra root.
         XCTAssertEqual(fixture.sessions.first?.additionalRoots, ["/tmp/native-harness-second"])
         XCTAssertTrue(fixture.sessions.dropFirst().allSatisfy(\.additionalRoots.isEmpty))
         XCTAssertEqual(
@@ -401,7 +400,6 @@ final class VisualFixtureScenarioTests: XCTestCase {
             ["visual-turn-001"]
         )
 
-        // A seeded row no fixture task continues is not resumed: the fixture has no provider.
         let other = try XCTUnwrap(fixture.codexHistory.last)
         let refused = await model.importConversation(ImportableConversation(codex: other), connection: nil)
         XCTAssertNil(refused)

@@ -3,14 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The client's side of one v2 connection (docs/REMOTE_PROTOCOL.md §11–§13), as a phone has it: a
-/// WebSocket to the host, directly or through the relay, the Noise IK handshake as the initiator, then
-/// JSON messages encrypted and cut into chunks both ways. Yardlet on another computer uses it to follow
-/// a host's tasks.
 public final class RemoteClientSocket: @unchecked Sendable {
-    /// Why the connection ended.
     public struct Closing: Equatable, Sendable {
-        /// The WebSocket close code, when the host or the relay sent one.
         public var code: Int?
         public var reason: String
 
@@ -19,13 +13,11 @@ public final class RemoteClientSocket: @unchecked Sendable {
             self.reason = reason
         }
 
-        /// The host removed this device, or never knew its key (§3.4, §13.1).
         public var isRevoked: Bool { code == Int(RemoteCloseCode.revoked.rawValue) }
     }
 
     public struct Failure: Error, Equatable, Sendable {
         public var reason: String
-        /// The host's answer in message 2, when it refused.
         public var error: RemoteError?
         public var closeCode: Int?
 
@@ -42,13 +34,11 @@ public final class RemoteClientSocket: @unchecked Sendable {
     private var receiver: RemoteNoiseCipher
     private var joiner = RemoteNoiseFraming.Joiner(limit: RemoteProtocol.maxServerMessageBytes)
     private var pieces = RemoteFramePieces(limit: RemoteNoise.maxMessageLength)
-    /// Frames waiting for the socket, in order: a message's chunks never interleave with another's.
     private var outbox: [Data] = []
     private var isSending = false
     private var closed = false
     private var onMessage: (@Sendable (Data) -> Void)?
     private var onClose: (@Sendable (Closing) -> Void)?
-    /// Messages and the close that came before the handlers were set.
     private var early: [Data] = []
     private var earlyClose: Closing?
     private var received = Date()
@@ -59,9 +49,6 @@ public final class RemoteClientSocket: @unchecked Sendable {
         self.receiver = receiver
     }
 
-    /// Opens a WebSocket to `url` and shakes hands with the host whose static key is `hostKey`. Fails
-    /// when the socket, the handshake or message 2 does not complete within `timeout`, or when the host
-    /// refuses (`Failure.error`).
     public static func open(url: URL, clientKey: RemoteKeyPair, hostKey: Data, hello: RemoteHandshakeHello,
                             timeout: TimeInterval) async throws -> (RemoteClientSocket, RemoteHandshakeReply) {
         let task = RemoteClientWebSocket.connecting(to: url, maximumMessageSize: RemoteNoise.maxMessageLength + 1, timeout: timeout)
@@ -83,7 +70,6 @@ public final class RemoteClientSocket: @unchecked Sendable {
         do {
             var noise = try RemoteNoiseHandshake(role: .initiator, localStatic: clientKey, remoteStatic: hostKey)
             try await task.send(.data(noise.writeMessage1(payload: Data(RemoteJSON.string(hello).utf8))))
-            // Message 2 too may come in pieces (`RemoteFramePieces`); each try reads on a copy of the handshake.
             var pieces = RemoteFramePieces(limit: RemoteNoise.maxMessageLength)
             var payload: Data?
             while payload == nil {
@@ -95,7 +81,6 @@ public final class RemoteClientSocket: @unchecked Sendable {
                     payload = read
                     return true
                 }
-                // Refused: read again for the handshake's own error.
                 if outcome == .unreadable { _ = try noise.readMessage2(piece) }
             }
             let reply = try JSONDecoder().decode(RemoteHandshakeReply.self, from: payload ?? Data())
@@ -116,8 +101,6 @@ public final class RemoteClientSocket: @unchecked Sendable {
         }
     }
 
-    /// Sets what receives each whole message, in order, and the close. Messages that came before are
-    /// handed over first.
     public func start(onMessage: @escaping @Sendable (Data) -> Void, onClose: @escaping @Sendable (Closing) -> Void) {
         let (pending, close) = lock.withLock { () -> ([Data], Closing?) in
             self.onMessage = onMessage
@@ -129,10 +112,8 @@ public final class RemoteClientSocket: @unchecked Sendable {
         if let close { onClose(close) }
     }
 
-    /// When the host last sent anything.
     public var lastReceived: Date { lock.withLock { received } }
 
-    /// Sends one JSON message. Nothing is sent once the connection has closed.
     public func send(_ message: Data) {
         let start = lock.withLock { () -> Bool in
             guard !closed, var sender = Optional(self.sender),
@@ -213,7 +194,6 @@ public final class RemoteClientSocket: @unchecked Sendable {
                 if let message { self.deliver(message) }
                 self.receive()
             case .success:
-                // A text frame is not v2 (§11.1).
                 self.task.cancel(with: .normalClosure, reason: nil)
                 self.end(reason: "Text frame")
             case let .failure(error):

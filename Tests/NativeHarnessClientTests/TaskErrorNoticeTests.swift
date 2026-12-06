@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A send that ends in failure says why where the person looks: the Codex timeline draws the
-/// provider's turns and none of Yardlet's own failures, so the task's error shows under it.
-/// The case is a real send on 2026-10-16: the ChatGPT app's App Server held the thread and
-/// `thread/resume` was refused, which until now showed only a red "Failed" chip.
 @MainActor
 final class TaskErrorNoticeTests: XCTestCase {
     private let heldElsewhere = CodexThreadHeldElsewhere(
@@ -24,10 +20,8 @@ final class TaskErrorNoticeTests: XCTestCase {
         let state = try codexState(latest: failedTurn(error))
         let shown = try XCTUnwrap(CodexTurnErrorPresentation(error)).text
         XCTAssertNil(TaskErrorNotice.message(shown, harness: .codex, entries: localEntries, codexTaskState: state))
-        // A later send that fails for Yardlet's own reason still shows, under that failed turn.
         XCTAssertEqual(TaskErrorNotice.message(heldElsewhere, harness: .codex, entries: localEntries,
                                                codexTaskState: state), heldElsewhere)
-        // Nor while a later turn runs: the error stays on the turn it ended.
         let retried = CodexTaskState(thread: try thread([try failedTurn(error), try retryTurn()]))
         XCTAssertNil(TaskErrorNotice.message(shown, harness: .codex, entries: localEntries, codexTaskState: retried))
         XCTAssertEqual(TaskErrorNotice.message(heldElsewhere, harness: .codex, entries: localEntries,
@@ -39,15 +33,12 @@ final class TaskErrorNoticeTests: XCTestCase {
                                              entries: localEntries, codexTaskState: nil))
         XCTAssertEqual(TaskErrorNotice.message("Harness process exited (3): boom", harness: .claudeCode,
                                                entries: [], codexTaskState: nil), "Harness process exited (3): boom")
-        // A Codex task whose thread has no turns yet is drawn from the transcript too.
         XCTAssertNil(TaskErrorNotice.message(heldElsewhere, harness: .codex, entries: localEntries,
                                              codexTaskState: CodexTaskState(thread: try thread([]))))
         XCTAssertNil(TaskErrorNotice.message(nil, harness: .codex, entries: [], codexTaskState: nil))
         XCTAssertNil(TaskErrorNotice.message("  ", harness: .codex, entries: [], codexTaskState: nil))
     }
 
-    /// The task as the window draws it: the thread's latest turn, the refused message kept as a
-    /// failed chip that also says why, and the notice above the composer.
     func testARefusedCodexSendIsReadableInTheTaskWindow() throws {
         let directory = try WindowlessRender.directory("codex-send-failure-qa")
         let state = try codexState(latest: completedTurn())
@@ -74,9 +65,6 @@ final class TaskErrorNoticeTests: XCTestCase {
         }
     }
 
-    /// The retry of a turn the busy server ended, as the window drew it on 2026-10-31: the failed turn
-    /// keeps its card and the retry runs under it. The task's error left from that turn is already
-    /// on its card, so nothing above the composer repeats it.
     func testARetriedTurnLeavesTheEarlierErrorOnItsOwnCard() throws {
         let error = JSONValue.object(["message": .string("Selected model is at capacity. Please try a different model."),
                                       "codexErrorInfo": .string("serverOverloaded")])
@@ -102,8 +90,6 @@ final class TaskErrorNoticeTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
     private func session(status: SessionStatus = .failed) -> SessionRecord {
         SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/qa-project"),
                       runtimeExecutableURL: URL(filePath: "/usr/bin/false"), title: "Store pricing",
@@ -112,7 +98,6 @@ final class TaskErrorNoticeTests: XCTestCase {
                       completionState: status == .running ? SessionCompletionState.none : .completed)
     }
 
-    /// What Yardlet's own transcript holds after the refused send: the request and the error.
     private var localEntries: [TranscriptEntry] {
         [TranscriptEntry(content: .user(text: "Why is the screen empty?")),
          TranscriptEntry(content: .error(message: heldElsewhere, recoverable: true))]
@@ -140,7 +125,6 @@ final class TaskErrorNoticeTests: XCTestCase {
         ]), fallbackID: "turn-done"))
     }
 
-    /// The retry Codex runs for the failed turn: an empty request, still thinking.
     private func retryTurn() throws -> CodexTurnState {
         var turn = try XCTUnwrap(CodexTaskDecoder().turn(from: .object([
             "id": .string("turn-retry"), "status": .string("inProgress"), "items": .array([])
@@ -161,7 +145,6 @@ final class TaskErrorNoticeTests: XCTestCase {
     }
 }
 
-/// A Codex task as the window shows it after a refused send.
 private struct FailedSendTaskHost: View {
     let session: SessionRecord
     let entries: [TranscriptEntry]

@@ -3,14 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the session rail offscreen into `.build/session-rail-qa/`, light and dark, without a
-/// provider, account, `gh` or user data.
 @MainActor
 final class SessionRailRenderingTests: XCTestCase {
     private typealias Fixtures = ComposerUnificationFixtures
     private static let folder = "session-rail-qa"
-
-    // MARK: Fixtures
 
     private static func session(_ harness: HarnessKind, title: String = "Build the session rail") -> SessionRecord {
         SessionRecord(harness: harness, workspaceURL: URL(filePath: "/tmp/session-rail-qa/yardlet", directoryHint: .isDirectory),
@@ -126,8 +122,6 @@ final class SessionRailRenderingTests: XCTestCase {
         return folds
     }
 
-    // MARK: Cards
-
     func testEveryCardOpenAndFoldedForEachHarness() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let claude = try Self.claudeContent()
@@ -155,8 +149,6 @@ final class SessionRailRenderingTests: XCTestCase {
             rail(Self.openCodeContent(), folds: everyCardOpen, appearance: appearance)
         }
 
-        // Each card's content stays within the raised rail's narrower column, whatever the length of the model's
-        // and the account's names: a control that keeps its words whole would widen its card past the column.
         var long = claude
         long.settings?.model?.menu.model?.currentValue = "default"
         let longName = "development.accounts@example-company.test (International Research and Engineering)"
@@ -201,7 +193,6 @@ final class SessionRailRenderingTests: XCTestCase {
             }, "\(host.accessibilityElements())")
         }
 
-        // The rail is named for assistive apps, and each header says its card and whether it is folded.
         let host = WindowlessRender.Host(rail(claude, folds: SessionRailFolds(), appearance: .light),
                                          size: NSSize(width: width, height: 900), appearance: .light)
         defer { host.close() }
@@ -213,8 +204,6 @@ final class SessionRailRenderingTests: XCTestCase {
         XCTAssertTrue(elements.contains { $0.role == "AXButton" && $0.label == L10n.string("Changes")
             && $0.value == L10n.string("Expanded") })
     }
-
-    // MARK: Pull request
 
     func testTheChangesCardInEachPullRequestState() throws {
         let directory = try WindowlessRender.directory(Self.folder)
@@ -246,24 +235,17 @@ final class SessionRailRenderingTests: XCTestCase {
         XCTAssertFalse(try Self.claudeContent(pullRequestState: Self.failingState, autoFix: on).changes?.asksAboutAutoFix == true)
     }
 
-    // MARK: Beside the conversation
-
     func testTheRailBesideTheConversationWideNarrowWithAPanelAndRaised() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let cases: [(name: String, size: NSSize, panel: Bool, raised: Bool, shows: Bool, expanded: Bool)] = [
             ("task-wide", NSSize(width: 1240, height: 760), false, false, true, false),
             ("task-narrow-fits", NSSize(width: 700, height: 700), false, false, true, false),
             ("task-with-panel", NSSize(width: 1400, height: 760), true, false, true, false),
-            // The panel's default leaves the rail its room where there is any (1200 − 846 ≥ 320) ...
             ("task-panel-default-keeps-rail", NSSize(width: 1200, height: 700), true, false, true, false),
-            // ... and where there is none, the panel opens at the Codex app's default and the rail goes.
             ("task-panel-no-room", NSSize(width: 1000, height: 700), true, false, false, false),
-            // Where the conversation's 560 and the panel's 320 do not fit, the panel floats over its edge as a card.
             ("task-panel-floats", NSSize(width: 800, height: 700), true, false, false, false),
             ("task-panel-floats-760", NSSize(width: 760, height: 700), true, false, false, false),
-            // Narrower than the Codex app's 320 + 352, it floats as a sheet with the conversation's edge behind it ...
             ("task-panel-sheet-620", NSSize(width: 620, height: 700), true, false, false, false),
-            // ... and only the expand button puts it in the conversation's place.
             ("task-panel-sheet-expanded-620", NSSize(width: 620, height: 700), true, false, false, true),
             ("task-narrow-raised", NSSize(width: 600, height: 700), false, true, false, false)
         ]
@@ -289,8 +271,6 @@ final class SessionRailRenderingTests: XCTestCase {
     }
 }
 
-/// A Claude Code task with a short conversation, its rail's services, and optionally its side panel
-/// open or its rail raised.
 @MainActor
 private struct TaskRailFixture {
     let session: SessionRecord

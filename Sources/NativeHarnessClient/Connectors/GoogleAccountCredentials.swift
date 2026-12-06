@@ -1,7 +1,5 @@
 import Foundation
 
-/// Both grants share a Keychain item so removing an account removes its secrets in one operation.
-/// Serialize read-modify-write operations across sessions refreshing the two grants independently.
 struct GoogleAccountCredentials: Sendable {
     private static let lock = NSLock()
     let store: any ConnectorCredentialStoring
@@ -27,8 +25,6 @@ struct GoogleAccountCredentials: Sendable {
         let mailbox: Bool
     }
 
-    /// Prepare the one-time Keychain work alongside snapshot decoding, before any record is
-    /// published to the native screens or agent tool lists.
     func migrations(in saved: ConnectorSavedSettings, builtIn: GoogleOAuth.BuiltInApp?) -> [UUID: Result<Migration, Error>] {
         let groups = Dictionary(grouping: saved.connectors.filter(\.isGoogle), by: \.credentialID)
         var results = [UUID: Result<Migration, Error>]()
@@ -63,8 +59,6 @@ struct GoogleAccountCredentials: Sendable {
                             && GoogleOAuth.grants(stored.scope, all: GoogleOAuth.mailboxScope)
                         if stored.uiAccessToken == nil && (calendar || mailbox) {
                             var standard = stored
-                            // Older grants omitted the scope string. Limit their native use to the
-                            // services that were actually connected in that snapshot.
                             if standard.scope == nil {
                                 var scopes = calendar ? LocalConnectorService.googleCalendar.scopes : []
                                 if mailbox { scopes.append(GoogleOAuth.mailboxScope) }
@@ -104,7 +98,6 @@ struct GoogleAccountCredentials: Sendable {
     }
 }
 
-/// A migrated Mailbox grant survives a later Calendar-only sign-in on the same account.
 struct GoogleMailboxGrant: Codable, Equatable, Sendable {
     var accessToken: String
     var refreshToken: String?
@@ -207,7 +200,6 @@ struct GoogleGrantStore: ConnectorCredentialStoring {
         }
     }
 
-    /// A delayed refresh cannot restore credentials superseded by a disconnect or sign-in.
     func replace(_ original: ConnectorCredential, with refreshed: ConnectorCredential?, for id: UUID) throws -> Bool {
         try account.update(id) { value in
             guard var current = value, let projected = project(current),

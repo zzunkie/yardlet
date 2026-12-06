@@ -1,15 +1,7 @@
 import SwiftUI
 
-// The context a sent message carried, drawn as the Codex app draws it around the request
-// (`CodexPromptAttachments`; the `user-message` case in `sites-end-resource`, `user-message-attachments`):
-// a row of chips above the bubble — the files mentioned or pasted, each opening the file at its lines,
-// and counts of the comments, annotations and selections, with their words on hover — and the mode
-// the request was sent in, in small words under it.
-
-/// The chips above a sent message's bubble, in the Codex app's order, against the trailing edge.
 struct CodexPromptAttachmentRow: View {
     let attachments: CodexPromptAttachments
-    /// The images the message also sent; an attached image shows as its image, not as a chip.
     var imagePaths: [String] = []
 
     @Environment(\.openURL) private var openURL
@@ -66,7 +58,6 @@ struct CodexPromptAttachmentRow: View {
         }
     }
 
-    /// Whether the row has a chip to draw.
     static func drawsChips(_ attachments: CodexPromptAttachments, imagePaths: [String]) -> Bool {
         var drawn = attachments
         drawn.modes = []
@@ -80,7 +71,6 @@ struct CodexPromptAttachmentRow: View {
         return file.isImage ? "photo" : "doc"
     }
 
-    /// The comments' places and words, for hovering their count.
     private static func tooltip(_ comments: [CodexPromptAttachments.Comment]) -> String {
         comments.map { comment in
             let place = [comment.path, comment.lines].compactMap { $0 }.joined(separator: ":")
@@ -94,7 +84,6 @@ struct CodexPromptAttachmentRow: View {
     }
 }
 
-/// One chip: a symbol, a title and an optional detail in a quieter colour (`qxn`, `Cxn`).
 struct CodexPromptChip: View {
     let symbol: String
     let title: String
@@ -129,7 +118,6 @@ struct CodexPromptChip: View {
     }
 }
 
-/// The mode a request was sent in, in small words under its bubble (`It` in `user-message`).
 struct CodexPromptModes: View {
     let modes: [CodexPromptAttachments.Mode]
 

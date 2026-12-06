@@ -1,20 +1,14 @@
 import Foundation
 
-/// A transport under a v2 connection (§11.1): binary frames out, and closing. The direct listener and
-/// the relay client each give one per phone.
 public protocol RemoteFrameChannel: AnyObject, Sendable {
     func sendFrame(_ frame: Data)
     func close(_ code: RemoteCloseCode)
 }
 
-/// The Mac's side of one v2 connection: it answers the Noise handshake (§13.1), asks the server who the
-/// phone is, then carries the server's JSON messages encrypted and chunked (§13.2). To the server it is
-/// an ordinary `RemoteChannel`.
 public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
     private enum State {
         case awaitingHello
         case deciding
-        /// Message 2 is out; the server's messages go encrypted.
         case open(UUID)
         case closed
     }
@@ -28,11 +22,7 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
     private var sender: RemoteNoiseCipher?
     private var receiver: RemoteNoiseCipher?
     private var joiner = RemoteNoiseFraming.Joiner(limit: RemoteProtocol.maxSecureClientMessageBytes)
-    /// What the server sent before message 2 went out, as a request a phone must answer when another waits to link;
-    /// it goes right after message 2, ahead of anything sent later.
     private var held: [String] = []
-    /// Message 1, then the messages decrypted from the phone's frames, handled one at a time, in order; at most
-    /// `maxInboxFrames` and `inboxLimit` wait (§7).
     private enum Inbound {
         case hello(Data)
         case message(Data, UUID)
@@ -42,7 +32,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
     private var inboxLimit = maxInboxBytes
     static let maxInboxFrames = 512
     static let maxInboxBytes = 16 * 1024 * 1024
-    /// What a connection that waits for its link request to be answered may send: it only keeps the connection alive.
     static let maxWaitingInboxBytes = 2 * RemoteProtocol.maxClientFrameBytes
     private var isDraining = false
     private var helloTimer: Task<Void, Never>?
@@ -60,8 +49,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
         }
     }
 
-    /// A frame the transport received. False for a frame of the open connection that does not decrypt, which changes
-    /// nothing: the transport joins the next piece to it (`RemoteFramePieces`) or calls `refuse()`.
     @discardableResult
     public func receive(_ frame: Data) -> Bool {
         enum Next { case drain, wait, undecryptable, refuse(RemoteCloseCode) }
@@ -71,14 +58,12 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
             case .closed:
                 return .wait
             case .deciding:
-                // A phone sends nothing but message 1 before message 2.
                 return .refuse(.unauthenticated)
             case .awaitingHello where isDraining || !inbox.isEmpty:
                 return .refuse(.unauthenticated)
             case .awaitingHello:
                 item = .hello(frame)
             case let .open(id):
-                // Decrypted as it comes, so the next frame is read against the cipher as it then is.
                 guard var receiver else { return .wait }
                 let message: Data?
                 do {
@@ -94,7 +79,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
                 guard let message else { return .wait }
                 item = .message(message, id)
             }
-            // A phone that sends faster than its messages are handled is closed rather than held without end.
             let bytes: Int
             switch item {
             case let .hello(data), let .message(data, _): bytes = data.count
@@ -115,12 +99,10 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
         return true
     }
 
-    /// Closes the connection over a frame that does not decrypt, or that grew past the limit in pieces.
     public func refuse(_ code: RemoteCloseCode = .unauthenticated) {
         fail(code)
     }
 
-    /// Message 2 has not gone out, nor has the connection closed.
     public var isHandshaking: Bool {
         lock.withLock {
             switch state {
@@ -130,7 +112,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
         }
     }
 
-    /// The transport saw the connection end.
     public func transportClosed() {
         let id = lock.withLock { () -> UUID? in
             helloTimer?.cancel()
@@ -176,7 +157,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
             phoneKey = key
             hello = (try? JSONDecoder().decode(RemoteHandshakeHello.self, from: payload)) ?? RemoteHandshakeHello(v: 0)
         } catch {
-            // Not for this Mac's key, or damaged: nothing to answer.
             fail(.unauthenticated)
             return
         }
@@ -218,7 +198,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
                 inboxLimit = Self.maxWaitingInboxBytes
             }
             state = .open(opened)
-            // Under the same lock as opening, or a message sent from now on could go ahead of these.
             for text in held { seal(text) }
             held = []
         }
@@ -245,8 +224,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
         transport.close(code)
         if let id { Task { await server.closed(id) } }
     }
-
-    // MARK: - RemoteChannel
 
     public func send(_ text: String) {
         lock.withLock {
@@ -277,7 +254,6 @@ public final class RemoteSecureConnection: RemoteChannel, @unchecked Sendable {
         }
     }
 
-    /// Encrypts one message and hands its frames to the transport. `lock` is held, so frames leave in sealing order.
     private func seal(_ text: String) {
         guard var sender else { return }
         defer { self.sender = sender }

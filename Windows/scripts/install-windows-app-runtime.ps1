@@ -1,5 +1,3 @@
-# Exercise the gathered app with the newest stable servicing release in its framework family.
-# Build inputs and the MSIX files that ship stay pinned in projections.json.
 param()
 $ErrorActionPreference = 'Stop'
 

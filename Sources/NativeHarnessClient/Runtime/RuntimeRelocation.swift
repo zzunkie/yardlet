@@ -1,11 +1,6 @@
 import Foundation
 
-/// Desktop apps that bundle a harness runtime update it on their own schedule and may move it or
-/// delete the version Yardlet chose. A saved path inside such an app names where the same runtime
-/// now lives, not a runtime that is gone. Paths the user manages are never guessed.
 enum RuntimeRelocation {
-    /// Where the runtime recorded at `url` lives now, when `url` no longer exists and belongs to
-    /// a desktop app Yardlet knows how that app lays out its bundled runtime.
     static func successor(
         of url: URL,
         for harness: HarnessKind,
@@ -25,8 +20,6 @@ enum RuntimeRelocation {
         return candidates.first { fileManager.isExecutableFile(atPath: $0.path(percentEncoded: false)) }
     }
 
-    /// The Codex runtime inside a ChatGPT app bundle, newest layout first. ChatGPT moved it from
-    /// `Resources/codex` to `Resources/codex-cli/bin/codex` in September 2026.
     static func chatGPTCodexLayouts(inAppAt appURL: URL) -> [URL] {
         let resources = appURL
             .appending(path: "Contents", directoryHint: .isDirectory)
@@ -42,8 +35,6 @@ enum RuntimeRelocation {
         return chatGPTCodexLayouts(inAppAt: appURL).filter { $0 != recorded }
     }
 
-    /// Claude Desktop also uses verified hash directories inside each version. Discovery and
-    /// relocation must agree on both layouts, without selecting an unfinished extraction.
     static func claudeDesktopLayouts(inVersionsRoot versionsRoot: URL,
         fileManager: FileManager = .default) -> [URL] {
         guard let versions = try? fileManager.contentsOfDirectory(at: versionsRoot,
@@ -65,7 +56,6 @@ enum RuntimeRelocation {
         }.filter { fileManager.isExecutableFile(atPath: $0.path(percentEncoded: false)) }
     }
 
-    /// A missing app-managed choice follows the newest completed package in the same root.
     private static func claudeDesktopCandidates(near recorded: URL, fileManager: FileManager) -> [URL] {
         let components = recorded.pathComponents
         guard let index = components.lastIndex(of: "claude-code"), index > 0,

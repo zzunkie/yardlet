@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders Add connector with the MCP registries offscreen into `.build/connector-registry-qa/`,
-/// light and dark, from recorded fixtures.
 @MainActor
 final class ConnectorRegistryRenderingTests: XCTestCase {
     private static let folder = "connector-registry-qa"
@@ -54,7 +52,6 @@ final class ConnectorRegistryRenderingTests: XCTestCase {
         let store = try defaults()
         let sheetSize = NSSize(width: 580, height: 660)
 
-        // Without a search: the sheet as the person scrolls to the registry list.
         let browsing = center()
         browsing.registry.show(github)
         let browse = ConnectorRegistrySection(center: browsing, query: "", onProgram: { _ in }, onAdded: {})
@@ -76,7 +73,6 @@ final class ConnectorRegistryRenderingTests: XCTestCase {
                in: listed, "browse")
         XCTAssertFalse(listed.contains { $0.contains("MarkItDown") || $0.contains("markitdown") }, "Programs show only in a search")
 
-        // A search: the directory's Notion first, then both registries' matches.
         let searching = center()
         searching.registry.show(github, search: ("notion", MCPRegistryEntry.merged([official])))
         try WindowlessRender.hostedInBothAppearances("add-registry-search", in: directory, size: sheetSize, passes: 14) { appearance in

@@ -7,34 +7,23 @@ import { count, isExcluded } from "./metrics";
 import { moveRoomPath } from "./placement";
 import { PUSH_TARGET } from "./push-targets";
 
-/** Phones the Mac answered. */
 const MAX_PHONES = 8;
-/** Phones the Mac has not answered yet, in all and from one address; a new one past these closes the oldest. */
 const MAX_WAITING_PHONES = 8;
 const MAX_WAITING_PER_ADDRESS = 2;
-/** How long a phone may wait for the Mac's first frame. */
 const PHONE_ANSWER_MS = 15_000;
 const MAX_PHONE_FRAME = 65_535;
 const AUTH_TIMEOUT_MS = 10_000;
 const PHONE_IDLE_MS = 120_000;
-/** How long a Mac may send nothing, not even the `ping` it sends every 15 s, before its socket counts as dead. The
- * Mac gives up on a relay that sent nothing for as long (§14.2). */
 const MAC_SILENCE_MS = 45_000;
-/** How far behind the Mac's last frame `heardAt` may be, so that not every frame writes the attachment. */
 const HEARD_STEP_MS = 5_000;
 const PUSH_WINDOW_MS = 60_000;
 const PUSH_LIMIT = 60;
-/** The push targets a room keeps, and how long one may go unregistered and unpushed (§14.5). */
 const MAX_PUSH_TARGETS = 64;
 const TARGET_IDLE_MS = 90 * 24 * 60 * 60_000;
-/** How often a token is sent its target, and how long that push lives. */
 const OFFER_INTERVAL_MS = 30_000;
 const OFFER_TTL_S = 300;
-/** Until when a push may name an FCM registration token itself rather than a target: Android apps from before
- * targets gave the Mac their token, and the Mac sends what its phone gave it (§14.2). */
 export const rawFcmTokensUntil = Date.UTC(2027, 1, 1);
 
-// Socket state lives in attachments so it survives hibernation.
 interface MacState {
   role: "mac";
   room: string;
@@ -42,10 +31,7 @@ interface MacState {
   deadline: number;
   ready: boolean;
   closed: boolean;
-  /** When it authenticated or last sent a frame, to within `HEARD_STEP_MS`. Absent on sockets from before it was
-   * kept. Pings are not in it: the runtime answers them without waking the room and keeps their time itself. */
   heardAt?: number;
-  /** The next phone connection number. */
   next: number;
   pushWindowStart: number;
   pushCount: number;
@@ -57,7 +43,6 @@ interface PhoneState {
   c: number;
   lastFrame: number;
   closed: boolean;
-  /** The Mac sent this phone a frame. Absent on sockets from before it was kept, which count as answered. */
   answered?: boolean;
   openedAt?: number;
   address?: string;
@@ -70,13 +55,8 @@ interface Held<S> {
   state: S;
 }
 
-/** One Mac's room: forwards frames between its socket and up to 8 phone sockets, and keeps the push targets its
- * phones registered. */
 export class Room extends DurableObject<Env> {
-  /** The push target table exists. It is made when a phone first registers and dropped with its last target, so a
-   * room no phone registered with stores nothing. */
   private hasTargetTable = false;
-  /** True when an excluded team account marked this room to omit anonymous counts. */
   private metricsExcluded = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -87,7 +67,6 @@ export class Room extends DurableObject<Env> {
     });
   }
 
-  /** Marks or clears this room as excluded from anonymous metrics counts (set by excluded team accounts). */
   async setMetricsExcluded(excluded: boolean): Promise<void> {
     this.metricsExcluded = excluded;
     if (excluded) await this.ctx.storage.put("metrics_excluded", true);
@@ -101,8 +80,6 @@ export class Room extends DurableObject<Env> {
     return role === "host" ? this.acceptMac(room) : this.acceptPhone(room, request.headers.get("CF-Connecting-IP") ?? "");
   }
 
-  /** A room's object from before `roomObjectName` closes what it still holds, so its Mac connects again into
-   * the room's new object (`moveRoomPath`). */
   private letSocketsGo(): Response {
     for (const ws of this.ctx.getWebSockets()) {
       const state = stateOf(ws);
@@ -147,7 +124,6 @@ export class Room extends DurableObject<Env> {
       this.count(room, "relay.client", ["full"]);
       return new Response("room is full", { status: 429 });
     }
-    // Sockets the Mac has not answered cannot keep a phone out: the oldest of them gives way.
     const waiting = phones.filter((phone) => !isAnswered(phone.state)).sort((a, b) => (a.state.openedAt ?? 0) - (b.state.openedAt ?? 0));
     const sameAddress = waiting.filter((phone) => phone.state.address === address);
     if (sameAddress.length >= MAX_WAITING_PER_ADDRESS) {
@@ -206,7 +182,6 @@ export class Room extends DurableObject<Env> {
         this.dropPhone(ws, state, 4408, "idle");
       } else if (state.role === "phone" && !isAnswered(state) && (state.openedAt ?? 0) + PHONE_ANSWER_MS <= now) {
         this.dropPhone(ws, state, 4408, "no answer from the Mac");
-        // Only a Mac that sends nothing at all goes: a phone that says nothing is not answered by any Mac.
         const mac = this.readyMac();
         if (mac && this.isSilent(mac, now)) this.dropMac(mac);
       }
@@ -234,7 +209,6 @@ export class Room extends DurableObject<Env> {
       return this.close(ws, state, 4401, "authentication failed");
     }
     const valid = await verifyHostAuth(state.room, state.nonce, auth.key, auth.sig);
-    // Other events may have run while verifying.
     const current = stateOf(ws);
     if (current?.role !== "mac" || current.closed || current.ready) return;
     if (!valid) {
@@ -258,10 +232,6 @@ export class Room extends DurableObject<Env> {
     await this.scheduleAlarm();
   }
 
-  /** Binds a phone's push token to this room (§14.5). A phone naming the target it holds for the token gets it back.
-   * Otherwise the relay sends the target to the token itself, as a push only that phone receives and takes only while
-   * it registers here, so whoever else knows the token gains nothing by registering it. Only while the room's Mac is
-   * here, so nothing is stored for a room no Mac opened. */
   async registerPushTarget(room: string, provider: PushProvider, token: string, held?: string): Promise<ApiResult> {
     const mac = this.readyMac();
     if (!mac) return { status: 404, body: { error: "notFound" } };
@@ -279,12 +249,10 @@ export class Room extends DurableObject<Env> {
       return { status: 200, body: { target: bound.target } };
     }
     if (bound && now - bound.offered_at < OFFER_INTERVAL_MS) return { status: 429, body: { error: "rateLimited" } };
-    // Full: a new phone waits rather than ending a target a phone relies on.
     if (!bound && sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM push_targets").one().n >= MAX_PUSH_TARGETS) {
       return { status: 409, body: { error: "tooMany" } };
     }
     const target = bound?.target ?? toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-    // Urgent through FCM, a high-priority data message; through APNs a background push, which shows nothing.
     const send = pushSender(this.env, {
       provider,
       to: token,
@@ -310,17 +278,14 @@ export class Room extends DurableObject<Env> {
     const error = await send();
     this.count(room, "relay.push", [provider, error ?? "ok", "offer"]);
     if (!error) return { status: 202, body: { sent: true } };
-    // A token the service does not take keeps no target here.
     if (error === "unregistered" || !bound) this.dropTargets("DELETE FROM push_targets WHERE target = ?", target);
     return { status: OFFER_FAILURE_STATUS[error], body: { error } };
   }
 
-  /** Ends a target, whether or not the room's Mac is here (§14.5). */
   async removePushTarget(target: string): Promise<void> {
     this.dropTargets("DELETE FROM push_targets WHERE target = ?", target);
   }
 
-  /** Runs a deletion on the targets, and drops the table once it holds none. */
   private dropTargets(query: string, ...bindings: (string | number)[]): void {
     const sql = this.targets();
     if (!sql) return;
@@ -335,7 +300,6 @@ export class Room extends DurableObject<Env> {
     this.dropTargets("DELETE FROM push_targets WHERE used_at <= ?", now - TARGET_IDLE_MS);
   }
 
-  /** The room's push targets, or null while it has none; `create` makes the table. */
   private targets(create = false): SqlStorage | null {
     const sql = this.ctx.storage.sql;
     if (!this.hasTargetTable && create) {
@@ -387,14 +351,12 @@ export class Room extends DurableObject<Env> {
     if (!this.takePush({ ws, state })) return "rateLimited";
     const error = await send();
     this.count(state.room, "relay.push", [push.provider, error ?? "ok", "notify"]);
-    // The service no longer knows the token: its target goes too.
     if (error === "unregistered" && push.to !== requested.to) {
       this.dropTargets("DELETE FROM push_targets WHERE target = ?", requested.to);
     }
     return error;
   }
 
-  /** Counts a push against the room's limit (§14.2); false when the minute's are spent. */
   private takePush(mac: Held<MacState>): boolean {
     const now = Date.now();
     if (now - mac.state.pushWindowStart >= PUSH_WINDOW_MS) {
@@ -407,7 +369,6 @@ export class Room extends DurableObject<Env> {
     return true;
   }
 
-  /** Where a push goes: to the token a phone bound to this room under the target the push names (§14.5). */
   private destination(push: Push): Push | PushError {
     if (!PUSH_TARGET.test(push.to)) {
       return push.provider === "fcm" && Date.now() < rawFcmTokensUntil ? push : "unregistered";
@@ -434,30 +395,24 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  /** Closes a phone the relay drops itself and tells the Mac. */
   private dropPhone(ws: WebSocket, state: PhoneState, code: number, reason: string): void {
     this.close(ws, state, code, reason);
     const mac = this.readyMac();
     if (mac) trySend(mac.ws, JSON.stringify({ t: "closed", c: state.c, code }));
   }
 
-  /** Whether the Mac sent neither a frame nor a `ping` for `MAC_SILENCE_MS`. Judged by this socket alone, so a Mac
-   * that just connected is never silent because of the socket it replaced. */
   private isSilent(mac: Held<MacState>, now: number): boolean {
     const pingedAt = this.ctx.getWebSocketAutoResponseTimestamp(mac.ws)?.getTime();
     const heardAt = Math.max(mac.state.heardAt ?? 0, pingedAt ?? 0);
-    // Nothing known about a socket from before `heardAt` was kept.
     if (mac.state.heardAt === undefined && pingedAt === undefined) return false;
     return now - heardAt >= MAC_SILENCE_MS;
   }
 
-  /** Closes a Mac that stopped answering, and every phone of the room, which could not reach it. */
   private dropMac(mac: Held<MacState>): void {
     this.close(mac.ws, mac.state, 4408, "nothing from the Mac");
     for (const phone of this.phones()) this.close(phone.ws, phone.state, 4404, "the Mac left");
   }
 
-  /** Closes a socket the relay ends itself. */
   private close(ws: WebSocket, state: SocketState, code: number, reason: string): void {
     if (!state.closed) this.countClose(state, code, "relay");
     closeSocket(ws, state, code, reason);
@@ -498,7 +453,6 @@ export class Room extends DurableObject<Env> {
     return undefined;
   }
 
-  /** Wakes the room at the next auth deadline, phone idle limit or push target expiry. */
   private async scheduleAlarm(): Promise<void> {
     let next = Number.POSITIVE_INFINITY;
     const oldest = this.targets()?.exec<{ used: number | null }>("SELECT MIN(used_at) AS used FROM push_targets").one().used;
@@ -515,7 +469,6 @@ export class Room extends DurableObject<Env> {
   }
 }
 
-/** The HTTP status a registration answers when sending the target failed. */
 const OFFER_FAILURE_STATUS: Record<PushError, number> = {
   unregistered: 410,
   invalid: 400,
@@ -524,7 +477,6 @@ const OFFER_FAILURE_STATUS: Record<PushError, number> = {
   notConfigured: 501,
 };
 
-/** Sends `push` through its provider; null when the relay has no credentials for that provider. */
 function pushSender(env: Env, push: Push): (() => Promise<PushError | null>) | null {
   if (push.provider === "fcm") {
     const credentials = fcmCredentials(env);
@@ -556,7 +508,6 @@ function trySend(ws: WebSocket, message: string | Uint8Array): void {
   try {
     ws.send(message);
   } catch {
-    // The socket closed meanwhile.
   }
 }
 

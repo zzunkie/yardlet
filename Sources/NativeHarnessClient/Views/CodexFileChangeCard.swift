@@ -9,23 +9,17 @@ private struct OpenTaskFileChangesKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Opens the same panel with a particular task-relative file selected.
     var openTaskFileChanges: (@MainActor @Sendable (String) -> Void)? {
         get { self[OpenTaskFileChangesKey.self] }
         set { self[OpenTaskFileChangesKey.self] = newValue }
     }
 
-    /// Opens the task's Changes panel, where a diff the conversation leaves out continues. Nil
-    /// where the conversation has no task panels to open.
     var openTaskChanges: (@MainActor @Sendable () -> Void)? {
         get { self[OpenTaskChangesKey.self] }
         set { self[OpenTaskChangesKey.self] = newValue }
     }
 }
 
-/// A file change card's files, one row each, as `CodexFileChangeCardProjection` lays them out.
-/// The rows of a file change card, already laid out: a Codex patch's files, or the file a harness
-/// activity changed (`ConversationFileChangeProjection`).
 struct CodexFileChangeRows: View {
     let rows: [CodexFileChangeCardProjection.Row]
     let handoffs: [CodexChangeHandoff]
@@ -39,8 +33,6 @@ struct CodexFileChangeRows: View {
     }
 }
 
-/// Folded by default. The row keeps its open state by path while the provider rewrites the
-/// card's file list. Opening it leaves transcript following as it was, as for any card.
 private struct CodexFileChangeRow: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let row: CodexFileChangeCardProjection.Row
@@ -100,8 +92,6 @@ private struct CodexFileChangeRow: View {
     }
 }
 
-/// A changed file's name that opens the file where the change begins, as the Codex app does,
-/// unless the provider named a line itself. A path outside the task's folder does not open.
 struct CodexFileChangeLink: View {
     let row: CodexFileChangeCardProjection.Row
     let handoff: CodexChangeHandoff?
@@ -127,7 +117,6 @@ struct CodexFileChangeLink: View {
         .conversationLinkMenu(target, open: open)
     }
 
-    /// The move destination when there is one; the handoff verifies only relative provider paths.
     private var target: URL? {
         row.fileURL ?? handoff?.verifiedURL
     }
@@ -144,8 +133,6 @@ struct CodexFileChangeLink: View {
     }
 }
 
-/// A file's diff under its name and line counts: the box a file change's row and a file change's
-/// status line open into.
 struct CodexFileDiffBox<FileLink: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let row: CodexFileChangeCardProjection.Row
@@ -214,10 +201,6 @@ struct CodexFileDiffBox<FileLink: View>: View {
     }
 }
 
-/// Fixed-height lines, so the box can size itself without measuring: up to `visibleLineLimit`
-/// lines as they are, more inside a box of that height that scrolls, as the Codex app caps its
-/// preview. Approval cards draw a requested change with it too; their lines have no numbers and
-/// may carry a caption in place of a hunk rule.
 struct CodexDiffPreviewLines: View {
     nonisolated static let lineTintOpacity = 0.1
     static let visibleLineLimit = 14
@@ -310,7 +293,6 @@ struct CodexDiffPreviewLines: View {
     }
 }
 
-/// The row's accessibility value already carries the counts.
 struct CodexLineCountsText: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let counts: CodexFileChangeCardProjection.LineCounts

@@ -29,7 +29,6 @@ function push(id: string, fields: Record<string, unknown> = {}) {
   });
 }
 
-/** Answers the OAuth token endpoint and FCM; `fcm` decides FCM's response. */
 function fakeGoogle(fcm: (body: Record<string, any>) => Response = () => Response.json({ name: "projects/relay-test/messages/1" })) {
   const requests: Captured[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -44,7 +43,6 @@ function fakeGoogle(fcm: (body: Record<string, any>) => Response = () => Respons
   return requests;
 }
 
-/** Answers APNs; `apns` decides its response. */
 function fakeApple(apns: (request: Captured) => Response = () => new Response(null, { headers: { "apns-id": crypto.randomUUID() } })) {
   const requests: Captured[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -58,7 +56,6 @@ function fakeApple(apns: (request: Captured) => Response = () => new Response(nu
 
 const decode = (part: string) => JSON.parse(new TextDecoder().decode(fromBase64Url(part)!));
 
-/** What a push from the relay offered (§14.5), when `request` is one. */
 function offerOf(request: Captured): { pushTarget: string; room: string } | undefined {
   let body: any;
   try {
@@ -72,7 +69,6 @@ function offerOf(request: Captured): { pushTarget: string; room: string } | unde
 
 const isOffer = (request: Captured) => offerOf(request) !== undefined;
 
-/** Registers `token` in `room` as its phone does: the target it holds comes back, or one arrives in a push. */
 async function target(requests: Captured[], room: string, provider: string, token: string, held?: string): Promise<string> {
   const before = requests.length;
   const response = await registerTarget(room, provider, token, held);
@@ -95,7 +91,6 @@ afterEach(() => {
 });
 
 describe("push", () => {
-  // First in this file: the access token is cached for the isolate.
   it("signs one OAuth assertion and sends FCM data messages", async () => {
     const requests = fakeGoogle();
     const { mac, key } = await openMac();
@@ -186,7 +181,6 @@ describe("push", () => {
     expect(requests.filter((r) => r.url === FCM_URL)).toHaveLength(60);
   });
 
-  // First APNs test in this file: the provider token is cached for the isolate.
   it("signs one APNs provider token and sends alerts and background pushes", async () => {
     const captured = fakeApple();
     const { mac, key } = await openMac();
@@ -254,7 +248,6 @@ describe("push", () => {
     const signed = new TextEncoder().encode(`${header}.${claims}`);
     expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, publicKey, fromBase64Url(signature)!, signed)).toBe(true);
 
-    // Apple takes a new token at most every 20 minutes and refuses one older than 60: one serves 50.
     const now = Date.now;
     vi.spyOn(Date, "now").mockImplementation(() => now.call(Date) + 50 * 60_000);
     mac.ws.send(push("a3", { provider: "apns", to: production }));
@@ -263,7 +256,6 @@ describe("push", () => {
   });
 
   it("maps APNs errors and signs a fresh token after Apple refuses one", async () => {
-    // Made when the room asks, so the room can read their bodies.
     const answers: [number, string?][] = [
       [410, "Unregistered"],
       [400, "BadDeviceToken"],
@@ -285,7 +277,6 @@ describe("push", () => {
     const errors = [];
     let to: string | undefined;
     for (let i = 0; i < 9; i += 1) {
-      // A target whose token Apple no longer knows goes, and the next registration is sent a new one.
       to = await target(captured, key.room, "apns", DEVICE, to);
       mac.ws.send(push(`a${i}`, { provider: "apns", to }));
       errors.push((await mac.json()).error);
@@ -305,7 +296,6 @@ describe("push", () => {
     expect(new Set(tokens.slice(0, 8)).size).toBe(1);
     expect(tokens[8]).not.toBe(tokens[0]);
 
-    // Refused before reaching Apple: a provider the relay does not know, a token rather than a target.
     mac.ws.send(push("x1", { provider: "webpush", to: DEVICE }));
     mac.ws.send(push("x2", { provider: "apns", to: DEVICE }));
     expect(await pushed(mac, 2)).toEqual([
@@ -322,7 +312,6 @@ describe("push", () => {
     const { mac: other, key: otherKey } = await openMac();
     const unregistered = (id: string) => ({ t: "pushed", id, ok: false, error: "unregistered" });
 
-    // The target goes to the phone as a background push; the registration's answer holds none.
     const to = await target(captured, key.room, "apns", DEVICE);
     const [offer] = captured;
     expect(offer.url).toBe(`https://api.push.apple.com/3/device/${DEVICE}`);
@@ -330,8 +319,6 @@ describe("push", () => {
     expect(offer.headers.get("apns-priority")).toBe("5");
     expect(JSON.parse(offer.body)).toEqual({ pushTarget: to, room: key.room, aps: { "content-available": 1 } });
 
-    // Another Mac that knows the token registers it in its own room: the phone is sent a target the Mac never sees,
-    // and the first room's target does not work from there.
     const taken = await registerTarget(otherKey.room, "apns", DEVICE);
     expect(taken.status).toBe(202);
     expect(await taken.json()).toEqual({ sent: true });
@@ -346,7 +333,6 @@ describe("push", () => {
     expect(await pushed(mac)).toEqual([{ t: "pushed", id: "a1", ok: true }]);
     expect(requests().map((r) => r.url)).toEqual([`https://api.push.apple.com/3/device/${DEVICE}`]);
 
-    // The phone naming its target gets it back; anyone else is sent nothing again for 30 seconds.
     expect((await registerTarget(key.room, "apns", DEVICE)).status).toBe(429);
     const room = env.ROOM.get(env.ROOM.idFromName(roomObjectName(key.room)));
     await evictDurableObject(room);
@@ -355,7 +341,6 @@ describe("push", () => {
     again.ws.send(push("a2", { provider: "apns", to }));
     expect(await pushed(again)).toEqual([{ t: "pushed", id: "a2", ok: true }]);
 
-    // A target the phone removed ends, whether or not the Mac is there.
     again.ws.close();
     expect((await removeTarget(key.room, to)).status).toBe(204);
     const { mac: third } = await openMac(key);
@@ -363,7 +348,6 @@ describe("push", () => {
     expect(await pushed(third)).toEqual([unregistered("a3")]);
     expect(requests()).toHaveLength(2);
 
-    // One nobody registered or pushed to for 90 days ends, and the room then stores nothing.
     const idle = await target(captured, key.room, "apns", DEVICE, to);
     expect(idle).not.toBe(to);
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 90 * 24 * 60 * 60_000);
@@ -428,10 +412,8 @@ describe("push", () => {
     });
     expect(large.status).toBe(413);
 
-    // APNs' hex is one token in either case.
     const apns = await target(captured, key.room, "apns", DEVICE.toUpperCase());
     expect(await target(captured, key.room, "apns", DEVICE, apns)).toBe(apns);
-    // Two seconds pass at each reading of the clock, so the room's minute of pushes never runs out.
     let now = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
     for (let i = 1; i < 64; i += 1) expect((await registerTarget(key.room, "fcm", `token-${i}`)).status).toBe(202);

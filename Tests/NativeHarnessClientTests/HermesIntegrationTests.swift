@@ -28,9 +28,6 @@ final class HermesIntegrationTests: XCTestCase {
 
     func testHermesDoesNotExecuteImportChecksOrMutatingAuthCommandsAsAccountEvidence() async throws {
         let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .hermes))
-        // An installed runtime with no safe aggregate account query is unknown.
-        // Even an unlaunchable URL must not trigger auth status/pool healing or
-        // turn an ACP import check's success into a connected account.
         let snapshot = await HarnessAccountBroker().snapshot(
             for: descriptor, executableURL: URL(filePath: "/missing/hermes")
         )

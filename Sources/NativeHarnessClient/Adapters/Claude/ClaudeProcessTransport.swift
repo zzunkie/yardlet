@@ -26,7 +26,6 @@ actor ClaudeProcessTransport: ClaudeTransport {
     private var readerTask: Task<Void, Never>?
     private var pending: [String: PendingRequest] = [:]
     private var stopped = false
-    /// The task the CLI runs for, whose resource use counts its process tree.
     private let resourceOwner: TaskResourceOwner?
     private let processRegistry: TaskProcessRegistry
 
@@ -122,8 +121,6 @@ actor ClaudeProcessTransport: ClaudeTransport {
             "--verbose",
             "--permission-prompt-tool", "stdio",
             "--permission-mode", ClaudePermissionMode.launchArgument(for: configuration.permissionMode),
-            // Makes Bypass permissions a mode the running session can switch to. It does not turn
-            // the bypass on; only `--permission-mode bypassPermissions` or a later switch does.
             "--allow-dangerously-skip-permissions",
             "--include-partial-messages",
             "--input-format", "stream-json"
@@ -136,40 +133,28 @@ actor ClaudeProcessTransport: ClaudeTransport {
         } else {
             arguments.append("--session-id=\(configuration.providerSessionID)")
         }
-        // A project's other roots are the only reason to widen the CLI's directory access. A
-        // single-folder task launches with exactly the arguments it always used.
         let additionalRoots = configuration.additionalRoots
             .map { $0.standardizedFileURL.path(percentEncoded: false) }
         if !additionalRoots.isEmpty {
             arguments.append("--add-dir")
             arguments.append(contentsOf: additionalRoots)
         }
-        // Claude in Chrome is the CLI's own flag. Yardlet passes it when the session asked for it
-        // and stays silent otherwise, leaving the CLI's default and its own refusal untouched.
         if configuration.chromeIntegration {
             arguments.append("--chrome")
         }
-        // The model the task chose. Without one the CLI runs the account's own model, as before.
         if let model = ClaudeLaunchOption.launchModel(configuration.model) {
             arguments.append(contentsOf: ["--model", model])
         }
-        // A subagent's or side chat's session leaves no conversation file; a task's launches as it always did.
         if configuration.keepsNoHistory {
             arguments.append("--no-session-persistence")
         }
         if configuration.clean {
             return arguments + ["--safe-mode", "--disable-slash-commands", "--strict-mcp-config"]
         }
-        // Yardlet instructions: the same text on every launch of the task until the person edits it, so the
-        // CLI's recorded system prompt and its prompt cache stay as they were. CLAUDE.md still loads.
         arguments.append(contentsOf: YardletInstructionsLaunch.claudeArguments(configuration.appendSystemPrompt))
-        // Merged over the account's own settings as one more source; only this process reads it.
         if let settings = configuration.settings {
             arguments.append(contentsOf: ["--settings", settings])
         }
-        // `--mcp-config` takes several values, so it goes last, where nothing else can be read as
-        // one of them. Without `--strict-mcp-config` the user's own servers still load. The
-        // server's task suggestion tools only show a chip, so they run without asking.
         if let path = configuration.agentToolConfigPath {
             arguments.append("--allowedTools")
             arguments.append(contentsOf: AgentToolServerLaunch.claudeAllowedTools)
@@ -189,41 +174,14 @@ actor ClaudeProcessTransport: ClaudeTransport {
         return environment
     }
 
-    /// The longest a background Bash command may run, in milliseconds: the CLI's own ceiling
-    /// (`Tae()` in 2.1.293 caps `BASH_MAX_TIMEOUT_MS` at 2^31 − 1, about 24.8 days).
-    ///
-    /// Run headless under any entrypoint but the Claude app's or VS Code's, the CLI stops a
-    /// `run_in_background` command at a deadline: the command's `timeout`, else 30 minutes
-    /// (`max(1800000, BASH_DEFAULT_TIMEOUT_MS)`), never past `max(2 h, BASH_MAX_TIMEOUT_MS)`. The
-    /// Claude app's entrypoint has no deadline. `BASH_MAX_TIMEOUT_MS`, a documented Claude Code
-    /// variable, raises that ceiling without the entrypoint, so the model can give a background
-    /// command as long as it needs. The 30-minute default moves only with `BASH_DEFAULT_TIMEOUT_MS`,
-    /// which is also the 2-minute point where a foreground command moves to the background, so it
-    /// is left as it is. A value the user set in the environment wins.
     static let backgroundCommandCeilingMilliseconds = "2147483647"
 
-    /// The CLI's environment: the app's own, the account's overrides, Yardlet's entrypoint and the
-    /// variables the sessions rely on. Only the process Yardlet starts sees them; no settings file
-    /// is written. Unless `claudeAIConnectors`, the account's claude.ai connectors stay out of the
-    /// session (`ClaudeAIConnectorPreference`); turned on, the CLI's own default applies. A task's
-    /// `contextLimit` is the CLI's documented `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, which it reads when
-    /// it starts and which outranks its own settings, so one task can compact earlier without a
-    /// setting that reaches every task on the account.
-    ///
-    /// A `sessionName` is the name the CLI registers for its other sessions to list and message
-    /// (`ListAgents`, `SendMessage`), in `CLAUDE_CODE_SESSION_NAME`, the variable the CLI names its
-    /// own background sessions with. Unlike `--name`, it writes nothing into the conversation: no
-    /// `custom-title`, which the Claude app, `/resume` and Yardlet read as a name the person gave, and
-    /// no `agent-name`. The CLI keeps it from the processes it starts, and does not change it while it
-    /// runs, so a renamed task takes its new name at its next launch.
     static func environment(base: [String: String], overrides: [String: String],
                             claudeAIConnectors: Bool = false, contextLimit: UInt64? = nil,
                             sessionName: String? = nil) -> [String: String] {
         var environment = base
         environment.removeValue(forKey: "CLAUDECODE")
         environment["CLAUDE_CODE_ENTRYPOINT"] = "native-harness-client"
-        // The native desktop enables this too. The CLI owns snapshots and backup storage;
-        // an older session without checkpoints is never synthesized from Git or cached text.
         var scoped = RuntimeProcessEnvironment.accountScoped(environment.merging(overrides) { _, new in new })
         scoped["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"] = "true"
         if scoped["BASH_MAX_TIMEOUT_MS"]?.isEmpty != false {
@@ -289,10 +247,6 @@ actor ClaudeProcessTransport: ClaudeTransport {
         )
     }
 
-    /// Why a CLI that is not running cannot be asked. A launch the CLI refuses — an unknown flag,
-    /// a missing browser extension — says so on stderr and nowhere else, so the task reports those
-    /// words rather than a guess about the cause. The reader ends once the CLI's exit has been read
-    /// through, so the words are all there by then.
     private func exitError(fallback: String) async -> HarnessAdapterError {
         await readerTask?.value
         let detail = channel?.stderrText ?? ""

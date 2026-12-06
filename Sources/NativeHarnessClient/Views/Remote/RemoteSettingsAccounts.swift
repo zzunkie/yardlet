@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The remote window's Settings › Harness Accounts section (§15.37), drawing the local `ConnectionCenterContent`
-/// (`AccountList` in `.manage` mode) fed by the host's accounts and settings.
 struct RemoteSettingsAccountsSection: View {
     @Bindable var model: RemoteHostModel
     var initialHarness: HarnessKind? = nil
@@ -40,8 +38,6 @@ struct RemoteSettingsAccountsSection: View {
     }
 }
 
-/// The remote window's Settings › Harnesses section (§15.37), drawing the local `ConnectionCenterContent`
-/// (`.harnesses` tab) fed by the host's harness runtimes and default logins.
 struct RemoteSettingsHarnessesSection: View {
     @Bindable var model: RemoteHostModel
     var initialSelectedHarness: HarnessKind? = nil
@@ -75,8 +71,6 @@ struct RemoteSettingsHarnessesSection: View {
     }
 }
 
-/// The remote window's Settings › Connectors section (§15.37), drawing the local `ConnectorSettingsView`
-/// fed by the host's connectors and `claude.ai` connector setting.
 struct RemoteSettingsConnectorsSection: View {
     @Bindable var model: RemoteHostModel
     @State private var setup: Setup?
@@ -112,12 +106,10 @@ struct RemoteSettingsConnectorsSection: View {
 }
 
 extension RemoteHostModel {
-    /// Hook for the remote Settings sheet: the host's Accounts section.
     func accountsSettingsSectionView(initialHarness: HarnessKind? = nil) -> some View {
         RemoteSettingsAccountsSection(model: self, initialHarness: initialHarness)
     }
 
-    /// Hook for the remote Settings sheet: the host's Harnesses section.
     func harnessesSettingsSectionView(
         initialSelectedHarness: HarnessKind? = nil,
         showsInitialConnectionDetails: Bool = false
@@ -129,7 +121,6 @@ extension RemoteHostModel {
         )
     }
 
-    /// Hook for the remote Settings sheet: the host's Connectors section.
     func connectorsSettingsSectionView() -> some View {
         RemoteSettingsConnectorsSection(model: self)
     }

@@ -2,12 +2,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A task's pull request: the `pr-link` Claude Code writes to its transcript, what `gh pr view`
-/// says about it, when GitHub is asked, what shows without `gh`, and the new-task warning about a
-/// task already running in the chosen folder. No test starts the real `gh` (a fake runner answers),
-/// reads a real transcript, or touches the network.
 final class TaskPullRequestTests: XCTestCase {
-    // MARK: - pr-link records
 
     private static func linkLine(_ number: Int, repository: String = "example-org/web",
                                  session: String = "5b0c9d0e-1111-4222-8333-944455556666") -> String {
@@ -25,12 +20,10 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(link.url.absoluteString, "https://github.com/example-org/web/pull/123")
         XCTAssertEqual(link.repository, "example-org/web")
 
-        // A record without its repository takes it from the link; a number written as text still reads.
         let bare = #"{"type":"pr-link","prNumber":"7","prUrl":"https://github.com/o/r/pull/7"}"#
         XCTAssertEqual(TaskPullRequestLink(line: Data(bare.utf8))?.repository, "o/r")
         XCTAssertEqual(TaskPullRequestLink(line: Data(bare.utf8))?.number, 7)
 
-        // Other records, and a message that only talks about a pr-link, are not links.
         XCTAssertNil(TaskPullRequestLink(line: Data(Self.messageLine(#"write {"type":"pr-link","prNumber":9}"#).utf8)))
         XCTAssertNil(TaskPullRequestLink(line: Data(#"{"type":"pr-link","prNumber":0,"prUrl":"https://github.com/o/r/pull/0"}"#.utf8)))
         XCTAssertNil(TaskPullRequestLink(line: Data(#"{"type":"pr-link","prNumber":5,"prUrl":"file:///etc/passwd"}"#.utf8)))
@@ -46,8 +39,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertNil(TaskPullRequestLink.latest(in: Data((Self.messageLine("no links") + "\n").utf8)))
     }
 
-    // MARK: - Scanning a transcript
-
     private static let identity = ClaudePullRequestLinkScan.FileIdentity(device: 1, inode: 42)
 
     private static func scan(_ data: Data, previous: ClaudePullRequestLinkScan? = nil,
@@ -62,7 +53,6 @@ final class TaskPullRequestTests: XCTestCase {
         }
     }
 
-    /// A transcript of `megabytes` of conversation, with links where asked.
     private static func transcript(megabytes: Double, links: [(atFraction: Double, number: Int)]) -> Data {
         let filler = messageLine(String(repeating: "lorem ipsum ", count: 80))
         let lineCount = Int(megabytes * 1_048_576) / (filler.utf8.count + 1)
@@ -81,7 +71,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(scan.scannedThrough, Int64(data.count))
         XCTAssertLessThan(read, data.count, "it stopped at the newest link")
 
-        // A link more than the first scan's reach from the end is not looked for.
         let far = Self.transcript(megabytes: 3, links: [(0.05, 8)])
         XCTAssertNil(try Self.scan(far, maximumFirstScanBytes: 1_048_576).link)
         XCTAssertEqual(try Self.scan(far).link?.number, 8)
@@ -95,12 +84,10 @@ final class TaskPullRequestTests: XCTestCase {
         let first = try Self.scan(data)
         XCTAssertEqual(first.link?.number, 20)
 
-        // Nothing new: nothing read.
         var read = 0
         XCTAssertEqual(try Self.scan(data, previous: first, reads: &read), first)
         XCTAssertEqual(read, 0)
 
-        // Appended conversation keeps the link; only the appended bytes are read.
         let appended = Data((Self.messageLine("more") + "\n").utf8)
         data.append(appended)
         read = 0
@@ -108,7 +95,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(second.link?.number, 20)
         XCTAssertEqual(read, appended.count)
 
-        // A newer link wins; a line still being written waits for its end.
         data.append(Data((Self.linkLine(21) + "\n").utf8))
         let partial = Self.linkLine(22)
         data.append(Data(partial.prefix(30).utf8))
@@ -118,11 +104,9 @@ final class TaskPullRequestTests: XCTestCase {
         data.append(Data((partial.dropFirst(30) + "\n").utf8))
         XCTAssertEqual(try Self.scan(data, previous: third).link?.number, 22)
 
-        // A replaced file is scanned again from its end.
         let replaced = Data((Self.messageLine("new file") + "\n").utf8)
         let other = ClaudePullRequestLinkScan.FileIdentity(device: 1, inode: 43)
         XCTAssertNil(try Self.scan(replaced, previous: third, identity: other).link)
-        // So is one that shrank.
         XCTAssertNil(try Self.scan(replaced, previous: third).link)
     }
 
@@ -146,8 +130,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertNil(try reader.pullRequestLinkScan(sessionID: "6b0c9d0e-1111-4222-8333-944455556666", previous: nil))
     }
 
-    /// A later scan reads the file the last one found while it is the same file, without looking
-    /// through every project folder again; a file that moved is looked for again.
     func testALaterScanReadsTheFileItFoundAndAMovedOneIsLookedForAgain() throws {
         let config = FileManager.default.temporaryDirectory.appending(path: "pr-link-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: config) }
@@ -163,8 +145,6 @@ final class TaskPullRequestTests: XCTestCase {
         let first = try XCTUnwrap(try reader.pullRequestLinkScan(sessionID: sessionID, previous: nil))
         XCTAssertEqual(first.path, ["-tmp-repo", name])
 
-        // A second folder with a file of the same name: a fresh look refuses to choose between them,
-        // while the file already found is still read.
         let other = projects.appending(path: "-tmp-other")
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         try Data((Self.linkLine(90) + "\n").utf8).write(to: other.appending(path: name))
@@ -177,7 +157,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(second.link?.number, 32)
         XCTAssertEqual(second.path, ["-tmp-repo", name])
 
-        // Moved to another folder: found there again by looking.
         try FileManager.default.removeItem(at: other)
         let moved = projects.appending(path: "-tmp-moved")
         try FileManager.default.createDirectory(at: moved, withIntermediateDirectories: true)
@@ -186,8 +165,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(third.link?.number, 32)
         XCTAssertEqual(third.path, ["-tmp-moved", name])
     }
-
-    // MARK: - gh pr view --json
 
     private static func ghJSON(state: String, isDraft: Bool = false, review: String? = nil,
                                checks: [[String: Any]] = [], number: Int = 77) -> Data {
@@ -258,7 +235,6 @@ final class TaskPullRequestTests: XCTestCase {
         ])
         XCTAssertEqual(calls.map(\.directory), [folder, folder])
 
-        // Signed out (gh exits 4), missing, or too slow: unavailable, never a prompt.
         let signedOut = GitHubPullRequestClient(cli: FakeGitHubCLI { _, _ in
             .init(status: 4, output: Data(), errorText: "To get started with GitHub CLI, please run:  gh auth login\n")
         })
@@ -276,8 +252,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertNil(LocalGitHubCLI.locate(candidates: [], homeURL: URL(filePath: "/nonexistent"), isExecutableFile: { _ in false }))
         XCTAssertEqual(LocalGitHubCLI.locate(candidates: ["/a/gh", "/b/gh"], isExecutableFile: { $0 == "/b/gh" })?.path, "/b/gh")
     }
-
-    // MARK: - Which branch to ask about
 
     func testOnlyAFeatureBranchOfAGitHubRepositoryIsAskedAbout() {
         func reader(head: String = "ref: refs/heads/fix-parser\n", remote: String = "https://github.com/o/r.git",
@@ -323,8 +297,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertNil(TaskPullRequestSources.branchToAsk(in: URL(filePath: "/elsewhere"), reader: reader()))
     }
 
-    // MARK: - When GitHub is asked
-
     func testThePolicyAsksOnShowingAndEveryFewMinutesWhileShown() {
         let policy = TaskPullRequestRefreshPolicy()
         let start = Date(timeIntervalSince1970: 1_000_000)
@@ -343,8 +315,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertTrue(ask(after: 1, .stillShown, changed: true), "another pull request or branch")
         XCTAssertFalse(ask(after: 10_000, .stillShown, settled: true), "merged does not change")
     }
-
-    // MARK: - The monitor
 
     private static let repo = URL(filePath: "/tmp/pr-monitor-repo")
 
@@ -391,18 +361,15 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(shown?.source, .transcriptLink)
         XCTAssertEqual(monitor.questionCount, 1)
 
-        // Shown again soon: not asked again. A look within the refresh interval: not asked either.
         await monitor.show([]).value
         clock.now += 20
         await monitor.show([target]).value
         await monitor.lookAtShownTasks()
         XCTAssertEqual(monitor.questionCount, 1)
-        // After a few minutes in view: asked again.
         clock.now += 200
         await monitor.lookAtShownTasks()
         XCTAssertEqual(monitor.questionCount, 2)
 
-        // Hidden: never asked, however long.
         await monitor.show([]).value
         clock.now += 10_000
         await monitor.lookAtShownTasks()
@@ -423,24 +390,20 @@ final class TaskPullRequestTests: XCTestCase {
         await monitor.showHome([target], screen: screen).value
         XCTAssertEqual(monitor.pullRequest(for: target.taskID)?.checks, .failing, "The failing checks row reads this")
         XCTAssertEqual(monitor.questionCount, 1)
-        // The same task on another new-task screen, or in a sidebar row: nothing new to ask.
         await monitor.showHome([target], screen: split).value
         await monitor.showRow(target).value
         XCTAssertEqual(monitor.questionCount, 1)
-        // A row's interval, not the title bar's.
         clock.now += 200
         await monitor.lookAtShownTasks()
         XCTAssertEqual(monitor.questionCount, 1)
         clock.now += 120
         await monitor.lookAtShownTasks()
         XCTAssertEqual(monitor.questionCount, 2)
-        // The row and one screen leave; the other screen still shows the task.
         monitor.hideRow(target.taskID)
         await monitor.showHome([], screen: screen).value
         clock.now += 400
         await monitor.lookAtShownTasks()
         XCTAssertEqual(monitor.questionCount, 3)
-        // Every screen gone: never asked again.
         await monitor.showHome([], screen: split).value
         clock.now += 10_000
         await monitor.lookAtShownTasks()
@@ -461,11 +424,9 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertFalse(shown?.hasState ?? true)
         XCTAssertNil(shown.flatMap(TaskPullRequestRowMark.init), "the row stays quiet without a state")
         XCTAssertEqual(TaskPullRequestBadge(shown!).title, L10n.format("PR #%@", String(5)))
-        // A pull request number is an identifier, never grouped like a count.
         let big = TaskPullRequest(number: 2356, url: shown!.url, repository: shown!.repository, state: .merged)
         XCTAssertEqual(TaskPullRequestBadge(big).title, "PR #2356")
 
-        // Signed out of gh: the same.
         let signedOut = self.monitor(link: link, cli: FakeGitHubCLI { _, _ in
             .init(status: 4, output: Data(), errorText: "gh auth login")
         }, clock: PullRequestTestClock())
@@ -490,13 +451,11 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(monitor.pullRequest(for: second.taskID)?.state, .draft)
         XCTAssertEqual(monitor.pullRequest(for: first.taskID)?.source, .branch("feature"))
         XCTAssertEqual(monitor.questionCount, 1, "one question for the branch both tasks are on")
-        // Another task on the branch comes into view after the answer: it takes that answer.
         let third = Self.codexTarget()
         await monitor.showRow(third).value
         XCTAssertEqual(monitor.pullRequest(for: third.taskID)?.state, .draft)
         XCTAssertEqual(monitor.questionCount, 1, "a task that reads its branch after the answer does not ask again")
 
-        // The branch's pull request is gone: it is no longer shown.
         answers.value = .init(status: 1, output: Data(), errorText: "no pull requests found for branch \"feature\"")
         clock.now += 400
         await monitor.lookAtShownTasks()
@@ -504,9 +463,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertNil(monitor.pullRequest(for: second.taskID))
         XCTAssertNil(monitor.pullRequest(for: third.taskID))
 
-        // A pull request on the branch merges: tasks that share the checkout all show it merged, so
-        // "Archive N tasks with merged pull requests…" counts every one of them when they are nested
-        // under one task and nothing holds them back (`SidebarMergedNestedTasks`).
         answers.value = .init(status: 0, output: Self.ghJSON(state: "MERGED", number: 13), errorText: "")
         clock.now += 400
         await monitor.lookAtShownTasks()
@@ -528,7 +484,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertNil(monitor.pullRequest(for: id))
         XCTAssertEqual(monitor.questionCount, 0, "nothing to ask about")
 
-        // The turn opened a pull request; when it ends the transcript is read again.
         link.value = TaskPullRequestLink(number: 9, url: URL(string: "https://github.com/o/r/pull/9")!, repository: "o/r")
         await monitor.show([Self.claudeTarget(id, working: false)]).value
         XCTAssertEqual(monitor.pullRequest(for: id)?.state, .merged)
@@ -563,8 +518,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(monitor.questionCount, 0)
     }
 
-    /// A view showing one task's pull request redraws for that task's answer only, not whenever any
-    /// task in view hears back from GitHub.
     @MainActor
     func testEachTasksPullRequestIsObservedOnItsOwn() {
         let monitor = TaskPullRequestMonitor()
@@ -579,8 +532,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(changes.count, 1)
         XCTAssertEqual(monitor.pullRequest(for: shown)?.number, 3)
     }
-
-    // MARK: - Badge and row mark
 
     func testTheBadgeTintsAsTheClaudeAppsSessionGlyph() {
         let url = URL(string: "https://github.com/o/r/pull/3")!
@@ -609,7 +560,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(full.help, "o/r #3\n" + ([L10n.string("Pull request")] + full.facts).joined(separator: " · "))
         XCTAssertEqual(full.accessibilityLabel, L10n.format("Pull request #%@", String(3)))
 
-        // The row's quiet mark: the Claude app's state glyph and tint for every known state, no number.
         func mark(_ state: TaskPullRequest.State?, checks: TaskPullRequest.Checks? = nil,
                   review: TaskPullRequest.Review? = nil) -> TaskPullRequestRowMark? {
             TaskPullRequestRowMark(TaskPullRequest(number: 3, url: url, repository: nil, state: state, checks: checks,
@@ -627,9 +577,6 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(mark(.open, review: .changesRequested)?.tone, .failure)
         XCTAssertEqual(mark(.open, checks: .pending, review: .approved)?.glyph, .approved)
         XCTAssertEqual(mark(.open, checks: .pending, review: .approved)?.tone, .success)
-        // Failing checks turn an open or draft one's mark red, ahead of approval and behind a
-        // person's request for changes; passing or running checks change nothing. The checks stay
-        // in the row's help and accessibility value, with the number.
         XCTAssertEqual(mark(.open, checks: .failing)?.glyph, .checksFailing)
         XCTAssertEqual(mark(.open, checks: .failing)?.tone, .failure)
         XCTAssertEqual(mark(.draft, checks: .failing)?.glyph, .checksFailing)
@@ -647,7 +594,6 @@ final class TaskPullRequestTests: XCTestCase {
             L10n.string("Pull request state open"), L10n.string("Checks failing")]).joined(separator: " · "))
         XCTAssertEqual(mark(.open, checks: .failing)?.accessibilityName, ([L10n.format("Pull request #%@", "3"),
             L10n.string("Pull request state open"), L10n.string("Checks failing")]).joined(separator: ", "))
-        // The row's menu opens it by its number.
         XCTAssertEqual(mark(.merged)?.openTitle, L10n.format("Open pull request #%@", "3"))
         XCTAssertEqual(mark(.merged)?.url, url)
         XCTAssertNil(mark(nil), "no state, no mark")
@@ -655,8 +601,6 @@ final class TaskPullRequestTests: XCTestCase {
                                                                     cpuPercent: 80, status: .running),
                        [.worktree, .pullRequest(mark(.open)!), .cpu(80), .status(.running)])
     }
-
-    // MARK: - New task in a folder with a running task
 
     func testTheWarningShowsOnlyBesideARunningTaskInTheSameFolder() {
         let folder = URL(filePath: "/tmp/warn-repo", directoryHint: .isDirectory)
@@ -683,9 +627,6 @@ final class TaskPullRequestTests: XCTestCase {
     }
 }
 
-// MARK: - Fakes
-
-/// Answers `gh` as a test says, recording what it was asked. Never starts a process.
 final class FakeGitHubCLI: GitHubCLIRunning, @unchecked Sendable {
     struct Call: Equatable { let arguments: [String]; let directory: URL }
     private let respond: @Sendable ([String], URL) throws -> GitHubCLIOutput

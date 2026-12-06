@@ -3,8 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Yardlet's own approvals for agent tool calls (`AgentToolBroker+Approvals`): weighed where a tool runs, so a call
-/// inside a wrapper is weighed as a direct one, a read-only task changes nothing, and no call gets two cards.
 @MainActor
 final class AgentToolApprovalTests: XCTestCase {
     private func makeBroker(policy: AgentToolCallerPolicy?, answer: Bool = true,
@@ -25,7 +23,6 @@ final class AgentToolApprovalTests: XCTestCase {
         broker.connectors = connectors
         let approvals = RecordingApprovals(policy: policy, answer: answer)
         broker.approvals = approvals
-        // The broker holds its approvals weakly, as it holds the app.
         addTeardownBlock { _ = approvals }
         let sessionID = UUID()
         approvals.hostTaskID = sessionID
@@ -62,7 +59,6 @@ final class AgentToolApprovalTests: XCTestCase {
         ])
         XCTAssertEqual(connectors.calls, ["gmail_search", "gmail_search", "slack_read", "gmail_send"])
 
-        // A later read from an allowed service, direct or wrapped, asks nothing; every write asks again.
         _ = await direct("gmail_search", broker, session, token)
         _ = await script(#"callTool("gmail_search", {}); callTool("gmail_send", {}); return 1;"#, broker, session, token)
         XCTAssertEqual(approvals.titles.count, 4)
@@ -133,11 +129,7 @@ final class AgentToolApprovalTests: XCTestCase {
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy(claudeCLIAsks: true))
         _ = await direct("gmail_send", broker, session, token)
         _ = await direct("gmail_search", broker, session, token)
-        // gmail_send is not auto-allowed, so the CLI asks and Yardlet defers.
-        // gmail_search is a read-only tool that the CLI auto-allows (claudeAllowedConnectorTools),
-        // so the CLI never asks: Yardlet shows its first-read card.
         XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to read from %@?", "Gmail")])
-        // The read approved above covers Gmail; a write inside a script was never on the CLI's card.
         _ = await script(#"callTool("gmail_search", {}); callTool("gmail_send", {}); return 1;"#, broker, session, token)
         XCTAssertEqual(approvals.titles, [
             L10n.format("Allow this task to read from %@?", "Gmail"),
@@ -205,7 +197,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(approvals.titles, [L10n.string("Allow this task to run these browser actions?")])
         XCTAssertEqual(approvals.details.last?.split(separator: "\n").count, 4, approvals.details.last ?? "")
         XCTAssertTrue(approvals.details.last?.contains("https://docs.example.test") == true)
-        // A script's browser action was never on the harness's card.
         _ = await broker.approvalRefusal(tool: AgentToolCatalog.click, arguments: .object([:]), sessionID: session,
                                          origin: .wrapped)
         _ = await broker.approvalRefusal(tool: AgentToolCatalog.click, arguments: .object([:]), sessionID: session,
@@ -220,7 +211,6 @@ final class AgentToolApprovalTests: XCTestCase {
             return await broker.approvalRefusal(tool: AgentToolCatalog.batch, arguments: actions, sessionID: session,
                                                 origin: .direct)
         }
-        // Allow once keeps nothing.
         approvals.chosen = BrowserNavigationAnswer.onceID
         _ = await batch([AgentToolCatalog.click])
         _ = await batch([AgentToolCatalog.click])
@@ -228,7 +218,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(approvals.offered.last, [BrowserNavigationAnswer.denyID, BrowserNavigationAnswer.onceID,
                                                 BrowserNavigationAnswer.taskID])
 
-        // Allowed for the task, with the site the card named: later actions there, in a batch or a script, ask nothing.
         approvals.chosen = BrowserNavigationAnswer.taskID
         _ = await batch([AgentToolCatalog.click, AgentToolCatalog.type], to: "https://docs.example.test/a")
         XCTAssertEqual(approvals.titles.count, 3)
@@ -238,7 +227,6 @@ final class AgentToolApprovalTests: XCTestCase {
                                          origin: .wrapped)
         XCTAssertEqual(approvals.titles.count, 3)
 
-        // A card mixing a site with a data: address allows the actions for the task, and no site.
         broker.allowedBrowserActions.removeAll()
         approvals.chosen = BrowserNavigationAnswer.taskID
         let mixed = Self.prependingNavigation("data:text/html,hi", to: Self.prependingNavigation(
@@ -250,7 +238,6 @@ final class AgentToolApprovalTests: XCTestCase {
         approvals.details.removeLast()
         approvals.offered.removeLast()
 
-        // A site not allowed yet still asks, about the site alone; a saved sign-in fill still asks each time.
         approvals.chosen = BrowserNavigationAnswer.onceID
         _ = await batch([AgentToolCatalog.click], to: "https://other.example.test/")
         XCTAssertEqual(approvals.titles.count, 4)
@@ -262,7 +249,6 @@ final class AgentToolApprovalTests: XCTestCase {
                                          sessionID: session, origin: .wrapped)
         XCTAssertEqual(approvals.titles.last, L10n.string("Allow this task to fill a saved sign-in?"))
 
-        // A script's card allows for the task too, and a released task asks again.
         broker.releaseAgentTools(for: session)
         XCTAssertFalse(broker.allowedBrowserActions.contains(session))
         approvals.chosen = BrowserNavigationAnswer.taskID
@@ -273,7 +259,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(approvals.titles, Array(approvals.titles.prefix(count))
             + [L10n.string("Allow this task to run this browser action?")])
 
-        // A read-only task is still refused.
         approvals.policy = policy(readOnly: true)
         let refused = await batch([AgentToolCatalog.click])
         XCTAssertTrue(refused.map(text)?.contains("read-only") == true)
@@ -287,7 +272,6 @@ final class AgentToolApprovalTests: XCTestCase {
         let launch = try XCTUnwrap(broker.agentToolServer(for: session, workspaceRoots: [],
                                                            connectorScope: .init(harness: .claudeCode)))
         XCTAssertEqual(Set(launch.additionalClaudeAllowedToolNames), ["gmail_search", "slack_read", "mail_search", "mail_read"])
-        // A connector's read named like one of Yardlet's own tools never goes past the CLI's card.
         for own in [ScheduleToolCatalog.create, SimulatorToolCatalog.tap, VaultToolCatalog.fillCredential] {
             connectors.facts[own] = .init(service: "Clash", title: own, readOnly: true)
         }
@@ -298,12 +282,10 @@ final class AgentToolApprovalTests: XCTestCase {
         for own in [ScheduleToolCatalog.create, SimulatorToolCatalog.tap, VaultToolCatalog.fillCredential] {
             connectors.facts[own] = nil
         }
-        // The reads the CLI let through ask once per service; a write keeps the CLI's card alone, each time.
         for tool in ["mail_search", "mail_read", "mail_search", "mail_send", "mail_send"] {
             _ = await direct(tool, broker, session, token)
         }
         XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to read from %@?", "Mail")])
-        // A tool marked read-only at launch that is a write now is weighed as a write, by Yardlet.
         connectors.facts["mail_read"]?.readOnly = false
         _ = await direct("mail_read", broker, session, token)
         XCTAssertEqual(approvals.titles.last, L10n.format("Allow this task to use %@ in %@?", "Read", "Mail"))
@@ -339,7 +321,6 @@ final class AgentToolApprovalTests: XCTestCase {
         let once = [L10n.string("Deny"), L10n.string("Allow once")]
         XCTAssertEqual(codexCard(server: "yardlet", tool: ScheduleToolCatalog.delete), once)
         XCTAssertEqual(codexCard(server: "yardlet", tool: CodeModeToolCatalog.runScript), once)
-        // A browser tool that acts in a page may be allowed for the conversation, never for good.
         XCTAssertEqual(codexCard(server: "yardlet", tool: AgentToolCatalog.evaluate),
                        [L10n.string("Deny"), L10n.string("Allow this conversation"), L10n.string("Allow once")])
         XCTAssertTrue(AgentToolHarnessApproval.allowsOnlyForSession(claudeToolName: "mcp__yardlet__browser_click"))
@@ -348,8 +329,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(codexCard(server: "other", tool: ScheduleToolCatalog.delete).count, 4)
     }
 
-    /// Antigravity's card for a call Yardlet weighs itself is answered at once, so the call has one card, Yardlet's;
-    /// a title Yardlet cannot be sure of (another kind, input the tool does not take) is not.
     func testAntigravitysCardForACallYardletWeighsIsAnsweredAtOnce() {
         func tool(_ title: String, kind: String = "other", input: JSONValue? = .object([:])) -> String? {
             AgentToolHarnessApproval.yardletTool(antigravityTitle: title, kind: kind, input: input)
@@ -370,7 +349,6 @@ final class AgentToolApprovalTests: XCTestCase {
         for asked in [AgentToolCatalog.evaluate, AgentToolCatalog.click, SimulatorToolCatalog.tap] {
             XCTAssertTrue(AgentToolHarnessApproval.askedByHarness.contains(asked), asked)
         }
-        // A connector's tool, which Yardlet weighs too, by the arguments its schema takes.
         let labels = ConnectorToolLabels()
         labels.update([ConnectorRecord(name: "Linear", slug: "linear", serverURL: URL(string: "https://mcp.linear.test")!,
                                        tools: [.object(["name": .string("create_issue"), "inputSchema": .object([
@@ -384,7 +362,6 @@ final class AgentToolApprovalTests: XCTestCase {
                                                           labels: labels))
         XCTAssertTrue(AgentToolHarnessApproval.isWeighedByYardlet("linear_create_issue", labels: labels))
         XCTAssertFalse(AgentToolHarnessApproval.isWeighedByYardlet(AgentToolCatalog.evaluate, labels: labels))
-        // A title alone says which tool it is, for taking a lasting allow off its card.
         XCTAssertEqual(AgentToolHarnessApproval.yardletToolName(antigravityTitle: "Run mcp_yardlet_f31bd028_browser_click"),
                        AgentToolCatalog.click)
     }
@@ -415,19 +392,16 @@ final class AgentToolApprovalTests: XCTestCase {
     func testWrappedSimulatorMutationToolAsksOnYardletsCard() async throws {
         let simulator = ApprovalSimulators()
         let (broker, session, _, _, approvals) = try makeBroker(policy: policy(), simulators: simulator)
-        // Read-only simulator tools go without asking.
         for tool in [SimulatorToolCatalog.list, SimulatorToolCatalog.screenshot, SimulatorToolCatalog.snapshot] {
             XCTAssertFalse(AgentToolBroker.changingSimulatorTools.contains(tool), "\(tool) should not be in changingSimulatorTools")
             _ = await broker.approvalRefusal(tool: tool, arguments: .object([:]), sessionID: session, origin: .wrapped)
         }
         XCTAssertEqual(approvals.titles.count, 0)
-        // Mutation tools ask on Yardlet's card.
         for tool in [SimulatorToolCatalog.tap, SimulatorToolCatalog.type, SimulatorToolCatalog.swipe,
                      SimulatorToolCatalog.press, SimulatorToolCatalog.attach, SimulatorToolCatalog.detach] {
             XCTAssertTrue(AgentToolBroker.changingSimulatorTools.contains(tool), "\(tool) should be in changingSimulatorTools")
         }
         XCTAssertFalse(AgentToolBroker.changingSimulatorTools.contains(SimulatorToolCatalog.handoff))
-        // "Allow once" asks every time and does not cache.
         approvals.chosen = BrowserNavigationAnswer.onceID
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
                                          sessionID: session, origin: .wrapped)
@@ -439,14 +413,12 @@ final class AgentToolApprovalTests: XCTestCase {
                                          sessionID: session, origin: .wrapped)
         XCTAssertEqual(approvals.titles.count, 2, "once-approval asks every time")
 
-        // Direct calls are not affected by the wrapped gate, even without a cached task-approval.
         XCTAssertFalse(broker.allowedSimulatorActions.contains(session))
         let directRefusal = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
                                                           sessionID: session, origin: .direct)
         XCTAssertNil(directRefusal, "Direct calls must not be gated by the wrapped-simulator approval")
         XCTAssertEqual(approvals.titles.count, 2, "Direct call does not ask on Yardlet's card")
 
-        // "Allow for this task" caches: later calls don't ask.
         approvals.chosen = BrowserNavigationAnswer.taskID
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.swipe, arguments: .object([:]),
                                          sessionID: session, origin: .wrapped)
@@ -456,7 +428,6 @@ final class AgentToolApprovalTests: XCTestCase {
                                          sessionID: session, origin: .wrapped)
         XCTAssertEqual(approvals.titles.count, 3, "task-approval caches")
 
-        // Releasing the task clears the simulator actions approval.
         broker.releaseAgentTools(for: session)
         XCTAssertFalse(broker.allowedSimulatorActions.contains(session),
                        "releaseAgentTools must clear the simulator actions approval")
@@ -476,13 +447,11 @@ final class AgentToolApprovalTests: XCTestCase {
     func testReadOnlyTaskCallsReadToolsThroughCallYardletTool() async throws {
         let simulator = ApprovalSimulators()
         let (broker, session, token, connectors, _) = try makeBroker(policy: policy(readOnly: true), simulators: simulator)
-        // A read-only tool through call_yardlet_tool succeeds.
         let read = await broker.handle(AgentToolCall(
             token: token, session: session.uuidString, tool: CodeModeToolCatalog.callTool,
             arguments: .object(["tool": .string("gmail_search"), "arguments": .object(["query": .string("test")])])))
         XCTAssertFalse(read.isError, text(read))
         XCTAssertEqual(connectors.calls, ["gmail_search"])
-        // A write tool through call_yardlet_tool is refused for a read-only task.
         let write = await broker.handle(AgentToolCall(
             token: token, session: session.uuidString, tool: CodeModeToolCatalog.callTool,
             arguments: .object(["tool": .string("gmail_send")])))
@@ -504,7 +473,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertTrue(result.isError)
         XCTAssertEqual(connectors.calls, [], "A late answer cannot send it either")
 
-        // A script out of time cancels its call the same way.
         let script = Task { await self.script(#"return callTool("gmail_send", {});"#, broker, session, token) }
         try await waitUntil { !center.approvals(for: host).isEmpty }
         script.cancel()
@@ -513,9 +481,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(connectors.calls, [])
     }
 
-    /// A card nobody answered is no refusal: the call says so and leaves the card up, and the same call made again takes
-    /// the answer given meanwhile; once the card's own time ends it goes. A script's clock stops while its call's card
-    /// waits for the person.
     func testAnUnansweredCardIsNoRefusalAndOutlivesTheCallAndTheScriptClock() async throws {
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy())
         let center = SessionToolCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "approvals-\(UUID().uuidString)")))
@@ -554,7 +519,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertFalse(ran.isError, ran.text)
         XCTAssertEqual(connectors.calls, ["gmail_send", "gmail_send"])
 
-        // The harness's call's end ends the script however long its call's card waits, and the card goes with it.
         approvals.deadline = .milliseconds(200)
         let cut = await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: CodeModeToolCatalog.runScript,
                                                     arguments: .object(["code": .string(#"return callTool("gmail_send", {});"#),
@@ -564,8 +528,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(connectors.calls, ["gmail_send", "gmail_send"])
     }
 
-    /// Two calls that leave the same card leave one, which the caller's turn's end takes away; the end of a caller or
-    /// its turn answers no to a call still waiting on one, and leaves another caller's card (a subagent's) up.
     func testTheSameCardLeftTwiceIsOneAndTheCallersEndTakesIt() async throws {
         let center = SessionToolCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "approvals-\(UUID().uuidString)")))
         let task = UUID(), caller = UUID()
@@ -623,7 +585,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(connectors.calls, ["gmail_search"])
         XCTAssertEqual(approvals.titles.count, 2)
 
-        // Every waiter cancelled withdraws the question.
         let slack = Task { await self.direct("slack_read", broker, session, token) }
         try await waitUntil { !center.approvals(for: host).isEmpty }
         slack.cancel()
@@ -633,8 +594,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(approvals.outsideCallTitles, [], "a first read's card is its caller's, which the caller's turn's end takes")
     }
 
-    /// The person's personal agents are read once per task after one card, shared by calls made while it waits, in
-    /// every task that asks (a read-only one included) and through a script as directly.
     func testPersonalAgentsAreReadAfterOneCardPerTask() async throws {
         let (broker, session, token, _, approvals) = try makeBroker(policy: policy(readOnly: true))
         let center = SessionToolCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "approvals-\(UUID().uuidString)")))
@@ -655,7 +614,6 @@ final class AgentToolApprovalTests: XCTestCase {
         _ = await script(#"callTool("read_personal_agent", {agent: "dot"}); return 1;"#, broker, session, token)
         XCTAssertEqual(approvals.titles.count, 1, "Later reads, direct or wrapped, ask nothing")
 
-        // A task that runs without asking is not asked; a declined card reads nothing.
         let (unasked, unaskedSession, unaskedToken, _, unaskedApprovals) = try makeBroker(policy: policy(asks: false))
         _ = await direct(SessionToolCatalog.listPersonalAgents, unasked, unaskedSession, unaskedToken)
         XCTAssertEqual(unaskedApprovals.titles, [])
@@ -664,7 +622,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(declined.structuredContent?["error"]?["kind"]?.stringValue, AgentToolFailure.Kind.refused.rawValue)
     }
 
-    /// A task released while its first read's card waits takes the card away and keeps no allow, whatever comes after.
     func testReleasingATaskWithdrawsItsFirstReadQuestion() async throws {
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy())
         let center = SessionToolCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "approvals-\(UUID().uuidString)")))
@@ -727,7 +684,6 @@ final class AgentToolApprovalTests: XCTestCase {
                                  AgentToolCatalog.consoleMessages, AgentToolCatalog.waitFor, AgentToolCatalog.scroll,
                                  AgentToolCatalog.resize, AgentToolCatalog.tabNew])
         for tool in unasked.union([AgentToolCatalog.navigate]) {
-            // Claude Code runs it without its card, and Codex and Antigravity read it as one that changes nothing.
             XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(tool)"), tool)
             XCTAssertEqual(AgentToolCatalog.definition(named: tool)?.json["annotations"]?["readOnlyHint"], .bool(true), tool)
         }
@@ -751,14 +707,12 @@ final class AgentToolApprovalTests: XCTestCase {
         func goes(_ address: String) async -> Bool {
             await broker.allowsNavigation(to: address, redirectedFrom: nil, sessionID: session)
         }
-        // A blank page, a file (weighed by folders elsewhere) and the task's own server go unasked, by any loopback name.
         for address in ["about:blank", "file:///tmp/x.html", "http://localhost:3000/", "http://127.0.0.1:3000/a",
                         "http://[::1]:3000", "https://localhost:3000", "http://0.0.0.0:3000/", "http://[::]:3000"] {
             let allowed = await goes(address)
             XCTAssertTrue(allowed, address)
         }
         XCTAssertEqual(approvals.titles, [])
-        // Another port of the Mac, the local network and a data: address ask; a data: card offers no site to allow.
         approvals.chosen = BrowserNavigationAnswer.onceID
         for address in ["http://localhost:3001", "http://192.168.0.2:3000", "data:text/html,hi"] {
             let allowed = await goes(address)
@@ -768,7 +722,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(approvals.offered.last, [BrowserNavigationAnswer.denyID, BrowserNavigationAnswer.onceID])
         XCTAssertEqual(approvals.offered.first?.last, BrowserNavigationAnswer.siteID)
 
-        // Allowed for the task: the same scheme, host and port go; another port or scheme asks.
         approvals.chosen = BrowserNavigationAnswer.siteID
         _ = await goes("https://docs.stripe.com/a")
         let asked = approvals.titles.count
@@ -782,14 +735,12 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertFalse(otherScheme)
         XCTAssertEqual(approvals.titles.count, asked + 2)
 
-        // What a batch's card let through goes while the batch runs, and no longer.
         let site = BrowserNavigationTarget("https://example.test/x").passKey
         let passed = await BrowserNavigationPass.$allowed.withValue([site]) { await goes("https://example.test/y") }
         XCTAssertTrue(passed)
         let after = await goes("https://example.test/y")
         XCTAssertFalse(after)
 
-        // A released task's sites are asked about again; a task that runs without asking is asked nothing.
         broker.releaseAgentTools(for: session)
         approvals.answer = true
         approvals.chosen = BrowserNavigationAnswer.onceID
@@ -810,7 +761,6 @@ final class AgentToolApprovalTests: XCTestCase {
                                                    origin: .direct, navigationPass: &pass)
         XCTAssertNil(refusal)
         XCTAssertEqual(pass, ["https://docs.example.test"])
-        // The site is the task's now: the same batch, and a direct navigation there, ask nothing.
         _ = await broker.approvalRefusal(tool: AgentToolCatalog.batch, arguments: arguments, sessionID: session,
                                          origin: .direct)
         let direct = await broker.allowsNavigation(to: "https://docs.example.test/b", redirectedFrom: nil, sessionID: session)
@@ -831,7 +781,6 @@ final class AgentToolApprovalTests: XCTestCase {
                                                       sessionID: session)
         XCTAssertTrue(first && second)
         XCTAssertEqual(approvals.titles, [L10n.format("Allow downloads from %@ in this task?", "https://files.example.test")])
-        // Allowing a site to open does not allow its downloads, and a declined one is not kept.
         approvals.answer = false
         let declined = await broker.allowsAgentDownload(from: "https://other.example.test/c.zip", fileName: "c.zip",
                                                         sessionID: session)
@@ -844,7 +793,6 @@ final class AgentToolApprovalTests: XCTestCase {
     }
 
     func testAnAddressChromiumReadsAsAnotherSiteNamesNoSite() {
-        // Chromium reads a backslash as a slash and drops control characters; Foundation reads them otherwise.
         for address in ["http://169.254.169.254\\@localhost:3000/", "https://evil.test\\exfil=1@docs.stripe.com/",
                         "https://user:pass@docs.stripe.com/", "https://evil.test@docs.stripe.com/",
                         "http://local\thost:3000/", "http://localhost\n:3000/", "http://loc%61lhost:3000/",
@@ -873,7 +821,6 @@ final class AgentToolApprovalTests: XCTestCase {
         center.answer(try await card().id, allow: true, actionID: BrowserNavigationAnswer.siteID)
         let chosen = await site.value
         XCTAssertEqual(chosen, BrowserNavigationAnswer.siteID)
-        // An allow that names none (a notification) takes the narrowest; a no, a cancel and a timeout answer nil.
         let plain = ask()
         center.answer(try await card().id, allow: true)
         let narrowest = await plain.value
@@ -906,7 +853,6 @@ final class AgentToolApprovalTests: XCTestCase {
                         ask: { await withCheckedContinuation { answer = $0 } },
                         cancel: { cancels += 1 }, trash: { trashed.append($0) })
         }
-        // Declined while it runs: cancelled; its completion, reported before the cancel reached the host, is trashed.
         note(.started)
         try await waitUntil { answer != nil }
         answer?.resume(returning: false)
@@ -917,7 +863,6 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(trashed, ["/tmp/a.zip"])
         XCTAssertFalse(checks.isChecking("t-1"))
 
-        // Finished before the answer came: trashed once the person declines.
         note(.started, key: "t-2")
         try await waitUntil { answer != nil }
         note(.completed, key: "t-2")
@@ -926,7 +871,6 @@ final class AgentToolApprovalTests: XCTestCase {
         try await waitUntil { trashed.count == 2 }
         XCTAssertEqual(cancels, 1)
 
-        // Allowed, or not the agent's: nothing is touched.
         note(.started, key: "t-3")
         try await waitUntil { answer != nil }
         answer?.resume(returning: true)
@@ -950,13 +894,11 @@ final class AgentToolApprovalTests: XCTestCase {
         let tab = try client.openTab(forSession: UUID(), url: "about:blank", viewport: .offscreenDefault)
         tab.noteAgentInput()
         XCTAssertTrue(tab.downloadsAreAgents)
-        // The person clicks a download; the agent then only reads the page.
         tab.notePersonInput()
         client.noteAgentActivity(on: tab)
         XCTAssertTrue(tab.isDrivenByAgent)
         XCTAssertFalse(tab.downloadsAreAgents, "A read leaves the person's download theirs")
 
-        // Where the agent's download comes from: what it opened, until the tab shows another page.
         tab.noteAgentInput()
         tab.noteAgentOpened("http://localhost:3000/export")
         XCTAssertEqual(tab.agentDownloadAddress, "http://localhost:3000/export")
@@ -996,16 +938,12 @@ final class AgentToolApprovalTests: XCTestCase {
 private final class RecordingApprovals: AgentToolApprovalHandling {
     var policy: AgentToolCallerPolicy?
     var answer: Bool
-    /// The allow chosen on a card that offers several; nil answers as `answer` does, with the narrowest allow.
     var chosen: String?
-    /// The answers each such card offered, by id.
     var offered: [[String]] = []
-    /// The ports the caller's task listens on.
     var listeningPorts: Set<Int> = []
     var hostTaskID = UUID()
     var titles: [String] = []
     var details: [String] = []
-    /// The titles of questions asked outside any call (`askPersonOutsideCall`), whose card a turn's end leaves up.
     var outsideCallTitles: [String] = []
 
     init(policy: AgentToolCallerPolicy?, answer: Bool) {
@@ -1019,11 +957,8 @@ private final class RecordingApprovals: AgentToolApprovalHandling {
         return policy
     }
 
-    /// When set, each question waits on a real card there, which the test answers or cancels.
     var center: SessionToolCenter?
-    /// How long a call waits on such a card; nil waits the card's whole time.
     var callWait: Duration?
-    /// How long the harness's call may take (`callDeadline`); nil sets no end.
     var deadline: Duration?
 
     func callDeadline(callerID: UUID) -> ContinuousClock.Instant? {

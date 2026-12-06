@@ -3,12 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A saved conversation drawn in the order it happened, read from copies the run is pointed at and
-/// never from the provider's own files: `NHC_TURN_ORDER_CODEX_TURNS` names App Server turns made from a
-/// Codex rollout (each turn's completed items in the rollout's order), and `NHC_TURN_ORDER_CLAUDE_CONFIG`
-/// with `NHC_TURN_ORDER_CLAUDE_SESSION` a Claude config folder holding a copy of a transcript. Each test
-/// lists the turns as the person reads them and draws them in both appearances under
-/// `.build/turn-order-qa/<NHC_TURN_ORDER_PHASE>/`; without its variables it is skipped.
 @MainActor
 final class ConversationTurnOrderLiveShapesTests: XCTestCase {
     private static let workspace = URL(filePath: "/tmp/turn-order", directoryHint: .isDirectory)
@@ -38,7 +32,6 @@ final class ConversationTurnOrderLiveShapesTests: XCTestCase {
             report += outOfOrder(turn, recordOrder: thread.turns[index].items.map(\.id))
         }
 
-        // The second turn while it ran: cut after what the person saw arrive, its last item still going.
         let second = thread.turns[min(1, thread.turns.count - 1)]
         var moments: [(name: String, turn: CodexTurnState)] = [("finished", second)]
         for (name, marker, throughNextMessage) in [("after-question", "직접 다시 로그인한 뒤", false),
@@ -81,12 +74,10 @@ final class ConversationTurnOrderLiveShapesTests: XCTestCase {
         let reader = ClaudeSubagentTranscriptReader(configDirectory: URL(filePath: config, directoryHint: .isDirectory))
         let bytes = environment["NHC_TURN_ORDER_CLAUDE_BYTES"].flatMap(Int.init) ?? ClaudeTranscriptTail.initialBytes
         let read = try XCTUnwrap(reader.readNewest(sessionID: session, bytes: bytes))
-        // The copy was taken while its last turn ran.
         let presentation = TranscriptConversationProjection.presentation(
             from: read.entries, harness: .claudeCode, status: .running, latestTurnIsComplete: false
         )
         var report = "\(read.entries.count) entries, \(presentation.turns.count) turns\n\n"
-        // The last turns, and the latest ones that took messages into their running turn.
         let shown = presentation.turns.suffix(3)
         let readInto = presentation.turns.dropLast(3).filter { turn in
             turn.work.contains { $0.sentText != nil }
@@ -105,8 +96,6 @@ final class ConversationTurnOrderLiveShapesTests: XCTestCase {
         try report.write(to: directory.appending(path: "claude-turns.txt"), atomically: true, encoding: .utf8)
         print(report)
 
-        // The latest turn's end and the one before it, each drawn from its own entries: the request and
-        // the last entries, so the messages read in near its end are on screen.
         let entryIDs = Dictionary(read.entries.enumerated().map { ($1.id.uuidString, $0) }, uniquingKeysWith: { a, _ in a })
         for (name, turn) in [("previous", shown.dropLast().last), ("latest", shown.last)] {
             guard let turn, let first = entryIDs[turn.id] else { continue }
@@ -128,17 +117,13 @@ final class ConversationTurnOrderLiveShapesTests: XCTestCase {
         }
     }
 
-    // MARK: - Helpers
-
     private func outputDirectory() throws -> URL {
         try WindowlessRender.directory("turn-order-qa/\(environment["NHC_TURN_ORDER_PHASE"] ?? "after")")
     }
 
-    /// The items drawn before an item the record holds earlier: each reads out of the order it happened.
     private func outOfOrder(_ turn: ConversationTurn, recordOrder: [String]) -> String {
         let position = Dictionary(recordOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         let drawn = ConversationDrawOrder.rows(turn, harness: .codex, folded: false).filter { position[$0.id] != nil }
-        // The row the record holds latest of those drawn so far.
         var latest: (row: ConversationDrawOrder.Row, at: Int)?
         var lines: [String] = []
         for row in drawn {
@@ -152,8 +137,6 @@ final class ConversationTurnOrderLiveShapesTests: XCTestCase {
         return lines.isEmpty ? "In record order.\n\n" : "Out of record order (\(lines.count)):\n" + lines.joined(separator: "\n") + "\n\n"
     }
 
-    /// `turn` while it ran: through the item whose words hold `marker` (and, with
-    /// `throughNextMessage`, through the next message the provider wrote), that last item going.
     private func running(_ turn: CodexTurnState, through marker: String, throughNextMessage: Bool) -> CodexTurnState? {
         func words(_ item: CodexItemState) -> String {
             switch item.content {

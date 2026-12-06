@@ -5,7 +5,6 @@ export const RELAY = "https://relay.example.test";
 
 type Frame = string | ArrayBuffer;
 
-/** A test-side WebSocket that queues what it receives. */
 export class Peer {
   private readonly frames: Frame[] = [];
   private readonly waiting: ((frame: Frame) => void)[] = [];
@@ -75,7 +74,6 @@ export async function macKey(): Promise<MacKey> {
   };
 }
 
-/** Opens `key`'s room as its Mac and waits for `ready`. */
 export async function openMac(key?: MacKey): Promise<{ mac: Peer; key: MacKey }> {
   const k = key ?? (await macKey());
   const mac = await connect(`/v1/rooms/${k.room}/host`);
@@ -87,7 +85,6 @@ export async function openMac(key?: MacKey): Promise<{ mac: Peer; key: MacKey }>
   return { mac, key: k };
 }
 
-/** Connects a phone and returns it with the connection number the Mac was told. */
 export async function openPhone(room: string, mac: Peer): Promise<{ phone: Peer; c: number }> {
   const phone = await connect(`/v1/rooms/${room}/connect`);
   const open = await mac.json();
@@ -95,7 +92,6 @@ export async function openPhone(room: string, mac: Peer): Promise<{ phone: Peer;
   return { phone, c: open.c as number };
 }
 
-/** Asks to bind a push token to `room` as a phone does (§14.5), naming the target it holds, if any. */
 export function registerTarget(room: string, provider: string, token: string, held?: string): Promise<Response> {
   return exports.default.fetch(`${RELAY}/v1/rooms/${room}/push-targets`, {
     method: "POST",

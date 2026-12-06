@@ -2,13 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A Claude answer that streams while a background subagent works shows once and whole
-/// (2026-10-16: the orchestrator's long reply showed as three fragments starting mid-word and then
-/// again in full, beside rows for its subagents' own commands; transcript
-/// `4EBD4D44-7698-409A-A317-9F7AAD442C2E`). Frames follow the CLI's stream-json shapes (2.1.291 and
-/// 2.1.295 read as bytes; 2.1.293 is no longer installed): `message_start`, `text_delta`s, the
-/// subagent's `task_progress` and its own background command's `task_started` (`owned_by_subagent`,
-/// `parent_task_id`) and `task_notification` between them, then the completed `assistant` message.
 final class ClaudeStreamedAnswerTests: XCTestCase {
     private func decode(_ json: String) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
@@ -41,21 +34,16 @@ final class ClaudeStreamedAnswerTests: XCTestCase {
         func apply(_ json: String) throws {
             for payload in projection.payloads(from: try decode(json)) { builder.apply(payload) }
         }
-        // The main turn's background research agent, from an earlier step of the turn; its launch
-        // result names the model it runs on.
         for json in [
             #"{"type":"assistant","message":{"id":"msg_0","content":[{"type":"tool_use","id":"agent","name":"Agent","input":{"description":"Research","prompt":"Read the code","run_in_background":true}}]}}"#,
             #"{"type":"system","subtype":"task_started","task_id":"sub","tool_use_id":"agent","description":"Research","task_type":"local_agent","is_backgrounded":true,"owned_by_subagent":false}"#,
             #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"agent","content":"Async agent launched"}]},"tool_use_result":{"isAsync":true,"status":"async_launched","agentId":"sub","description":"Research","resolvedModel":"claude-opus-5-5"}}"#
         ] { try apply(json) }
-        // The answer streams; the subagent and its own background command report between deltas.
         try apply(#"{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[]}}}"#)
         try apply(delta("Here are "))
         try apply(#"{"type":"system","subtype":"task_progress","task_id":"sub","tool_use_id":"agent","description":"Research","last_tool_name":"Bash","usage":{"total_tokens":900,"tool_uses":3,"duration_ms":4000}}"#)
         try apply(delta("three points. Claude does not know the"))
         try apply(#"{"type":"system","subtype":"task_started","task_id":"sub-bash","owned_by_subagent":true,"tool_use_id":"sub-bash-tool","description":"Build tests with send experiment","is_backgrounded":true,"parent_task_id":"sub","task_type":"local_bash"}"#)
-        // While it runs, the subagent's command is a row of the line above the composer, under
-        // its subagent, and the answer is still one entry.
         let bar = BackgroundTasksProjection(entries: builder.entries)
         XCTAssertEqual(bar.rows.map(\.id), ["agent", "sub-bash-tool"])
         XCTAssertEqual(bar.rows.map(\.depth), [0, 1])
@@ -75,7 +63,6 @@ final class ClaudeStreamedAnswerTests: XCTestCase {
         XCTAssertEqual(answers(in: builder), [Self.full], "One answer, whole, with no fragment and no second copy")
         XCTAssertEqual(BackgroundTasksProjection(entries: builder.entries).rows.map(\.id), ["agent"],
                        "The finished command leaves the line")
-        // The conversation shows the agent's card and the answer; the subagent's own command is no card.
         let turn = try XCTUnwrap(TranscriptConversationProjection.presentation(
             from: builder.entries, harness: .claudeCode, status: .running, latestTurnIsComplete: false
         ).turns.last)
@@ -90,8 +77,6 @@ final class ClaudeStreamedAnswerTests: XCTestCase {
         XCTAssertEqual(agent.model, "claude-opus-5-5", "The card names the model the CLI resolved")
     }
 
-    /// CLI 2.1.291 marks a subagent's own command without naming its subagent: it is still no card,
-    /// and the line lists it on its own.
     func testASubagentsCommandWithoutItsParentIsStillTheLinesNotTheSessions() throws {
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
@@ -113,7 +98,6 @@ final class ClaudeStreamedAnswerTests: XCTestCase {
         XCTAssertFalse(turn.work.contains { if case .command = $0.kind { true } else { false } })
     }
 
-    /// The model an Agent call asks for names its card until its result reports the one it resolved.
     func testAnAgentCallsModelNamesItsCardUntilItsResultResolvesOne() throws {
         var projection = ClaudeSessionProjection()
         var activity: HarnessActivity?

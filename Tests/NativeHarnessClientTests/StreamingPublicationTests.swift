@@ -3,13 +3,8 @@ import Observation
 import XCTest
 @testable import NativeHarnessClient
 
-/// What many concurrently streaming tasks must not change: every fragment arrives in order,
-/// a background task's output leaves the shown task's view alone, approvals in a background
-/// task surface at once, and snapshots of streaming state are kept without one write per
-/// fragment or one stored copy per timeline state.
 @MainActor
 final class StreamingPublicationTests: XCTestCase {
-    // MARK: Per-task observation
 
     func testReadingOneTaskIsNotInvalidatedByAnotherTasksValue() {
         let table = TaskStateTable<[Int]>()
@@ -51,8 +46,6 @@ final class StreamingPublicationTests: XCTestCase {
         XCTAssertTrue(table.isEmpty)
     }
 
-    // MARK: App model through the product Claude route
-
     func testBackgroundThinkingAndAnswerFragmentsArriveInOrderWithoutInvalidatingTheShownTask() async throws {
         let fixture = try await TwoClaudeTasks.make(testCase: self)
         let model = fixture.model
@@ -61,7 +54,6 @@ final class StreamingPublicationTests: XCTestCase {
             _ = model.transcriptBySessionID[fixture.shown.id]
             _ = model.codexPresentationBySessionID[fixture.shown.id]
         } onChange: { shownChanged.set() }
-        // The sidebar reads every task's attention detail; streaming text does not change it.
         let detailsChanged = Flag()
         withObservationTracking { _ = model.taskAttentionDetails } onChange: { detailsChanged.set() }
 
@@ -111,8 +103,6 @@ final class StreamingPublicationTests: XCTestCase {
                                                            details: model.taskAttentionDetails), task.id)
         try await waitUntil { fixture.notifications.posts == 1 }
     }
-
-    // MARK: Snapshots
 
     func testStreamedTranscriptSnapshotsAreWrittenOncePerBurstAndFlushedOnDemand() async throws {
         let repository = RecordingTranscriptRepository()
@@ -226,7 +216,6 @@ private final class TransportsByTask: @unchecked Sendable {
     func transport(for id: UUID) -> FakeClaudeTransport? { lock.withLock { transports[id] } }
 }
 
-/// Two Claude tasks on the product route: one shown, one running in the background.
 @MainActor
 private struct TwoClaudeTasks {
     let model: AppModel

@@ -2,8 +2,6 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// What the reply list shares with the dialog around it: whether the person reads at its end, the
-/// last reply seen there, and how tall it is laid out.
 @MainActor @Observable
 final class PersonalAgentReplyTableState {
     var isFollowing = true
@@ -11,11 +9,9 @@ final class PersonalAgentReplyTableState {
     var contentHeight: CGFloat = 0
     @ObservationIgnored weak var controller: PersonalAgentReplyTableController?
 
-    /// Moves to the newest reply and reads at the end again.
     func showEnd() { controller?.showEnd() }
 }
 
-/// A row of the reply list: the earlier replies' row, a message, or the line saying there is none.
 enum PersonalAgentReplyEntry: Hashable {
     case earlier
     case message(String)
@@ -24,8 +20,6 @@ enum PersonalAgentReplyEntry: Hashable {
     var messageID: String? { if case let .message(id) = self { id } else { nil } }
 }
 
-/// The reply dialog's messages as a native list: a row for every message read, a view only for the
-/// rows in view, each drawn in the hosting view its row reuses (`PersonalAgentReplyRowHosting`).
 struct PersonalAgentReplyTable: NSViewRepresentable {
     struct Earlier {
         let signature: String
@@ -49,8 +43,6 @@ struct PersonalAgentReplyTable: NSViewRepresentable {
     }
 }
 
-/// The list's table, read by assistive apps through the rows it has views for: each row's message, as
-/// drawn, rather than the table's row placeholders, which carry no content of their own here.
 final class PersonalAgentReplyTableView: NSTableView {
     override func accessibilityChildren() -> [Any]? {
         var rows: [Any] = []
@@ -59,7 +51,6 @@ final class PersonalAgentReplyTableView: NSTableView {
     }
 }
 
-/// A row of the reply list, named by the message it shows, with the hosting view it draws in.
 final class PersonalAgentReplyRowView: NSView {
     var messageID = ""
     var entry: PersonalAgentReplyEntry?
@@ -70,7 +61,6 @@ final class PersonalAgentReplyRowView: NSView {
     init() {
         super.init(frame: .zero)
         addSubview(hosting.controller.view)
-        // The message's own content is what assistive apps read in the row.
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
@@ -78,7 +68,6 @@ final class PersonalAgentReplyRowView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// The message's content within the list's side margins.
     override func layout() {
         super.layout()
         let inset = PersonalAgentReplyTableController.sideInset
@@ -86,23 +75,13 @@ final class PersonalAgentReplyRowView: NSView {
     }
 }
 
-/// Keeps the list in step with the thread. Rows come and go as messages do (inserted, removed, moved by
-/// identity, never reloaded whole); only rows in view are drawn, and a row's height is measured once it
-/// is drawn, estimated before. Before anything changes the list, the message at the top of the view and
-/// how far into it the view starts are noted, and the view returns there after, unless the person reads
-/// at the end, which it then follows. A row being edited is the table's own in-use row, which it neither
-/// removes nor hands to another message while editing goes on.
 @MainActor
 final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     static let cellID = NSUserInterfaceItemIdentifier("PersonalAgentReplyRow")
     static let sideInset: CGFloat = 14
     static let verticalInset: CGFloat = 8
-    /// How near the top the earlier replies are read, as the provider's dialog has it.
     static let topDistance: CGFloat = 160
-    /// The earlier replies' row, as the dialog draws it.
     static let earlierHeight: CGFloat = 28
-    /// How much of a message read partway stays in view, at most, when it becomes shorter: a short
-    /// message with its actions' row under it.
     static let keptInView: CGFloat = 80
 
     let state: PersonalAgentReplyTableState
@@ -116,19 +95,12 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
     private var environment = EnvironmentValues()
     private var look: PersonalAgentReplyRowLook?
     private var conversationLook: ConversationTurnLook?
-    /// Rows' heights as the table has them: what it was told for each row, which it keeps until it is
-    /// told a row's height changed. A row not drawn yet keeps the estimate it was first given.
     private var known: [PersonalAgentReplyEntry: CGFloat] = [:]
-    /// Rows' heights as drawn at `measuredWidth` and look, told to the table once this turn's changes are
-    /// in; their sum and count give the estimate for rows not drawn yet.
     private var measured: [PersonalAgentReplyEntry: CGFloat] = [:]
     private var measuredWidth: CGFloat = 0
     private var measuredTotal: CGFloat = 0
-    /// Moving the view on its own, which the person did not do.
     private var adjusting = 0
     private var lastTop: CGFloat?
-    /// The earlier replies' row, kept blank where the person sees it after there is nothing more to
-    /// read, until they scroll it out of view: taking it away at once would move what they read.
     private var lingersEarlier = false
     private var pendingHeights: Set<PersonalAgentReplyEntry> = []
     private var flushScheduled = false
@@ -180,8 +152,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         if let frameObserver { NotificationCenter.default.removeObserver(frameObserver) }
     }
 
-    // MARK: - Updates
-
     func update(_ source: PersonalAgentReplyTable, environment: EnvironmentValues) {
         let first = self.source == nil
         self.source = source
@@ -204,7 +174,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         index = nextIndex
         ordered = source.messages
         if looksChanged { forgetMeasured() } else { for id in changed { setMeasured(.message(id), nil) } }
-        // Only where the person reads up: at the end, the row goes without moving what they read.
         lingersEarlier = source.earlier == nil && entries.first == .earlier && !state.isFollowing
             && (lingersEarlier || earlierInView)
         let next = (source.earlier != nil || lingersEarlier ? [PersonalAgentReplyEntry.earlier] : [])
@@ -217,14 +186,11 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         }
         let anchor = state.isFollowing ? nil : captureAnchor()
         if next != entries { apply(next) }
-        // Only the rows in view are drawn again, and only those whose content changed redraw.
         reconfigureVisible()
         if let anchor { restore(anchor) }
         settle()
     }
 
-    /// Brings the rows to `next` by identity: rows gone are removed, rows still there are moved where
-    /// their order changed, keeping their views, and new rows are inserted. Nothing is reloaded.
     private func apply(_ next: [PersonalAgentReplyEntry]) {
         let kept = Set(next)
         var working = entries
@@ -256,7 +222,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         }
     }
 
-    /// After a change: the end followed or the place kept, the heights reported, the top checked.
     private func settle() {
         if state.isFollowing {
             scrollToEnd()
@@ -266,8 +231,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         checkTop()
     }
 
-    /// The rows that have views now, in view or about to be, drawn again where what they show changed
-    /// and measured again.
     private func reconfigureVisible() {
         table.enumerateAvailableRowViews { rowView, row in
             guard row >= 0, row < entries.count, let cell = rowView.view(atColumn: 0) as? PersonalAgentReplyRowView else { return }
@@ -313,27 +276,21 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         return ordered[offset - 1].author != ordered[offset].author
     }
 
-    // MARK: - Heights
-
     private var contentWidth: CGFloat { max(0, (table.tableColumns.first?.width ?? table.bounds.width) - 2 * Self.sideInset) }
 
     private var estimate: CGFloat { measured.isEmpty ? 60 : measuredTotal / CGFloat(measured.count) }
 
-    /// Sets or forgets a row's height as drawn, keeping the sum the estimate is made of.
     private func setMeasured(_ entry: PersonalAgentReplyEntry, _ height: CGFloat?) {
         measuredTotal += (height ?? 0) - (measured[entry] ?? 0)
         measured[entry] = height
         if measured.isEmpty { measuredTotal = 0 }
     }
 
-    /// Every height drawn is stale, at a new width or look; the table keeps what it was told until the
-    /// rows are drawn again.
     private func forgetMeasured() {
         measured = [:]
         measuredTotal = 0
     }
 
-    /// The height `cell` draws `entry` at, told to the table once this turn's changes are in.
     private func measure(_ cell: PersonalAgentReplyRowView, _ entry: PersonalAgentReplyEntry) {
         let width = contentWidth
         guard width > 0 else { return }
@@ -358,8 +315,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         }
         pendingHeights = []
         guard !changes.isEmpty else { return }
-        // The place is read while the table and its rows agree on the heights it has; the new heights
-        // are told the moment they are given, with nothing reading the table in between.
         let anchor = state.isFollowing ? nil : captureAnchor()
         for (entry, height, _) in changes { known[entry] = height }
         withoutAnimation { table.noteHeightOfRows(withIndexesChanged: IndexSet(changes.map(\.2))) }
@@ -372,18 +327,12 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         if abs(state.contentHeight - height) > 0.5 { state.contentHeight = height }
     }
 
-    // MARK: - Place
-
-    /// A message the view starts at or above, how far into it, and how tall it was then, without the
-    /// space after it.
     private struct Anchor {
         let entry: PersonalAgentReplyEntry
         let offset: CGFloat
         let height: CGFloat
     }
 
-    /// The first message at or below the top of the view, and how far into it the view starts; a status
-    /// row at the top counts the message under it, so it can go without moving that message.
     private func captureAnchor() -> Anchor? {
         let top = scrollView.contentView.bounds.minY
         var row = table.row(at: NSPoint(x: 1, y: max(0, top)))
@@ -394,9 +343,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         return Anchor(entry: entries[at], offset: top - rect.minY, height: rect.height - table.intercellSpacing.height)
     }
 
-    /// Returns to the message noted, as far into it as the view started. A message that became shorter
-    /// keeps as much of itself in view as before, up to `keptInView`; a status row above it, which a
-    /// negative offset counts back to, stays.
     private func restore(_ anchor: Anchor) {
         guard let row = row(of: anchor.entry) else { return }
         let rect = table.rect(ofRow: row)
@@ -444,14 +390,11 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         entries.first == .earlier && table.rect(ofRow: 0).maxY > scrollView.contentView.bounds.minY
     }
 
-    /// The person moved the view: reading at the end, or away from it. The view moving on its own, as
-    /// the list keeps a place or follows the end, is neither.
     private func scrolled() {
         let clip = scrollView.contentView
         let top = clip.bounds.minY
         defer { lastTop = top }
         guard adjusting == 0 else { return }
-        // The blank row the person has scrolled past goes, keeping what they read where it is.
         if lingersEarlier, !earlierInView {
             lingersEarlier = false
             let anchor = state.isFollowing ? nil : captureAnchor()
@@ -469,7 +412,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         checkTop()
     }
 
-    /// With the top in view, or a thread that does not fill the view, the earlier replies are read.
     private func checkTop() {
         let clip = scrollView.contentView
         guard !entries.isEmpty, clip.bounds.height > 0 else { return }
@@ -486,8 +428,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
         body()
         NSAnimationContext.endGrouping()
     }
-
-    // MARK: - Data source and delegate
 
     func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
 
@@ -519,7 +459,6 @@ final class PersonalAgentReplyTableController: NSObject, NSTableViewDataSource, 
 
     func tableViewColumnDidResize(_ notification: Notification) { widthChanged() }
 
-    /// A new width: every height measured is stale, and the rows with views are measured again.
     private func widthChanged() {
         guard contentWidth > 0, contentWidth != measuredWidth else { return }
         measuredWidth = contentWidth

@@ -1,44 +1,4 @@
 #!/bin/zsh
-# Yardlet's performance bench (docs/PERFORMANCE_BENCH.md). It runs fixed scenes of the whole app in a QA copy
-# of a debug build, and the in-process benchmarks of the test suite, and writes one JSON result that it
-# compares with the previous one, marking what got worse. It fails (status 1) when a number is over its
-# budget in budgets.json or a scene could not be set up.
-#
-#   ./scripts/perf-bench/run.sh [--build] [--app <Yardlet.app>] [--scenes "<scene> ..."] [--no-micro]
-#       [--micro-only] [--repeat <n>] [--compare <result.json>] [--tolerance <fraction>]
-#       [--cycle-seconds <seconds>] [--cycle-rest-seconds <seconds>] [--hang-log on|off]
-#       [--memory-census] [--no-event-pulse] [--keep] [--app-arguments "<argument> ..."]
-#
-# Scenes: launch idle-running stream-claude stream-codex codex-history subagent sidebar browser-tabs codex-switch
-# memory-cycle composer-input home conversation-scroll conversation-jump simulator-scroll (all by
-# default; `PerfBenchFixture` in Sources/NativeHarnessClient/Development says what each holds). Each runs
-# in a fresh launch of the QA copy: its own bundle identifier (com.zzunkie.yardletqa.perf), a temporary
-# home, windows off every screen, never the active app (`QABackground`). Tasks that stream talk to fake
-# Codex and Claude Code CLIs (fake-codex.py, fake-claude.py); no model, account, network or installed app
-# is used. The app measures its main thread and frames; this script samples the process tree's CPU and
-# memory over the same phases (`sampler.swift` from scripts/browser-host-qa).
-#
-# --build        build .build/Yardlet.app (debug) first
-# --app          the debug bundle to copy (default .build/Yardlet.app); a release bundle has no fixture
-# --no-micro     skip the in-process benchmarks (`swift test` with NHC_PERF_BENCH=1)
-# --micro-only   only the in-process benchmarks
-# --repeat <n>   run each scene n times and keep the median of each number (default 1)
-# --compare      a result file, or a commit whose newest result to compare with (default: the newest
-#                earlier result)
-# --tolerance    how much worse a number must be to be marked, as a fraction (default 0.15)
-# --keep         keep the QA copy, its home and the logs in .build/perf-bench/run, and a picture of each phase
-# --cycle-seconds duration of memory-cycle's fixed-history revisits (10..86400, default 60)
-# --cycle-rest-seconds recovery interval after revisits (15..3600, default 15)
-# --hang-log     main-thread diagnostics in the QA process only (on or off, default on)
-# --memory-census count created/live/released conversation objects (diagnostic)
-# --no-event-pulse omit memory-cycle's AppKit event boundaries (diagnostic control only)
-# --app-arguments more arguments for every launch of the app, such as a setting to measure with
-#                (`-<defaults key> YES`); the result records them
-#
-# Results: ~/Library/Caches/Yardlet/perf-bench/results/<time>-<commit>.json ($YARDLET_PERF_RESULTS), shared by
-# every checkout and worktree on this Mac, so one branch compares with another. The bench waits for the shared heavy-build lock
-# (~/Library/Caches/yardlet-heavy-build.lock) so builds and other benches do not run beside it. Close
-# what you can: other work on the Mac shows up in the numbers. It never takes the screen or keyboard.
 set -euo pipefail
 PROJECT_ROOT=${0:A:h:h:h}
 TOOLS=${0:A:h}
@@ -84,7 +44,44 @@ while (( $# > 0 )); do
         --memory-census) memory_census=1; shift ;;
         --event-pulse) event_pulse=1; shift ;;
         --no-event-pulse) event_pulse=0; shift ;;
-        -h|--help) /usr/bin/sed -n '2,35p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)
+            cat <<'YARDLET_HELP'
+Yardlet's performance bench (docs/PERFORMANCE_BENCH.md). It runs fixed scenes of the whole app in a QA copy
+of a debug build, and the in-process benchmarks of the test suite, and writes one JSON result that it
+compares with the previous one, marking what got worse. It fails (status 1) when a number is over its
+budget in budgets.json or a scene could not be set up.
+
+  ./scripts/perf-bench/run.sh [--build] [--app <Yardlet.app>] [--scenes "<scene> ..."] [--no-micro]
+      [--micro-only] [--repeat <n>] [--compare <result.json>] [--tolerance <fraction>]
+      [--cycle-seconds <seconds>] [--cycle-rest-seconds <seconds>] [--hang-log on|off]
+      [--memory-census] [--no-event-pulse] [--keep] [--app-arguments "<argument> ..."]
+
+Scenes: launch idle-running stream-claude stream-codex codex-history subagent sidebar browser-tabs codex-switch
+memory-cycle composer-input home conversation-scroll conversation-jump simulator-scroll (all by
+default; `PerfBenchFixture` in Sources/NativeHarnessClient/Development says what each holds). Each runs
+in a fresh launch of the QA copy: its own bundle identifier (com.zzunkie.yardletqa.perf), a temporary
+home, windows off every screen, never the active app (`QABackground`). Tasks that stream talk to fake
+Codex and Claude Code CLIs (fake-codex.py, fake-claude.py); no model, account, network or installed app
+is used. The app measures its main thread and frames; this script samples the process tree's CPU and
+memory over the same phases (`sampler.swift` from scripts/browser-host-qa).
+
+--build        build .build/Yardlet.app (debug) first
+--app          the debug bundle to copy (default .build/Yardlet.app); a release bundle has no fixture
+--no-micro     skip the in-process benchmarks (`swift test` with NHC_PERF_BENCH=1)
+--micro-only   only the in-process benchmarks
+--repeat <n>   run each scene n times and keep the median of each number (default 1)
+--compare      a result file, or a commit whose newest result to compare with (default: the newest
+               earlier result)
+--tolerance    how much worse a number must be to be marked, as a fraction (default 0.15)
+--keep         keep the QA copy, its home and the logs in .build/perf-bench/run, and a picture of each phase
+--cycle-seconds duration of memory-cycle's fixed-history revisits (10..86400, default 60)
+--cycle-rest-seconds recovery interval after revisits (15..3600, default 15)
+--hang-log     main-thread diagnostics in the QA process only (on or off, default on)
+--memory-census count created/live/released conversation objects (diagnostic)
+--no-event-pulse omit memory-cycle's AppKit event boundaries (diagnostic control only)
+--app-arguments more arguments for every launch of the app, such as a setting to measure with
+YARDLET_HELP
+            exit 0 ;;
         *) print -u2 "error: unknown argument $1 (see --help)"; exit 2 ;;
     esac
 done
@@ -112,8 +109,6 @@ qa_home=$work/home
 bench=$work/bench
 stamp=$(date '+%Y%m%d-%H%M%S')
 out=$root/run/$stamp
-# An interrupted older run must not make LaunchServices reuse its process without this run's home,
-# arguments or environment. Refuse before changing the QA copy or registering its cleanup trap.
 /usr/bin/python3 - "$qa_app/Contents/MacOS/Yardlet" <<'PY'
 from pathlib import Path
 import subprocess, sys
@@ -125,7 +120,6 @@ for line in subprocess.check_output(['ps', '-axo', 'pid=,command='], text=True).
 PY
 mkdir -p "$results" "$out/logs"
 if [[ -n "$compare" && ! -f "$compare" ]]; then
-    # A commit: its newest result, found before the run.
     revision=$(git -C "$PROJECT_ROOT" rev-parse --short=8 "$compare" 2>/dev/null) \
         || { print -u2 "error: $compare is neither a result file nor a commit"; exit 2; }
     matches=("$results"/*-$revision.json(N.om))
@@ -153,8 +147,6 @@ retire() {
             "$LSREGISTER" -u "$nested" 2>/dev/null
         done
     fi
-    # Everything here is this script's own: the QA copy, its home and the logs, and the settings macOS keeps for
-    # the copy's identifiers (its window's frame) outside the temporary home. The result stays in results/.
     rm -rf "${root:?}/run"
     for plist in "$HOME"/Library/Preferences/com.zzunkie.yardletqa.perf*.plist(N); do
         /usr/bin/defaults delete "${plist:t:r}" 2>/dev/null
@@ -236,7 +228,6 @@ PY
                            --ui-fixture-browser-ignore-occlusion)
     fi
 
-    # One scene in a fresh launch: <scene> <its output folder> <log name>.
     run_scene() {
         local scene=$1 scene_out=$2 name=$3 markers=$bench/scenes/$1/markers extra=() attempt ready marker seconds deadline
         mkdir -p "$scene_out/samples"
@@ -251,12 +242,8 @@ PY
         app_pid=$("$QA/qa-launch.sh" "$qa_app" "$qa_home" "$out/logs/$name.log" -- \
             --ui-fixture=perf --ui-fixture-perf-scene="$scene" --ui-fixture-perf-dir="$bench" $extra $app_arguments \
             -AppleLanguages "(en)" -AppleLocale en_US)
-        # Launched in the background the app makes its window only when opened again, as clicking the Dock
-        # icon would, and the fixture starts in the window: open it again as soon as the app has launched.
         for _ in {1..300}; do [[ -e "$markers/launched" ]] && break; sleep 0.05; done
         for attempt in {1..10}; do
-            # Only the copy still running: once it has quit, opening the bundle would launch it again without the
-            # temporary home and the background setting.
             kill -0 "$app_pid" 2>/dev/null || break
             /usr/bin/open -g "$qa_app"
             for _ in {1..60}; do [[ -e "$markers/window" ]] && break; sleep 0.05; done
@@ -289,8 +276,6 @@ PY
         fi
     }
 
-    # A fresh copy's first launch reads and checks its code for the first time and is much slower than the
-    # next. One launch nobody measures goes first, so every scene measures a launch like the person's next one.
     print -n "warm-up launch: "
     run_scene launch "$out/warm-up" warm-up
     for (( round = 1; round <= repeat; round++ )); do

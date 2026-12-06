@@ -1,16 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-// The session tools (`SessionToolCatalog`, docs/AGENT_BROWSER_TOOLS.md, "Session tools"): an agent reads the person's other
-// tasks, messages one, waits for one, creates a child task, runs a prompt as a subagent on a
-// harness, archives tasks, or adds, hides or shows a project (`AppModel+ProjectTools`). Every call comes
-// from one task's harness through the Yardlet MCP server and is answered here, through the same paths
-// the window uses: a message goes the composer's way, a child task the new-task screen's, an archive
-// and an added or hidden project the sidebar's, an approval the request card's. Nothing is pushed into a turn the agent did not ask for; the one message Yardlet
-// sends on its own is the end of a child or subagent the agent asked to be told about.
-
-/// Who made a session tool call: a task, or a subagent `run_agent` started (whose approvals and
-/// card belong to the task that hosts it).
 struct SessionToolCaller: Equatable {
     let id: UUID
     let hostTaskID: UUID
@@ -19,46 +9,26 @@ struct SessionToolCaller: Equatable {
     let roots: [URL]
     let projectID: UUID?
     let title: String
-    /// How many subagents down from its task the caller is: 0 for a task, 1 for a subagent a task
-    /// started, and so on (`AgentRun.depth`). Where the task sits in the sidebar is
-    /// `AppModel.sessionToolDepth(of:)`.
     let agentDepth: Int
-    /// What the caller may do without asking; a subagent it starts gets no more.
     let permission: TaskPermissionLevel
-    /// When the call must have answered, below the caller harness's own limit on one MCP call
-    /// (`SessionToolPolicy.waitCeiling`): every wait in the call, the person's approval included,
-    /// shares it, and a call a script makes shares the script's (`ApprovalWait.callStarted`).
     let deadline: ContinuousClock.Instant
 
-    /// What is left of the call's time.
     var remaining: Duration {
         max(.zero, deadline - ContinuousClock.now)
     }
 }
 
-/// What a session tool call would start, which `AppModel.sessionToolSpawnRefusal` weighs.
 enum SessionToolStart {
-    /// A subagent (`run_agent`), one below the caller.
     case agent
-    /// A task (`create_task`, or a schedule's new-task runs) under this task, or at the top level (nil).
     case task(under: UUID?)
 }
 
-/// What became of a message `send_message_to_task` delivered.
 enum TaskMessageDelivery: Equatable {
-    /// An idle task started a turn on it.
     case delivered
-    /// A running task gets it in its turn: Claude Code reads it at its next step, Codex as a steer.
     case steered
-    /// It waits behind the task's running turn (a harness that takes nothing while its turn runs).
     case queued
-    /// The task waits for room to start; it follows the task's first message.
     case afterStart
-    /// A usage limit stopped the task, which continues once it resets at this time; the message goes
-    /// after that continue (`TaskContinuationCoordinator.usageLimitHold`).
     case afterReset(Date)
-    /// The task waits to move to another account; the message goes after the move, or once the move
-    /// is cancelled or given up (`TaskContinuationCoordinator.holdUntilAccountMoves`).
     case afterAccountMove
     case undelivered(String)
 }
@@ -111,12 +81,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return nil
     }
 
-    /// The processes under which Yardlet's tool server for a task or subagent runs, whose descendants
-    /// alone may call with its token (`AgentToolBroker.callerProcessCheck`): its own Claude Code process
-    /// (with the task's terminals), the Codex App Servers that run Codex threads, or Yardlet itself for a
-    /// harness whose one shared process Yardlet does not track. Nil for an ID that is no task or subagent
-    /// here (a stand-in in QA), which the token alone admits; empty while the task has no process, so
-    /// nothing may call for it then.
     func agentToolHarnessProcesses(for callerID: UUID) -> Set<Int32>? {
         let harness: HarnessKind
         if let session = store.sessions.first(where: { $0.id == callerID }) {
@@ -137,13 +101,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// How deep a task sits in the sidebar's families: how many tasks are above it along its parents
-    /// (`SessionRecord.parentTaskID`), 0 at the top level. Where it sits counts, not who started it, so a
-    /// move in the sidebar, `create_task`'s `topLevel` or `parent_task_id` and a schedule's placement each
-    /// set it. As the sidebar nests a task (`SidebarProjection.nest`), an archived task above it is passed
-    /// over and not counted (`SessionStore.archivedParentIDs`), and a parent that is gone leaves it at the
-    /// top level. Unlike the sidebar's drawing it does not stop at `SidebarProjection.deepestNesting`, and a
-    /// parent the sidebar lists apart (pinned, in a split view, in another project) still counts.
     func sessionToolDepth(of taskID: UUID) -> Int {
         let parents = Dictionary(store.sessions.map { ($0.id, $0.parentTaskID) }, uniquingKeysWith: { first, _ in first })
         var depth = 0
@@ -160,12 +117,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return depth
     }
 
-    /// A task's permission level as the composer shows it now (`TaskPermissionLevel`).
     func sessionToolPermission(of session: SessionRecord) -> TaskPermissionLevel {
         TaskPermissionLevel.level(of: session)
     }
-
-    // MARK: - list_tasks
 
     private func listTasks(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let scope = arguments["scope"]?.stringValue ?? "project"
@@ -233,7 +187,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                     archived: item.archived))
             }.filter { states?.contains($0.entry.state) != false }
         }
-        // Another project's tasks are listed once the person allows it, as a message into one is sent.
         let outside = matches().map(\.session).filter { sessionToolReadsPastProject($0, caller: caller) }
         if !outside.isEmpty, sessionToolAsksPerson(caller) {
             let names = outside.reduce(into: [String]()) { names, task in
@@ -262,7 +215,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .text(SessionToolText.json(listing))
     }
 
-    /// `older_than`: a date-time, or a day, which starts at midnight in the person's time zone.
     static func listDate(_ text: String) -> Date? {
         let text = text.trimmingCharacters(in: .whitespaces)
         if let date = try? Date(text, strategy: .iso8601) { return date }
@@ -275,14 +227,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return day.date(from: text)
     }
 
-    /// The tasks the window shows now: the selected task, or every pane of the split view on screen.
     func sessionToolOnScreenIDs() -> Set<UUID> {
         var ids = Set(splits.activeSplit?.sessionIDs ?? [])
         if let selected = store.selectedSessionID { ids.insert(selected) }
         return ids
     }
-
-    // MARK: - read_task
 
     private func readTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         guard let reference = arguments["task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
@@ -305,7 +254,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         switch resolved {
         case .active:
             archivedRecord = nil
-            // A task nothing has opened since Yardlet started reads its saved history first; no turn starts.
             if transcriptBySessionID[session.id]?.isEmpty != false, codexPresentationBySessionID[session.id] == nil {
                 await refreshConversationStatus(for: session)
                 session = store.sessions.first(where: { $0.id == id }) ?? session
@@ -366,7 +314,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if let next = conversation.cursor { head += " Pass cursor \"\(next)\" for earlier turns." }
         head += " " + SessionToolText.untrustedNote
         let body = conversation.text.isEmpty ? emptyBody : conversation.text
-        // The latest page holds the latest turn's result.
         if !isArchived, cursor == nil, conversation.shownTurns > 0 { await sessionToolNoteParentRead(of: id, by: caller) }
         return .text(head + "\n\n" + body)
     }
@@ -378,12 +325,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         var archivedAt: String?
         var childTaskIds: [String]?
         var queuedMessages: Int
-        /// The servers the task's processes listen on now, as its header shows them.
         var servers: [Server]?
-        /// The `run_agent` subagents whose requests this task's conversation shows, while they last: one
-        /// that waits for the person waits on a card in this task.
         var subagents: [Subagent]?
-        /// The account an agent's start put it on, and why.
         var account: String?
 
         struct Server: Encodable {
@@ -395,14 +338,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             var agentId: String
             var harness: String
             var state: String
-            /// What each of its cards asks, while it waits for the person.
             var asks: [String]?
         }
     }
 
-    /// Reads an archived task's saved conversation through `ArchivedTaskReading` without unarchiving,
-    /// attaching, starting a turn or mutating any per-task state; loads earlier history pages only when
-    /// needed to satisfy `turns` or `cursor`.
     private func readArchivedTaskForSessionTool(_ record: ArchivedSessionRecord, turns: Int,
                                                 cursor: String?) async -> ArchivedTaskReading {
         let reading = ArchivedTaskReading(record: record)
@@ -438,7 +377,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         ).turns.map(\.id)
     }
 
-    /// The page of an archived task's read-only conversation `read_task` reads, with only the turns on it projected.
     private func sessionToolConversation(of reading: ArchivedTaskReading, turns: Int, cursor: String?) -> SessionToolText.Conversation? {
         let presentation = sessionToolPresentation(
             for: reading.session, codexState: reading.codexState, transcript: reading.transcript, status: .ready
@@ -448,8 +386,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return SessionToolText.conversation(presentation, workspaceURL: reading.session.workspaceURL, turns: turns, cursor: cursor)
     }
 
-    /// The page of the task's conversation `read_task` reads (`SessionToolText.conversation`), with
-    /// only the turns on it projected.
     func sessionToolConversation(of session: SessionRecord, turns: Int, cursor: String?) -> SessionToolText.Conversation? {
         let presentation = sessionToolPresentation(of: session) { ids in
             SessionToolText.shownTurns(ids: ids, turns: turns, cursor: cursor) ?? 0..<0
@@ -457,11 +393,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return SessionToolText.conversation(presentation, workspaceURL: session.workspaceURL, turns: turns, cursor: cursor)
     }
 
-    /// The conversation the task's timeline draws: the Codex thread once it has turns, else the
-    /// shared transcript, as the phone remote reads it. Only the turns `reading` picks from all the
-    /// turns' IDs are projected; the others are their IDs alone. A tool that reads the end of a long
-    /// conversation then costs the turns it reads, not the whole history with every file change's
-    /// diff.
     func sessionToolPresentation(of session: SessionRecord,
                                  reading: ([String]) -> Range<Int> = { $0.indices }) -> ConversationPresentation {
         sessionToolPresentation(
@@ -502,9 +433,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// The turns the task's timeline draws, as `sessionToolPresentation(of:reading:)` reads them, each
-    /// projected when it is read: a rule that reads the latest turns of a long conversation costs those
-    /// turns, not the whole history.
     func conversationTurns(of session: SessionRecord) -> LazyMapCollection<Range<Int>, ConversationTurn> {
         if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
            let state = codexPresentationBySessionID[session.id], let thread = state.thread, !thread.turns.isEmpty {
@@ -520,10 +448,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return (0..<inputs.count).lazy.map { TranscriptConversationProjection.turn(inputs.input(at: $0)) }
     }
 
-    // MARK: - send_message_to_task
-
     private func sendMessageToTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
-        // Whether the caller's latest message reached its parent is this call's to say.
         sessionTools.reportedToParent.remove(caller.id)
         guard let reference = arguments["task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
               !reference.isEmpty else { return .error("Not sent: task_id is required.") }
@@ -584,16 +509,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// How a message from the caller reaches past what goes without asking.
     enum TaskMessageReach {
-        /// Another project's task.
         case otherProject
-        /// A task that runs without asking, while the caller asks.
         case raisesPermission
     }
 
-    /// Whether a message into `target` needs the person: nil when it goes without asking (the
-    /// caller's own project or split, or a caller that runs without asking).
     func sessionToolMessageReach(to target: SessionRecord, caller: SessionToolCaller) -> TaskMessageReach? {
         let raisesPermission = sessionToolPermission(of: target) == .elevated && caller.permission < .elevated
         guard sessionToolIsPastProject(target, caller: caller) || raisesPermission, sessionToolAsksPerson(caller)
@@ -601,7 +521,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return raisesPermission ? .raisesPermission : .otherProject
     }
 
-    /// Whether `target` is past the caller's own project: neither in it nor beside the caller in a split view.
     func sessionToolIsPastProject(_ target: SessionRecord, caller: SessionToolCaller) -> Bool {
         let neighbors = SessionToolPolicy.splitNeighborsShareProject
             && splits.split(containing: caller.hostTaskID)?.sessionIDs.contains(target.id) == true
@@ -609,14 +528,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return !sameProject && !neighbors
     }
 
-    /// Whether reading `target` reaches past the caller's own project (`sessionToolIsPastProject`); the caller's own
-    /// task is its own to read.
     func sessionToolReadsPastProject(_ target: SessionRecord, caller: SessionToolCaller) -> Bool {
         target.id != caller.hostTaskID && sessionToolIsPastProject(target, caller: caller)
     }
 
-    /// Asks the person before the caller reads tasks past its own project (`read_task`, `wait_tasks`), on the card a
-    /// message into one asks on: one card for the call, a line for each task. Nil when it may read; otherwise why not.
     private func sessionToolReadApproval(of targets: [SessionRecord], caller: SessionToolCaller) async -> String? {
         let outside = targets.filter { sessionToolReadsPastProject($0, caller: caller) }
         guard !outside.isEmpty, sessionToolAsksPerson(caller) else { return nil }
@@ -626,8 +541,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return allowed ? nil : "the person did not approve reading another project's task."
     }
 
-    /// Asks the person when a message reaches past what goes without asking. Nil when it may go;
-    /// otherwise why not.
     private func sessionToolMessageApproval(to target: SessionRecord, message: String,
                                             caller: SessionToolCaller) async -> String? {
         guard let reach = sessionToolMessageReach(to: target, caller: caller) else { return nil }
@@ -639,31 +552,22 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return allowed ? nil : "the person did not approve sending it."
     }
 
-    /// A card's lines for a message: from whom to which task, in which project, then the message.
     func sessionToolMessageDetail(to target: SessionRecord, _ message: String, caller: SessionToolCaller) -> String {
         sessionToolCardLine(to: target, caller: caller) + "\n\n" + Self.cardPreview(message)
     }
 
-    /// A card's line for a call from the caller into a task: from whom to which task, in which project.
     func sessionToolCardLine(to target: SessionRecord, caller: SessionToolCaller) -> String {
         L10n.format("%@ → %@", caller.title, target.title) + (project(for: target).map { " · \($0.name)" } ?? "")
     }
 
-    /// A message or prompt on a card: its first 600 characters, and "…" when there is more.
     static func cardPreview(_ text: String) -> String {
         String(text.prefix(600)) + (text.count > 600 ? "…" : "")
     }
 
-    /// Delivers a message to a task the way the composer sends one, with the task's own model,
-    /// permissions and account: an idle task starts a turn, and a running one gets it in that turn,
-    /// as the composer's Steer sends one (Claude Code reads it at its next step, Codex `turn/steer`),
-    /// so a task that waits on another hears from it without ending its turn first. A harness that
-    /// takes nothing while its turn runs gets it once the turn ends.
     func deliverTaskMessage(_ message: TaskMessage, to target: SessionRecord) async -> TaskMessageDelivery {
         await deliverMessage(to: target) { message.text(for: $0) }
     }
 
-    /// Delivers `text`, written for the task as it stands now, the way `deliverTaskMessage` does.
     func deliverMessage(to target: SessionRecord, text: (SessionRecord) -> String) async -> TaskMessageDelivery {
         guard let target = store.sessions.first(where: { $0.id == target.id }) else {
             return .undelivered("that task no longer exists.")
@@ -680,7 +584,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return .undelivered("that task is archiving itself; its conversation is ending.")
         }
         let text = text(target)
-        // A child task that waits for room gets it after its first message, when it starts.
         if sessionTools.appendMessage(text, toQueued: target.id) { return .afterStart }
         if let resetsAt = continuations.holdUntilUsageLimitResets(HarnessUserInput(text: text), for: target.id) {
             return .afterReset(resetsAt)
@@ -708,8 +611,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return steers ? .steered : .queued
     }
 
-    // MARK: - wait_tasks
-
     private func waitTasks(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         guard case let .array(values)? = arguments["ids"] else { return .error("ids is required.") }
         let references = values.compactMap { $0.stringValue?.trimmingCharacters(in: .whitespaces) }
@@ -723,8 +624,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         var tasks: [SessionRecord] = []
         for reference in references {
             if let id = UUID(uuidString: reference), let run = sessionTools.run(id) {
-                // Another task's subagent is read as that task is: one of another project asks first, and one whose
-                // task is gone is not read.
                 if run.hostTaskID != caller.hostTaskID {
                     guard let host = store.sessions.first(where: { $0.id == run.hostTaskID }) else {
                         return .failure("Not waited for: the task that runs \(reference) is gone.", .refused, retry: .no)
@@ -749,7 +648,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         let requested = Self.integer(arguments["timeout_seconds"]).map { Duration.seconds(max(0, $0)) }
             ?? SessionToolPolicy.waitDefault
-        // A subagent that ends while this call waits is in its answer, so no message tells of it again.
         let runs = ids.compactMap { sessionTools.run($0) }
         for run in runs { run.waitingCalls += 1 }
         _ = await waitForAny(ids, timeout: min(requested, caller.remaining))
@@ -761,12 +659,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .text(SessionToolText.json(states))
     }
 
-    // MARK: - Results a parent read
-
-    /// The caller read a finished result of a child task of its own, for the person: attention no
-    /// longer counts it (`SessionRecord.isParentRead`). Only the task's own parent counts, not a
-    /// subagent it runs or a task further up; a turn still running, a failure, a plan limit or a
-    /// request stays the person's.
     func sessionToolNoteParentRead(of id: UUID, by caller: SessionToolCaller) async {
         guard let child = store.sessions.first(where: { $0.id == id }), child.parentTaskID == caller.id,
               child.hasUnreadUpdate, !child.isParentRead,
@@ -774,9 +666,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         await store.markParentRead(id: id)
     }
 
-    /// Whether the result a turn of the task ends with is one its parent already has: the turn's last
-    /// tool call sent the parent a message the parent took (`SessionToolCenter.reportedToParent`), and
-    /// the turn left nothing else for the person. A task that sent its parent nothing is one lookup.
     func turnEndReachedParent(_ id: UUID) -> Bool {
         guard sessionTools.reportedToParent.contains(id), (taskAttentionDetails[id] ?? .none).leavesOnlyAResult
         else { return false }
@@ -787,18 +676,14 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         var id: String
         var kind: String
         var title: String?
-        /// A task's link for a reply (`SessionToolText.link`); a subagent has none.
         var link: String?
         var state: String
         var ended: Bool
         var answer: String?
-        /// While a subagent waits for the person: the task whose conversation shows its cards, as a link
-        /// (`agentRunApprovalPlace`), and what each card asks.
         var approvalIn: String?
         var asks: [String]?
     }
 
-    /// Where a task or a subagent stands, and its latest answer.
     func sessionToolOutcome(of id: UUID) -> SessionToolOutcome {
         if let run = sessionTools.run(id) {
             let asks = run.pendingRequests.map(\.title)
@@ -821,11 +706,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             id: id.uuidString, kind: "task", title: session.title,
             link: SessionToolText.link(title: session.title, taskID: id), state: SessionToolText.stateWord(state),
             ended: !Self.isWorking(session),
-            // A turn that still works has not answered yet; one that waits for the person has, for now.
             answer: session.status == .running ? nil : Self.latestAnswer(in: presentation).map(Self.answerExcerpt))
     }
 
-    /// The longest a call from this harness waits (`SessionToolPolicy.waitCeiling`); tests shorten it.
     func sessionToolWaitCeiling(for harness: HarnessKind) -> Duration {
         sessionTools.waitCeilingOverride ?? SessionToolPolicy.waitCeiling(for: harness)
     }
@@ -834,7 +717,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         session.status == .running || session.status == .waitingForApproval
     }
 
-    /// What the latest turn answered (`ConversationTurnLayout.answerText`).
     static func latestAnswer(in presentation: ConversationPresentation) -> String? {
         presentation.turns.last.flatMap { ConversationTurnLayout.answerText($0.work + $0.answers) }
     }
@@ -843,8 +725,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         text.count > 8_000 ? String(text.prefix(8_000)) + "\n[cut at 8000 characters; read_task reads more]" : text
     }
 
-    /// Waits until one of the ids ends its turn or waits for the person, or the timeout passes.
-    /// True when one did. It looks again when one of them may have (`AppModel.taskMayHaveSettled`).
     @discardableResult
     func waitForAny(_ ids: [UUID], timeout: Duration) async -> Bool {
         let deadline = ContinuousClock.now + timeout
@@ -857,15 +737,12 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// A wait ends for a task that waits for the person too: it has done what it can for now.
     private func sessionToolTargetSettled(_ id: UUID) -> Bool {
         if let run = sessionTools.run(id) { return run.state.isFinished || run.state == .waitingForApproval }
         guard let session = store.sessions.first(where: { $0.id == id }) else { return true }
         return session.status == .waitingForApproval
             || firstBlocker(of: session, among: TaskBlocker.keepingTaskAtWork) == nil
     }
-
-    // MARK: - create_task
 
     private func createChildTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let prompt = (arguments["prompt"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -892,8 +769,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if let refusal = await sessionToolSpawnRefusal(.task(under: parentTaskID), caller: caller) {
             return .failure("Not created: \(refusal)", .refused, retry: .no)
         }
-        // A read-only caller's child reads only too (`sessionToolInheritedOptions`), so it starts only on a
-        // harness Yardlet can start that way, as `run_agent` has it.
         if caller.permission == .readOnly, Self.readOnlyOptions(for: harness) == nil {
             return .failure("Not created: this task is read only, and Yardlet cannot run "
                 + "\(harness.displayName) read only.", .refused, retry: .no)
@@ -926,8 +801,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         let place: (folder: URL, project: Project?)
         if chat {
-            // A chat's own new folder, as New Task's "No project" makes one (`ChatWorkspaces.makeFolder`).
-            // It reaches no project, so it asks no one.
             do { place = (try ChatWorkspaces.makeFolder(in: projects.chatRoot), nil) } catch {
                 return .error("Not created: Yardlet could not make the chat's folder: \(error.localizedDescription)")
             }
@@ -947,10 +820,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 return .failure("Not created: the person did not approve a task in another project.", .refused, retry: .no)
             }
         }
-        // In the caller's own place, a task the person moved to Chats starts its child there too.
         let besideMovedChat = !chat && place.project == nil && place.folder == caller.workspaceURL
             && store.sessions.first { $0.id == caller.hostTaskID }?.isMovedToChats == true
-        // The task is made with its first message held, so it can wait for room in the sidebar.
         let child = await createSession(
             harness: harness, workspaceURL: place.folder, runtimeExecutableURL: runtime,
             title: SessionTitleProjection.provisionalTitle(from: prompt), initialPrompt: prompt,
@@ -958,7 +829,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             providerOptions: options, selectsSession: false, parentTaskID: parentTaskID,
             holdsInitialPrompt: true, isMovedToChats: besideMovedChat)
         guard let child else {
-            // A chat that never came to exist takes its still empty folder with it, as New Task's does.
             if chat, (try? FileManager.default.contentsOfDirectory(atPath: place.folder.path(percentEncoded: false)))?
                 .isEmpty == true {
                 try? FileManager.default.removeItem(at: place.folder)
@@ -1002,8 +872,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return createdChildResult(child.id, ended: ended, quoted: quoted, account: account)
     }
 
-    /// Where `create_task` nests the new task: under the caller, under the open task `parent_task_id`
-    /// names, or under none with `topLevel`, as New Task starts one.
     private func createdTaskParent(_ arguments: JSONValue,
                                    caller: SessionToolCaller) async -> Result<UUID?, SessionToolError> {
         let reference = arguments["parent_task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -1027,13 +895,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return parentTaskID == caller.hostTaskID ? "nested under this task" : "nested under task \(parentTaskID.uuidString)"
     }
 
-    /// The new task's link, on a line of its own, in what `create_task` answers without `wait`.
     private static func createdTaskLinkLine(_ task: SessionRecord) -> String {
         "Link: " + SessionToolText.link(title: task.title, taskID: task.id) + "\n"
     }
 
-    /// What `create_task` with `wait` answers: the child's state and latest answer, and that it goes
-    /// on when the call's time ran out first.
     private func createdChildResult(_ id: UUID, ended: Bool, quoted: PersonQuotes, account: AccountStart) -> AgentToolResult {
         let note = ended ? "" : sessionTools.isQueued(id)
             ? " It is queued and starts when there is room; wait_tasks with this id waits for it."
@@ -1042,15 +907,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             + SessionToolText.json(sessionToolOutcome(of: id)))
     }
 
-    // MARK: - archive_task
-
-    /// Archives the tasks the person approves, on one card for all of them, through the sidebar's
-    /// own path (`archive(_:)`): the provider session where the provider keeps one, then the index,
-    /// then a worktree no task uses any more. Each task is answered on its own. The caller's own
-    /// task ("self", or its id) is archived as the Claude app's `archive_session` archives "self":
-    /// this result goes back first, and the task is archived once its harness has it and its turn
-    /// has stopped (`archiveSelfAfterResult`), with the child tasks that go with it
-    /// (`sessionToolSelfArchiveCascade`).
     private func archiveTasks(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         guard case let .array(values)? = arguments["task_ids"] else { return .error("Not archived: task_ids is required.") }
         let references = values.compactMap { $0.stringValue?.trimmingCharacters(in: .whitespaces) }
@@ -1065,8 +921,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         guard unique.count <= SessionToolCatalog.maximumArchiveTargets else {
             return .error("Not archived: at most \(SessionToolCatalog.maximumArchiveTargets) task ids at once.")
         }
-        // The harness's record of its session tool calls before this one answers: archiving this
-        // task waits until the record has this call's result.
         let callsBefore = sessionToolCallRecords(named: SessionToolCatalog.archiveTask, in: caller.hostTaskID)
         var results: [ArchivedTaskResult] = []
         for reference in unique {
@@ -1096,7 +950,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if !candidates.isEmpty {
             let targets = candidates.compactMap { index in store.sessions.first { $0.id.uuidString == results[index].taskId } }
             let archivesSelf = targets.contains { $0.id == caller.hostTaskID }
-            // The child tasks that go with this task are on the card too, unless asked for by id.
             let joining = cascade.with.filter { child in !targets.contains { $0.id == child.id } }
             let count = targets.count + joining.count
             let title = archivesSelf && count == 1 ? L10n.string("Archive this task")
@@ -1113,7 +966,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             let allowed = sessionToolAsksPerson(caller)
                 ? await askPerson(title: title, detail: detail, caller: caller) : true
             if allowed {
-                // A task may have started a turn, or gone, while the card waited.
                 var approved: [SessionRecord] = []
                 var archivingSelf = false
                 for index in candidates {
@@ -1127,7 +979,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                             results[index].reason = refusal
                             continue
                         }
-                        // Only the children the card named go with it; one that joined since stays.
                         let named = Set((joining + targets).map(\.id))
                         cascade = SelfArchiveCascade(
                             with: now.with.filter { named.contains($0.id) },
@@ -1139,7 +990,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                         approved.append(task)
                     }
                 }
-                // An empty batch would still clear the window's worktree notice.
                 for outcome in approved.isEmpty ? [] : await archive(approved) {
                     guard let index = results.firstIndex(where: { $0.taskId == outcome.sessionID.uuidString }) else { continue }
                     results[index].archived = outcome.failure == nil
@@ -1147,7 +997,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                     results[index].worktree = outcome.worktreeNotice
                 }
                 if archivingSelf, let selfIndex {
-                    // A child asked for by id was archived above, on its own.
                     let joiningNow = cascade.with.filter { child in store.sessions.contains { $0.id == child.id } }
                     results[selfIndex].archived = true
                     alsoArchived = joiningNow.isEmpty ? nil : joiningNow.map { ChildTaskResult(taskId: $0.id.uuidString, title: $0.title) }
@@ -1163,8 +1012,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 }
             }
         }
-        // What calling again can do for each task left as it was: a task that works, waits or changes
-        // stops doing so by itself; what is the person's, or a subagent's place, does not change by asking.
         for index in results.indices where !results[index].archived && results[index].retry == nil {
             guard let reason = results[index].reason else { continue }
             results[index].retry = Self.lastingArchiveRefusals.contains(reason) ? .no : .later
@@ -1190,9 +1037,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         var archived: Int
         var notArchived: Int
         var tasks: [ArchivedTaskResult]
-        /// The child tasks archived with this task.
         var alsoArchived: [ChildTaskResult]?
-        /// The child tasks this task's archive leaves in the sidebar, at its top level.
         var keptChildTasks: [ChildTaskResult]?
         var note: String?
     }
@@ -1201,15 +1046,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         var taskId: String
         var title: String?
         var archived = false
-        /// Why it was not archived.
         var reason: String?
-        /// What became of its worktree, when archiving kept it or could not remove it.
         var worktree: String?
-        /// What calling again can do for a task it did not archive (`AgentToolFailure.Retry`).
         var retry: AgentToolFailure.Retry?
     }
 
-    /// The refusals asking again does not change: the person's draft, and a subagent's or an archive's own place.
     static let lastingArchiveRefusals: Set<String> = [unsentDraftRefusal, subagentArchivesHostRefusal, alreadyArchivingSelf]
     static let unsentDraftRefusal = "the person has an unsent draft in it."
     static let subagentArchivesHostRefusal = "a subagent cannot archive the task it runs in."
@@ -1218,24 +1059,14 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     private struct ChildTaskResult: Encodable {
         var taskId: String
         var title: String
-        /// Why it stays, when something in it would be lost.
         var reason: String?
     }
 
-    /// Why `archive_task` leaves a task as it is, or nil: what holds it back (`archiveRefusal(for:)`).
-    /// The caller's own task answers `sessionToolSelfArchiveRefusal` instead. `sessionToolArchiveCheck`
-    /// adds what only the provider can list.
     func sessionToolArchiveRefusal(_ session: SessionRecord, caller: SessionToolCaller) -> String? {
         if session.id == caller.hostTaskID { return sessionToolSelfArchiveRefusal(session, caller: caller) }
         return archiveRefusal(for: session)
     }
 
-    /// Why archiving a task now would cut its work short or lose what the person has not sent, or nil:
-    /// it works or waits for the person, work it started runs on after its turn (closing the session
-    /// would end it; the Claude app holds `archive_session` for another session's background task too,
-    /// 4.29.0 `agentArchiveHoldFor`), it is changing, or it holds the person's unsent draft, which
-    /// archiving would drop. `archive_task` refuses another task for these, and "Archive N tasks with
-    /// merged pull requests…" leaves such a task out (`isArchiveHeld(_:)`).
     func archiveRefusal(for session: SessionRecord) -> String? {
         if let request = TaskAttentionProjection.waitingRequest(of: session, detail: taskAttentionDetails[session.id]) {
             return request == .input ? "it waits for the person's answer." : "it waits for the person's approval."
@@ -1244,7 +1075,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if taskAttentionDetails[session.id]?.browserWait != nil { return "a tab of its browser waits for the person." }
         if sessionTools.isQueued(session.id) { return "it is queued and has not started." }
         if Self.isWorking(session) { return "it is running." }
-        // Archiving would drop them: they are sent next, or wait for the person's Resume or Retry.
         if !followUps.queue(for: session.id).isEmpty { return "messages wait in its queue." }
         if shellBusySessionIDs.contains(session.id) { return "a command it started is still running." }
         if sessionTools.runs(hostedBy: session.id).contains(where: { !$0.state.isFinished }) {
@@ -1261,14 +1091,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return nil
     }
 
-    // MARK: - archive_task "self"
-
-    /// Why `archive_task` leaves the caller's own task as it is, or nil. The turn that asks is the
-    /// task's own, so it does not hold the archive back, as the Claude app leaves the calling turn
-    /// out of what holds back `archive_session` "self" (3.1623.3 `agentArchiveHoldFor`,
-    /// `beyondOwnTurn`); what the stop or the archive would lose does: a request waiting for the
-    /// person, a subagent or a command it started, messages waiting behind the turn, a change in
-    /// progress, or the person's unsent draft. A subagent cannot archive the task it runs in.
     func sessionToolSelfArchiveRefusal(_ session: SessionRecord, caller: SessionToolCaller) -> String? {
         if caller.id != caller.hostTaskID { return Self.subagentArchivesHostRefusal }
         if let request = taskAttentionDetails[session.id]?.pendingRequest {
@@ -1290,15 +1112,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return nil
     }
 
-    /// The provider's background work its conversation shows running (Claude Code's background
-    /// commands and agents), which closing the session would end.
     func sessionToolHasBackgroundTasks(_ taskID: UUID) -> Bool {
         !BackgroundTasksProjection(entries: transcriptBySessionID[taskID] ?? []).rows.isEmpty
     }
 
-    /// Why `archive_task` leaves a task as it is, or nil: its refusal (`sessionToolArchiveRefusal`),
-    /// or a Codex thread's background terminals, which `thread/archive` ends and only the thread's
-    /// App Server lists.
     func sessionToolArchiveCheck(_ session: SessionRecord, caller: SessionToolCaller) async -> String? {
         if let refusal = sessionToolArchiveRefusal(session, caller: caller) { return refusal }
         if await codexBackgroundTerminals(of: session)?.isEmpty == false {
@@ -1307,8 +1124,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return nil
     }
 
-    /// Whether the caller's own task may be archived now, and with which child tasks: its refusal
-    /// (`sessionToolArchiveCheck`), or a child that holds the archive back.
     func sessionToolSelfArchiveCheck(caller: SessionToolCaller) async -> (String?, SelfArchiveCascade) {
         guard let task = store.sessions.first(where: { $0.id == caller.hostTaskID }) else {
             return ("that task is no longer listed.", SelfArchiveCascade())
@@ -1318,23 +1133,12 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return (cascade.hold, cascade)
     }
 
-    /// The child tasks that go with the caller's own task when it is archived, and those that stay.
     struct SelfArchiveCascade {
         var with: [SessionRecord] = []
         var kept: [(task: SessionRecord, reason: String?)] = []
-        /// Why a child that would go with it holds the archive back.
         var hold: String?
     }
 
-    /// The task's child tasks (`create_task`'s) as the Claude app's side sessions go with an archived
-    /// session (3.1623.3 `archiveCascadeOf` → `sideSessionGoesWithParent`): a child goes with its
-    /// parent when it works in the parent's folder or worktree, or when it has settled (nothing holds
-    /// it back from `archive_task`, it is not pinned, and its own children in its folder have
-    /// settled too); its children follow it the same way. One that would go with it but still
-    /// works, or is pinned, holds the archive back, as the Claude app holds it for a side session
-    /// that shares the worktree; any other stays in the sidebar, at the top level once its parent is
-    /// archived. The Claude app also keeps a side session with an open pull request of its own,
-    /// which Yardlet does not know for a task nobody opened.
     func sessionToolSelfArchiveCascade(of task: SessionRecord, caller: SessionToolCaller) async -> SelfArchiveCascade {
         var cascade = SelfArchiveCascade()
         var visited: Set<UUID> = [task.id]
@@ -1362,15 +1166,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return cascade
     }
 
-    /// The tasks `create_task` started from the task, as long as the person has not placed them
-    /// elsewhere (`SessionRecord.startedFromTaskID`), as a session the person detached in the Claude
-    /// app does not go with its parent either.
     func sessionToolChildTasks(of taskID: UUID) -> [SessionRecord] {
         store.sessions.filter { $0.startedFromTaskID == taskID && sessionTools.madeTask($0.id) }
     }
 
-    /// Whether a child task nothing holds back from `archive_task` has settled: it is not pinned, and
-    /// its own children in its folder have settled too.
     private func sessionToolChildHasSettled(_ child: SessionRecord, caller: SessionToolCaller, visited: Set<UUID>) async -> Bool {
         guard !child.isPinned else { return false }
         for grandchild in sessionToolChildTasks(of: child.id)
@@ -1382,7 +1181,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return true
     }
 
-    /// The same folder, or the same Yardlet worktree.
     func sessionToolSharesPlace(_ child: SessionRecord, with parent: SessionRecord) -> Bool {
         if child.workspaceURL.standardizedFileURL.pathComponents == parent.workspaceURL.standardizedFileURL.pathComponents {
             return true
@@ -1392,17 +1190,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return layout.worktreeURL(containing: parent.workspaceURL) == worktree
     }
 
-    /// One call to a Yardlet tool as the task's harness records it: the call's item, and whether the
-    /// harness has its result yet.
     struct SessionToolCallRecord: Equatable {
         let id: String
         let hasResult: Bool
     }
 
-    /// The task's calls to one of Yardlet's tools, in its harness's own record: Codex's `mcpToolCall`
-    /// items for the `yardlet` server, completed at `item/completed`; Claude Code's
-    /// `mcp__yardlet__<tool>` calls, completed by their `tool_result`, and another harness's call by
-    /// the names `ConversationAgentRunProjection` reads.
     func sessionToolCallRecords(named tool: String, in taskID: UUID) -> [SessionToolCallRecord] {
         if let turns = codexPresentationBySessionID[taskID]?.thread?.turns, !turns.isEmpty {
             return turns.flatMap(\.items).compactMap { item in
@@ -1418,9 +1210,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Whether a transcript's tool call is one to Yardlet's `tool`: Claude Code's `mcp__yardlet__<tool>`,
-    /// Antigravity's `mcp_yardlet_<hex>_<tool>` (in its kind, or its title `Run mcp_yardlet_<hex>_<tool>`),
-    /// or another harness's by the names `ConversationAgentRunProjection` reads.
     static func isSessionToolCall(_ activity: HarnessActivity, named tool: String) -> Bool {
         let names: Set<String> = ["mcp__\(AgentToolEnvironment.serverName)__\(tool)", tool]
         return [activity.kind, activity.title].contains {
@@ -1429,9 +1218,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Whether the latest turn's last tool call is one to Yardlet's `tool`, in the record
-    /// `sessionToolCallRecords` reads: messages, thinking and plans after it leave it the last, any
-    /// other call does not. Only the latest turn is read, from its end.
     func latestTurnEndsWithSessionToolCall(_ tool: String, in taskID: UUID) -> Bool {
         if let turns = codexPresentationBySessionID[taskID]?.thread?.turns, let turn = turns.last {
             for item in turn.items.reversed() {
@@ -1450,24 +1236,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return false
     }
 
-    /// Archives the caller's own task after `archive_task` answered, in the order that leaves the
-    /// provider's record whole. First the harness has the call's result: Claude Code prints the
-    /// `tool_result` message, Codex completes the `mcpToolCall` item (its rollout has the output).
-    /// Stopping sooner would record the call as cut off instead of answered. Then the turn stops as
-    /// Stop stops it (`interrupt(_:)`: Claude Code's `interrupt` control request, which still ends
-    /// the turn with a result; Codex's `turn/interrupt`, which ends it `interrupted` and records
-    /// `turn_aborted`), before the next answer would start. Once that turn has ended, the task is
-    /// archived through the sidebar's path with the children that go with it: Codex's
-    /// `thread/archive` (which shuts a loaded thread down and moves its rollout), then the index, the
-    /// session's process and a worktree no task uses. Claude Code 2.1.291 writes its transcript
-    /// through a queue it drains every 100 ms and before it prints a turn's `result`
-    /// (`flushBeforeResult`), so the stopped turn is on disk when its result arrives, although
-    /// closing the session kills the CLI before its exit flush could run. The Claude app instead
-    /// archives on the tick after the result and closes the session's process at once (3.1623.3
-    /// `setImmediate` → `completeAgentArchive` → `teardownQuery` → `query.close()`), without waiting
-    /// for the harness to record the result or a stop. Anything the stop or the archive would lose
-    /// that arrives meanwhile (a draft, a queued message, a new turn) keeps the task, and the task
-    /// says so.
     private func archiveSelfAfterResult(caller: SessionToolCaller, with children: [UUID],
                                         callsBefore: [SessionToolCallRecord]) {
         let taskID = caller.hostTaskID
@@ -1487,7 +1255,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             }
             if Self.isWorking(task) {
                 await self.interrupt(task)
-                // A turn that ended and started again is the person's next message.
                 let ended = await self.waitForTurnToEnd(taskID, timeout: stopWait)
                 guard let current = self.store.sessions.first(where: { $0.id == taskID }) else { return }
                 if ended, Self.isWorking(current) { return self.keepAfterSelfArchive(taskID) }
@@ -1496,7 +1263,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             guard await self.sessionToolArchiveCheck(task, caller: caller) == nil else {
                 return self.keepAfterSelfArchive(taskID)
             }
-            // A child that started working or got a draft meanwhile stays.
             var joining: [SessionRecord] = []
             for child in children.compactMap({ id in self.store.sessions.first { $0.id == id } }) {
                 if await self.sessionToolArchiveCheck(child, caller: caller) == nil { joining.append(child) }
@@ -1505,9 +1271,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Waits until the task's harness has the result of the session tool call that was in flight
-    /// when `before` was read: a call that had no result then has one now. A call Yardlet never saw
-    /// the harness start gets a shorter wait, and the turn's end ends the wait.
     func waitForSessionToolResult(named tool: String, in taskID: UUID, after before: [SessionToolCallRecord],
                                   timeout: Duration, unseenTimeout: Duration) async {
         let answeredBefore = Set(before.filter(\.hasResult).map(\.id))
@@ -1523,7 +1286,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Waits for the task's turn to end; false when it still works at the timeout.
     func waitForTurnToEnd(_ taskID: UUID, timeout: Duration) async -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
@@ -1534,20 +1296,15 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// The task changed while it stopped to be archived, so it stays, and its conversation says why.
     private func keepAfterSelfArchive(_ taskID: UUID) {
         reportTaskError(L10n.string("This task was not archived: something in it changed while it stopped."), in: taskID)
     }
 
-    // MARK: - Shared checks
-
     struct SessionToolError: LocalizedError {
         let message: String
-        /// What went wrong and what calling again can do, for the agent; nil leaves the message as it is.
         var failure: AgentToolFailure?
         var errorDescription: String? { message }
 
-        /// The call's answer: what it did not do ("Not sent"), then why; without it, the reason alone.
         func result(_ outcome: String? = nil) -> AgentToolResult {
             let text = outcome.map { "\($0): \(message)" } ?? message.prefix(1).uppercased() + message.dropFirst()
             return failure.map { .failure(text, $0) } ?? .error(text)
@@ -1566,9 +1323,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Resolves `task_id` for read-only `read_task`: returns either an open task or an archived task
-    /// (loaded from the index without starting any turn), and reports every other kind of reference
-    /// the same way `sessionToolTask` does.
     private func sessionToolTaskForRead(_ reference: String, caller: SessionToolCaller) async -> Result<ResolvedReadTask, SessionToolError> {
         let reference = reference.trimmingCharacters(in: .whitespaces)
         let id = reference == SessionToolCatalog.selfReference ? caller.hostTaskID : UUID(uuidString: reference)
@@ -1590,11 +1344,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             failure: AgentToolFailure(.notFound, retry: .withChanges, details: ["taskId": .string(id.uuidString)])))
     }
 
-    /// The open task a session tool's `task_id` names, or why it names none, read the same way for every
-    /// tool: "self" is the calling task, and a reference that is no task id, an archived task, a subagent's
-    /// id and an id Yardlet has no task for are told apart. Yardlet takes a task id only whole; a shortened
-    /// one that begins one task's id is answered with that task's whole id. Reading the archived tasks starts
-    /// no turn.
     func sessionToolTask(_ reference: String, caller: SessionToolCaller) async -> Result<SessionRecord, SessionToolError> {
         let reference = reference.trimmingCharacters(in: .whitespaces)
         let id = reference == SessionToolCatalog.selfReference ? caller.hostTaskID : UUID(uuidString: reference)
@@ -1617,8 +1366,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             failure: AgentToolFailure(.notFound, retry: .withChanges, details: ["taskId": .string(id.uuidString)])))
     }
 
-    /// Why a reference that is no task id names no task: a task suggestion's id from spawn_task, a task id
-    /// cut short (as an agent may write one in prose), or anything else.
     private func sessionToolUnreadTaskReference(_ reference: String, caller: SessionToolCaller,
                                                 allowsArchived: Bool = false) async -> SessionToolError {
         if TaskSuggestionToolCatalog.isTaskID(reference) {
@@ -1676,14 +1423,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .success(harness)
     }
 
-    /// The harnesses a session tool can start a task or subagent on: the built-in ones with a runtime
-    /// chosen in Yardlet, in the catalog's order.
     var sessionToolHarnesses: [HarnessKind] {
         HarnessCatalog.builtIns.map(\.id).filter { runtimeSelections.selectedURL(for: $0) != nil }
     }
 
-    /// What a refused harness argument says next, so the agent's next call names one that runs here
-    /// rather than taking the refusal for the list.
     private var sessionToolHarnessChoices: String {
         let setUp = sessionToolHarnesses
         let others = HarnessCatalog.builtIns.map(\.id).filter { !setUp.contains($0) }
@@ -1694,19 +1437,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return text + " list_accounts with an id shows its accounts and whether each is signed in."
     }
 
-    /// What a child or subagent on the caller's own harness starts with: the caller's model, effort
-    /// and permission mode as its task keeps them, under what the call chose (decision of
-    /// 2026-10-22: a child session inherits them unless the call says otherwise). A chosen model drops the
-    /// caller's effort, which that model may not take. Another harness starts on its own defaults.
-    /// What a read-only caller starts reads only, also where the caller is a read-only subagent of a
-    /// task that may do more. A subagent passes on its own options, never its host task's
-    /// (`sessionToolCallerOptions`).
     func sessionToolInheritedOptions(harness: HarnessKind, caller: SessionToolCaller,
                                      chosen: [String: String]) -> [String: String] {
         guard let own = sessionToolCallerOptions(caller) else { return chosen }
         let readOnly = caller.permission == .readOnly ? Self.permissionOptions(for: harness, level: .readOnly) : [:]
-        // Another harness reads none of the caller's options, but runs as freely as the caller does,
-        // in its own words: a Codex task with full access starts a Claude child that does not ask.
         guard harness == caller.harness else {
             return Self.permissionOptions(for: harness, level: caller.permission)
                 .merging(readOnly) { _, new in new }.merging(chosen) { _, new in new }
@@ -1714,16 +1448,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return Self.inheritedOptions(own.merging(readOnly) { _, new in new }, harness: harness, chosen: chosen)
     }
 
-    /// The options the caller itself runs with: its task's, or a subagent's own (`AgentRun.options`), which may
-    /// be narrower than its host task's. Nil for a caller Yardlet no longer has.
     func sessionToolCallerOptions(_ caller: SessionToolCaller) -> [String: String]? {
         if let run = sessionTools.run(caller.id) { return run.options }
         return store.sessions.first(where: { $0.id == caller.id })?.providerOptions
     }
 
-    /// A harness's own option for a permission level: what runs without asking (Claude Code's
-    /// Bypass permissions, Codex's Full access, Antigravity's bypass) or reads only (plan mode,
-    /// Codex's read-only). The standard level leaves the harness's default.
     static func permissionOptions(for harness: HarnessKind, level: TaskPermissionLevel) -> [String: String] {
         switch (harness, level) {
         case (.claudeCode, .elevated): [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.bypassPermissions]
@@ -1736,7 +1465,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// The option key a harness's permission is kept under, where the session tools choose one.
     static func permissionKey(for harness: HarnessKind) -> String? {
         switch harness {
         case .claudeCode: ClaudeLaunchOption.permissionMode
@@ -1746,10 +1474,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// The permission a call names for a new task of `harness` (`permissionMode`, in that harness's own
-    /// values), as `NewTaskModelChoice.permissionMode` keeps it: nil is Codex's Ask for approval or
-    /// Antigravity's Default. Refused for a value the harness does not have, and for one that does more
-    /// without asking than the caller may (`scheduleModeCeiling`), which only the person chooses.
     func sessionToolPermission(_ value: String, harness: HarnessKind, caller: SessionToolCaller,
                                subject: String, personChooses place: String) -> Result<String?, SessionToolError> {
         guard Self.permissionKey(for: harness) != nil else {
@@ -1778,13 +1502,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .success(choice.permissionMode)
     }
 
-    /// `options` with `permission` (as `sessionToolPermission` gives it) in place of the one they held.
     static func options(_ options: [String: String], withPermission permission: String?,
                         harness: HarnessKind) -> [String: String] {
         guard let key = permissionKey(for: harness) else { return options }
         var options = options
         options[key] = permission
-        // The earlier key would stand in for a mode taken away (`AntigravityPermissionMode.saved(in:)`).
         if harness == .antigravityCLI { options[StructuredHeadlessOptionID.executionMode] = nil }
         return options
     }
@@ -1792,8 +1514,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     static func inheritedOptions(_ parent: [String: String], harness: HarnessKind,
                                  chosen: [String: String]) -> [String: String] {
         var inherited = parent
-        // Whether a session's next message is suggested is the caller's own, not a choice to pass on,
-        // and a context limit is chosen for one long task, not for the tasks it starts.
         inherited[ClaudeLaunchOption.nextMessageSuggestions] = nil
         inherited[ClaudeLaunchOption.contextLimit] = nil
         if harness == .claudeCode, chosen[ClaudeLaunchOption.model] != nil, chosen[ClaudeLaunchOption.effort] == nil {
@@ -1806,7 +1526,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return inherited.merging(chosen) { _, new in new }
     }
 
-    /// The model and effort a harness's new task keeps, under its model menu's own keys.
     static func providerOptions(for harness: HarnessKind, model: String?, effort: String?) -> Result<[String: String], SessionToolError> {
         let model = model?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         let effort = effort?.trimmingCharacters(in: .whitespaces).nilIfEmpty
@@ -1821,11 +1540,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .success(options)
     }
 
-    /// Why the caller may not start this subagent or task, or nil. How many run at once is not a
-    /// refusal: one beyond what fits waits for room (`admitSessionToolStart`). The two limits are
-    /// `SessionToolPolicy.maximumDepth` each, counted apart: a new task goes no deeper in the sidebar
-    /// (`sessionToolDepth(of:)`), whether a task or its subagent starts it; and a subagent goes no further
-    /// down from its task, wherever that task sits.
     func sessionToolSpawnRefusal(_ start: SessionToolStart, caller: SessionToolCaller) async -> String? {
         guard !sessionTools.isArchivingSelf(caller.hostTaskID) else {
             return "this task is archiving itself; its conversation is ending."
@@ -1837,7 +1551,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 return "subagents nest at most \(limit) deep under a task, and this subagent is \(limit) deep already."
             }
         case let .task(under: parent?):
-            // An archived task above it is passed over, as the sidebar passes over it once it has the archive.
             if store.archivedSessions == nil { try? await store.loadArchivedSessions() }
             guard sessionToolDepth(of: parent) < limit else {
                 return "tasks nest at most \(limit) deep in the sidebar, and the task it would go under is \(limit) "
@@ -1849,14 +1562,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return nil
     }
 
-    // MARK: - Room to start
-
-    /// The caller's children and subagents that run now: started, not waiting for room, not ended.
     func sessionToolRunningCount(of callerID: UUID) -> Int {
         sessionTools.started(by: callerID).filter { sessionToolStartIsRunning($0, among: nil) }.count
     }
 
-    /// What is waiting for room and which tasks work, gathered once for a pass that counts many starts.
     private struct SessionToolStartStates {
         let queued: Set<UUID>
         let working: Set<UUID>
@@ -1867,7 +1576,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                                working: Set(store.sessions.lazy.filter(Self.isWorking).map(\.id)))
     }
 
-    /// `states`: what the caller already gathered, else each start is looked up on its own.
     private func sessionToolStartIsRunning(_ id: UUID, among states: SessionToolStartStates?) -> Bool {
         if states?.queued.contains(id) ?? sessionTools.isQueued(id) { return false }
         if sessionTools.starting.contains(id) { return true }
@@ -1876,17 +1584,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return store.sessions.first(where: { $0.id == id }).map(Self.isWorking) ?? false
     }
 
-    /// Whether a new child or subagent of the caller starts now, behind what already waits: true to
-    /// start it; false, and the caller queues it. Whatever else now has room starts too.
     func admitSessionToolStart(_ id: UUID, callerID: UUID) -> Bool {
         admitQueuedSessionToolStarts(newcomer: (id, callerID))
     }
 
-    /// Starts what waits for room, in request order, as far as `SessionToolPolicy.admitted` lets it,
-    /// and keeps doing so every 2 seconds while anything waits. A waiting child task the person
-    /// started meanwhile is no longer waiting: its first message joins that turn now, as from its
-    /// parent, where its harness takes messages while it works (else once that turn ends, in its
-    /// turn). With a newcomer, true when it may start too.
     @discardableResult
     func admitQueuedSessionToolStarts(newcomer: (id: UUID, callerID: UUID)? = nil) -> Bool {
         for start in sessionTools.queue {
@@ -1923,7 +1624,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return admitsNewcomer
     }
 
-    /// Takes one start out of the line and starts it; it counts as running while it starts.
     private func launchQueuedStart(_ start: SessionToolCenter.QueuedStart) {
         guard sessionTools.dequeue(start.id) != nil else { return }
         sessionTools.starting.insert(start.id)
@@ -1946,13 +1646,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// A waiting child task's start once there is room: its first message, then what was sent to it
-    /// while it waited, in order. One the person started meanwhile gets them as messages from its
-    /// parent.
     func startQueuedChildTask(_ start: SessionToolCenter.QueuedStart) async {
         guard let first = start.firstMessage, let child = store.sessions.first(where: { $0.id == start.id }) else { return }
         if Self.isWorking(child) {
-            // A harness that takes nothing while it works gets it once that turn ends: it waits again.
             if case .undelivered = await deliverMessage(to: child, text: { _ in first }) {
                 sessionTools.enqueue(start)
                 keepAdmittingSessionToolStarts()
@@ -1967,7 +1663,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// The child tasks that waited for room when Yardlet last quit wait again, in their order.
     func restoreQueuedSessionToolStarts() {
         for kept in sessionTools.keptQueuedChildren() where !sessionTools.isQueued(kept.id) {
             guard store.sessions.contains(where: { $0.id == kept.id }) else { continue }
@@ -1981,9 +1676,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         admitQueuedSessionToolStarts()
     }
 
-    /// Whether a new task in `folder` reaches past the caller: another project, or, where neither is a
-    /// project, a folder outside the caller's own (and `alsoWithin`), so a chat's child cannot start anywhere
-    /// without a card. A chat, with no folder, reaches nothing.
     func sessionToolPlaceReachesPast(folder: URL?, project: Project?, caller: SessionToolCaller,
                                      alsoWithin: [URL] = []) -> Bool {
         guard let folder else { return false }
@@ -1991,13 +1683,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return project?.id != caller.projectID || !(caller.roots + alsoWithin).contains { Self.folder(folder, isWithin: $0) }
     }
 
-    /// Whether `folder` is `root` or inside it, after `..` and links are resolved.
     static func folder(_ folder: URL, isWithin root: URL) -> Bool {
         PathRules.current.isInside(folder.resolvingSymlinksInPath().standardizedFileURL,
                                    folder: root.resolvingSymlinksInPath().standardizedFileURL)
     }
 
-    /// Where a child goes: a project by name or a folder by path, else the caller's folder.
     func sessionToolPlace(_ value: String?, caller: SessionToolCaller) -> Result<(folder: URL, project: Project?), SessionToolError> {
         guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else {
             return .success((caller.workspaceURL, projects.project(id: caller.projectID)))
@@ -2006,7 +1696,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             guard let folder = Self.sessionToolFolder(value) else {
                 return .failure(SessionToolError(message: "no folder at \(value)."))
             }
-            // A hidden project stays hidden: its folder's child is a chat there (`AppModel.startsInChats`).
             return .success((folder, projects.project(containingRoot: folder).flatMap { $0.isHidden ? nil : $0 }))
         }
         let matches = projects.projects.filter { !$0.isHidden && $0.name.caseInsensitiveCompare(value) == .orderedSame }
@@ -2018,12 +1707,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .success((project.primaryRoot, project))
     }
 
-    /// Whether a session tool's argument is a path rather than a name: absolute, or from `~`.
     static func isSessionToolPath(_ value: String) -> Bool {
         PathRules.current.isAbsolute(value) || value.hasPrefix("~")
     }
 
-    /// The folder an absolute or `~` path names, if a folder is there.
     static func sessionToolFolder(_ path: String) -> URL? {
         let folder = URL(filePath: NSString(string: path).expandingTildeInPath, directoryHint: .isDirectory)
             .standardizedFileURL
@@ -2033,19 +1720,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return folder
     }
 
-    // MARK: - Approvals
-
-    /// Whether a session tool asks the person before reaching past the caller's own project, archiving
-    /// or running a subagent outside its folders. A task that runs without asking (Claude Code's Bypass
-    /// permissions, Codex's Full access, Antigravity's bypass) does these without a card, as the Claude
-    /// app's session tools ask "except … in bypass permissions mode (it does not ask)"; every other level
-    /// asks. A message that would raise another task's permission comes only from a lower level, so it
-    /// still asks. The scheduled-task tools keep their own rule (`ScheduleToolApproval`).
     func sessionToolAsksPerson(_ caller: SessionToolCaller) -> Bool {
         caller.permission < .elevated
     }
 
-    /// Who made an agent tool call, for Yardlet's own approvals (`AgentToolBroker+Approvals`).
     func agentToolPolicy(callerID: UUID) -> AgentToolCallerPolicy? {
         guard let caller = sessionToolCaller(callerID) else { return nil }
         return AgentToolCallerPolicy(hostTaskID: caller.hostTaskID, readOnly: caller.permission == .readOnly,
@@ -2053,9 +1731,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                                      harnessAsksBeforeDirectCalls: claudeAsksBeforeDirectCalls(caller))
     }
 
-    /// Whether the caller is a Claude Code task or subagent in Default or Accept edits, whose CLI asks the person before
-    /// each call of a Yardlet tool it was not told to allow (a subagent's card waits in its task's conversation); Plan
-    /// reads without asking, Auto leaves it to a classifier, and Don't ask refuses without a card.
     func claudeAsksBeforeDirectCalls(_ caller: SessionToolCaller) -> Bool {
         guard caller.harness == .claudeCode, caller.permission == .standard else { return false }
         let options: [String: String]
@@ -2086,11 +1761,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// A task that runs without asking answers Google's approval cards with Allow once automatically.
-    /// An interactive task that asks the person shows the card. Scheduled runs and subagents that ask
-    /// the person have no interactive responder, so their cards return nil. The responder rechecks
-    /// the caller's permission when the card arrives, so a downgrade during the HTTP round trip
-    /// falls back to the interactive card or cancels.
     func googleWorkspaceResponder(for callerID: UUID) -> GoogleWorkspaceMCPClient.Responder? {
         guard let caller = sessionToolCaller(callerID) else { return nil }
         if !sessionToolAsksPerson(caller) {
@@ -2110,12 +1780,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         guard let current = sessionToolCaller(callerID) else { return nil }
         if !sessionToolAsksPerson(current) {
             if let choice = GoogleWorkspaceMCPClient.allowOnceChoice(for: card) { return choice }
-            // No ALLOW_ONCE: an interactive task shows the card; a schedule or subagent cancels.
             guard current.id == current.hostTaskID,
                   !scheduledTasks.isRunningScheduledTurn(in: callerID) else { return nil }
             return try await answerGoogleWorkspaceCard(card, callerID: callerID)
         }
-        // Permission was lowered since the responder was created.
         guard current.id == current.hostTaskID,
               !scheduledTasks.isRunningScheduledTurn(in: callerID) else { return nil }
         return try await answerGoogleWorkspaceCard(card, callerID: callerID)
@@ -2141,8 +1809,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         sessionToolCaller(callerID)?.deadline
     }
 
-    /// Whether a process of the caller's task, or of the task a subagent runs for, listens on the port. A server the
-    /// task started a moment ago may not be in the latest sample yet, so one not found is looked for once more.
     func taskListens(on port: Int, callerID: UUID) async -> Bool {
         guard let caller = sessionToolCaller(callerID) else { return false }
         let owners = [caller.id, caller.hostTaskID]
@@ -2152,25 +1818,17 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return listens()
     }
 
-    /// Whether a task's browser tools may open a file outside its folders, given its real path
-    /// (docs/AGENT_BROWSER_TOOLS.md, `browser_navigate`): a task that runs without asking may, since its
-    /// shell reads the file anyway; any other asks the person, as a session tool reaching past the task does.
     func allowsBrowserFile(_ path: String, callerID: UUID) async -> Bool {
         guard let caller = sessionToolCaller(callerID) else { return false }
         guard sessionToolAsksPerson(caller) else { return true }
         return await askPerson(title: L10n.string("Open a file outside this task's folders?"), detail: path, caller: caller)
     }
 
-    /// Asks the person in the caller's host task, on the request card every harness draws, and
-    /// waits for the answer: true to go ahead. The task waits for approval meanwhile, so its dot,
-    /// notification, Dock badge and the phone remote say so.
     func askPersonOutsideCall(title: String, detail: String, callerID: UUID) async -> Bool {
         guard let caller = sessionToolCaller(callerID) else { return false }
         return await askPerson(title: title, detail: detail, caller: caller, outsideCall: true)
     }
 
-    /// `outsideCall` puts the card up as the task's rather than the caller's (`askPersonOutsideCall`), so the end of the
-    /// caller's turn leaves it (`SessionToolCenter.refuseApprovals(of:)`).
     func askPerson(title: String, detail: String, caller: SessionToolCaller, outsideCall: Bool = false) async -> Bool {
         let host = caller.hostTaskID
         let request = PermissionRequest(
@@ -2182,28 +1840,20 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Whether a session tool waits on the person in this task: its own approval, or a request one
-    /// of its subagents waits on.
     func sessionToolWaitsForPerson(in taskID: UUID) -> Bool {
         !sessionTools.approvals(for: taskID).isEmpty
             || sessionTools.runs(hostedBy: taskID).contains { !$0.pendingRequests.isEmpty }
     }
 
-    /// The requests the session tools wait on in a task, drawn at the end of its running turn.
     func sessionToolRequests(in taskID: UUID) -> [ConversationRequest] {
         sessionTools.approvals(for: taskID).map(\.conversationRequest)
             + sessionTools.runs(hostedBy: taskID).flatMap(\.pendingRequests)
     }
 
-    /// The requests Yardlet itself holds in a task, which no provider runtime holds: what its session
-    /// tools wait on, and a question a restart cut off (`restartQuestion(in:)`). The conversation, the
-    /// rail, notifications and the phone draw them at the end of the latest turn, answered by the
-    /// same routes as the provider's own.
     func heldRequests(in taskID: UUID) -> [ConversationRequest] {
         sessionToolRequests(in: taskID) + (continuations.restartQuestion(in: taskID).map { [$0] } ?? [])
     }
 
-    /// The task's state follows what its session tools wait on, as a provider's own request moves it.
     func sessionToolApprovalsChanged(in taskID: UUID) {
         let waits = sessionToolWaitsForPerson(in: taskID)
         refreshAttentionDetail(for: taskID, sessionToolWaits: waits)
@@ -2225,8 +1875,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Answers a session tool's approval, or forwards an answer to the subagent whose request it is.
-    /// False when the request is neither.
     func answerSessionToolRequest(_ requestID: String, action: PermissionRequestAction?,
                                   answer: PermissionStructuredAnswer?, decision: PermissionDecision,
                                   in taskID: UUID) async -> Bool {
@@ -2250,8 +1898,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return true
     }
 
-    /// The caller's turn stopped or the task went away: its subagents stop and what its session
-    /// tools wait on is refused. They stop with it, so no message of theirs starts its turn again.
     func stopSessionToolWork(for taskID: UUID, stopping: Bool = true) async {
         sessionTools.refuseApprovals(in: taskID, stopping: stopping)
         for run in sessionTools.runs(hostedBy: taskID) where !run.state.isFinished {
@@ -2260,11 +1906,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    // MARK: - Notifications the agent asked for
-
-    /// When a child task's first turn ends, its caller gets a message from it saying so, delivered
-    /// as any message between tasks is. Only a task can receive one. A subagent's caller is told from
-    /// where the subagent ends (`finishAgentRun`).
     func watchForNotification(_ id: UUID, caller: SessionToolCaller) {
         guard caller.id == caller.hostTaskID else { return }
         Task { [weak self] in
@@ -2284,8 +1925,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// The message that tells a task a child or subagent it waited for has ended, from it, with where
-    /// it stands and its latest answer.
     func notifyCaller(of id: UUID, hostTaskID: UUID) async {
         guard let host = store.sessions.first(where: { $0.id == hostTaskID }) else { return }
         let outcome = sessionToolOutcome(of: id)
@@ -2296,17 +1935,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         _ = await deliverTaskMessage(TaskMessage(senderID: id.uuidString, senderName: name, body: body), to: host)
     }
 
-    // MARK: - The person's words
-
-    /// The person's own words a call passes on, from the calling task's conversation, with when they
-    /// sent each: their messages and their answers on question cards (`personMessages`). With
-    /// `quote_latest_person_message`, the message that started the turn the call answers (`turnOfCall`),
-    /// or the person's latest message before it when another task's message or a schedule started it,
-    /// whole, with the answers the person gave in that turn before the call began; and for each
-    /// `person_quotes` phrase the message that holds it (`personQuote`), or the whole answer. What the
-    /// person sent after the turn began is not what the call answers: the latest leaves it out and the
-    /// result names it, for `person_quotes`. Each part of a message goes once; an error names the first
-    /// phrase that places none.
     private func personQuotes(_ arguments: JSONValue, caller: SessionToolCaller) -> Result<PersonQuotes, SessionToolError> {
         let latest = Self.bool(arguments["quote_latest_person_message"]) == true
         var phrases: [String] = []
@@ -2330,8 +1958,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         time.formatOptions = [.withInternetDateTime]
         time.timeZone = .current
         let turns = sessionToolPresentation(of: session).turns
-        // Read as Unicode composes them (NFC), which draws and compares as typed, so a phrase matches
-        // however either side composed its characters.
         let messages = Self.personMessages(in: turns).map { message in
             var read = message
             read.text = message.text.precomposedStringWithCanonicalMapping
@@ -2349,9 +1975,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         var later: [Int] = []
         if latest {
             let turn = turnOfCall(caller, in: turns)
-            // The answers the person gave in the call's turn before the call began answer what it asked them,
-            // so the call answers them as it answers the turn's request: every one for the task's own call,
-            // and for a subagent's those given before it started.
             let started = caller.id == caller.hostTaskID ? nil : sessionTools.run(caller.id)?.startedAt
             let answersCall = { (message: PersonMessage) -> Bool in
                 guard message.turn == turn, message.isAnswer, !message.opensTurn else { return false }
@@ -2362,8 +1985,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 message.turn > turn || (message.turn == turn && !message.opensTurn && !answersCall(message))
             }
             later = messages.indices.filter { isLater(messages[$0]) }
-            // The request is a message that started a turn or was sent into one, or a reply that started a turn;
-            // an answer given on a card goes with its own turn.
             let request = messages.firstIndex { !isLater($0) && (!$0.isAnswer || $0.opensTurn) }
             let answers = messages.indices.filter { answersCall(messages[$0]) }.reversed()
             guard request != nil || !answers.isEmpty else {
@@ -2380,7 +2001,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             case let .success(found): part = found
             case let .failure(error): return .failure(error)
             }
-            // An answer goes whole: each question with what it was answered with.
             if messages[part.message].isAnswer { part = wholePart(part.message) }
             guard !parts.contains(where: { $0.covers(part) }) else { continue }
             parts.removeAll { part.covers($0) }
@@ -2390,28 +2010,19 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .success(PersonQuotes(quotes: parts.map(quote), later: unquoted.map { quote(wholePart($0)) }))
     }
 
-    /// The person's words a call passes on, and those it left out.
     struct PersonQuotes {
         var quotes: [TaskMessage.Quote] = []
-        /// The person's messages, latest first, sent after the turn began whose request
-        /// `quote_latest_person_message` passed on, and not quoted otherwise.
         var later: [TaskMessage.Quote] = []
 
-        /// The lines a result adds for them.
         @MainActor var lines: String { AppModel.quotedLines(quotes) + AppModel.laterLines(later) }
     }
 
-    /// The place in the host task's `turns` of the turn a call from `caller` answers: the latest, the one
-    /// running, for the task itself; for a subagent, the one that was running when it started, so that a
-    /// turn the person started after that is not taken for the one it answers. A subagent the turns'
-    /// start times cannot place answers the latest, as its task does.
     private func turnOfCall(_ caller: SessionToolCaller, in turns: [ConversationTurn]) -> Int {
         let latest = turns.count - 1
         guard caller.id != caller.hostTaskID, let started = sessionTools.run(caller.id)?.startedAt else { return latest }
         return turns.lastIndex { $0.timing.startedAt.map { $0 <= started } == true } ?? latest
     }
 
-    /// Part of one of the person's messages, by its place in `personMessages` (latest first).
     private struct QuotedPart {
         var message: Int
         var range: Range<String.Index>
@@ -2422,11 +2033,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// Where a `person_quotes` phrase comes from: the person's message that holds it (latest first), all
-    /// of it, or past `wholeQuotedMessageLength` the paragraphs the phrase stands in. Whitespace and line
-    /// breaks may run differently; anything else must be as the person typed it, since the point is that
-    /// the words are theirs. A phrase that is a whole message is the latest such; any other must be
-    /// `minimumPersonQuoteLength` long and come from one message, or from messages that read the same.
     private static func personQuote(_ phrase: String, in messages: [String]) -> Result<QuotedPart, SessionToolError> {
         let key = quoteKey(phrase)
         let shown = key.count > 80 ? String(key.prefix(80)) + "…" : key
@@ -2439,7 +2045,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                     + "\(SessionToolCatalog.minimumPersonQuoteLength) characters of it, or the whole message.",
                 failure: AgentToolFailure(.invalidArguments, retry: .withChanges)))
         }
-        // The phrase's words in order, whatever whitespace runs between them.
         let pattern = key.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
             .joined(separator: "\\s+")
         let found = messages.indices.compactMap { index in
@@ -2461,8 +2066,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return .success(first)
     }
 
-    /// The part of a person's message a quote passes on for the words at `found`: all of it, or past
-    /// `wholeQuotedMessageLength` the run of paragraphs (lines between blank lines) they stand in.
     private static func quotedPart(of message: String, holding found: Range<String.Index>) -> Range<String.Index> {
         guard message.trimmingCharacters(in: .whitespacesAndNewlines).count > SessionToolPolicy.wholeQuotedMessageLength
         else { return message.startIndex..<message.endIndex }
@@ -2475,19 +2078,15 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 paragraphs.append(line.startIndex..<line.endIndex)
             }
         }
-        // The found words start and end on characters that are not whitespace, so inside paragraphs.
         guard let start = paragraphs.first(where: { $0.upperBound > found.lowerBound }),
               let end = paragraphs.last(where: { $0.lowerBound < found.upperBound }) else { return found }
         return start.lowerBound..<end.upperBound
     }
 
-    /// Text as a quote is matched: Unicode composed (NFC), each run of whitespace and line breaks one space.
     private static func quoteKey(_ text: some StringProtocol) -> String {
         String(text).precomposedStringWithCanonicalMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    /// The lines a result adds for the person's messages and answers it passed on: how each starts and when
-    /// it was sent.
     private static func quotedLines(_ quotes: [TaskMessage.Quote]) -> String {
         quotes.map { quote in
             "\nQuoted the person's " + (quote.isAnswer ? "answer" : "message") + (quote.sentAt.map { " sent \($0)" } ?? "")
@@ -2495,8 +2094,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }.joined()
     }
 
-    /// The lines a result adds for the person's messages after the turn began that it did not pass on,
-    /// oldest first: how each starts and when it was sent, and how to pass one on.
     private static func laterLines(_ later: [TaskMessage.Quote]) -> String {
         guard !later.isEmpty else { return "" }
         return "\nNot quoted: the person sent " + (later.count == 1 ? "a message" : "\(later.count) messages")
@@ -2506,31 +2103,19 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             }.joined()
     }
 
-    /// How a quoted message starts, on one line: its first 80 characters.
     private static func quoteStart(_ text: String) -> String {
         let flat = quoteKey(text)
         return flat.count > 80 ? String(flat.prefix(80)) + "…" : flat
     }
 
-    /// One of the person's messages in a conversation, or their answer on a question card (`personMessages`).
     struct PersonMessage {
         var text: String
         var sentAt: Date?
-        /// Its turn's place in the conversation's turns.
         var turn: Int
-        /// It is the turn's request, rather than a message the person sent into the running turn or an answer
-        /// they gave in it.
         var opensTurn: Bool
-        /// The person's answer to questions the agent asked them (`answeredText`), rather than words they typed.
         var isAnswer = false
     }
 
-    /// What the person said in a conversation, latest first, with when they said it and the turn it is in:
-    /// what they typed, and what they answered on a question card the agent showed them (Claude Code's
-    /// `AskUserQuestion`, Codex's `item/tool/requestUserInput` and `request_user_input_async`), from the Mac,
-    /// a phone or the provider's own app. Not another task's message, a background command's notice or a
-    /// schedule's, and not an answer the provider's record does not hold: a question their message declined,
-    /// and an approval, which an automatic reviewer may give, are no answers here.
     static func personMessages(in turns: [ConversationTurn]) -> [PersonMessage] {
         var messages: [PersonMessage] = []
         for (index, turn) in turns.enumerated() {
@@ -2540,8 +2125,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 }
                 switch item.kind {
                 case let .userMessage(text, _) where item.isPersonMessage:
-                    // A reply to a Codex message's questions, which the Mac's or a phone's question card wrote in the
-                    // person's place; another task's message that holds one is that task's (`isPersonMessage`).
                     if case let .codex(state, _) = item.source, case let .userMessage(sent) = state.content,
                        let replied = CodexAsyncQuestionReply.answers(in: sent.sentContent.text) {
                         guard let answered = answeredText(replied.map { ($0.question, $0.answer) }) else { continue }
@@ -2567,9 +2150,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return messages.reversed()
     }
 
-    /// A question card the person answered, as a quote passes it on (`answeredText(_:)`), from the answers its
-    /// provider recorded; nil for anything else, or a card whose answers the record does not hold. A question
-    /// that hides its answer (Codex `isSecret`) is left out.
     static func answeredText(_ request: ConversationRequest) -> String? {
         guard request.isAnsweredQuestion, let recorded = request.recordedAnswers else { return nil }
         return answeredText((request.form?.questionSteps ?? []).compactMap { step in
@@ -2578,8 +2158,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         })
     }
 
-    /// Each question answered, in its asker's words, over what it was answered with as the answered card reads
-    /// it (the options picked, then the person's own words), a blank line between questions; nil when none was.
     static func answeredText(_ answered: [(question: String?, answer: String)]) -> String? {
         let blocks = answered.compactMap { question, answer -> String? in
             let answer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2589,8 +2167,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         return blocks.isEmpty ? nil : blocks.joined(separator: "\n\n").replacingOccurrences(of: "\r\n", with: "\n")
     }
-
-    // MARK: - Arguments
 
     static func integer(_ value: JSONValue?) -> Int? {
         switch value {

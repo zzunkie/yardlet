@@ -4,11 +4,7 @@ import Network
 import XCTest
 @testable import YardletRemote
 
-/// The protocol (docs/REMOTE_PROTOCOL.md §11–§17): the Noise IK vectors both the Mac and the phone app
-/// check byte for byte, pairing by QR and then by the phone's key, link requests a paired phone approves,
-/// encrypted pushes to phones that are away, and real socket round trips.
 final class RemoteSecureTests: XCTestCase {
-    // MARK: - Vectors (§17)
 
     func testTheCacophonyVectorPasses() throws {
         let vectors = try Self.vectors()
@@ -46,8 +42,6 @@ final class RemoteSecureTests: XCTestCase {
         }
     }
 
-    /// The Yardlet vector: this protocol's prologue and payloads, chunking, the derived names and a
-    /// sealed push. The phone app checks the same file. `YARDLET_WRITE_REMOTE_VECTORS=1` writes it.
     func testTheYardletVectorPasses() throws {
         let made = try Self.makeYardletVector()
         if ProcessInfo.processInfo.environment["YARDLET_WRITE_REMOTE_VECTORS"] == "1" {
@@ -74,20 +68,15 @@ final class RemoteSecureTests: XCTestCase {
         var small = RemoteNoiseFraming.Joiner(limit: 100)
         let tooBig = try RemoteNoiseFraming.seal(Data(repeating: 1, count: 200), with: &mac.send)
         XCTAssertThrowsError(try small.add(tooBig[0], with: &phone.receive))
-        // A frame from someone else's key does not open.
         var stranger = try Self.handshakePair().mac
         let forged = try RemoteNoiseFraming.seal(Data("{}".utf8), with: &stranger.send)
         XCTAssertThrowsError(try joiner.add(forged[0], with: &phone.receive))
     }
 
-    /// Foundation outside Apple's platforms hands a WebSocket frame over in the pieces libcurl reads it in
-    /// (`RemoteFramePieces`); the sockets join them back into the frame before it is decrypted. The Mac never
-    /// gets pieces, so nothing else would show this breaking.
     func testAFrameHandedOverInPiecesIsReadWhole() throws {
         var (phone, mac) = try Self.handshakePair()
         var joiner = RemoteNoiseFraming.Joiner(limit: RemoteProtocol.maxServerMessageBytes)
         var message: Data?
-        // As the client socket reads: the cipher moves only for a frame that decrypts.
         func read(_ frame: Data) throws -> Bool {
             var receiver = phone.receive
             do {
@@ -99,7 +88,6 @@ final class RemoteSecureTests: XCTestCase {
             return true
         }
 
-        // A 5,724-byte frame cut after the 4,092 bytes of a 4,096-byte read, as on the Windows runner.
         let snapshot = Data(String(repeating: "t", count: 5_724 - RemoteNoise.tagLength - 1).utf8)
         let frame = try XCTUnwrap(RemoteNoiseFraming.seal(snapshot, with: &mac.send).first)
         XCTAssertEqual(frame.count, 5_724)
@@ -108,9 +96,7 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(try pieces.add(frame.dropFirst(4_092), read: read), .read)
         XCTAssertEqual(message, snapshot)
 
-        // A frame at the limit in four pieces, and the next frame whole after it.
         let large = Data(repeating: 7, count: RemoteNoise.maxChunkLength)
-        // The sealed frame is a slice of the cipher's output; its own copy reads from index 0.
         let full = Data(try XCTUnwrap(RemoteNoiseFraming.seal(large, with: &mac.send).first))
         XCTAssertEqual(full.count, RemoteNoise.maxMessageLength)
         let cuts = [0, 4_092, 20_000, 40_000, full.count]
@@ -122,8 +108,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(try pieces.add(next, read: read), .read)
         XCTAssertEqual(message, Data("{}".utf8))
 
-        // On the relay a phone's frame is led by its stream's number, which the later pieces lack: the bytes are
-        // joined first and the number read from them again.
         var routed: [UInt32: Data] = [:]
         var relayPieces = RemoteFramePieces(limit: 4 + RemoteNoise.maxMessageLength, joinsPieces: true)
         func readRelay(_ bytes: Data) throws -> Bool {
@@ -140,13 +124,11 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(try relayPieces.add(relayed.dropFirst(8_192), read: readRelay), .read)
         XCTAssertEqual(routed, [3: reply])
 
-        // Pieces that pass the frame's limit without reading are refused, and none are held after.
         let forged = Data(repeating: 1, count: 40_000)
         XCTAssertEqual(try pieces.add(forged, read: read), .held)
         XCTAssertThrowsError(try pieces.add(forged, read: read)) { XCTAssertTrue($0 is RemoteFramePieces.TooLong) }
         XCTAssertEqual(try pieces.add(try RemoteNoiseFraming.seal(Data("[]".utf8), with: &mac.send)[0], read: read), .read)
 
-        // Where Foundation hands over whole frames, a frame that does not decrypt is refused at once.
         var whole = RemoteFramePieces(limit: RemoteNoise.maxMessageLength, joinsPieces: false)
         let cut = try RemoteNoiseFraming.seal(snapshot, with: &mac.send)[0]
         XCTAssertEqual(try whole.add(cut.prefix(4_092), read: read), .unreadable)
@@ -165,8 +147,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(identity.room.count, 32)
         XCTAssertTrue(identity.room.allSatisfy { "abcdefghijklmnopqrstuvwxyz234567".contains($0) })
 
-        // A crafted link: it takes 8 plain `host:port` addresses at most, a name cut to 64 characters, and no room that
-        // is not one path segment.
         var crafted = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         let junk = ["evil.example/x?y:80", "user@host:80", "host:0", "host:65536", "host", "[fd7a::1:80", " host:80", ":80"]
         let many = (1...20).map { "10.0.0.\($0):47616" }
@@ -176,7 +156,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(read.hosts, Array(many.prefix(RemoteSavedHost.maxDirectAddresses)))
         XCTAssertEqual(read.name.count, RemoteSecurePairingURL.maxNameLength)
         XCTAssertEqual(read.room, identity.room)
-        // A second relay address belongs to the relay it names.
         var unrelayed = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         unrelayed.queryItems = unrelayed.queryItems?.filter { $0.name != "r" }
         XCTAssertNil(RemoteSecurePairingURL.parse(try XCTUnwrap(unrelayed.url))?.alternateRelayURL)
@@ -185,8 +164,6 @@ final class RemoteSecureTests: XCTestCase {
             XCTAssertNil(RemoteSecurePairingURL.parse(try XCTUnwrap(crafted.url)), room)
         }
     }
-
-    // MARK: - Pairing and devices (§12, §13.1)
 
     func testAPhonePairsByQRThenConnectsByItsKey() async throws {
         let harness = try await SecureHarness()
@@ -207,21 +184,17 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(devices.map(\.name), ["Pixel 9"])
         XCTAssertEqual(devices.first?.publicKey, RemoteEncoding.base64url(phoneKey.publicKey))
 
-        // The same phone again, without the secret: its key is enough.
         let again = try await harness.phone(key: phoneKey, hello: RemoteHandshakeHello(name: "Pixel 9"))
         XCTAssertEqual(again.reply.deviceId, deviceID)
         XCTAssertNil(again.reply.paired)
         try await harness.server.setPermission(.terminal, allowed: true, for: deviceID)
-        // The same phone repeating the pairing (it lost the answer) is the same device.
         let repeated = try await harness.phone(key: phoneKey, hello: RemoteHandshakeHello(name: "Pixel 9", pair: secret))
         XCTAssertEqual(repeated.reply.deviceId, deviceID)
         let retriedDevice = await harness.devices.device(deviceID)
         XCTAssertEqual(retriedDevice?.permissions?.terminal, true)
-        // Another phone with the spent secret is refused.
         let other = try await harness.phone(key: .generate(), hello: RemoteHandshakeHello(name: "Other", pair: secret))
         XCTAssertEqual(other.reply.error?.code, .pairingUnavailable)
         try await other.waitUntilClosed(.unauthenticated)
-        // A phone nobody paired.
         let stranger = try await harness.phone(key: .generate(), hello: RemoteHandshakeHello(name: "Stranger"))
         XCTAssertEqual(stranger.reply.error?.code, .unknownDevice)
         try await stranger.waitUntilClosed(.revoked)
@@ -236,7 +209,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(resetDevice?.permissions, RemoteDevicePermissions())
         XCTAssertEqual(changes.values.last?.permissions, RemoteDevicePermissions())
 
-        // Removing the device closes its connection and its key stops working.
         try await harness.server.revoke(deviceID)
         try await first.waitUntilClosed(.revoked)
         let removed = try await harness.phone(key: phoneKey, hello: RemoteHandshakeHello(name: "Pixel 9"))
@@ -248,14 +220,11 @@ final class RemoteSecureTests: XCTestCase {
         _ = await harness.server.openPairing()
         let wrong = try await harness.phone(key: .generate(), hello: RemoteHandshakeHello(pair: RemoteEncoding.base64url(Data(count: 32))))
         XCTAssertEqual(wrong.reply.error?.code, .pairingInvalid)
-        // Message 1 made for another Mac's key cannot be read: closed without an answer.
         let elsewhere = try await harness.phone(key: .generate(), hello: RemoteHandshakeHello(), macKey: RemoteKeyPair.generate().publicKey,
                                                 expectsReply: false)
         try await elsewhere.waitUntilClosed(.unauthenticated)
     }
 
-    /// What the server sent while message 2 was being decided, as the link request a paired phone is asked about, goes
-    /// right after message 2, ahead of whatever is sent as the connection opens.
     func testWhatWaitedForMessage2GoesAheadOfWhatComesNext() async throws {
         let harness = try await SecureHarness()
         await harness.server.setAcceptsLinks(true)
@@ -280,8 +249,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(try joiner.add(frames[2], with: &cipher), Data("next".utf8))
     }
 
-    /// While it waits a link request may send only what keeps it alive: a longer message ends it as it comes, before
-    /// its last chunk. Approved, it sends what any paired phone may, at once.
     func testAWaitingLinkRequestIsHeldToTheSmallLimit() async throws {
         let harness = try await SecureHarness()
         await harness.server.setAcceptsLinks(true)
@@ -308,10 +275,8 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(refusedWhileSignedOut.reply.error?.code, .linkUnavailable)
 
         await harness.server.setAcceptsLinks(true)
-        // A phone that commits to no nonce is told to update.
         let uncommitted = try await harness.phone(key: .generate(), hello: RemoteHandshakeHello(name: "Tablet", link: true))
         XCTAssertEqual(uncommitted.reply.error?.code, .unsupportedVersion)
-        // Nothing is shown before the phone reveals its nonce, and a nonce other than the committed one ends it.
         let changed = try await PipePhone.link(server: harness.server, macStatic: harness.identity.noise, name: "Tablet",
                                                revealing: Data(RemoteRandom.bytes(32)))
         XCTAssertEqual(changed.reveal?.error?.code, .badRequest)
@@ -325,20 +290,17 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(reveal?.ok, true)
         let code = try XCTUnwrap(linkCode)
         XCTAssertEqual(code.count, 6)
-        // Waiting: nothing but ping.
         let early = try await newPhone.request(#"{"id":"1","type":"snapshot"}"#)
         XCTAssertEqual(early.error?.code, .unauthenticated)
 
         let request = try await paired.event(.linkRequest)
         XCTAssertEqual(request.code, code)
         XCTAssertEqual(request.name, "Pixel 10")
-        // A phone that connects while it waits is asked too.
         let late = try await harness.pairedPhone()
         let lateRequest = try await late.event(.linkRequest)
         XCTAssertEqual(lateRequest.requestId, request.requestId)
         let status = await harness.server.status
         XCTAssertEqual(status.linkRequest?.code, code)
-        // A key may become paired elsewhere while the account-link approval is still pending.
         let existing = await harness.devices.addSecure(name: "Pixel 10", publicKey: linkingKey.publicKey,
                                                        platform: "android")
         try await harness.server.setPermission(.terminal, allowed: true, for: existing.id)
@@ -354,14 +316,12 @@ final class RemoteSecureTests: XCTestCase {
         let resolved = try await paired.event(.linkResolved)
         XCTAssertEqual(resolved.approved, true)
 
-        // Refused from the Mac's Settings.
         let declined = try await PipePhone.link(server: harness.server, macStatic: harness.identity.noise, name: "Unknown").phone
         let waiting = await harness.server.status.linkRequest
         await harness.server.answerLink(try XCTUnwrap(waiting?.id), approve: false)
         _ = try await declined.event(.linkRefused)
         try await declined.waitUntilClosed(.revoked)
 
-        // A shown request outlives the time a connection has to authenticate.
         let patient = try await PipePhone.link(server: harness.server, macStatic: harness.identity.noise, name: "Patient").phone
         harness.clock.advance(by: 60)
         await harness.server.sweep()
@@ -370,7 +330,6 @@ final class RemoteSecureTests: XCTestCase {
         patient.disconnect()
         try await Self.waitUntilNoLinkRequest(harness.server)
 
-        // Five requests in ten minutes; the next one waits.
         let fifth = try await PipePhone.link(server: harness.server, macStatic: harness.identity.noise, name: "Fifth").phone
         fifth.disconnect()
         try await Self.waitUntilNoLinkRequest(harness.server)
@@ -383,7 +342,6 @@ final class RemoteSecureTests: XCTestCase {
         let phone = try await harness.pairedPhone()
         let created = try await phone.request(#"{"id":"1","type":"createTask","projectId":"P","text":"  Add a dark mode toggle  "}"#)
         XCTAssertEqual(created.taskId, "NEW-1")
-        // A leading command is the bridge's to judge, as the Mac's new-task slash list offers some (§15.5).
         let slash = try await phone.request(#"{"id":"2","type":"createTask","projectId":"P","text":"/review the parser"}"#)
         XCTAssertNil(slash.error)
         _ = try await phone.request(#"{"id":"3","type":"answerQuestion","taskId":"A","requestId":"q1","answers":[{"questionId":"q","options":["Juniper"]}]}"#)
@@ -401,8 +359,6 @@ final class RemoteSecureTests: XCTestCase {
         let createdTasks = await harness.bridge.createdTasks
         XCTAssertEqual(createdTasks.map(\.text), ["Add a dark mode toggle", "/review the parser"])
 
-        // Since 2026-10-27 (§15.13–§15.15): a photo larger than v1's 64 KB frame comes through in chunks, a
-        // file that is not one is refused, and a denial carries its note.
         let photo = Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data(repeating: 7, count: 300_000)
         let sent = try await phone.request(#"{"id":"7","type":"sendMessage","taskId":"A","text":"","followUp":"queue","images":[{"type":"image/jpeg","data":"\#(photo.base64EncodedString())"}]}"#)
         XCTAssertTrue(sent.ok, "\(String(describing: sent.error))")
@@ -415,10 +371,8 @@ final class RemoteSecureTests: XCTestCase {
             .answerApproval(taskID: "A", requestID: "r", answer: .deny, note: "Run only the unit tests")
         ])
 
-        // A file goes up in parts (§15.20): a part sent again after a dropped connection adds nothing, and the
-        // message takes the finished file from a folder of its own, readable by the person only.
         defer { try? FileManager.default.removeItem(at: harness.uploads) }
-        harness.clock.advance(by: 60) // The commands above spent the burst (§7).
+        harness.clock.advance(by: 60)
         let upload = UUID().uuidString
         let first = Data(repeating: 1, count: 3_000_000), second = Data(repeating: 2, count: 1_000)
         func part(_ id: String, offset: Int, _ data: Data, first: Bool = false) -> String {
@@ -449,8 +403,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(huge.error?.code, .tooLarge)
     }
 
-    // MARK: - Push (§16)
-
     func testAttentionIsPushedSealedToPhonesThatAreAway() async throws {
         let harness = try await SecureHarness()
         let sent = PushRecorder()
@@ -463,7 +415,6 @@ final class RemoteSecureTests: XCTestCase {
         let key = try XCTUnwrap(registered.pushKey.flatMap(RemoteEncoding.data(base64url:)))
         XCTAssertEqual(registered.pushKeyId, RemotePushSeal.keyID(key))
 
-        // Connected: no push.
         try await harness.change(task: "A", to: .waiting, request: "r1")
         try await Task.sleep(for: .milliseconds(100))
         let whileConnected = await sent.requests
@@ -477,7 +428,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(push.token, deviceToken)
         XCTAssertTrue(push.urgent)
         XCTAssertEqual(push.collapse, RemotePushSeal.collapseKey(taskID: "A"))
-        // The relay's message names the provider, which picks FCM or APNs (§14.2).
         let message = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(RemoteRelayClient.pushMessage(push, id: "p1").utf8)) as? NSDictionary)
         XCTAssertEqual(message, [
             "t": "push", "id": "p1", "provider": "apns-sandbox", "to": deviceToken, "urgent": true, "collapse": push.collapse,
@@ -489,7 +439,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(event.taskId, "A")
         XCTAssertEqual(event.macName, "Test Mac")
 
-        // A token the push service forgot is dropped.
         await sent.answer(.unregistered)
         try await harness.change(task: "A", to: .unread, request: nil)
         _ = try await sent.count(2)
@@ -498,7 +447,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertTrue(pushes.isEmpty)
     }
 
-    /// A desktop in use holds the phone's pushes; once it is not, each task's latest change goes (§18).
     func testPushesWaitWhileADesktopIsInUse() async throws {
         let harness = try await SecureHarness()
         let sent = PushRecorder()
@@ -512,14 +460,12 @@ final class RemoteSecureTests: XCTestCase {
         let present = try await desktop.request(#"{"id":"2","type":"presence","active":true}"#)
         XCTAssertTrue(present.ok)
 
-        // In use: a request that starts waiting, and then a newer one, wait with the desktop.
         try await harness.change(task: "A", to: .waiting, request: "r1")
         try await harness.change(task: "A", to: .waiting, request: "r2")
         try await Task.sleep(for: .milliseconds(150))
         let held = await sent.requests
         XCTAssertTrue(held.isEmpty)
 
-        // No longer in use: the task's latest change goes, once.
         _ = try await desktop.request(#"{"id":"3","type":"presence","active":false}"#)
         let push = try await sent.first()
         XCTAssertTrue(push.urgent)
@@ -532,7 +478,6 @@ final class RemoteSecureTests: XCTestCase {
         let afterRelease = await sent.requests
         XCTAssertEqual(afterRelease.count, 1)
 
-        // A desktop in use that drops its connection lets the held pushes go too.
         _ = try await desktop.request(#"{"id":"4","type":"presence","active":true}"#)
         try await harness.change(task: "A", to: .unread, request: nil)
         try await Task.sleep(for: .milliseconds(150))
@@ -543,7 +488,6 @@ final class RemoteSecureTests: XCTestCase {
         let malformed = try await harness.pairedPhone().request(#"{"id":"5","type":"presence"}"#)
         XCTAssertEqual(malformed.error?.code, .badRequest)
 
-        // So does one the Mac closes itself, as it does when the desktop goes quiet.
         let quiet = try await harness.pairedPhone()
         _ = try await quiet.request(#"{"id":"6","type":"snapshot"}"#)
         _ = try await quiet.request(#"{"id":"7","type":"presence","active":true}"#)
@@ -569,7 +513,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertTrue(RemoteServer.pushes(event(.waiting, .active)) == (true, false))
         XCTAssertTrue(RemoteServer.pushes(event(.idle, .active)) == (false, false))
         XCTAssertTrue(RemoteServer.pushes(event(.unread, .idle)) == (false, false))
-        // A finish the Mac keeps quiet about rings nothing; one that ends a wait takes its notification back.
         var quiet = event(.active, .unread)
         quiet.announces = false
         XCTAssertTrue(RemoteServer.pushes(quiet) == (false, false))
@@ -577,13 +520,7 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertTrue(RemoteServer.pushes(quiet) == (true, false))
     }
 
-    // MARK: - Sockets (§11.1)
-
-    /// The WebSocket the Windows listener speaks over Winsock (`RemoteWebSocket`), which only Windows runs and which
-    /// reads what anyone on the network sends before any Noise: the opening a phone makes is answered as RFC 6455 says,
-    /// and any other refused with 400, as the Mac refuses a browser's.
     func testTheWinsockWebSocketOpensOnlyForAPhonesUpgrade() throws {
-        // RFC 6455 §1.3's example.
         XCTAssertEqual(RemoteWebSocket.acceptValue(for: "dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
         func request(key: String = "dGhlIHNhbXBsZSBub25jZQ==", version: String = "13", extra: String = "") -> Data {
             Data(("GET / HTTP/1.1\r\nHost: 192.168.1.20:47616\r\nupgrade: WebSocket\r\nConnection: keep-alive, Upgrade\r\n"
@@ -597,7 +534,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertTrue(answer.contains("\r\nX-Yardlet-Remote: 2\r\n"), answer)
         XCTAssertEqual(rest, first)
 
-        // Headers not all in wait, up to 8 KB; past that, or with anything a phone's upgrade does not have, 400.
         XCTAssertEqual(RemoteWebSocket.open(request().dropLast(2)), .incomplete)
         XCTAssertEqual(RemoteWebSocket.open(Data(repeating: 0x41, count: RemoteWebSocket.maxRequestBytes)), .incomplete)
         let long = request(extra: "X-Padding: \(String(repeating: "a", count: RemoteWebSocket.maxRequestBytes))\r\n")
@@ -619,11 +555,7 @@ final class RemoteSecureTests: XCTestCase {
         }
     }
 
-    /// A phone's frames on the Windows listener read back into whole messages as Network.framework hands them to the
-    /// Mac's, however the socket's reads cut them, and every frame RFC 6455 or the protocol's limits do not allow closes
-    /// the connection with its code before any of it is kept.
     func testTheWinsockWebSocketReadsWholeMessagesWithinItsLimits() throws {
-        // One byte at a time; then a 16-bit length at the limit cut inside its header and its payload.
         var reader = RemoteWebSocketReader()
         let small = Self.clientFrame(.binary, Data("hello".utf8))
         XCTAssertEqual(small.dropLast().flatMap { reader.read([$0]) }, [])
@@ -634,14 +566,12 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(reader.read(frame.prefix(3)), [])
         XCTAssertEqual(reader.read(frame[3..<20_000]), [])
         XCTAssertEqual(reader.read(frame[20_000...]), [.binary(full)])
-        // In fragments, with a ping between them; a pong makes nothing, and a close ends what is read.
         let fragmented = Self.clientFrame(.binary, Data([1, 2]), final: false) + Self.clientFrame(.ping, Data("p".utf8))
             + Self.clientFrame(.continuation, Data([3]))
         XCTAssertEqual(reader.read(fragmented), [.ping(Data("p".utf8)), .binary(Data([1, 2, 3]))])
         XCTAssertEqual(reader.read(Self.clientFrame(.pong, Data()) + Self.clientFrame(.close, Data([0x03, 0xE8]))), [.close(1000)])
         XCTAssertEqual(reader.read(Self.clientFrame(.binary, Data([1]))), [], "Nothing is read after a close")
 
-        // Each refused as soon as its header shows it, so a length it names is never waited for.
         let refused: [(String, Data, RemoteCloseCode)] = [
             ("unmasked", Data([0x82, 0x01, 0x07]), .protocolError),
             ("RSV1", Self.clientFrame(.binary, Data([1]), reserved: 0x40), .protocolError),
@@ -663,12 +593,10 @@ final class RemoteSecureTests: XCTestCase {
             XCTAssertEqual(reader.read(bytes), [.refused(code)], name)
         }
 
-        // The listener's own frames go unmasked, their lengths in the fewest bytes.
         XCTAssertEqual(Array(RemoteWebSocket.frame(.pong, Data("p".utf8))), [0x8A, 0x01, 0x70])
         XCTAssertEqual(Array(RemoteWebSocket.closeFrame(RemoteCloseCode.unsupportedData.rawValue)), [0x88, 0x02, 0x03, 0xEB])
         XCTAssertEqual(Array(RemoteWebSocket.frame(.binary, Data(count: 126)).prefix(4)), [0x82, 126, 0, 126])
 
-        // The path a phone came over, from its address as either listener reads it.
         XCTAssertEqual(RemoteAddressSelection.path(ofPeer: "127.0.0.1"), .loopback)
         XCTAssertEqual(RemoteAddressSelection.path(ofPeer: "::ffff:127.0.0.1"), .loopback)
         XCTAssertEqual(RemoteAddressSelection.path(ofPeer: "::ffff:100.101.102.103"), .tailscale)
@@ -676,8 +604,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(RemoteAddressSelection.path(ofPeer: "::ffff:192.168.1.30"), .local)
     }
 
-    /// What both listeners hold of connections that have not finished their handshakes (§7): a new one from an address
-    /// that already has four waiting closes that address's oldest, and one past sixteen in all closes the oldest.
     func testAListenerHoldsFewConnectionsThatHaveNotFinishedTheirHandshakes() {
         let start = Date(timeIntervalSince1970: 0)
         let one = (0..<4).map { (id: $0, host: "10.0.0.9", since: start.addingTimeInterval(Double($0))) }
@@ -687,7 +613,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(RemoteHandshakeAdmission.displaced(waiting: many, host: "10.0.0.99"), [0])
     }
 
-    /// A client's frame: masked, its length in the fewest bytes unless `wideLength` asks for eight.
     static func clientFrame(_ opcode: RemoteWebSocket.Opcode, _ payload: Data, final: Bool = true, reserved: UInt8 = 0,
                             wideLength: Bool = false) -> Data {
         var frame = Data([(final ? 0x80 : 0) | reserved | opcode.rawValue])
@@ -720,15 +645,11 @@ final class RemoteSecureTests: XCTestCase {
         let snapshot = try await socket.request(#"{"id":"1","type":"snapshot"}"#)
         let elapsed = ContinuousClock.now - started
         XCTAssertEqual(snapshot.tasks?.count, 2)
-        // Loopback, a fresh handshake and the first list: the target over Wi-Fi is one second.
         XCTAssertLessThan(elapsed, .seconds(1), "handshake and snapshot took \(elapsed)")
         print("RemoteSecureTests: handshake and first snapshot over loopback in \(elapsed)")
         socket.close()
     }
 
-    /// A phone that asks and never reads: once more than 32 MiB of its answers wait at the Mac, the Mac drops the
-    /// connection rather than hold them (§7). File parts are the largest answers, and a device's budget lets 32 MiB of
-    /// them through at once (§15.22); the file is sparse, so nothing fills the disk.
     func testAPhoneThatNeverReadsIsDroppedOverTheSecureListener() async throws {
         let files = try TaskFiles()
         defer { files.remove() }
@@ -757,11 +678,6 @@ final class RemoteSecureTests: XCTestCase {
         try await waitUntil { connected.wasConnectedThenNot }
     }
 
-    /// Through a relay running locally (`relay/`, `npx wrangler dev --local --port 8787`): the Mac opens
-    /// its room with its signature, a phone comes in through the room and pairs, and reads the list. The Mac's
-    /// way to the relay is then cut with a reset, as it sometimes is (§14.2): the phone is closed with 4404, the
-    /// room opens again at once, and the phone comes back through it with its key. Last, it is told to close when
-    /// the Mac removes it. Runs only with `YARDLET_REMOTE_RELAY_TEST=ws://127.0.0.1:8787`.
     func testAPhoneConnectsThroughALocalRelay() async throws {
         guard let relay = ProcessInfo.processInfo.environment["YARDLET_REMOTE_RELAY_TEST"].flatMap(URL.init(string:)),
               let relayPort = relay.port.flatMap({ NWEndpoint.Port(rawValue: UInt16($0)) }) else {
@@ -811,8 +727,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(closed, Int(RemoteCloseCode.revoked.rawValue))
     }
 
-    /// A message that takes full-size frames reaches a client's own socket through the relay, which a compressed frame
-    /// would be too large for (§11.1). Runs only with `YARDLET_REMOTE_RELAY_TEST` set to a relay.
     func testALargeMessageReachesAClientThroughARelay() async throws {
         guard let relay = ProcessInfo.processInfo.environment["YARDLET_REMOTE_RELAY_TEST"].flatMap(URL.init(string:)) else {
             throw XCTSkip("Set YARDLET_REMOTE_RELAY_TEST to a relay")
@@ -854,8 +768,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertGreaterThan(size, RemoteNoise.maxChunkLength)
     }
 
-    /// With a second address of the relay, each attempt opens the room on both and keeps the socket that brings the
-    /// challenge first; the other closes before it answers, so it never replaces the room (§14.2). A reconnect races again.
     func testTheRelayClientKeepsTheAddressThatAnswersFirst() async throws {
         let current = try FakeRelayHost(challengeDelay: 1)
         let alternate = try FakeRelayHost()
@@ -880,8 +792,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(current.counts.auths, 0)
     }
 
-    /// The relay takes an offer of WebSocket compression, which makes a full-size Noise frame larger than a client's
-    /// socket accepts (§11.1), so neither the Mac's socket nor a client's offers it.
     func testNoRemoteSocketOffersCompression() async throws {
         let relay = try FakeRelayHost()
         defer { relay.stop() }
@@ -892,14 +802,12 @@ final class RemoteSecureTests: XCTestCase {
         client.start()
         defer { client.stop() }
         try await waitUntil { client.currentState == .connected }
-        // The stand-in answers with text, which ends the client's handshake: only its opening request counts here.
         _ = try? await RemoteClientSocket.open(url: url, clientKey: .generate(), hostKey: harness.identity.noise.publicKey,
                                                hello: RemoteHandshakeHello(name: "Phone"), timeout: 5)
         try await waitUntil { relay.counts.sockets == 2 }
         XCTAssertFalse(relay.offeredExtensions.contains { $0.contains("deflate") }, "\(relay.offeredExtensions)")
     }
 
-    /// v2 uses no extensions (§11.1): a server that answers with one gets no connection, from a client or from the Mac.
     func testARemoteSocketRefusesAnExtensionItDidNotOffer() async throws {
         let server = try ExtensionAnsweringServer()
         defer { server.stop() }
@@ -920,14 +828,10 @@ final class RemoteSecureTests: XCTestCase {
             if case .failed = room.currentState { return true }
             return false
         }
-        // The room tries again within a quarter of a second, so more than one attempt may have ended by now.
         XCTAssertGreaterThanOrEqual(server.counts.requests, 2)
         XCTAssertEqual(server.counts.framesFromClients, 0)
     }
 
-    /// Where Foundation hands a relay message over in pieces, each socket of the race joins its own: a socket that
-    /// brought only part of the challenge does not win against one whose challenge came whole, nor is its piece joined
-    /// to that challenge; and a challenge that came in two pieces on one socket is joined and answered.
     func testTheRelayRaceJoinsEachSocketsPiecesOnItsOwn() async throws {
         let cut = try FakeRelayHost(challenge: [#"{"nonce":"n","t":"chal"#])
         let whole = try FakeRelayHost(challengeDelay: 0.5)
@@ -953,8 +857,6 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(split.counts.auths, 1)
     }
 
-    /// Whatever answers at an address with something other than the relay's challenge leaves the race and does not end
-    /// the socket of the address that is the relay; with nothing else to wait for, the attempt fails at once.
     func testASocketThatBringsNoChallengeLeavesTheRace() async throws {
         let wrong = try FakeRelayHost(challenge: ["<html>Bad gateway</html>"])
         let relay = try FakeRelayHost(challengeDelay: 0.5)
@@ -978,8 +880,6 @@ final class RemoteSecureTests: XCTestCase {
         }
     }
 
-    /// The current address keeps the room when the second one is refused or never answers, and without a second one
-    /// the client opens one socket as before.
     func testTheRelayClientKeepsTheCurrentAddressWhenTheAlternateFails() async throws {
         let current = try FakeRelayHost()
         let silent = SilentListener()
@@ -998,8 +898,6 @@ final class RemoteSecureTests: XCTestCase {
         }
         XCTAssertEqual(silent.accepted, 1)
     }
-
-    // MARK: - Helpers
 
     static let vectorsURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appending(path: "Fixtures/RemoteNoiseVectors.json")
@@ -1020,7 +918,6 @@ final class RemoteSecureTests: XCTestCase {
         return ((phoneCiphers.send, phoneCiphers.receive), (macCiphers.send, macCiphers.receive))
     }
 
-    /// The Yardlet vector from fixed keys (§17).
     static func makeYardletVector() throws -> [String: Any] {
         func key(_ byte: UInt8) -> Data { Data((0..<32).map { UInt8(truncatingIfNeeded: Int(byte) &+ $0) }) }
         let mac = try RemoteKeyPair(privateKey: key(0x10))
@@ -1046,7 +943,6 @@ final class RemoteSecureTests: XCTestCase {
         var macSend = responder.split().send
         let request = #"{"id":"1","type":"snapshot"}"#
         let requestFrames = try RemoteNoiseFraming.seal(Data(request.utf8), with: &phoneSend)
-        // A message longer than one chunk: 70,000 bytes of JSON.
         let large = #"{"re":"1","ok":true,"pad":""# + String(repeating: "y", count: 70_000 - 30) + #""}"#
         let largeFrames = try RemoteNoiseFraming.seal(Data(large.utf8), with: &macSend)
         func digest(_ data: Data) -> String { RemoteEncoding.hex(Data(SHA256.hash(data: data))) }
@@ -1113,9 +1009,6 @@ final class RemoteSecureTests: XCTestCase {
     }
 }
 
-// MARK: - Harness
-
-/// A server with a fixed Mac identity, and phones that speak Noise to it through a frame pipe.
 struct SecureHarness {
     let server: RemoteServer
     let bridge = FakeBridge()
@@ -1148,7 +1041,6 @@ struct SecureHarness {
         return try await phone(key: .generate(), hello: RemoteHandshakeHello(name: "Phone", pair: RemoteEncoding.base64url(ticket.secret)))
     }
 
-    /// Moves one task's attention, as the app's model would.
     func change(task: String, to attention: RemoteAttention, request: String?) async throws {
         var snapshot = FakeBridge.snapshot
         let index = try XCTUnwrap(snapshot.tasks.firstIndex { $0.id == task })
@@ -1163,12 +1055,10 @@ struct SecureHarness {
     }
 }
 
-/// A frame transport the test holds: what the Mac sends lands here, what the phone sends goes to the Mac.
 final class FramePipe: RemoteFrameChannel, @unchecked Sendable {
     private let lock = NSLock()
     private var frames: [Data] = []
     private(set) var closeCode: RemoteCloseCode?
-    /// Runs once, as the first frame leaves.
     var onFirstFrame: (@Sendable () -> Void)?
 
     func sendFrame(_ frame: Data) {
@@ -1192,7 +1082,6 @@ final class FramePipe: RemoteFrameChannel, @unchecked Sendable {
     var count: Int { lock.withLock { frames.count } }
 }
 
-/// A phone over a `FramePipe`: the initiator's handshake, then encrypted JSON both ways.
 final class PipePhone: @unchecked Sendable {
     let pipe: FramePipe
     let connection: RemoteSecureConnection
@@ -1223,8 +1112,6 @@ final class PipePhone: @unchecked Sendable {
         return phone
     }
 
-    /// Asks to link (§12.1): commits to a nonce in message 1 and reveals it once message 2 is in. The code is
-    /// the one the phone shows; nil when the Mac refused in message 2.
     static func link(server: RemoteServer, macStatic: RemoteKeyPair, phoneKey: RemoteKeyPair = .generate(), name: String,
                      platform: String? = nil, nonce: Data = Data(RemoteRandom.bytes(32)),
                      revealing revealed: Data? = nil) async throws -> (phone: PipePhone, code: String?, reveal: RemoteResponse?) {
@@ -1254,7 +1141,6 @@ final class PipePhone: @unchecked Sendable {
         throw TestChannel.TimedOut(description: "No frame from the Mac")
     }
 
-    /// Decrypts what has arrived.
     private func pump() throws {
         pending += transport.take()
         while !pending.isEmpty, var receive {
@@ -1266,7 +1152,6 @@ final class PipePhone: @unchecked Sendable {
         }
     }
 
-    /// A long message that never ends.
     func sendAllButTheLastChunk(of message: Data) throws {
         guard var send else { throw TestChannel.TimedOut(description: "Not connected") }
         for frame in try RemoteNoiseFraming.seal(message, with: &send).dropLast() { connection.receive(frame) }
@@ -1335,14 +1220,12 @@ actor PushRecorder {
     }
 }
 
-/// How many devices the server said were connected, in order.
 final class ConnectionCounts: @unchecked Sendable {
     private let lock = NSLock()
     private var counts: [Int] = []
 
     func record(_ count: Int) { lock.withLock { counts.append(count) } }
 
-    /// A device connected, and later none was.
     var wasConnectedThenNot: Bool {
         lock.withLock {
             guard let first = counts.firstIndex(where: { $0 > 0 }) else { return false }
@@ -1351,7 +1234,6 @@ final class ConnectionCounts: @unchecked Sendable {
     }
 }
 
-/// A phone over a real WebSocket to the secure listener.
 final class SocketPhone: @unchecked Sendable {
     let task: URLSessionWebSocketTask
     let reply: RemoteHandshakeReply
@@ -1381,7 +1263,6 @@ final class SocketPhone: @unchecked Sendable {
         return SocketPhone(task: task, reply: reply, send: send, receive: receive)
     }
 
-    /// Sends a request and reads nothing.
     func send(_ json: String) async throws {
         for frame in try RemoteNoiseFraming.seal(Data(json.utf8), with: &send) { try await task.send(.data(frame)) }
     }
@@ -1402,7 +1283,6 @@ final class SocketPhone: @unchecked Sendable {
         task.cancel(with: .normalClosure, reason: nil)
     }
 
-    /// Reads until the socket closes, and its close code.
     func closeCode(timeout: TimeInterval = testWaitLimitSeconds) async throws -> Int {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -1416,10 +1296,6 @@ final class SocketPhone: @unchecked Sendable {
     }
 }
 
-/// The relay's side of the Mac's socket on loopback (§14.2), without its checks: it sends the challenge
-/// `challengeDelay` after a socket opens, answers any `auth` with `ready` and `ping` with `pong`, and counts both.
-/// `challenge` sends it as those messages, `pieceDelay` apart, as Foundation outside Apple's platforms would hand
-/// over one message's pieces. `offeredExtensions` is what each socket's opening request offered.
 final class FakeRelayHost: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "yardlet.test.fake-relay")
@@ -1453,7 +1329,6 @@ final class FakeRelayHost: @unchecked Sendable {
         listener.start(queue: queue)
     }
 
-    /// Nil until the listener has its port.
     var url: URL? {
         guard let port = listener.port?.rawValue, port != 0 else { return nil }
         return URL(string: "ws://127.0.0.1:\(port)")
@@ -1461,7 +1336,6 @@ final class FakeRelayHost: @unchecked Sendable {
     var counts: (sockets: Int, auths: Int) { queue.sync { (sockets, auths) } }
     var offeredExtensions: [String] { queue.sync { offers } }
 
-    /// Closes every socket, as the relay does when it restarts.
     func closeAll() {
         queue.sync {
             for connection in connections { connection.cancel() }
@@ -1506,7 +1380,6 @@ final class FakeRelayHost: @unchecked Sendable {
     }
 }
 
-/// A server that takes a WebSocket's opening request and answers it with an extension no client offered.
 final class ExtensionAnsweringServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "yardlet.test.extension")
@@ -1522,7 +1395,6 @@ final class ExtensionAnsweringServer: @unchecked Sendable {
         listener.start(queue: queue)
     }
 
-    /// Nil until the listener has its port.
     var url: URL? {
         guard let port = listener.port?.rawValue, port != 0 else { return nil }
         return URL(string: "ws://127.0.0.1:\(port)")
@@ -1557,8 +1429,6 @@ final class ExtensionAnsweringServer: @unchecked Sendable {
     }
 }
 
-/// A loopback TCP proxy in front of a local relay that can cut every connection through it at once, as the way to
-/// the relay is sometimes cut (§14.2).
 final class CuttableProxy: @unchecked Sendable {
     private let listener: NWListener
     private let target: NWEndpoint
@@ -1576,7 +1446,6 @@ final class CuttableProxy: @unchecked Sendable {
 
     var port: UInt16? { listener.port?.rawValue }
 
-    /// Ends every connection through the proxy without a word to either side.
     func cut() {
         queue.sync {
             for connection in connections { connection.forceCancel() }

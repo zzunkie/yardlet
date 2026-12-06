@@ -12,8 +12,6 @@ struct RemoteResetOffer {
 }
 
 extension AppModelRemoteBridge {
-    /// Reading prepares the same confirmation as a local limit card. A token stays bound to the account
-    /// shown, and an answered use is never repeated when its network response was lost.
     func usageReset(taskID: String, token: String?, confirmed: Bool) async -> Result<RemoteUsageReset, RemoteError> {
         guard let model, let session = session(taskID), session.harness == .codex || session.harness == .claudeCode else {
             return .failure(RemoteError(.notFound))
@@ -47,7 +45,6 @@ extension AppModelRemoteBridge {
                 return .failure(RemoteError(.notAllowed, "The available resets changed; read them again"))
             }
             guard hasResetLimitCard(session, in: model) else { return .failure(RemoteError(.notAllowed)) }
-            // A failed attempt keeps the account store's attempt ID; a new offer cannot replace it.
             offer.attempted = true
             resetOffers[session.id] = offer
             await model.connections.useUsageReset(choice, runtimeSelections: model.runtimeSelections)
@@ -58,7 +55,6 @@ extension AppModelRemoteBridge {
             }
             return .success(result)
         }
-        // A limit card, not general account administration: only offer what a current card offers.
         guard session.status != .running, session.status != .waitingForApproval,
               !model.isHeld(session, by: TaskBlocker.holdingOffActions) else {
             return .failure(RemoteError(.busy))

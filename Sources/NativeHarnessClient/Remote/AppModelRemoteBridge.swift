@@ -2,25 +2,8 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// The phone remote's view of the app model: it reads the sidebar's tasks and a task's conversation
-/// the way the window does, and carries out a phone's command through the same model calls the
-/// window's controls make — the composer's send, the request card's answer, the stop button and
-/// opening a task's read state. It runs on the main actor; the server calls it from its own.
-///
-/// Reads are cached until Observation says what they read changed, then the server is told
-/// (`RemoteBridgeChange`) and reads again when it needs to, so a task streaming in the background
-/// costs nothing until a phone follows it. The scheduled tasks a phone lists (§15.21) are read the same
-/// way, from the schedules and from the snapshot's tasks. A task's outputs (§15.22) are read when a phone
-/// asks and kept until the task's conversation changes, since a file comes in many parts; which of its
-/// files a phone may open is decided in `RemoteFileReader`. A task's settings, commands, edit and fork (§15.23) are in
-/// `AppModelRemoteBridge+TaskControls`.
-///
-/// A conversation is read in the detail each subscription asked for (§15.24), each kept and projected turn
-/// by turn on its own; full detail's picture previews are made off the main actor, and the turn that holds
-/// one is projected again once it is ready.
 @MainActor
 final class AppModelRemoteBridge: RemoteBridge {
-    /// A task's conversation in one detail.
     private struct ConversationKey: Hashable {
         let id: UUID
         let detail: RemoteConversationDetail
@@ -32,29 +15,18 @@ final class AppModelRemoteBridge: RemoteBridge {
     private var cachedConversations: [ConversationKey: RemoteConversation] = [:]
     private var projectionCaches: [UUID: ConversationProjectionCache] = [:]
     private var turnMemos: [ConversationKey: [String: (turn: ConversationTurn, remote: RemoteTurn)]] = [:]
-    /// Sent pictures as small previews for full detail; nil where the platform makes none.
     private let previews: RemoteImagePreviews?
     let subtaskPreviewMaker: RemoteImagePreviews.Make?
-    /// How many turns were projected so far: a change projects only the turns it touched.
     private(set) var projectedTurnCount = 0
     private(set) var watched: Set<UUID> = []
     private var cachedSchedules: [RemoteSchedule]?
-    /// Each listed schedule's masked definition and name, kept while the schedule and the project its text may
-    /// name stay the same: any task change rereads the list, and masking every prompt again was most of its cost.
     private var maskedSchedules: [UUID: MaskedSchedule] = [:]
-    /// How many schedules' texts were masked anew, for the main thread's budget checks.
     private(set) var scheduleMaskings = 0
     private var homeCommandCache: [String: (Date, [RemoteComposerCommand])] = [:]
     private var cachedOutputs: [UUID: [SessionRailContent.Output]] = [:]
-    /// The files each task's conversation names (§15.22), kept by turn while a device reads its files or follows it.
     private(set) var namedFileIndexes: [UUID: RemoteNamedFileIndex] = [:]
-    /// A read of the schedules is watched until they change; one watch at a time, since every read
-    /// reads the same properties.
     private var watchesSchedules = false
-    /// Each followed task's settings as `taskSettings` last answered them (§15.23), and the tasks whose settings are
-    /// watched until they change; one watch per task, since every read reads the same properties.
     var watchedRails: Set<UUID> = []
-    /// Per-task rail state: everything a watched rail keeps, removed in one step on unwatch.
     struct RailState {
         var timer: Task<Void, Never>?
         var debounce: Task<Void, Never>?
@@ -80,21 +52,17 @@ final class AppModelRemoteBridge: RemoteBridge {
     private let snapshotPreferences: RemoteSnapshotPreferences
     var answeredHostSettings: RemoteHostSettings?
     var builtHostUsageRows: (inputs: TokenUsageRowsInputs, rows: HostUsageRows)?
-    /// How many times the usage rows were read anew, for the main thread's budget checks.
     var hostUsageRowBuilds = 0
     var watchesHostAccounts = false
     var isObservingHostAccounts = false
     var answeredHostAccounts: RemoteAccountsState?
     var hostAccountsDefaultsObserver: NSObjectProtocol?
     let connectorSetups = RemoteConnectorSetupCoordinator()
-    /// A device follows the host's mail and calendar (§15.38): what it was told last, and whether a read is watched.
     var watchesMailCalendar = false
     var isObservingMailCalendar = false
     var answeredMailCalendar: MailCalendarSignature?
     var runtimeVersionNotes: [URL: (note: String, verified: Bool)] = [:]
-    /// When a paired device last made the host reread each harness's accounts (§15.37).
     var hostAccountsRefreshedAt: [HarnessKind: Date] = [:]
-    /// A task's browser tabs (§15.25), when this build has a browser engine.
     var resetOffers: [UUID: RemoteResetOffer] = [:]
     let terminals = RemoteTerminalBridge()
     let browser: RemoteTabBridge
@@ -107,7 +75,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         subtaskPreviewMaker = makePreview
         self.browser = RemoteTabBridge(model: model, environment: browser)
         previews?.onReady = { [weak self] askers in self?.previewsReady(askers) }
-        // A tab's `file:` page is shown only when `readFile` would serve it (§15.22, §15.25).
         self.browser.fileScope = { [weak self] taskID in try? await self?.fileScope(taskID: taskID).get() }
         snapshotPreferences.onChange = { [weak self] in self?.tasksChanged() }
     }
@@ -117,8 +84,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         browser.changeHandler = handler
     }
 
-    // MARK: - Reading
-
     func snapshot() -> RemoteSnapshot {
         guard let model else { return .empty }
         var snapshot = cachedSnapshot ?? withObservationTracking {
@@ -127,7 +92,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             Task { @MainActor in self?.tasksChanged() }
         }
         cachedSnapshot = snapshot
-        // A setting, which Observation does not see change: read each time.
         snapshot.followUp = model.followUpMode == .steer ? .steer : .queue
         snapshot.taskRail = true
         snapshot.reviewReading = true
@@ -190,11 +154,8 @@ final class AppModelRemoteBridge: RemoteBridge {
             if acceptsImages(session, in: model) { snapshot.tasks[index].acceptsImages = true }
             if inputPolicy(session, in: model).showsMentionControl { snapshot.tasks[index].acceptsFiles = true }
             if FollowUpPolicy(harness: session.harness, antigravitySteers: antigravitySteers)?.steers == true { snapshot.tasks[index].steers = true }
-            // What the task's browser waits on from the person, when the task waits on no request of its own: the tab's
-            // wait already marks it waiting, so without this the phone would announce a wait that names nothing.
             let waitsOnARequest = snapshot.tasks[index].pendingRequest != nil
             if !waitsOnARequest, let wait = model.browserHandoffWaits[id]?.last {
-                // A tab handed to the person (§15.18); the Mac shows it in the panel's bar.
                 let summary = RemoteSummary.line([model.browserHandoffSite(wait, in: id), wait.reason])
                 snapshot.tasks[index].attention = .waiting
                 snapshot.tasks[index].pendingRequest = .input
@@ -204,8 +165,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                 snapshot.newestRequestIDs[snapshot.tasks[index].id] = wait.notice
                 snapshot.requestSummaries[snapshot.tasks[index].id] = summary
             } else if !waitsOnARequest, let wait = model.browserWaits[id], wait.wait.kind != .handoff {
-                // A site's sign-in or passkey window, a permission prompt, a dialog: answered on the Mac or in the
-                // phone's view of the tab, so the phone says it in the Mac notification's words and offers no answer.
                 let summary = RemoteSummary.line([BrowserPersonWaitText.describe(wait.wait, site: wait.site)])
                 snapshot.tasks[index].pendingSummary = summary
                 snapshot.newestRequestIDs[snapshot.tasks[index].id] = AppModel.notice(wait)
@@ -215,9 +174,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return snapshot
     }
 
-    /// Whether the Mac's own notification announces the task's finish (`announcesCompletion`): a failure always, a
-    /// completed turn when the person asked for it and nothing it queued or started still follows. A task already
-    /// working or waiting again has nothing finished to announce.
     func announcesFinish(of taskID: String) -> Bool {
         guard let model, let id = UUID(uuidString: taskID),
               let session = model.store.sessions.first(where: { $0.id == id }) else { return true }
@@ -228,27 +184,21 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// A message to the task can carry images: the task composer's own rule for its harness and session.
     static func acceptsImages(_ session: SessionRecord, in model: AppModel) -> Bool {
         inputPolicy(session, in: model).carriesImages
     }
 
-    /// What the task's composer takes: images where its harness carries them, other files as references to
-    /// their paths where it has the `@` picker (§15.20).
     static func inputPolicy(_ session: SessionRecord, in model: AppModel) -> HarnessComposerInputPolicy {
         HarnessComposerInputPolicy(harness: session.harness,
                                    negotiatedImageInput: model.providerCapabilitiesBySessionID[session.id]?.acceptsImageInput)
     }
 
-    /// The files a phone sent as the composer takes dropped ones (`ComposerAttachmentIntake`): an image as an
-    /// attachment, anything else as a reference to its path. Nil when the harness takes one of them in neither way.
     static func inputs(for files: [RemoteFile], policy: HarnessComposerInputPolicy) -> [CodexUserInput]? {
         guard !files.isEmpty else { return [] }
         let intake = ComposerAttachmentIntake.inputs(forFiles: files.map(\.url), policy: policy, isDirectory: { _ in false })
         return intake.notice == nil && intake.inputs.count == files.count ? intake.inputs : nil
     }
 
-    /// The harness the Mac's new-task composer starts on now, when it can start one.
     static func newTaskHarness(in model: AppModel) -> HarnessKind? {
         guard let harness = model.composerDrafts.home.harness, model.runtimeSelections.knownURL(for: harness) != nil else {
             return nil
@@ -256,7 +206,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return harness
     }
 
-    /// The summary and kind of the newest request a task waits on, read from the request itself.
     static func requestSummary(of session: SessionRecord, in model: AppModel) -> (summary: String?, kind: String)? {
         switch newestRequest(of: session, in: model) {
         case let .held(request)?:
@@ -268,9 +217,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// What the newest request a task waits on asks, on one line for the home's desk: a question's first
-    /// line, or the command to approve before its description, masked as a notification's line is. The
-    /// line is cut where the desk's row ends; the request's card shows it whole.
     static func requestLine(of session: SessionRecord, in model: AppModel) -> NewTaskHomeRequestLine? {
         switch newestRequest(of: session, in: model) {
         case let .held(request)?: requestLine(request)
@@ -279,8 +225,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// A held request's line. A plan to review is an approval, as the task's attention reads it
-    /// (`TaskAttentionDetail.reading`); a question or a form waits for an answer.
     static func requestLine(_ request: ConversationRequest) -> NewTaskHomeRequestLine? {
         switch request.form {
         case nil: approvalLine(command: request.command, other: request.detail ?? request.title)
@@ -289,7 +233,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// A transcript's permission request's line, read as the held request's is.
     static func requestLine(_ request: PermissionRequest) -> NewTaskHomeRequestLine? {
         switch request.structured {
         case nil: approvalLine(command: request.command, other: request.detail ?? request.title)
@@ -298,13 +241,11 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// The command to approve as code; without one, or with one of only blanks, the request's own words.
     private static func approvalLine(command: String?, other: String?) -> NewTaskHomeRequestLine? {
         if let text = RemoteSummary.line([command], limit: requestLineLimit) { return .init(text: text, kind: .command) }
         return RemoteSummary.line([other], limit: requestLineLimit).map { .init(text: $0, kind: .approval) }
     }
 
-    /// Longer than a notification's: the desk's row is wider than a lock screen's.
     private static let requestLineLimit = 400
 
     private enum PendingRequest {
@@ -312,7 +253,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         case permission(PermissionRequest)
     }
 
-    /// The newest request a task waits on: one Yardlet holds, Codex's own, or a transcript's.
     private static func newestRequest(of session: SessionRecord, in model: AppModel) -> PendingRequest? {
         guard let requestID = model.newestPendingApproval(in: session)?.id else { return nil }
         if let request = model.heldRequests(in: session.id).first(where: { $0.id == requestID }) {
@@ -346,9 +286,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return conversation
     }
 
-    /// The conversation the task's `ConversationTimeline` draws: the Codex thread once it has turns,
-    /// else the shared transcript, with the earlier history the provider still holds and a provider
-    /// retry on the running turn's status line, as the timeline adds them.
     private func conversation(of session: SessionRecord, detail: RemoteConversationDetail,
                               in model: AppModel) -> RemoteConversation {
         if projectionCaches[session.id] == nil { projectionCaches[session.id] = ConversationProjectionCache() }
@@ -360,7 +297,6 @@ final class AppModelRemoteBridge: RemoteBridge {
            presentation.turns[last].status == .running {
             presentation.turns[last].progress = .reconnecting(ProviderNoticeText.retry(retry))
         }
-        // What Yardlet holds in the task, as the Mac's timeline draws it.
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
         let key = ConversationKey(id: session.id, detail: detail)
         var memos = turnMemos[key] ?? [:]
@@ -390,8 +326,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                                presentation: presentation, of: session, in: model)
     }
 
-    /// The latest limit card's actions while the task can act on it (§15.17), as the Mac's card
-    /// offers them: another account that shares its history, and continuing once the limit resets.
     private func withLimitActions(_ conversation: RemoteConversation, presentation: ConversationPresentation,
                                   of session: SessionRecord, in model: AppModel) -> RemoteConversation {
         guard let card = Self.latestLimit(presentation, of: session, in: model),
@@ -412,9 +346,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return conversation
     }
 
-    /// The limit card that may act now: the one the task continues from (`UsageLimitContinuation.card`),
-    /// of a Claude Code task that is idle and not being moved, as the Mac's card decides
-    /// (`TaskProviderNotices.canContinue`).
     private static func latestLimit(_ presentation: ConversationPresentation, of session: SessionRecord,
                                     in model: AppModel) -> (turnID: String, entryID: UUID, resetsAt: Date?)? {
         guard session.harness == .claudeCode, session.status != .running, session.status != .waitingForApproval,
@@ -428,13 +359,9 @@ final class AppModelRemoteBridge: RemoteBridge {
         return (turn.id, card.id, limit.resetsAt.flatMap { $0 > Date() ? $0 : nil })
     }
 
-    /// What became of each suggested task, which the chip reads from the app rather than the turn
-    /// (§15.9): the actions the chip offers now, or its outcome.
     private func withSuggestionStates(_ conversation: RemoteConversation, of session: SessionRecord,
                                       in model: AppModel) -> RemoteConversation {
         var conversation = conversation
-        // Read outside the turn memo: attachment can change without any transcript item changing.
-        // Observation invalidates the conversation when the provider handle comes or goes.
         let canStopSubtasks = model.isAttached(session.id)
         for turn in conversation.turns.indices {
             for index in conversation.turns[turn].items.indices {
@@ -461,7 +388,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                     item.options = nil
                 case let (nil, .failed(reason)?):
                     item.suggestionState = "failed"
-                    // What the chip's row says on the Mac.
                     item.suggestionFailure = RemoteText.short(reason, RemoteText.errorLimit)
                     item.options = RemoteSuggestionAction.allCases.map(\.rawValue)
                 case (nil, nil):
@@ -474,14 +400,11 @@ final class AppModelRemoteBridge: RemoteBridge {
         return conversation
     }
 
-    /// Opening a task on the Mac reads its latest saved history (a Claude transcript the CLI wrote,
-    /// a detached Codex thread's newest page); a phone opening it reads the same way. No turn starts.
     func prepareConversation(of taskID: String) async {
         guard let model, let id = UUID(uuidString: taskID), let session = listedSession(id) else { return }
         await model.refreshConversationStatus(for: session)
     }
 
-    /// Scrolling up to the top on the Mac: a Codex thread's earlier page, or more of a Claude transcript.
     func loadEarlierConversation(of taskID: String) async {
         guard let model, let id = UUID(uuidString: taskID), let session = listedSession(id) else { return }
         if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
@@ -492,8 +415,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// What full detail reads beside one of the task's turns (§15.24): its sent pictures' previews, asked for once
-    /// and told to the turn when made.
     private func full(_ turn: ConversationTurn, of session: SessionRecord,
                       in model: AppModel) -> RemoteConversationProjection.Full {
         var full = RemoteConversationProjection.Full()
@@ -517,7 +438,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return full
     }
 
-    /// The listed tasks a turn's Codex child threads run in, as "Open child task" finds them on the Mac.
     private func childTasks(of turn: ConversationTurn, in session: SessionRecord, model: AppModel) -> [String: String] {
         var tasks: [String: String] = [:]
         for item in turn.prompt + turn.notices + turn.work + turn.answers {
@@ -532,9 +452,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return tasks
     }
 
-    /// Previews made since a turn asked for them: those turns are projected again, and their tasks' phones told.
-    /// Every asker's task is told, watched or not: the server reads a conversation it subscribes to before it
-    /// says the task is watched, and itself tells only the phones subscribed to a task.
     private func previewsReady(_ askers: Set<RemoteImagePreviews.Asker>) {
         for asker in askers {
             let key = ConversationKey(id: asker.taskID, detail: .full)
@@ -566,7 +483,6 @@ final class AppModelRemoteBridge: RemoteBridge {
     private func tasksChanged() {
         cachedSnapshot = nil
         changeHandler?(.tasks)
-        // A schedule's run reads its task from the snapshot.
         if cachedSchedules != nil {
             cachedSchedules = nil
             changeHandler?(.schedules)
@@ -590,8 +506,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         model?.sidebarSessions.first { $0.id == id }
     }
 
-    // MARK: - Commands
-
     func perform(_ command: RemoteCommand) async -> RemoteError? {
         guard let model else { return RemoteError(.unavailable, "Yardlet is closing") }
         switch command {
@@ -599,7 +513,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             if let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
             var input = HarnessUserInput(text: text)
-            // Everything is checked before an image is written, so a refused message leaves nothing behind.
             guard let fileInputs = Self.inputs(for: files, policy: Self.inputPolicy(session, in: model)) else {
                 return RemoteError(.notAllowed, "This task takes no such files", reason: .attachments)
             }
@@ -619,9 +532,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                 }
             }
             Self.messageAccepted(by: session, in: model)
-            // As the composer sends: an idle task starts a turn, a running one takes a follow-up, steered or
-            // queued as the phone chose (the composer's send keys) or as the Mac's setting says, after what the
-            // task waits on is answered.
             let action: CodexComposerAction = if let followUp, session.status == .running || session.status == .waitingForApproval {
                 followUp == .steer ? .steer : .queue
             } else {
@@ -636,25 +546,20 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return RemoteError(.notAllowed, "Answer this request on the Mac", reason: .hostOnly)
             }
             if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
-            // Claude Code reads a denial's note as its message, as its own "tell Claude what to do differently",
-            // whether the task's own session asks or a subagent it runs does.
             if let note, case .transcript = request.source, model.readsDenialNote(request.id, in: session) {
                 await model.respond(to: request.id, answer: .denial(reason: note), in: session)
                 return nil
             }
-            // The request card's route (`ConversationActions.respond`).
             switch route {
             case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)
             case let .providerAction(action): await model.respond(to: request.id, action: action, in: session)
             case let .codex(response): await model.respondCodex(to: request.id, response: response, in: session)
             case .answer, .structured: return RemoteError(.notAllowed)
             }
-            // Every other harness gets the note as the task's next message, as the composer sends one.
             if let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
             return nil
         case let .stopTurn(taskID):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
-            // The stop button: a running bash command first, then the turn.
             if model.isShellCommandRunning(in: session) {
                 model.stopShellCommand(in: session)
                 return nil
@@ -697,7 +602,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let route else { return RemoteError(.notAllowed) }
             return await answer(request, in: session, by: route)
         case let .actOnSuggestion(taskID, suggestionID, action, start):
-            // Start with the chip's Options: what they chose, checked as `createTask` checks it (§15.9).
             if action == .start, let start { return await startSuggestion(taskID: taskID, suggestionID: suggestionID, with: start) }
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             guard let suggestion = suggestion(suggestionID, in: session) else { return RemoteError(.notFound) }
@@ -705,7 +609,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                   model.taskSuggestions.progress(of: suggestionID, in: session.id)?.isUnderWay != true else {
                 return RemoteError(.notAllowed, "The suggestion was already acted on")
             }
-            // The chip's buttons.
             switch action {
             case .start: Task { await model.startTaskSuggestion(suggestion, from: session.id) }
             case .here: Task { await model.doTaskSuggestionHere(suggestion, in: session.id) }
@@ -714,7 +617,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             return nil
         case let .setPinned(taskID, pinned):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
-            // The sidebar's Pin and Unpin.
             if model.pinnedSidebarSessionIDs.contains(session.id) != pinned { await model.togglePinned(session) }
             return nil
         case let .projectAction(projectID, pinned, archive):
@@ -723,7 +625,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             return await performTaskAction(taskID, action: action)
         case let .archiveTask(taskID):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
-            // The sidebar's Archive, which takes a running task too.
             await model.archive(session)
             guard model.store.sessions.contains(where: { $0.id == session.id }) else { return nil }
             return Self.failure(of: model, "The task was not archived")
@@ -735,7 +636,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             let queue = model.followUps.queue(for: session.id)
             guard TaskMessage.parse(item.draft.text) == nil, let policy = FollowUpPolicy(harness: session.harness),
                   let index = queue.firstIndex(where: { $0.id == id }) else { return RemoteError(.notAllowed) }
-            // The queue chip's actions (`ComposerQueueChip`).
             let chip = ComposerQueueChip.make(policy: policy, queue: queue, at: index, canSend: true)
             switch action {
             case .sendNow:
@@ -763,7 +663,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                   AccountListProjection.canChoose(choice, mode: mode), let connection = choice.connection else {
                 return RemoteError(.notAllowed, "That account cannot take the task")
             }
-            // The limit card's list.
             Task { await model.continueAfterUsageLimit(using: connection, for: session) }
             return nil
         case let .nextStep(taskID, turnID, action, text):
@@ -776,7 +675,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             return nil
         case let .answerHandoff(taskID, requestID, answer):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
-            // The panel bar's I'm done and Decline.
             guard model.answerBrowserHandoff(requestID, done: answer == .done, in: session.id) else {
                 return RemoteError(.requestNotFound)
             }
@@ -784,7 +682,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         case let .chooseAnswer(taskID, requestID, choice, note, values, mayElevate):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             guard let request = pendingRequest(requestID, in: session) else { return RemoteError(.requestNotFound) }
-            // The card's own answers, as the phone was offered them (`RemoteApprovalPolicy.choices`).
             guard RemoteApprovalPolicy.choices(for: request) != nil, let index = Int(choice),
                   request.responses.indices.contains(index) else { return RemoteError(.notAllowed, "No such answer") }
             let response = request.responses[index]
@@ -821,7 +718,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let id = UUID(uuidString: scheduleID), let schedule = center.schedule(id: id) else { return RemoteError(.notFound) }
             guard mayElevate || !Self.startsElevated(schedule, in: model) else { return Self.needsTerminal }
             guard !center.startingIDs.contains(id) else { return RemoteError(.busy, "A run of it is starting", reason: .running) }
-            // Run now in the list's menu and the detail: a skip while its task is busy, a failure when it cannot start.
             Task { await center.runNow(id) }
             return nil
         case let .setScheduledTaskEnabled(scheduleID, enabled, mayElevate):
@@ -829,7 +725,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let id = UUID(uuidString: scheduleID), let schedule = center.schedule(id: id) else {
                 return RemoteError(.notFound)
             }
-            // Pause and Resume as the Mac offers them.
             if enabled, !schedule.isEnabled, !schedule.canResume {
                 return RemoteError(.notAllowed, "A one-off that ran or whose time passed runs again once edited on the Mac",
                                    reason: .hostOnly)
@@ -842,9 +737,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// Why the task's composer would not take a message or a command now (§4.4, §15.23), or nil when it would.
     static func composerRefusal(of session: SessionRecord, in model: AppModel) -> RemoteError? {
-        // The composer's own send would take the text as the edited message, or drop it.
         if model.composerDrafts.tasks.existingDraft(for: session.id)?.editState != nil {
             return RemoteError(.busy, "A message is being edited on the Mac", reason: .editing)
         }
@@ -858,20 +751,12 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// A message or command from another device went to the task, as the composer's send clears what its notice said
-    /// about the last one: the notice another device reads (`composerState`) would otherwise outlive it.
     static func messageAccepted(by session: SessionRecord, in model: AppModel) {
         model.composerDrafts.tasks.existingDraft(for: session.id)?.notice = nil
     }
 
-    /// What a device without its Terminal permission is told when it chooses what lets an agent act without asking
-    /// (§15.28): an answer that allows more than the call it answers, or a run of a schedule that starts in a permission
-    /// the Mac asks to confirm.
     static let needsTerminal = RemoteError(.notAllowed, "This takes the device's Terminal permission", reason: .terminal)
 
-    /// Whether a request can be answered now, in the card's order (`AppModel.respond`): one Yardlet holds itself (a
-    /// session tool's, or a question a restart cut off) whether or not the task is connected, any other through the
-    /// task's harness.
     private static func answerRefusal(_ request: ConversationRequest, in session: SessionRecord, model: AppModel) -> RemoteError? {
         guard !model.isAttached(session.id), !model.heldRequests(in: session.id).contains(where: { $0.id == request.id }) else {
             return nil
@@ -879,9 +764,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return RemoteError(.unavailable, "The task is not connected", reason: .notConnected)
     }
 
-    /// A phone's MCP form values as the card's form holds them (§15.19): words and numbers as typed, a switch,
-    /// the options picked. A value for no field, or of the wrong shape for its field, is refused rather than left
-    /// out, so the form never sends a default in place of what the person meant.
     static func fieldValues(_ values: [String: RemoteFormValue],
                             for form: CodexMCPElicitationForm) -> Result<[String: CodexMCPElicitationFieldValue], RemoteError> {
         if let unknown = values.keys.sorted().first(where: { id in !form.fields.contains { $0.id == id } }) {
@@ -894,7 +776,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             case let (.text, .text(text)): fields[field.id] = .text(text)
             case let (.number, .text(text)): fields[field.id] = .text(text)
             case let (.number, .number(number)):
-                // A whole number that fits is written as one; any other (1e20, 2.5) as the form's checks read it.
                 fields[field.id] = .text(number.rounded() == number && abs(number) < 9_007_199_254_740_992
                     ? String(Int64(number)) : String(number))
             case let (.boolean, .flag(flag)): fields[field.id] = .flag(flag)
@@ -907,8 +788,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success(fields)
     }
 
-    /// The images a phone sent, written where the composer writes a pasted one (§15.14). None stays
-    /// behind when one cannot be written.
     private static func store(_ images: [RemoteImage]) -> [HarnessUserInput.ImageAttachment]? {
         var attached: [HarnessUserInput.ImageAttachment] = []
         for image in images {
@@ -922,14 +801,12 @@ final class AppModelRemoteBridge: RemoteBridge {
         return attached
     }
 
-    /// Removes images `store` wrote that no message took, each with its own folder.
     private static func discard(_ images: [HarnessUserInput.ImageAttachment]) {
         for image in images where ComposerAttachmentIntake.isPastedImage(image.url) {
             try? FileManager.default.removeItem(at: image.url.deletingLastPathComponent())
         }
     }
 
-    /// Sends a request's answer by its route, as the card does (`ConversationActions.respond`).
     private func answer(_ request: ConversationRequest, in session: SessionRecord,
                         by route: ConversationRequestRoute) async -> RemoteError? {
         guard let model else { return RemoteError(.unavailable) }
@@ -944,9 +821,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return nil
     }
 
-    /// A phone's answers as the card's form input (§15.3), or nil when they do not fit the steps: an
-    /// unknown question or label, several picks for a one-answer question, own words where none are
-    /// taken, a skip where none is allowed.
     static func formInput(_ answers: [RemoteQuestionAnswer], for steps: [ConversationQuestionStep]) -> ConversationRequestFormInput? {
         var input = ConversationRequestFormInput()
         for answer in answers {
@@ -968,7 +842,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return input
     }
 
-    /// Where a task started in the project goes: its folder and project, nil for a chat.
     func place(_ projectID: String, in model: AppModel) -> Result<(folder: URL?, project: Project?), RemoteError> {
         guard projectID != RemoteTaskProjection.chatsProjectID else { return .success((nil, nil)) }
         guard let group = model.projects.visibleGroups(sessions: model.store.sessions)
@@ -982,8 +855,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success((folder, group.project))
     }
 
-    /// The harness a phone's new task runs on: the one it named, among those the Mac's new-task composer
-    /// offers, else the composer's own.
     static func harness(_ named: String?, in model: AppModel) -> Result<HarnessKind, RemoteError> {
         let offered = model.runtimeSelections.connectedDescriptors.map(\.id)
         if let named {
@@ -998,8 +869,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success(harness)
     }
 
-    /// The new-task screen's model menu and permission mode for the harness as the phone sees them
-    /// (§15.16): each selector's value now and its choices, without those the Mac asks to confirm.
     static func settings(_ options: ComposerSessionOptions) -> [RemoteSetting] {
         var selectors: [(ProviderCapabilitySelector, Set<String>)] = [options.model?.menu.model, options.model?.menu.effort]
             .compactMap { $0.map { ($0, []) } }
@@ -1015,9 +884,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// The new-task choice after the client's picks, each as the menus take it, in the order the composer lists its
-    /// settings (§15.16, §15.33); refused when one names a setting or value the menus do not offer then, or, unless
-    /// `allowsConfirmed`, a value the Mac asks to confirm.
     static func choosing(_ picks: [String: String], harness: HarnessKind, from start: NewTaskModelChoice?,
                                  model: AppModel, connection: ProviderConnection?,
                                  folder: URL?, allowsConfirmed: Bool = false) -> Result<NewTaskModelChoice?, RemoteError> {
@@ -1026,14 +892,12 @@ final class AppModelRemoteBridge: RemoteBridge {
         while !left.isEmpty {
             let projected = ComposerSessionOptionsProjection.newTask(
                 harness: harness, choice: choice, catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder)
-            // Every setting the composer has: a phone's short list is part of it, and the desktop's sends them all.
             let settings = Self.taskSettings(projected)
             guard let setting = settings.first(where: { left[$0.id] != nil }), let value = left.removeValue(forKey: setting.id) else {
                 return .failure(RemoteError(.notAllowed, "The new-task menus have no such setting now", reason: .setting,
                                             setting: left.keys.sorted().first))
             }
             let offered = setting.choices.first { $0.value == value }
-            // The value the menu shows now is taken back as it is, also before its list has it (a default model).
             guard offered != nil || value == setting.value else {
                 return .failure(RemoteError(.notAllowed, "\(setting.id) has no such choice now", reason: .setting,
                                             setting: setting.id))
@@ -1054,9 +918,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success(choice)
     }
 
-    /// The choice a task starts on without the person's confirmation (§15.16): the Mac's own when its permission
-    /// does not ask, else the same with the harness's default permission, as a task that names none starts. A
-    /// phone that cannot confirm is offered, and starts on, this one.
     static func unconfirmed(_ choice: NewTaskModelChoice?, harness: HarnessKind, model: AppModel,
                             connection: ProviderConnection?, folder: URL?) -> NewTaskModelChoice? {
         let options = ComposerSessionOptionsProjection.newTask(harness: harness, choice: choice, catalogs: model.modelCatalogs,
@@ -1073,7 +934,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                                    acceptsFiles: policy.showsMentionControl ? true : nil)
     }
 
-    /// Answer immediately from a populated menu while refreshing the next read. An empty menu waits for choices.
     static func prepareModels(_ menu: ComposerModelMenu, in model: AppModel, harness: HarnessKind,
                               connection: ProviderConnection?, folder: URL?) async {
         guard let runtime = model.runtimeSelections.selectedURL(for: harness) else { return }
@@ -1108,8 +968,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         case let .failure(error): return .failure(error)
         }
         if composer {
-            // Opening the local account control checks the same cached readings. This starts no sign-in
-            // or model turn, and concurrent requests join the store's in-flight check.
             await RemoteServer.waitAtMost(8) { @MainActor in
                 await model.connections.checkNewTaskAccounts(for: harness, runtimeSelections: model.runtimeSelections)
             }
@@ -1120,11 +978,8 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
         let connection = accountID.flatMap { id in accountChoices.first { $0.id == id } }?.connection
             ?? model.connections.selected(for: harness)
-        // A native account intentionally has no separate binding.
         let selectedConnection = accountID.flatMap { id in accountChoices.first { $0.id == id } }
         let binding = selectedConnection.map { $0.connection } ?? connection
-        // The local home refreshes these settings files when its context changes. Read the same defaults
-        // before projecting the remote menu, without starting a provider turn.
         await model.modelCatalogs.refreshDefaults(for: harness, connection: binding, workspaceURL: place.folder)
         var choice = model.composerDrafts.home.modelChoices[harness]
         func options() -> ComposerSessionOptions {
@@ -1134,12 +989,10 @@ final class AppModelRemoteBridge: RemoteBridge {
         if let menu = options().model?.menu {
             await Self.prepareModels(menu, in: model, harness: harness, connection: binding, folder: place.folder)
         }
-        // What the phone picked so far, so the menus answer as they would after those picks.
         switch Self.choosing(picked, harness: harness, from: choice, model: model, connection: binding, folder: place.folder, allowsConfirmed: composer) {
         case let .success(chosen): choice = chosen
         case let .failure(error): return .failure(error)
         }
-        // A phone that is not offered the choices that ask is shown the permission it would start on.
         if !composer {
             choice = Self.unconfirmed(choice, harness: harness, model: model, connection: binding, folder: place.folder)
         }
@@ -1151,13 +1004,11 @@ final class AppModelRemoteBridge: RemoteBridge {
             harness: Self.option(harness), harnesses: model.runtimeSelections.connectedDescriptors.map { Self.option($0.id) },
             settings: composer ? Self.taskSettings(options()) : Self.settings(options()), worktree: worktree)
         if composer {
-            // Model preparation can suspend; read account labels again so a completed host check is reflected.
             let currentAccounts = model.connections.choices(for: [harness])
             result.accounts = currentAccounts.map { choice in
                 var account = RemoteAccount(id: choice.id, name: ProviderConnectionDisplay(choice: choice).title, detail: choice.subtitle,
                               current: (accountID.map { $0 == choice.id } ?? (choice.connection == connection)) ? true : nil,
                               available: choice.canSelect ? true : nil)
-                // The picker draws each account's limits as the local new-task menu does (`AccountRow`).
                 Self.addReading(of: choice, to: &account)
                 return account
             }
@@ -1187,8 +1038,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success(result)
     }
 
-    /// The user commands the home composer's slash list offers for a new task in the folder (§15.33): Claude Code's,
-    /// read as the list reads them and kept for a short while.
     private func homeUserCommands(harness: HarnessKind, folder: URL?, runtime: URL,
                                   connection: ProviderConnection?) async -> [RemoteComposerCommand] {
         guard let model, harness == .claudeCode, let folder else { return [] }
@@ -1217,7 +1066,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         case let .failure(error): return .failure(error)
         }
         let (folder, project) = place
-        // As the Mac's home composer would start it with this project chosen, and what the phone picked.
         let draft = model.composerDrafts.home
         let harness: HarnessKind
         switch Self.harness(start.harness, in: model) {
@@ -1233,7 +1081,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             return .failure(RemoteError(.notAllowed, "The account is unavailable", reason: .account))
         }
         let connection = explicitAccount.map { $0.connection } ?? model.connections.selected(for: harness)
-        // A leading command goes as the home composer sends one: a user command its slash list offers here.
         if let command = RemoteServer.isSlashCommand(start.text) ? start.text.split(whereSeparator: \.isWhitespace).first : nil {
             let offered = await homeUserCommands(harness: harness, folder: folder, runtime: runtime, connection: connection)
             guard offered.contains(where: { "/" + $0.name == command }) else {
@@ -1246,7 +1093,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         case let .success(chosen): choice = chosen
         case let .failure(error): return .failure(error)
         }
-        // Without the person's confirmation the task starts on what a phone that cannot confirm was shown.
         if !start.confirmed {
             choice = Self.unconfirmed(choice, harness: harness, model: model, connection: connection, folder: folder)
         }
@@ -1310,18 +1156,12 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    // MARK: - Scheduled tasks (§15.21)
-
-    /// Yardlet's own schedules as the Scheduled tasks list shows them, in its order and words. The session
-    /// schedules a CLI holds are not Yardlet's and are not listed.
     func scheduledTasks() async -> Result<[RemoteSchedule], RemoteError> {
         guard self.model != nil else { return .failure(RemoteError(.unavailable, "Yardlet is closing")) }
         if let cachedSchedules { return .success(cachedSchedules) }
         await maskChangedSchedules()
         guard let model else { return .failure(RemoteError(.unavailable, "Yardlet is closing")) }
         if let cachedSchedules { return .success(cachedSchedules) }
-        // The runs' tasks as the snapshot lists them. Reading the snapshot watches the tasks, and their
-        // changes reach `tasksChanged`.
         let snapshot = snapshot()
         let schedules: [RemoteSchedule]
         if watchesSchedules {
@@ -1338,8 +1178,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success(schedules)
     }
 
-    /// Reads the schedules, their starting runs, the projects they start in, and the time the list redraws by
-    /// (each look of the schedule loop), so "tomorrow" becomes "today" on the phone as on the Mac.
     private func schedules(in model: AppModel, snapshot: RemoteSnapshot) -> [RemoteSchedule] {
         _ = model.scheduledSessionJobs
         let center = model.scheduledTasks
@@ -1349,7 +1187,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         let projects = Dictionary(model.projects.projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let tasks = Dictionary(snapshot.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let taskProjects = Dictionary(snapshot.projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        // In the Mac's list order: the ones that will run, soonest first, then those that are off, then the one-offs that ran.
         let entries = center.sections.all
         let listed = Set(entries.map(\.schedule.id))
         maskedSchedules = maskedSchedules.filter { listed.contains($0.key) }
@@ -1359,7 +1196,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             let projectName: String?
             switch destination.mode {
             case .newTask:
-                // As the sidebar names the group its tasks join; a chat has none, nor a project the host hides.
                 if let project = destination.projectID.flatMap({ projects[$0] }) {
                     projectName = project.isHidden ? nil : project.name
                 } else { projectName = destination.workspaceURL?.lastPathComponent }
@@ -1383,8 +1219,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// A schedule's definition and listed name as other devices see them, masked again only when it or the
-    /// project its text may name changed.
     private func maskedSchedule(_ schedule: ScheduledTask, model: AppModel) -> MaskedSchedule {
         let projectID = Self.sharedProjectID(schedule.destination, model: model)
         let root = projectID.flatMap { model.projects.project(id: $0)?.primaryRoot }
@@ -1395,8 +1229,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return masked
     }
 
-    /// Masks the schedules whose text is not kept off the main actor, before a list read finds them kept: long
-    /// prompts made the first read hang the window.
     private func maskChangedSchedules() async {
         guard let model else { return }
         let pending = model.scheduledTasks.schedules.compactMap { schedule -> (ScheduledTask, UUID?, URL?)? in
@@ -1415,8 +1247,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// One schedule in the list's words (`ScheduleText`), its latest run, and how the task of its latest started
-    /// run stands in the snapshot.
     static func schedule(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date, calendar: Calendar,
                          projectName: String?, tasks: [String: RemoteTask]) -> RemoteSchedule {
         func listed(_ id: UUID?) -> RemoteTask? { id.flatMap { tasks[$0.uuidString] } }
@@ -1454,7 +1284,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard Self.latestLimit(presentation(of: session, in: model), of: session, in: model) != nil else {
             return .failure(RemoteError(.unavailable, "The task's limit card offers no accounts now"))
         }
-        // As the list does when it opens: limits not confirmed within the last minute are read again.
         await RemoteServer.waitAtMost(15) { @MainActor in await model.refreshUsageLimitAccounts(for: session) }
         let mode = AccountListMode.continueAfterLimit(session)
         return .success(AccountListProjection.choices(mode, store: model.connections).map {
@@ -1490,7 +1319,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return await RemoteReviewReader.read(query, scope: scope)
     }
 
-    /// The task's own folders only: a change never reaches an output the task wrote elsewhere.
     func writeReview(taskID: String, change: RemoteReviewChange, confirmed: Bool,
                      permit: RemoteFileWritePermit) async -> RemoteError? {
         guard let session = session(taskID) else { return RemoteError(.notFound) }
@@ -1499,8 +1327,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard permit.isValid else { throw RemoteError(.notAllowed, reason: .fileWrites) }
         }
     }
-
-    // MARK: - Files (§15.22)
 
     func taskOutputs(taskID: String) async -> Result<[RemoteOutput], RemoteError> {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
@@ -1511,8 +1337,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         })
     }
 
-    /// The task's own folders as its harness was given them (its working folder or worktree, and the project's
-    /// other folders) and its outputs.
     func projectFileScope(projectID: String) async -> Result<RemoteFileScope, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable)) }
         switch place(projectID, in: model) {
@@ -1523,7 +1347,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
     }
 
-    /// The task's own folders, its outputs and the files its conversation names.
     func fileScope(taskID: String) async -> Result<RemoteFileScope, RemoteError> {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
         await refreshGeneratedFiles(of: session, in: model)
@@ -1532,9 +1355,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                                         outputs: outputs(of: session, in: model).map(\.url), named: named))
     }
 
-    /// The files the task's conversation names, as the window draws it now (`presentation(of:in:)`). The conversation
-    /// is projected through a cache of its own task's, kept until the watched tasks change, so a device opening one
-    /// file after another, or watching a tab that shows one, projects again only the turns that changed.
     private func namedFiles(of session: SessionRecord, in model: AppModel) async -> RemoteNamedFiles {
         if projectionCaches[session.id] == nil { projectionCaches[session.id] = ConversationProjectionCache() }
         let index = namedFileIndexes[session.id] ?? RemoteNamedFileIndex()
@@ -1543,13 +1363,10 @@ final class AppModelRemoteBridge: RemoteBridge {
                                  home: NSHomeDirectory())
     }
 
-    /// A subagent can finish between turns, with nothing to say so: what a device asks for is read from the provider's
-    /// log first. The kept outputs go at once, so this request sees the new list.
     private func refreshGeneratedFiles(of session: SessionRecord, in model: AppModel) async {
         if await model.refreshGeneratedFiles(for: session) { cachedOutputs[session.id] = nil }
     }
 
-    /// The task's outputs, read once and kept until what they are read from changes.
     private func outputs(of session: SessionRecord, in model: AppModel) -> [SessionRailContent.Output] {
         if let cached = cachedOutputs[session.id] { return cached }
         let id = session.id
@@ -1562,8 +1379,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return outputs
     }
 
-    /// The task's Outputs card, from what the task's rail reads: its transcript, a Codex task's file changes and
-    /// pictures, and what the task's tools reported beyond those.
     static func outputs(of session: SessionRecord, in model: AppModel) -> [SessionRailContent.Output] {
         var codexChanges: [CodexChangeHandoff] = []
         var generatedFiles = model.generatedFilesBySessionID[session.id] ?? []
@@ -1602,7 +1417,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success(detail)
     }
 
-    /// The line a phone's item ID names (`i:` and the item's own ID).
     private func item(_ itemID: String, in presentation: ConversationPresentation) -> ConversationItem? {
         guard itemID.hasPrefix("i:") else { return nil }
         for turn in presentation.turns {
@@ -1624,7 +1438,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                           truncated: capped.truncated ? true : nil)
     }
 
-    /// The lines a card draws, as diff text, where the change holds no diff of its own.
     private static func patch(from preview: CodexFileChangeCardProjection.Preview) -> String? {
         guard !preview.lines.isEmpty else { return nil }
         return preview.lines.map { line in
@@ -1651,7 +1464,6 @@ final class AppModelRemoteBridge: RemoteBridge {
         UUID(uuidString: taskID).flatMap(listedSession)
     }
 
-    /// The request still waiting under that ID, as the task's conversation draws it now.
     private func pendingRequest(_ requestID: String, in session: SessionRecord) -> ConversationRequest? {
         guard let model else { return nil }
         if let request = model.heldRequests(in: session.id).first(where: { $0.id == requestID }) {
@@ -1661,8 +1473,6 @@ final class AppModelRemoteBridge: RemoteBridge {
             .first { $0.id == requestID && $0.state == .pending }
     }
 
-    /// The task's conversation as the timeline draws it now: through the projection cache of a task a phone
-    /// follows, so a phone's command reads a long conversation again only where it changed.
     func presentation(of session: SessionRecord, in model: AppModel) -> ConversationPresentation {
         let cache: ConversationProjectionCache
         if let existing = projectionCaches[session.id] {
@@ -1675,14 +1485,11 @@ final class AppModelRemoteBridge: RemoteBridge {
         if let state = Self.codexState(of: session, in: model) {
             return cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
         }
-        // The task's turns as the Mac's views read them, which a publication changes only where it changed
-        // (`TranscriptTurns`).
         return cache.transcript(
             model.transcript(for: session.id), harness: session.harness, status: session.status,
             latestTurnIsComplete: session.completionState == .completed)
     }
 
-    /// The Codex thread the timeline draws, once it has turns; otherwise the timeline draws the shared transcript.
     static func codexState(of session: SessionRecord, in model: AppModel) -> CodexTaskState? {
         guard HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
               let state = model.codexPresentationBySessionID[session.id], state.thread?.turns.isEmpty == false else { return nil }

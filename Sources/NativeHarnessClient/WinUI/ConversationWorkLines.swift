@@ -2,9 +2,6 @@ import Foundation
 import UWP
 import WinUI
 
-/// What a line of a turn's work draws from its turn: whose words it reads in, the folder its paths are read against,
-/// and the person's open and fold choices in the turn, which a line reads where it starts and records when it is
-/// opened or folded (`ConversationDisclosureChoices`), so a turn drawn again keeps them.
 @MainActor
 struct ConversationLineContext {
     let harness: HarnessKind
@@ -12,23 +9,9 @@ struct ConversationLineContext {
     let choices: ConversationDisclosureChoices
 }
 
-/// A turn's work as the Mac draws it (`ConversationWorkLines.swift`, `ConversationLiveWorkLine.swift`): a status line
-/// for each call and for the provider's thinking, which opens into what it ran and returned; a run of calls folded on
-/// its summary line (`ConversationWorkSummary`), which opens into a ringed box with a cell for each; and under a
-/// running turn, the one live line that says what the provider does now with the turn's steps and time
-/// (`ConversationLiveWork`). What a line holds is drawn when it first opens, so a long conversation draws only what is
-/// open. Where each starts is the shared rule (`ConversationWorkDisclosure`).
-///
-/// A line's handlers hold only what is inside or beside the line, never what holds the line: the bindings keep no
-/// Swift object alive for an element XAML holds, and an element holding a handler that holds the element would never
-/// be freed.
 @MainActor
 enum ConversationWorkLines {
-    // MARK: - Status line
 
-    /// One status line (the Mac's `ConversationStatusLine`): each of `words` on a line of its own, the first with
-    /// `trailing` marks and, when the line holds `detail`, the caret that opens it, and at its far end its
-    /// `pictures`, small while it is folded, and `actions`.
     static func statusLine(words: [ConversationLineWords], phase: ConversationItemPhase, name: String,
                            size: Double = ConversationStyle.statusLineSize,
                            startsOpen: Bool, trailing: [UIElement] = [], actions: [UIElement] = [],
@@ -81,7 +64,6 @@ enum ConversationWorkLines {
                     detailPanel.children.append(detail())
                 }
                 detailPanel.visibility = open ? .visible : .collapsed
-                // Opened, the details show the pictures whole.
                 thumbnails?.visibility = open ? .collapsed : .visible
             }
             let toggle = ConversationStyle.disclosure(labels, name: accessibleName, isOpen: isOpen) { open in
@@ -108,10 +90,6 @@ enum ConversationWorkLines {
         return panel
     }
 
-    /// A line's words and marks side by side as the Mac sets them (`ConversationStatusLineLabel`): a subject too long
-    /// for the column gives way first and ends in an ellipsis, so the verb, the marks and the caret stay in view, and
-    /// a short line keeps them right after its words. Left-aligned, the grid is as wide as what it holds, and its
-    /// subjects' star columns take only what is left after the rest.
     private static func wordsRow(_ pieces: [(element: UIElement, shrinks: Bool)]) -> Grid {
         let row = Grid()
         row.horizontalAlignment = .left
@@ -127,16 +105,10 @@ enum ConversationWorkLines {
         return row
     }
 
-    /// Whether what a line holds was drawn yet.
     private final class DrawnOnce {
         var isDrawn = false
     }
 
-    // MARK: - A run of calls
-
-    /// A run of calls as Claude Code folds it (the Mac's `ConversationWorkGroup`): its summary line, with a spinner
-    /// while one of its calls runs and it is folded, and opened, a box with a one-point ring and 10-point corners and
-    /// a cell for each call and each thought among them, divided by rules.
     static func group(_ items: [ConversationItem], context: ConversationLineContext, startsOpen: Bool,
                       onToggle: @escaping @MainActor (Bool) -> Void) -> UIElement {
         let title = ConversationWorkSummary.header(for: items, harness: context.harness)
@@ -152,7 +124,6 @@ enum ConversationWorkLines {
         }
     }
 
-    /// The ringed box a run of calls opens into, a cell for each line, divided by rules.
     static func box(_ cells: [UIElement?]) -> UIElement {
         let stack = StackPanel()
         stack.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
@@ -177,12 +148,6 @@ enum ConversationWorkLines {
         return frame
     }
 
-    // MARK: - The live line
-
-    /// The one live line under a running turn (the Mac's `ConversationLiveWorkLine`): its mark (thinking, the
-    /// spinner of a running call, an orange raised hand while it waits on the person), what the provider does now,
-    /// then the turn's steps and time in `detail`, which the turn counts on each second. While a call runs or the
-    /// thinking streams, the line opens into what it stands for.
     static func liveLine(_ live: ConversationLiveWork, detail: TextBlock, context: ConversationLineContext,
                          startsOpen: Bool, onToggle: @escaping @MainActor (Bool) -> Void) -> UIElement {
         let activity = ConversationStyle.text(live.activity.text, size: ConversationStyle.statusLineSize,
@@ -197,7 +162,6 @@ enum ConversationWorkLines {
         var pieces: [UIElement] = [mark, activity, detail]
         let caret = ConversationStyle.caret(isOpen: startsOpen && !live.items.isEmpty)
         if !live.items.isEmpty { pieces.append(caret) }
-        // Folded, the line shows its calls' pictures, as a summary line does.
         let thumbnails = live.items.isEmpty ? nil : ConversationImages.thumbnails(live.items.flatMap(\.toolPictures))
         if let thumbnails {
             thumbnails.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
@@ -232,7 +196,6 @@ enum ConversationWorkLines {
         return panel
     }
 
-    /// The mark the live line leads with, one for each kind of state, 14 wide as the Mac's.
     private static func liveMark(_ mark: ConversationLiveWork.Mark) -> UIElement {
         let element: FrameworkElement
         switch mark {
@@ -241,7 +204,6 @@ enum ConversationWorkLines {
         case .working:
             element = ConversationStyle.spinner()
         case .waitingOnPerson:
-            // A raised hand, as the Mac's `hand.raised.fill`: Segoe UI Symbol's, drawn in the line's orange.
             let hand = TextBlock()
             hand.text = "\u{270B}"
             hand.fontFamily = FontFamily("Segoe UI Symbol")
@@ -262,10 +224,6 @@ enum ConversationWorkLines {
         return frame
     }
 
-    // MARK: - Each line
-
-    /// The status line of a call or of the provider's thinking (the Mac's `ConversationWorkLine`); nil for anything
-    /// else, which its turn draws.
     static func line(for item: ConversationItem, context: ConversationLineContext) -> UIElement? {
         let startsOpen = ConversationWorkDisclosure.lineStartsOpen(item, choice: context.choices.choice(item.id))
         let choices = context.choices
@@ -279,7 +237,6 @@ enum ConversationWorkLines {
         case let .tool(tool):
             return toolLine(item, tool, context: context, startsOpen: startsOpen, actions: actions, record: record)
         case let .reasoning(summary, detail, isStreaming) where ConversationWorkGrouping.showsThought(item):
-            // A summary (Codex) reads first, then the provider's own words.
             let texts = [summary, detail].compactMap { $0 }.filter { !$0.isEmpty }
             let title = L10n.string(isStreaming ? "Thinking" : "Thought process")
             var thought: (@MainActor () -> UIElement)?
@@ -308,7 +265,6 @@ enum ConversationWorkLines {
                                     record: @escaping @MainActor (Bool) -> Void) -> UIElement {
         let commandOutput = command.output ?? ""
         let words = ConversationLineWording.command(command, phase: item.phase, harness: context.harness)
-        // The details keep the whole command as it ran whenever the line words it otherwise.
         let showsCommand = !ConversationLineWording.showsWholeCommand(command, words: words)
             && !command.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let failedExit = command.exitCode.map { $0 != 0 } ?? false
@@ -396,7 +352,6 @@ enum ConversationWorkLines {
                 }
                 if let detail = tool.detail, !detail.isEmpty { stack.children.append(outputBox(detail)) }
                 if let error = tool.errorMessage, !error.isEmpty { stack.children.append(errorText(error)) }
-                // The call's own pictures, then its MCP result as it came: its words and its pictures in order.
                 if let own = ConversationImages.details(Array(pictures.prefix(tool.images.count))) {
                     stack.children.append(own)
                 }
@@ -418,7 +373,6 @@ enum ConversationWorkLines {
                     let row = ConversationFileChangeProjection.row(for: diff, phase: item.phase, workspaceURL: workspaceURL)
                     if row.canExpand { stack.children.append(FileChangeView.diffBox(row, title: row.displayPath)) }
                 }
-                // The files of another computer's change, named as that computer named them.
                 for diff in tool.diffs {
                     let row = ConversationFileChangeProjection.row(for: diff, phase: item.phase, workspaceURL: nil)
                     if row.canExpand { stack.children.append(FileChangeView.diffBox(row, title: diff.path)) }
@@ -431,9 +385,6 @@ enum ConversationWorkLines {
                           detail: detail, onToggle: record)
     }
 
-    // MARK: - Pieces
-
-    /// A call's output or other text in the code font, in a box that scrolls once it is long, as the Mac's reader.
     static func outputBox(_ text: String) -> UIElement {
         let block = ConversationStyle.text(text, size: ConversationStyle.smallCodeSize, tone: .secondary)
         block.fontFamily = ConversationStyle.codeFont()
@@ -448,7 +399,6 @@ enum ConversationWorkLines {
         return frame
     }
 
-    /// "Input" or "Output" over a call's text (the Mac's `ConversationActivitySection`).
     private static func section(_ title: String, _ text: String) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 5
@@ -472,7 +422,6 @@ enum ConversationWorkLines {
         return block
     }
 
-    /// "Allowed" beside a call the person allowed (the Mac's `ConversationAllowedMark`).
     private static func allowedMark() -> UIElement {
         let words = ConversationStyle.text(L10n.string("Allowed"), size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
@@ -484,8 +433,6 @@ enum ConversationWorkLines {
         return mark
     }
 
-    /// "Copy item details" at a line's far end, its mark alone in the tertiary tone (the Mac's
-    /// `ConversationCopyDetailsButton`).
     private static func copyDetails(_ details: String?) -> [UIElement] {
         guard let details else { return [] }
         let mark = ConversationStyle.icon(ConversationStyle.Glyph.copy, size: 11, brush: WindowsTheme.tertiaryText.brush)

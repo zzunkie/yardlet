@@ -1,32 +1,24 @@
 import Foundation
 import Observation
 
-/// An unfinished `@` word at the caret. Offsets are UTF-16, like the editor's selection.
 struct ComposerMentionToken: Equatable, Sendable {
     let location: Int
-    /// Includes the `@`.
     let length: Int
     let query: String
 }
 
-/// The native editor's selection together with the text it was measured in. The editor can
-/// report a selection before the text binding catches up, so it applies only to that text.
 struct ComposerCaret: Equatable, Sendable {
     let text: String
     let selection: NSRange
 }
 
 enum ComposerMentions {
-    /// The token at the remembered caret, or at the end of the text when the caret belongs to a
-    /// different text (a programmatic change). A selected range never opens the list.
     static func token(in text: String, caret: ComposerCaret?) -> ComposerMentionToken? {
         guard let caret, caret.text.utf16.elementsEqual(text.utf16) else { return token(in: text, caret: nil as Int?) }
         guard caret.selection.length == 0 else { return nil }
         return token(in: text, caret: caret.selection.location)
     }
 
-    /// The `@word` the caret is in. The `@` must start a word, so an address such as
-    /// `me@example.com` never opens the list; a caret before the `@` does not either.
     static func token(in text: String, caret: Int?) -> ComposerMentionToken? {
         let value = text as NSString
         let caret = min(max(caret ?? value.length, 0), value.length)
@@ -39,9 +31,6 @@ enum ComposerMentions {
         return ComposerMentionToken(location: start, length: end - start, query: String(word.dropFirst()))
     }
 
-    /// Removes a chosen token, and the one space it leaves doubled, so the mention lives only in
-    /// the attached context. Returns the caret where the token was, or nil when the text no
-    /// longer holds that token (it changed while the list was open).
     static func removing(_ token: ComposerMentionToken, from text: String) -> (text: String, caret: Int)? {
         let value = text as NSString
         var start = token.location, end = token.location + token.length
@@ -61,8 +50,6 @@ enum ComposerMentions {
     }
 }
 
-/// What the `@` list shows for one composer. A search replaces the previous one, so a slower
-/// answer for an older query can never overwrite the current list.
 @MainActor
 @Observable
 final class ComposerFileMentionSearch {
@@ -99,7 +86,6 @@ final class ComposerFileMentionSearch {
         isSearching = true
         let index = index
         search = Task { [weak self] in
-            // Let a burst of keystrokes settle before ranking.
             try? await Task.sleep(for: .milliseconds(40))
             guard !Task.isCancelled else { return }
             let result: WorkspaceFileSearchResult

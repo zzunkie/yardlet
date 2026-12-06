@@ -43,57 +43,32 @@ struct AccountUsageMetric: Identifiable, Codable, Equatable, Sendable {
     let detail: String
     let resetsAt: Date?
     let evidence: UsageEvidenceKind
-    /// How long the limit's window runs, when the provider said; readings remembered before it was
-    /// kept have none until the next check.
     var windowMinutes: Double? = nil
-    /// The one model a limit covers (Claude's per-model weekly limit); nil covers every model.
     var model: String? = nil
-    /// The group of models a limit covers, for a harness that keeps its limits by group and names the
-    /// group rather than a model (Antigravity's "Claude and GPT", one of several Codex buckets). The
-    /// window's `label` starts with it. `AccountRouting` reads it, to count the limit only for those models.
     var modelGroup: String? = nil
 }
 
-/// The banked resets of an account's plan limits, as its harness reported them beside the limits
-/// (Codex: `rateLimitResetCredits` in `account/rateLimits/read`). Using one restores the limits the
-/// reset covers at once; only the person uses one, after confirming it.
 struct AccountUsageResets: Codable, Equatable, Sendable {
     struct Reset: Codable, Equatable, Sendable {
-        /// The harness's opaque name for the reset, which a use passes back. Not remembered between
-        /// launches.
         var id: String?
-        /// The harness's own name for it ("Full reset"), when it gave one.
         var title: String?
         var expiresAt: Date?
     }
 
     var availableCount: Int
-    /// The available resets the harness listed, soonest to expire first. It may list fewer than it
-    /// counts.
     var resets: [Reset] = []
-    /// Where the provider sells an immediate reset, for a plan it sells one to. Yardlet only opens
-    /// the page; paying happens there.
     var purchaseURL: URL? = nil
-    /// The usage rows (`AccountUsageMetric.id`) a reset restores; empty when the harness did not say.
     var restores: [String] = []
 
-    /// The reset a use takes: the one that expires first.
     var next: Reset? { resets.first }
 }
 
-/// What the harness answered when the person used a reset.
 enum AccountUsageResetOutcome: Equatable, Sendable {
-    /// A reset was used and the limits it covers were restored. An attempt the harness had already
-    /// completed (a retry after an answer that did not arrive) counts the same.
     case reset
-    /// No limit was close enough to its cap for a reset to restore anything; none was used.
     case nothingToReset
-    /// The account had no reset left.
     case noResets
 }
 
-/// The words for an account's resets, the same beside its limits, on a limit card and in the Usage
-/// lines.
 enum UsageResetText {
     static func available(_ count: Int) -> String {
         count == 1 ? L10n.string("1 reset available") : L10n.format("%lld resets available", Int64(count))
@@ -123,7 +98,6 @@ enum UsageResetText {
         }
     }
 
-    /// "Full reset · Expires Oct 30, 3:59 AM".
     static func reset(_ reset: AccountUsageResets.Reset) -> String {
         let title = reset.title ?? L10n.string("Usage reset")
         guard let expiresAt = reset.expiresAt else { return title }
@@ -132,10 +106,7 @@ enum UsageResetText {
 }
 
 enum AccountUsageResetError: LocalizedError, Equatable {
-    /// The account's harness offers no call that uses a reset.
     case unsupported
-    /// The harness answered with an outcome Yardlet does not know; whether a reset was used is
-    /// unknown, so the attempt can be sent again as it was.
     case unrecognizedAnswer
 
     var errorDescription: String? {
@@ -146,9 +117,6 @@ enum AccountUsageResetError: LocalizedError, Equatable {
     }
 }
 
-/// A read-only projection of the exact usage that the selected task's runtime
-/// reported. This is intentionally separate from account quota/history rows:
-/// task-local token counts must never be presented as subscription quota.
 struct LocalSessionUsageOverview: Equatable, Sendable {
     let sessionID: UUID
     let taskTitle: String
@@ -221,8 +189,6 @@ enum LocalSessionUsageProjection {
     }
 }
 
-/// The account a login last reported signed in to, kept to name it after it signed out or its
-/// sign-in expired: the address and its organization, nothing that signs in.
 struct RememberedAccount: Codable, Equatable, Sendable {
     let label: String
     let organization: String?
@@ -240,25 +206,17 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
     let providerID: String?
     var state: AccountAuthState
     var accountLabel: String?
-    /// The organization a runtime reported alongside the account label, when it
-    /// publishes one. Two organizations sharing an address are separate accounts.
     var accountOrganization: String?
-    /// A display-ready plan or subscription line the runtime reported. Optional so
-    /// older stored snapshots keep decoding unchanged.
     let accountPlan: String?
     let loginExpiresAt: Date?
-    /// A failed usage lookup can still leave a verified login. Older readings omit this field.
     let usageProbeFailed: Bool?
     var detail: String
     let credentialOwner: String
     let checkedAt: Date
     let usage: [AccountUsageMetric]
-    /// The resets of the plan limits the account holds, when its harness reports them.
     let usageResets: AccountUsageResets?
     let canLogin: Bool
     let canLogout: Bool
-    /// For a login read as signed out, the account the harness's own config still names from its
-    /// last sign-in, if it keeps one there. Display only; older readings omit it.
     let lastAccount: RememberedAccount?
 
     init(
@@ -299,8 +257,6 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
         self.lastAccount = lastAccount
     }
 
-    /// The same reading with other usage rows, as when a session reported its limits between
-    /// checks. Retaining older quota rows also retains the time they were last measured.
     func replacingUsage(_ usage: [AccountUsageMetric], checkedAt: Date? = nil) -> HarnessAccountSnapshot {
         HarnessAccountSnapshot(id: id, harness: harness, providerID: providerID, state: state,
             accountLabel: accountLabel, accountOrganization: accountOrganization, accountPlan: accountPlan,
@@ -339,9 +295,6 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-/// Keeps product-account language separate from multi-provider harness configuration.
-/// Multi-provider harnesses own independent provider credentials, so `signedIn`/`signedOut`
-/// remain transport states while the UI presents them as connected/not connected.
 enum AccountConnectionPresentation {
     static func usesProviderLanguage(_ harness: HarnessKind) -> Bool {
         harness == .openCode || harness == .pi || harness == .hermes
@@ -391,8 +344,6 @@ enum AccountConnectionPresentation {
     }
 }
 
-/// Combines the visible account-card fields into one stable VoiceOver value without exposing
-/// credential material or changing the runtime-owned login boundary.
 enum AccountAccessibilityProjection {
     static func value(for snapshot: HarnessAccountSnapshot?) -> String {
         guard let snapshot else {
@@ -416,9 +367,6 @@ enum AccountAccessibilityProjection {
     }
 }
 
-/// Collapses a quota or account-history metric into one localized VoiceOver value. The visual
-/// progress bar is deliberately not the only source of meaning: evidence, textual detail, and a
-/// reset time (when exposed by the runtime) stay available without exposing account credentials.
 enum AccountUsageAccessibilityProjection {
     static func value(for metric: AccountUsageMetric) -> String {
         var parts = [metric.evidence.displayName, metric.detail]
@@ -440,11 +388,7 @@ enum AccountConnectionOperation: Equatable, Sendable {
 }
 
 enum AccountConnectionInteraction: Equatable, Sendable {
-    /// The runtime can complete through a browser/device handoff. Yardlet keeps the
-    /// terminal mounted as a hidden transport and exposes it only as diagnostics.
     case guided
-    /// The runtime owns a picker or prompt that cannot be represented safely from a
-    /// stable machine-readable contract. Yardlet opens the terminal for it.
     case terminalRequired
 }
 

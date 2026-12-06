@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class CodexAdapterTests: XCTestCase {
-    /// Two requests that reach an adapter before its App Server has answered `initialize` share
-    /// that one handshake: the second waits for the first instead of sending its own.
     func testConcurrentFirstRequestsShareOneInitialize() async throws {
         let modes = JSONValue.object(["data": .array([.object(["name": .string("Plan"), "mode": .string("plan")])])])
         let transport = FakeCodexTransport(responses: [
@@ -17,7 +15,6 @@ final class CodexAdapterTests: XCTestCase {
         let first = Task { try await adapter.collaborationModes() }
         while await !transport.isRequestSuspended { await Task.yield() }
         let second = Task { try await adapter.collaborationModes() }
-        // Give the second request every chance to send a handshake of its own.
         for _ in 0..<200 where await transport.requestMethods.filter({ $0 == "initialize" }).count < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -30,8 +27,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(methods.filter { $0 == "initialize" }.count, 1, "\(methods)")
     }
 
-    /// The runtime exits while `initialize` is unanswered: a late answer neither marks the adapter
-    /// initialized nor lets the waiting request go on, and later requests report the ended connection.
     func testAnInitializeAnsweredAfterTheTransportEndedIsNotUsed() async throws {
         let modes = JSONValue.object(["data": .array([.object(["name": .string("Plan"), "mode": .string("plan")])])])
         let transport = FakeCodexTransport(responses: [
@@ -44,9 +39,6 @@ final class CodexAdapterTests: XCTestCase {
         let waiting = Task { try await adapter.collaborationModes() }
         while await !transport.isRequestSuspended { await Task.yield() }
         await transport.stop()
-        // The adapter hears the end of the notification stream before the answer arrives. Each
-        // probe runs on its own and only raises the flag, so one that finds the held handshake
-        // and waits for it cannot keep the answer from being released.
         let observed = EndObservation()
         var probes: [Task<String, Never>] = []
         let deadline = ContinuousClock.now + testWaitLimit
@@ -82,7 +74,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(methods, ["initialize"])
     }
 
-    /// A handshake that fails leaves the next request free to try again.
     func testAFailedInitializeIsRetriedByTheNextRequest() async throws {
         let modes = JSONValue.object(["data": .array([.object(["name": .string("Plan"), "mode": .string("plan")])])])
         let transport = FakeCodexTransport(responses: [
@@ -100,10 +91,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(methods, ["initialize", "initialize", "collaborationMode/list"])
     }
 
-    /// The App Server ends with the last session on it, and the adapter the app keeps for the
-    /// account starts a new one for the next session: a task created after a subagent on its account
-    /// ended gets its thread. A session still starting when the last open one closes keeps the App
-    /// Server it is starting on, which unloads the closed thread.
     func testTheSessionAfterTheLastClosedOneStartsANewAppServer() async throws {
         func appServer() -> FakeCodexTransport {
             FakeCodexTransport(responses: [
@@ -199,7 +186,6 @@ final class CodexAdapterTests: XCTestCase {
         await transport.stop()
         var payloads: [HarnessEventPayload] = []
         for await event in events { payloads.append(event.payload) }
-        // Read only after the producer finished, as if the main thread was busy laying out text.
         var received: [CodexTaskState] = []
         for await state in snapshots { received.append(state) }
         XCTAssertEqual(received.count, 1)
@@ -208,7 +194,6 @@ final class CodexAdapterTests: XCTestCase {
             return XCTFail("The newest snapshot must contain the complete answer")
         }
         XCTAssertEqual(message.text, "one\ntwo\nthree")
-        // Fragments that came together go as one event, before the turn's end.
         XCTAssertEqual(payloads.compactMap { payload -> String? in
             if case let .assistantDelta(text) = payload { return text }; return nil
         }, ["one\ntwo\nthree"])
@@ -314,8 +299,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertTrue(payloads.contains(.turnCompleted))
         XCTAssertEqual(payloads.last, .sessionStatusChanged(.ready))
 
-        // Exercise interrupt against a second active turn so completion above can
-        // still prove the ready transition independently.
         await transport.enqueue(
             method: "turn/start",
             result: .object(["turn": .object(["id": .string("turn-2")])])
@@ -804,10 +787,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertNil(requests[2].params["initialTurnsPage"])
     }
 
-    /// Another App Server writing the thread (the ChatGPT app's, 2026-10-16) refuses the resume
-    /// with `-32600 thread <id> already has an active writer` on 0.157.1 and 0.163.0 alike. Yardlet
-    /// says so in words the person can act on, keeps the provider's words, and does not ask again
-    /// for the whole history, which a long thread makes very large.
     func testResumeOfAThreadAnotherAppServerWritesSaysWhyAndIsNotRetried() async throws {
         let transport = FakeCodexTransport(
             responses: ["initialize": [.object(["platformOs": .string("macos")])]],
@@ -839,8 +818,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(methods, ["initialize", "thread/resume"])
     }
 
-    /// A resume that ends without an answer (no reply in time, or the App Server gone) fails with
-    /// that reason at once; asking again without the bootstrap page would only fail the same way.
     func testResumeThatGetsNoAnswerFailsWithItsReasonAndIsNotRetried() async throws {
         let transport = FakeCodexTransport(
             responses: [
@@ -957,8 +934,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(state.thread?.turns.first?.items.first?.lifecycle, .inProgress)
     }
 
-    /// `configWarning` names no thread. The attached task keeps it for its next turn, beside the
-    /// turn's own `model/rerouted` notice.
     func testRuntimeNoticesReachTheAttachedTaskInItsNextTurn() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],
@@ -1011,8 +986,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(state.pendingNotices, [])
     }
 
-    /// Text waits for the tokens after it, and a card settling waits for the card the App Server starts
-    /// with it, so each reaches the window in one state; the last state holds everything.
     func testPublicationsCoalesceTextAndACardWithTheNextButKeepFinalState() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],
@@ -1404,13 +1377,10 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(forkedState.thread?.id, "thread-forked")
         XCTAssertEqual(forkedState.thread?.forkedFromID, "thread-capabilities")
         try await adapter.send("continue fork", to: forked)
-        // A review starts only on an idle thread, so the plan turn finishes first.
         await transport.emit(method: "turn/completed", params: .object([
             "threadId": .string("thread-capabilities"),
             "turn": .object(["id": .string("turn-mode"), "status": .string("completed")])
         ]))
-        // Wait on what the review guard reads, not on the presentation state, which can already be
-        // idle while the adapter has yet to process the completion.
         try await waitUntil { await adapter.activeTurnID(for: handle) == nil }
         try await adapter.startWorkingTreeReview(in: handle)
 
@@ -1438,11 +1408,6 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(occurrenceRequest.params["searchTerm"]?.stringValue, "approval")
     }
 
-    /// Every thread frame takes a number, so one that projects to no event leaves a gap; answer text
-    /// waits to go with the next event, under a number of its own. A late subscriber reads the newest
-    /// 500 events. Closing forgets them and the numbering, as in the
-    /// other adapters: the task attached again hears only its new runtime, which a replay of the
-    /// old one's error once contradicted.
     func testEventNumbersCountFramesWithoutAnEventAndAClosedSessionStartsOver() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],
@@ -1453,7 +1418,6 @@ final class CodexAdapterTests: XCTestCase {
         let adapter = CodexAdapter(executableURL: URL(filePath: "/tmp/codex"), transport: transport)
         let handle = try await adapter.createSession(CreateHarnessSessionRequest(
             localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/replay"), initialPrompt: nil))
-        // A second session keeps the transport running after the first one closes.
         let open = try await adapter.createSession(CreateHarnessSessionRequest(
             localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/open"), initialPrompt: nil))
         func delta(_ text: String) -> JSONValue {
@@ -1585,10 +1549,6 @@ actor FakeCodexTransport: CodexTransport {
         self.continuation = pair.continuation
     }
 
-    /// A start after a stop is the next App Server's, which `CodexAdapter` starts on the transport it was given
-    /// (`makeTransport`): it gets notifications of its own, as a new process would, not the stream the stop finished.
-    /// On that one the new App Server's notification loop would end at once and could mark the adapter's connection
-    /// ended before its first request went out.
     func start() async throws {
         guard stopped else { return }
         stopped = false

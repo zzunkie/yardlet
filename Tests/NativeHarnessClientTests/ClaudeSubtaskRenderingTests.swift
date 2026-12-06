@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude subtasks: the subagent card's controls, and the child conversation's read-only panel.
-/// Renders go to `.build/claude-subtask-qa`.
 @MainActor
 final class ClaudeSubtaskRenderingTests: XCTestCase {
     func testActualTaskControlLabelsRenderOffscreenInBothAppearances() throws {
@@ -35,9 +33,6 @@ final class ClaudeSubtaskRenderingTests: XCTestCase {
         XCTAssertEqual(L10n.string("Open child task", languageCode: "ko"), "하위 작업 열기")
     }
 
-    /// The parent's subagent card offers to open and stop the child; the child's panel draws its
-    /// conversation read only, whatever that conversation holds: no message menu, no subtask
-    /// controls of its own, though a nested agent and a request still read as cards.
     func testTheParentCardOffersTheChildAndTheChildPanelOnlyReads() throws {
         let directory = try WindowlessRender.directory("claude-subtask-qa")
         let reference = HarnessSubtaskReference(taskID: "task-1", agentID: "agent-1", toolUseID: "toolu_agent",
@@ -52,7 +47,6 @@ final class ClaudeSubtaskRenderingTests: XCTestCase {
         )
         var parentActions = ConversationActions(rewind: rewind)
         parentActions.subtaskControls = controls
-        // A failed card opens itself, showing the subtask's controls.
         let failedAgent = HarnessActivity(id: "toolu_failed", kind: "Agent", title: "Explore the license",
                                           subtask: HarnessSubtaskReference(agentID: "agent-3", taskType: "local_agent"))
         let parent = [

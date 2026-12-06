@@ -65,7 +65,6 @@ extension RemoteHostWindowRenderingTests {
                 .environment(\.opensDetailsForReview, true)
                 .background(ParityTheme.canvas)
         }
-        // Draw each opened card from the same host and its loopback projection, so group folding cannot hide a body.
         let localItems = CodexConversationProjection.presentation(state, workspaceURL: folder, historySelection: nil).turns.flatMap(\.work)
         let remoteItems = conversation.presentation.turns.flatMap(\.work)
         for local in localItems {

@@ -5,15 +5,11 @@ import XCTest
 @testable import YardletRemote
 @testable import YardletRemoteFixtureSupport
 
-/// The menu bar item's menu (Codex tray menu: Running, Unread, Pinned, Recent, Usage, then New
-/// task, Open and Quit), what choosing its items does, its setting, and `⌥⌘U`. Nothing here shows
-/// a status item, a notification or a window: the menu is built from a model with a recording
-/// stand-in for activation.
 @MainActor
 final class MenuBarMenuTests: XCTestCase {
     private let yardlet = URL(filePath: "/tmp/menu-bar-tests/yardlet", directoryHint: .isDirectory)
     private let website = URL(filePath: "/tmp/menu-bar-tests/website", directoryHint: .isDirectory)
-    private let now = Date(timeIntervalSince1970: 1_792_158_000) // 2026-10-16 13:40 UTC
+    private let now = Date(timeIntervalSince1970: 1_792_158_000)
 
     private func task(_ title: String, in folder: URL? = nil, status: SessionStatus = .ready,
                       unread: Bool = false, pinned: Bool = false, minutesAgo: Double) -> SessionRecord {
@@ -21,8 +17,6 @@ final class MenuBarMenuTests: XCTestCase {
                       title: title, titleOrigin: .provider, status: status,
                       updatedAt: now.addingTimeInterval(-minutesAgo * 60), hasUnreadUpdate: unread, isPinned: pinned)
     }
-
-    // MARK: - Sections
 
     func testSectionsFollowTheAttentionDefinitionAndItsOrder() {
         let approval = task("Approve the migration", status: .waitingForApproval, minutesAgo: 5)
@@ -46,18 +40,14 @@ final class MenuBarMenuTests: XCTestCase {
             let section = menu.sections.first { $0.kind == kind }
             return (section?.rows ?? []).map(\.title) + ["|"] + (section?.more ?? []).map(\.title)
         }
-        // Waiting on the person first, then working, each most recent first.
         XCTAssertEqual(titles(.running), ["Pick the icon set", "Approve the migration", "Build the release", "|",
                                           "Nightly benchmarks", "Tail the server log"])
         XCTAssertEqual(titles(.unread), ["Summarize the crashes", "Fix the flaky test", "|"])
-        // Pinned whatever their state, as the Codex menu also lists a pinned running thread here.
         XCTAssertEqual(titles(.pinned), ["Nightly benchmarks", "Release checklist", "|"])
-        // Everything else but the unread, most recent first.
         XCTAssertEqual(titles(.recent), ["Build the release", "Pick the icon set", "Approve the migration", "|",
                                          "Tail the server log", "Old task 0", "Old task 1", "Old task 2"])
         XCTAssertEqual(menu.sections.first?.rows.first?.subtitle, "yardlet")
 
-        // Each row carries its sidebar mark, whichever section lists it; an idle task has none.
         func statuses(_ kind: MenuBarMenu.SectionKind) -> [SidebarTaskStatus?] {
             let section = menu.sections.first { $0.kind == kind }
             return ((section?.rows ?? []) + (section?.more ?? [])).map(\.status)
@@ -73,7 +63,6 @@ final class MenuBarMenuTests: XCTestCase {
                 isShellBusy: session.id == shell.id))
         }
 
-        // The same tasks the Dock badge counts are the waiting and unread ones.
         let needing = TaskAttentionProjection.count(in: sessions,
             details: [question.id: TaskAttentionDetail(pendingRequest: .input)], shellBusy: [shell.id])
         XCTAssertEqual(needing, 4)
@@ -92,7 +81,6 @@ final class MenuBarMenuTests: XCTestCase {
         let exact = String(repeating: "a", count: 35)
         XCTAssertEqual(MenuBarMenuProjection.menuTitle(exact), exact)
         XCTAssertEqual(MenuBarMenuProjection.menuTitle(exact + "b"), String(repeating: "a", count: 34) + "…")
-        // A cut that ends on a space drops it.
         let spaced = String(repeating: "a", count: 33) + " bcdef"
         XCTAssertEqual(MenuBarMenuProjection.menuTitle(spaced), String(repeating: "a", count: 33) + "…")
         XCTAssertEqual(MenuBarMenuProjection.menuTitle("한국어 제목"), "한국어 제목")
@@ -121,8 +109,6 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertEqual(recent.rows.map(\.subtitle), [L10n.string("Chats")])
     }
 
-    // MARK: - Usage
-
     func testUsageNamesEveryAccountOfEveryHarnessWithItsHarnessAndWhatIsLeft() throws {
         let store = ProviderConnectionStore()
         let reset = now.addingTimeInterval(2 * 60 * 60)
@@ -137,9 +123,6 @@ final class MenuBarMenuTests: XCTestCase {
                 metric("codex · 7 day limit", used: nil, resetsAt: nil, id: "codex:secondary"),
             ]),
         ])
-        // Saved Claude accounts: one read three hours ago while Yardlet was in Korean with the same
-        // name at another domain, one in a team's organization with both windows, one never read. A
-        // saved Codex account beside Codex's default login.
         func home() -> URL { FileManager.default.temporaryDirectory.appending(path: "menu-bar-tests-\(UUID().uuidString)") }
         let work = try store.add(name: "Work", harness: .claudeCode, home: home())
         store.publish(snapshot(.claudeCode, "jordan@work.test", provider: "anthropic", usage: [
@@ -163,9 +146,6 @@ final class MenuBarMenuTests: XCTestCase {
         }
         let hours = L10n.string("5h"), week = L10n.string("Weekly")
         func left(_ percent: Int64) -> String { L10n.format("%lld%% left", percent) }
-        // Each account in full, a team's organization after it (a personal one only repeats the
-        // address). Under it the harness in words, what is left of the five-hour window, then of the
-        // weekly one when it has one ("–" without a figure), and the age of a reading an hour old.
         XCTAssertEqual(usage().map(\.line), [
             "codex@example.test", "other@example.test", "jordan@example.test", "jordan@work.test",
             "spare@example.test (Example Team)",
@@ -179,8 +159,6 @@ final class MenuBarMenuTests: XCTestCase {
             "Claude Code · \(hours) \(left(95)) · \(week) \(left(50))",
         ])
         XCTAssertEqual(usage().map(\.harness), [.codex, .codex, .claudeCode, .claudeCode, .claudeCode])
-        // The help has the account in full and every window with its reset, Codex's tray words: the
-        // time within a day, the date beyond, "now" once passed.
         XCTAssertEqual(usage()[2].help, """
             jordan@example.test · Claude Code
             5 hour limit 72% · 15:40
@@ -189,12 +167,9 @@ final class MenuBarMenuTests: XCTestCase {
             """)
         XCTAssertEqual(usage()[0].help, "codex@example.test · Codex\ncodex · 5 hour limit 0% · now\ncodex · 7 day limit –")
 
-        // Every account is listed whichever one new tasks start on, as the person moves between
-        // accounts by what is left of each, for Codex as for Claude.
         store.selection[.codex] = otherCodex.id
         XCTAssertEqual(Array(usage().map(\.line).prefix(2)), ["codex@example.test", "other@example.test"])
 
-        // An account without limits is left out.
         store.publishDefaults([snapshot(.claudeCode, "jordan@example.test", provider: "anthropic", usage: [])])
         XCTAssertFalse(usage().map(\.line).contains("jordan@example.test"))
         XCTAssertEqual(Array(usage().map(\.line).suffix(2)), ["jordan@work.test", "spare@example.test (Example Team)"])
@@ -220,8 +195,6 @@ final class MenuBarMenuTests: XCTestCase {
         ])
     }
 
-    // MARK: - The menu's items
-
     func testTheMenuIsBuiltOnlyWhenItOpens() {
         var reads = 0
         let controller = MenuBarMenuController(content: { reads += 1; return .empty }, actions: .init())
@@ -232,7 +205,6 @@ final class MenuBarMenuTests: XCTestCase {
         controller.menuNeedsUpdate(controller.menu)
         XCTAssertEqual(reads, 1)
         XCTAssertEqual(controller.buildCount, 1)
-        // With nothing to list, the Codex menu's end alone: New Chat, Open and Quit.
         XCTAssertEqual(describe(controller.menu.items), [newTask, "—", openYardlet, "—", quitYardlet])
     }
 
@@ -243,8 +215,6 @@ final class MenuBarMenuTests: XCTestCase {
         let connectionsURL = root.appending(path: "provider-connections.json")
         let cacheURL = root.appending(path: ProviderConnectionStore.snapshotCacheFileName)
         let twoDaysAgo = Date().addingTimeInterval(-2 * 24 * 60 * 60)
-        // An earlier run read Codex's default login two days ago and a saved Claude account three
-        // hours ago; another saved account and Claude's default login have no limits to show.
         let earlier = ProviderConnectionStore(fileURL: connectionsURL, snapshotCacheURL: cacheURL)
         earlier.publishDefaults([
             snapshot(.codex, "codex@example.test", provider: "openai-codex",
@@ -259,7 +229,6 @@ final class MenuBarMenuTests: XCTestCase {
             for: work)
         _ = try earlier.add(name: "Unchecked", harness: .claudeCode, home: root.appending(path: "unchecked"))
 
-        // Codex's check cannot finish this time; the saved account answers with what is left now.
         let reads = MenuBarReadLog()
         let store = ProviderConnectionStore(fileURL: connectionsURL, snapshotCacheURL: cacheURL,
             defaultLoader: { descriptor, _ in
@@ -284,7 +253,6 @@ final class MenuBarMenuTests: XCTestCase {
         func left(_ percent: Int64) -> String { L10n.format("%lld%% left", percent) }
         func usageItems() -> [NSMenuItem] { controller.menu.items.filter { !$0.isSeparatorItem && !$0.isSectionHeader && $0.action == nil } }
 
-        // Nothing is checked until the menu opens; it opens on the readings it has, each with its age.
         try await Task.sleep(for: .milliseconds(50))
         let unread = await reads.keys
         XCTAssertEqual(unread, [])
@@ -295,8 +263,6 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertEqual(shown.map(\.title), ["codex@example.test", "jordan@work.test"])
         XCTAssertEqual(shown[0].subtitle, opening)
 
-        // The accounts its lines show are checked, the others are not; the open menu's own items take
-        // the answers: Codex's line says its check failed beside the reading it still shows.
         try await waitUntil { usageItems().first?.subtitle != opening }
         let checked = await reads.keys
         XCTAssertEqual(Set(checked), ["codex", "Work"])
@@ -332,8 +298,6 @@ final class MenuBarMenuTests: XCTestCase {
         ])
         XCTAssertEqual(items[1].representedObject as? UUID, rows[0].sessionID)
 
-        // A task row starts with the sidebar's mark, in colour, its state the accessibility description;
-        // a task with no state keeps an empty mark so the titles line up.
         let taskRows = items.filter { $0.representedObject is UUID }
             + (items.first { $0.submenu != nil }?.submenu?.items ?? [])
         for item in taskRows {
@@ -348,11 +312,9 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertEqual(items[1].accessibilityLabel(), "Task 0, Yardlet, \(L10n.string("Needs approval"))")
         XCTAssertEqual(items[2].accessibilityLabel(), "Task 1, Yardlet, \(L10n.string("Needs answer"))")
         XCTAssertEqual(items[3].accessibilityLabel(), "Task 2, Yardlet, \(L10n.string("Running"))")
-        // An account line shows its harness's mark and keeps the windows' resets in its help.
         let account = try XCTUnwrap(items.first { $0.title.hasPrefix("jordan") })
         XCTAssertEqual(account.toolTip, "jordan@example.test · Claude Code\n5 hour limit 72% · 15:40")
         XCTAssertEqual(account.image?.accessibilityDescription, "Claude Code")
-        // Every item to choose answers to the controller, the More submenu's tasks too.
         let chosen = items.filter { $0.target === controller }
         XCTAssertEqual(chosen.map(\.title), ["Task 0", "Task 1", "Task 2", "Task 0", newTask, openYardlet, quitYardlet])
         XCTAssertTrue(chosen.allSatisfy { $0.action != nil })
@@ -361,8 +323,6 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertTrue(more.allSatisfy { $0.target === controller && $0.action != nil })
     }
 
-    /// A staged build ready to install adds "Restart to update" before Quit, which goes where Install
-    /// Update… goes; while the update waits for tasks the line is dimmed and does nothing.
     func testAStagedBuildAddsRestartToUpdateBeforeQuit() throws {
         var installs = 0
         var actions = MenuBarMenuController.Actions()
@@ -382,8 +342,6 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertEqual(describe(controller.items(for: menu)),
                        [newTask, "—", openYardlet, "—", "(\(L10n.string("Waiting to Update")))", quitYardlet])
     }
-
-    // MARK: - Choosing an item
 
     func testChoosingATaskOpensItAsANotificationClickDoesSplitPaneIncluded() async throws {
         let left = task("Left", minutesAgo: 1), right = task("Right", minutesAgo: 2), other = task("Other", minutesAgo: 3)
@@ -464,24 +422,20 @@ final class MenuBarMenuTests: XCTestCase {
         let runningRows = running.rows + running.more
         let unreadRows = unread.rows + unread.more
 
-        // Waiting remote tasks appear in Running before local working tasks, labeled with the host's name.
         XCTAssertTrue(runningRows.contains {
             $0.remoteTask == RemoteTaskReveal(hostID: paired.id, taskID: ID.approval)
                 && $0.subtitle == "Mac Studio · Yardlet"
                 && $0.status == .awaitingApproval
         }, runningRows.description)
         XCTAssertTrue(runningRows.contains { $0.sessionID == localWorking.id && $0.subtitle == "Yardlet" })
-        // Remote working (not waiting) tasks do not clutter Running.
         XCTAssertFalse(runningRows.contains { $0.remoteTask?.taskID == ID.streaming })
 
-        // Unread remote tasks appear in Unread, labeled with the host's name.
         XCTAssertTrue(unreadRows.contains {
             $0.remoteTask == RemoteTaskReveal(hostID: paired.id, taskID: ID.history)
                 && $0.subtitle == "Mac Studio · Website"
                 && $0.status == .unread
         }, unreadRows.description)
 
-        // Choosing a remote task brings Yardlet forward, opens that host's window, and selects the task.
         let allItems = controller.menu.items.flatMap { [$0] + ($0.submenu?.items ?? []) }
         let approvalItem = try XCTUnwrap(allItems.first {
             ($0.representedObject as? RemoteTaskReveal) == RemoteTaskReveal(hostID: paired.id, taskID: ID.approval)
@@ -491,7 +445,6 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertEqual(openedHostWindows, [paired.id])
         XCTAssertEqual(attention.bringForwardCount, 1)
 
-        // Two hosts with the same display name ("Mac Studio") match their own NSWindow by host ID, not by title.
         let secondStack = try await LoopbackStack(name: "Mac Studio", bridge: RemoteFixtureBridge(speed: 0.01))
         defer { secondStack.stop() }
         let secondTicket = await secondStack.server.openPairing()
@@ -520,27 +473,22 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertTrue(RemoteHostWindow.bringForward(hostID: paired.id) === windowOne)
         XCTAssertTrue(RemoteHostWindow.bringForward(hostID: secondPaired.id) === windowTwo)
 
-        // Closing a host window unregisters it, and bringForward ignores a window that is neither visible nor miniaturized.
         windowOne.close()
         XCTAssertNil(RemoteHostWindow.bringForward(hostID: paired.id))
         RemoteHostWindow.register(window: windowOne, forHostID: paired.id)
         XCTAssertNil(RemoteHostWindow.bringForward(hostID: paired.id))
 
-        // Disconnecting a host removes its tasks from the menu bar menu even while its window stays open.
         stack.stop()
         try await waitUntil { !host.isConnected }
         let afterDisconnect = model.menuBarMenu(now: now)
         XCTAssertNil(afterDisconnect.sections.first { $0.kind == .unread })
         XCTAssertEqual(afterDisconnect.sections.first { $0.kind == .running }?.rows.map(\.sessionID), [localWorking.id])
 
-        // Closing the host window keeps its tasks out of the menu bar menu.
         directory.close(paired.id)
         let afterClose = model.menuBarMenu(now: now)
         XCTAssertNil(afterClose.sections.first { $0.kind == .unread })
         XCTAssertEqual(afterClose.sections.first { $0.kind == .running }?.rows.map(\.sessionID), [localWorking.id])
     }
-
-    // MARK: - Setting and shortcut
 
     func testShowInMenuBarIsOnUntilTurnedOff() throws {
         let suite = testDefaultsSuite("MenuBarMenuTests")
@@ -559,8 +507,6 @@ final class MenuBarMenuTests: XCTestCase {
         let all = MacShortcut.all.filter { $0.definition.scope == "Window" }.map { key($0.defaultBinding()) }
         XCTAssertEqual(Set(all).count, all.count, "A shortcut is bound twice: \(all)")
     }
-
-    // MARK: - Helpers
 
     private var newTask: String { L10n.string("New task") }
     private var openYardlet: String { L10n.format("Open %@", "Yardlet") }
@@ -603,8 +549,6 @@ final class MenuBarMenuTests: XCTestCase {
             .filter { $0.representedObject is UUID }
     }
 
-    /// One line per item: `—` a separator, `[Header]` a section header, `(…)` a line to read only,
-    /// `title / subtitle`, and `More ▸ …` with the submenu's titles; indentation as two spaces.
     private func describe(_ items: [NSMenuItem]) -> [String] {
         items.map { item in
             if item.isSeparatorItem { return "—" }
@@ -622,7 +566,6 @@ private actor MenuBarReadLog {
     func add(_ key: String) { keys.append(key) }
 }
 
-/// Records activation; never brings anything forward.
 @MainActor
 final class MenuBarRecordingAttention: ApplicationAttention {
     var isActive = true

@@ -1,8 +1,5 @@
 import Foundation
 
-/// The Mac's mail connections, through `URLSessionStreamTask`: TLS from the start, or upgraded in place
-/// after STARTTLS, with the server's certificate checked against the host's name as the system checks
-/// it. Nothing is cached or written to disk.
 struct LiveMailSockets: MailSocketOpening {
     func open(host: String, port: Int, tls: Bool) async throws -> any MailSocket {
         let socket = StreamMailSocket(host: host, port: port)
@@ -14,7 +11,6 @@ struct LiveMailSockets: MailSocketOpening {
 final class StreamMailSocket: MailSocket, @unchecked Sendable {
     private let session: URLSession
     private let task: URLSessionStreamTask
-    /// How long a read waits for the server before the connection counts as gone.
     static let readTimeout: TimeInterval = 120
 
     init(host: String, port: Int) {

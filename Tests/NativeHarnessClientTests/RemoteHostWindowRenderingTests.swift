@@ -6,8 +6,6 @@ import XCTest
 @testable import YardletRemote
 @testable import YardletRemoteFixtureSupport
 
-/// Renders the desktop remote offscreen into `.build/remote-qa`, light and dark, on loopback with
-/// only the test's own hosts paired.
 @MainActor
 final class RemoteHostWindowRenderingTests: XCTestCase {
     func testBankedResetConfirmationMatchesHostOverLoopback() async throws {
@@ -194,7 +192,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             choose: { _ in XCTFail("Reading the local menu must not switch accounts") }, manage: {})
         let currentName = accountStore.choice(for: .claudeCode, connection: connections[0]).title
         let otherName = accountStore.choice(for: .claudeCode, connection: connections[1]).title
-        // AppKit dispatches menu actions through NSApp, including in a windowless test.
         _ = NSApplication.shared
         let localMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: localPicker, currentName: currentName))
         let remoteMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: remotePicker, currentName: currentName))
@@ -210,7 +207,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         XCTAssertTrue(other.isEnabled)
         XCTAssertTrue(other.subtitle?.hasPrefix("International Research and Engineering · ") == true)
         XCTAssertTrue(other.subtitle?.contains("80%") == true)
-        // AppKit sizes the real menu for both lines and its state column.
         for item in remoteMenu.items {
             for (text, fontSize) in [(item.title, CGFloat(13)), (item.subtitle ?? "", CGFloat(11))] {
                 let width = (text as NSString).size(withAttributes: [.font: NSFont.menuFont(ofSize: fontSize)]).width
@@ -235,7 +231,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
         XCTAssertEqual(host.store.sessions.first { $0.id == session.id }?.connection, connections[0])
         let cancel = L10n.string("Cancel account change")
-        // Choosing closes a native menu. Open it again to cancel the move now reported by the host.
         try await waitUntil { remote.task(taskID)?.notices?.accountName != nil }
         let pendingMenu = NSHostingMenu(rootView: SessionRailAccountMenuItems(menu: remotePicker, currentName: currentName))
         pendingMenu.update()
@@ -243,7 +238,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let cancelItem = try XCTUnwrap(pendingMenu.item(withTitle: cancel))
         pendingMenu.performActionForItem(at: pendingMenu.index(of: cancelItem))
         try await waitUntil { host.accountSwitchesAfterTurn[session.id] == nil }
-        // Keep the same menu alive across an idle switch. The old account must be available again.
         let idleID = parent.id.uuidString
         remote.select(.task(idleID))
         let idlePicker = try XCTUnwrap(remote.railActions(idleID, harness: parent.harness,
@@ -262,14 +256,12 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
         try await waitUntil(message: "The retained menu should offer the previous account") { checks(otherName, offers: currentName) }
 
-        // A change made on the host reaches the same menu through the rail's current account name.
         let secondTitle = accountStore.choice(for: .claudeCode, connection: connections[1]).fullTitle
         try await waitUntil { remote.taskRailFacts[idleID]?.accountName == secondTitle }
         await host.chooseAccount(connections[0], for: parent)
         XCTAssertEqual(host.store.sessions.first { $0.id == parent.id }?.connection, connections[0])
         try await waitUntil(message: "The retained menu should follow a host-side switch") { checks(currentName, offers: otherName) }
 
-        // Returning from Manage accounts must refresh even if the current binding did not change.
         await remote.watchHostAccounts()
         try await accountStore.remove(connections[1], runtimeSelections: host.runtimeSelections)
         let afterRemoval = await remote.response(to: .taskAccounts(taskID: idleID))
@@ -358,7 +350,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
 
     func testTheConnectWindowAndAHostWindowDraw() async throws {
         let directory = try WindowlessRender.directory("remote-qa")
-        // At its own pace, so a turn still runs when a message is queued behind it.
         let stack = try await LoopbackStack(name: "Mac Studio", bridge: RemoteFixtureBridge(speed: 1))
         var stopped = false
         defer { if !stopped { stack.stop() } }
@@ -386,7 +377,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let request = try XCTUnwrap(approval.presentation.turns.last?.requests.first)
         model.respond(taskID: RemoteFixtureBridge.ID.approval, requestID: request.id,
                       route: try XCTUnwrap(request.responses.last?.route))
-        // While the answer streams, a message sent now waits in the host's queue.
         try await waitUntil { approval.presentation.turns.last?.requests.isEmpty == true }
         _ = await model.perform(.sendMessage(taskID: RemoteFixtureBridge.ID.approval, text: "Then update the changelog",
                                              followUp: .queue))
@@ -401,7 +391,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
 
         model.select(.newTask)
         try await render("remote-host-new", size: size, model: model, hosts: hosts) { elements in
-            // Feedback is its own target beside the host's menu, which still names the host.
             XCTAssertTrue(elements.contains { $0.label == L10n.string("Send Feedback") }, elements.description)
             XCTAssertTrue(elements.contains { $0.label.hasPrefix("Mac Studio, ") }, elements.description)
         }
@@ -424,8 +413,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         hosts.close(host.id)
     }
 
-    /// Match the production scene's hidden title bar; the older recovery fixture also draws a
-    /// native window title, which would overlap this view's own title bar in a design review.
     func testDesignAuditRemoteWindowWithHiddenTitleBar() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["YARDLET_DESIGN_AUDIT"] == "1")
         let stack = try await LoopbackStack(name: "Mac Studio", bridge: RemoteFixtureBridge())
@@ -472,7 +459,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let child = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: claude,
                                   title: "Check the bundle's signature", updatedAt: now.addingTimeInterval(-900),
                                   parentTaskID: bundle.id)
-        // Claude Code's own answers for a Bash call it offers to allow for good (`ClaudePermissionSuggestions`).
         let offer = ClaudePermissionSuggestionOffer(
             action: PermissionRequestAction(id: ClaudePermissionSuggestions.ActionID.allowAlways,
                                             label: L10n.format("Always allow in this project (saved to %@)", ".claude/settings.local.json"),
@@ -525,14 +511,12 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let model = try XCTUnwrap(hosts.model(for: paired.id))
         try await waitUntil { model.hasSnapshot }
         let size = NSSize(width: 1280, height: 820)
-        // The local conversation in the width the host window's conversation takes.
         let column = NSSize(width: size.width - ParityTheme.sidebarWidth - 21, height: size.height - ParityTheme.paneToolbarHeight)
 
         for (session, entries, name) in [(migrate, migrateEntries, "approval"), (release, releaseEntries, "question")] {
             model.select(.task(session.id.uuidString))
             let conversation = try XCTUnwrap(model.conversations[session.id.uuidString])
             try await waitUntil { conversation.isLoaded && conversation.presentation.turns.last?.requests.isEmpty == false }
-            // The card offers what the host's own card offers, in its order and its words.
             let local = TranscriptConversationProjection.presentation(from: entries, harness: .claudeCode, status: .waitingForApproval,
                                                                       latestTurnIsComplete: false)
             let localRequest = try XCTUnwrap(local.turns.last?.requests.first)
@@ -547,13 +531,11 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             }
         }
 
-        // Full subscriptions carry the same Read output and per-file Edit card as the host.
         model.select(.task(migrate.id.uuidString))
         let conversation = try XCTUnwrap(model.conversations[migrate.id.uuidString])
         let lines = try XCTUnwrap(conversation.presentation.turns.last).work
         XCTAssertTrue(lines.contains { if case let .tool(tool) = $0.kind { return tool.output?.isEmpty == false }; return false })
         XCTAssertTrue(lines.contains { if case let .fileChange(change) = $0.kind { return !change.rows.isEmpty }; return false })
-        // The waiting turn folds its calls into one line, here as there; it is opened as the person would.
         let folded = { (label: String) in label.contains(L10n.string("Awaiting approval")) }
         try await render("remote-host-lines", size: size, model: model, hosts: hosts, opensDetails: true, check: { _ in },
                          press: folded)
@@ -564,8 +546,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// A suggested task's chip, a task's outputs on the session rail and the scheduled tasks list, each drawn in
-    /// the host window from what the host (the app's own model) sends, and by the local views from the same state.
     func testSuggestionsOutputsAndSchedulesDrawAsTheLocalOnesDo() async throws {
         let website = URL(filePath: "/tmp/remote-render/website", directoryHint: .isDirectory)
         let claude = URL(filePath: "/tmp/claude")
@@ -658,7 +638,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let size = NSSize(width: 1280, height: 820)
         let column = NSSize(width: size.width - ParityTheme.sidebarWidth - 21, height: size.height - ParityTheme.paneToolbarHeight)
 
-        // The chip: Options, Start, Do it here and ✕ as on the Mac.
         model.select(.task(footer.id.uuidString))
         let conversation = try XCTUnwrap(model.conversations[footer.id.uuidString])
         try await waitUntil { conversation.isLoaded && conversation.suggestions[suggestion.id] != nil }
@@ -670,7 +649,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             localTimeline(footerEntries, folder: website, status: .completed)
                 .environment(\.taskSuggestionActions, localSuggestionActions(host, session: footer))
         }
-        // Its Options: the local popover, drawn from the host's choices for the chip (§15.9) beside the host's own.
         XCTAssertTrue(model.offersSuggestionOptions)
         let options = RemoteSuggestionOptions(host: model, taskID: footer.id.uuidString, suggestion: suggestion)
         await options.read()
@@ -693,7 +671,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
         XCTAssertNil(host.taskSuggestions.choice(of: suggestion.id, in: footer.id), "Opening Options changes nothing")
 
-        // The rail's Outputs card: the host's card's files, newest first.
         model.select(.task(crash.id.uuidString))
         try await waitUntil { model.conversations[crash.id.uuidString]?.isLoaded == true }
         model.files.loadOutputs(crash.id.uuidString)
@@ -720,7 +697,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             }
         }
 
-        // The scheduled tasks list beside the chosen schedule, in the host's words.
         model.showsSchedules = true
         model.schedules.load()
         try await waitUntil { model.schedules.list?.count == 3 }
@@ -729,7 +705,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             XCTAssertTrue(elements.contains { $0.label == "Summarize new crash reports" }, elements.description)
             XCTAssertTrue(elements.contains { $0.label == L10n.string("Run now") }, elements.description)
         }
-        // A schedule action the host refuses says why on the schedules screen, in this Mac's words for its reason.
         model.schedules.refused(.failure("r", RemoteError(.notAllowed, "Edit it on the Mac", reason: .hostOnly)))
         let refusal = L10n.format("Do this on %@.", model.name)
         try await render("remote-host-schedule-refused", size: size, model: model, hosts: hosts) { elements in
@@ -788,8 +763,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// A Codex MCP form as the host's card has it, sent as the host sends it (its projection, through JSON) and
-    /// drawn by the remote window's card, beside the local card: the same message, fields, checks and answers.
     func testAnMCPFormDrawsAsTheLocalCardDoes() async throws {
         let local = CodexRequestFormRestorationTests.form([
             "repo": .object(["type": .string("string"), "title": .string("Repository"), "description": .string("owner/name"),
@@ -806,7 +779,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         turn.requests = [local]
         var presentation = ConversationPresentation(harness: .codex, turns: [turn])
         presentation.pendingRequestIDs = [local.id]
-        // Send the entire host turn, including its running header, just as the real bridge does.
         let sent = RemoteConversationProjection.turn(turn, harness: .codex, workspaceURL: nil, full: .init())
         let wire = try JSONDecoder().decode([RemoteItem].self, from: JSONEncoder().encode(sent.items))
         let conversation = RemoteConversationModel(taskID: "T", harness: .codex, hostName: "Mac Studio")
@@ -824,7 +796,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         XCTAssertEqual(remote.codexContext?.messages, local.codexContext?.messages)
         XCTAssertEqual(remote.responses.map(\.title), local.responses.map(\.title))
         XCTAssertEqual(remote.responses.map(\.role), local.responses.map(\.role))
-        // What Submit sends once filled in is what the host's card would send.
         var input = ConversationRequestFormInput()
         input.fields = ["repo": .text("acme/billing"), "team": .picked(["web"])]
         let submit = try XCTUnwrap(remote.responses.last)
@@ -847,10 +818,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
     }
 
-    /// The chips' actions as the local window gives them, with where and with what Start starts each.
-    /// What the host's own cards draw beyond a phone's lines (§15.24), in the same state here and there: a long answer
-    /// whole, a message's pictures, a plan limit's card with its windows and actions, and a Codex turn's notice,
-    /// compaction, subagent and proposed plan.
     func testTheHostsFullConversationDrawsAsTheLocalTimelineDoes() async throws {
         let folder = URL(filePath: "/tmp/remote-render/yardlet", directoryHint: .isDirectory)
         let claude = URL(filePath: "/tmp/claude"), codex = URL(filePath: "/tmp/codex")
@@ -866,7 +833,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let plan = task(.codex, "Plan the sync engine", minutesAgo: 4, thread: "thread-plan")
         let child = task(.codex, "Survey the sync libraries", minutesAgo: 5, thread: "thread-child")
 
-        // Past the phone's 32,000 characters, so its last paragraph is what a phone never reads.
         let guide = (1...12).map { step in
             "**Step \(step).** Move the next table to the new schema, then run the migration tests. "
                 + String(repeating: "Keep the old index until the new one is verified. ", count: 70)
@@ -891,8 +857,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                                           .init(window: .session, model: nil, usedFraction: 1, resetsAt: now.addingTimeInterval(2 * 3600)),
                                           .init(window: .weekly, model: nil, usedFraction: 0.62,
                                                 resetsAt: now.addingTimeInterval(4 * 24 * 3600))])
-        // A subagent the same limit stopped reports so after the card, in a turn of its own; the card is still the one
-        // the task continues from (`UsageLimitContinuation.card`).
         let limitEntries = [TranscriptEntry(content: .user(text: "Split the session store into its reader and writer")),
                             TranscriptEntry(content: .usageLimit(report)),
                             TranscriptEntry(content: .user(text: "<task-notification>\n<task-id>a5</task-id>\n<status>failed</status>\n"
@@ -954,7 +918,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                                                           latestTurnIsComplete: true)
         }
 
-        // The whole answer, not the phone's first 32,000 characters: Show more opens it to its last paragraph here as there.
         let remoteAnswer = try await open(answer) { !$0.turns.isEmpty }
         XCTAssertEqual(remoteAnswer.turns.last?.answers.map(\.kind), transcript(answerEntries).turns.last?.answers.map(\.kind))
         let more = { (label: String) in label == L10n.string("Show more") }
@@ -964,7 +927,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             localTimeline(answerEntries, folder: folder, status: .completed)
         }
 
-        // The message's pictures as small previews, once the host made them.
         let remotePictures = try await open(pictures) { presentation in
             guard case let .userMessage(_, images)? = presentation.turns.first?.prompt.first?.kind else { return false }
             return images.count == 2 && images.allSatisfy { $0.url?.scheme == "data" }
@@ -976,8 +938,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             localTimeline(pictureEntries, folder: folder, status: .completed)
         }
 
-        // The limit card with the windows the provider reported, and what the host's card offers: continuing once
-        // the limit resets (no other account is saved there).
         let limitOutcome = { (presentation: ConversationPresentation) in presentation.turns.lazy.compactMap(\.outcome).last }
         let remoteLimit = try await open(limit) { limitOutcome($0) != nil }
         guard case let .usageLimit(remoteReport, _)? = limitOutcome(remoteLimit),
@@ -1000,8 +960,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             XCTAssertTrue(elements.contains { $0.label == toggle }, elements.description)
         }
 
-        // A Codex turn: the reroute beside it, and in its work the compaction and the subagent, whose child thread
-        // opens as the host's task it runs in; the proposed plan in its card above the answer.
         let remotePlan = try await open(plan) { !$0.turns.isEmpty }
         let localPlan = CodexConversationProjection.presentation(codexState, workspaceURL: folder, historySelection: nil)
         let remoteTurn = try XCTUnwrap(remotePlan.turns.last), localTurn = try XCTUnwrap(localPlan.turns.last)
@@ -1022,8 +980,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(routes, [[.codexThread(child.id.uuidString)]])
-        // A phone reading the basic detail is offered what the turn does too: the plan to carry out and the child task
-        // to open, while what the subagent read and wrote stays in full detail.
         let basic = try XCTUnwrap(AppModelRemoteBridge(model: host).conversation(of: plan.id.uuidString)?.turns.last)
         XCTAssertNotNil(basic.items.first { $0.kind == .turn }?.planToImplement)
         let basicSubagent = try XCTUnwrap(basic.items.first { $0.activity == "subagent" }?.subagent)
@@ -1042,7 +998,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// A picture to send: a field of one color with its name.
     static func picture(color: NSColor, label: String) throws -> Data {
         let image = NSImage(size: NSSize(width: 1200, height: 800), flipped: false) { rect in
             color.setFill()
@@ -1072,7 +1027,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             dismiss: { _ in })
     }
 
-    /// The chip's Options as the host's own window builds them for its task.
     private func localSuggestionOptions(_ model: AppModel, suggestion: ConversationTaskSuggestion,
                                         session: SessionRecord) -> TaskSuggestionOptionsContext? {
         guard case let .success(start) = model.suggestedTaskStart(for: suggestion, from: session) else { return nil }
@@ -1088,7 +1042,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             isRepository: SuggestedTaskPlace.isInRepository, save: { _ in }, start: { _ in })
     }
 
-    /// The local timeline of a Claude Code task waiting on the person, whose cards can answer as the window's do.
     private func localTimeline(_ entries: [TranscriptEntry], folder: URL,
                                status: SessionStatus = .waitingForApproval,
                                actions: ConversationActions = ConversationActions()) -> some View {
@@ -1101,9 +1054,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             .background(ParityTheme.canvas)
     }
 
-    /// A task's controls (§15.23) against the app's own model as the host, beside the same task drawn by the local
-    /// conversation and composer: a Codex task's turns with Edit message and Fork from here and its bottom row once the
-    /// model menu read its list, the same task editing its latest message, and a Claude Code task in Bypass permissions.
     func testATasksControlsDrawAsTheLocalComposerAndTurnsDo() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "remote-composer-window-\(UUID())")
         let folder = root.appending(path: "yardlet")
@@ -1160,7 +1110,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let size = NSSize(width: 1280, height: 820)
         let column = NSSize(width: size.width - ParityTheme.sidebarWidth - 21, height: size.height - ParityTheme.paneToolbarHeight)
 
-        // A Codex task once its model menu read the list: the same row, and the same edit and fork on its turns.
         let parserID = parser.id.uuidString
         model.select(.task(parserID))
         try await waitUntil { model.conversations[parserID]?.isLoaded == true && model.taskSettings[parserID] != nil }
@@ -1173,8 +1122,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         } check: { elements in
             XCTAssertTrue(elements.contains { $0.label == L10n.string("Permissions") }, elements.description)
         }
-        // With two tabs the window's tab bar takes its top, as the local window's, the task's header a step down under it
-        // and the window's buttons centred on the bar.
         let tabbed = RemoteHostShell()
         tabbed.tabs = [.session(parser.id), .session(guide.id)]
         try await render("remote-controls-codex-tabs", size: size, titled: true, title: model.name) {
@@ -1188,7 +1135,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             localTask(host, parser, draft: localDraft).environment(\.revealsSentMessageActions, true)
         }
 
-        // Editing the latest request: the banner and the request's words in the composer, here and there.
         let request = try XCTUnwrap(model.conversations[parserID]?.presentation.turns.last?.actions.editLatest)
         let drafts = RemoteComposerDrafts()
         drafts.draft(for: parserID).text = request.text
@@ -1201,14 +1147,12 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             localTask(host, parser, draft: localDraft, editing: true)
         }
 
-        // A Claude Code task in Bypass permissions, asked about once on each side, drawn in orange.
         let guideID = guide.id.uuidString
         model.select(.task(guideID))
         try await waitUntil { model.conversations[guideID]?.isLoaded == true && model.taskSettings[guideID] != nil }
         await model.readTaskSettings(guideID, prepare: true)
         await model.readTaskRail(guideID)
         try await waitUntil { model.railComposerOptions(guideID)?.contextUsage != nil }
-        // Asked from a device without its Terminal permission, the choice is refused, saying what it takes (§15.28).
         model.setTaskSetting(guideID, id: ClaudeLaunchOption.permissionMode, value: ClaudePermissionMode.bypassPermissions,
                              confirmed: true)
         let needsTerminal = L10n.format(
@@ -1298,12 +1242,10 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         try await render("local-composer-new-task-empty", size: size, titled: false, ready: ready, onMounted: { host.revealNewTask() }, focusedPlaceholder: NewTaskComposerText.placeholder(harnessName: HarnessKind.claudeCode.displayName)) {
             MainWindow(model: host)
         }
-        // Each window's title bar row is its top, with the window's buttons on it, the sidebar shown and hidden.
         let remoteRow = try await titleBarRows("remote-title-bar", size: size, ready: ready) {
             RemoteHostView(model: model, directory: hosts)
         }
         let localRow = try await titleBarRows("local-title-bar", size: size, ready: ready) {
-            // The main scene's own safe area rule, which `MainWindow` leaves to it.
             MainWindow(model: host).ignoresSafeArea(.container, edges: .top)
         }
         XCTAssertEqual(remoteRow, localRow)
@@ -1311,10 +1253,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// The window's top as it draws in a window shaped as `.windowStyle(.hiddenTitleBar)` shapes the app's: first with the
-    /// sidebar shown, over the sidebar's column, then with it hidden, over the row's sidebar part. Each is one number for
-    /// each of the row's pixel lines, so two windows compare without comparing what their details show. The window's
-    /// buttons must be centred on the row.
     private func titleBarRows<Content: View>(_ name: String, size: NSSize,
                                              ready: @escaping ([WindowlessRender.AccessibilityElement]) -> Bool,
                                              @ViewBuilder content: () -> Content) async throws -> [[Int]] {
@@ -1345,7 +1283,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             guard let button = window.standardWindowButton(.closeButton), let bar = button.superview else { return nil }
             return window.frame.height - bar.convert(NSPoint(x: button.frame.midX, y: button.frame.midY), to: nil).y
         }
-        // At rest: the buttons on the row, and the row the same twice over once the sidebar's motion has ended.
         func row(_ state: String, width: CGFloat) async throws -> [Int] {
             var last: [Int] = []
             try await waitUntil {
@@ -1363,8 +1300,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             return ready(WindowlessRender.accessibilityElements(in: hosting))
         }
         let shown = try await row("sidebar-shown", width: SidebarWidth.minimum)
-        // AppKit puts the buttons back in its own place for a new subtitle, as the remote window's connection line
-        // sets; the window's next layout, before it draws, puts them back on the row.
         window.subtitle = L10n.string("Reconnecting…")
         hosting.layoutSubtreeIfNeeded()
         XCTAssertEqual(try XCTUnwrap(buttonCenterFromTop()), ParityTheme.titleBarHeight / 2, accuracy: 1,
@@ -1379,11 +1314,8 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         return [shown, hidden]
     }
 
-    /// The local task as the window draws it from the host's own model: its conversation, then its composer with the
-    /// bottom row its menus read.
     private func localTask(_ host: AppModel, _ session: SessionRecord, draft: TaskComposerDraft,
                            editing: Bool = false) -> some View {
-        // As the window offers them: Codex forks a turn, any other harness where its adapter forks.
         var actions = ConversationActions()
         actions.forkCodexTurn = { _ in }
         actions.branch = host.canBranch(session) ? { _ in } : nil
@@ -1413,7 +1345,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         .background(ParityTheme.canvas)
     }
 
-    /// The host's account, usage, plan, child and pull request survive the real encrypted loopback.
     func testRailFactsDrawAsTheLocalRailDoes() async throws {
         let fixture = try railHomeFixture()
         let host = fixture.host
@@ -1486,7 +1417,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// The home reads its answer lines and finished count from the same host as the task rail.
     func testHomeAnswerLinesAndFinishedTodayDrawAsTheLocalOnesDo() async throws {
         let fixture = try railHomeFixture()
         let host = fixture.host
@@ -1533,8 +1463,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             }
         }
 
-        // The host's desk lists what this Mac's would, the host's pull requests read from its list: the coordinator's
-        // failing checks wait on the person, its family runs.
         func desk(_ activity: NewTaskHomeActivity, pullRequest: @escaping (UUID) -> TaskPullRequest?) -> Desk {
             DeskProjection.desk(sessions: activity.sessions, details: activity.details, shellBusy: activity.shellBusy,
                                 archivedParents: activity.archivedParents, agents: activity.agents,
@@ -1563,7 +1491,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             XCTAssertTrue(elements.contains { $0.label.contains("Migrate the session index") }, elements.description)
         }
 
-        // The host renaming the running subtask draws the desk and that family's line again, not the line that waits.
         let window = WindowlessRender.Host(RemoteHostView(model: model, directory: hosts), size: wide, appearance: .light)
         defer { window.close() }
         window.settle(passes: 20)
@@ -1596,7 +1523,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let defaults: UserDefaults
     }
 
-    /// Entirely in-memory account and pull-request readings; no credentials, CLI or GitHub requests.
     private func railHomeFixture() throws -> RailHomeFixture {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteHostWindowRenderingTests.railHome")))
         let connections = ProviderConnectionStore()
@@ -1749,9 +1675,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// The remote window's Settings sheet (§15.36) drawn from the host's values beside the local
-    /// Settings sheet drawn from the same host model, in light and dark, plus the remote sheet
-    /// without the `settings` permission.
     func testHostSettingsSheetMatchesLocalSettingsOverLoopback() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-settings-render-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1838,7 +1761,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
 
         let sheetSize = NSSize(width: SettingsCenterView.preferredSize.width, height: SettingsCenterView.preferredSize.height)
 
-        // First render the remote sheet without the settings permission (read-only).
         client.openSettings(section: SettingsSection.general.rawValue)
         try await waitUntil { client.hostSettings != nil }
         XCTAssertEqual(client.hostSettings?.writable, false)
@@ -1850,7 +1772,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             XCTAssertTrue(text.contains(RemoteHostSettingsProjection.permissionNote(hostName: "Mac Studio")), text)
         }
 
-        // Now grant the settings permission and render each section side by side with the local sheet.
         let devices = await stack.server.devicesForSettings()
         let deviceID = try XCTUnwrap(devices.first?.id)
         try await stack.server.setPermission(.settings, allowed: true, for: deviceID)
@@ -1887,7 +1808,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                     .defaultAppStorage(defaults)
             }
         }
-        // With `hostAccounts` (§15.37) the same sheet lists the host's Accounts, Harnesses and Connectors.
         for (section, slug) in [(SettingsSection.accounts, "accounts"), (SettingsSection.connectors, "connectors")] {
             client.requestedSettingsSection = section.rawValue
             try await render("remote-settings-sheet-\(slug)", size: sheetSize, titled: false) {
@@ -1901,8 +1821,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// The host's Accounts, Harnesses and Connectors sections (§15.37) drawn from the same host model
-    /// locally and over the remote loopback, with and without the `settings` permission.
     func testHostAccountsHarnessesAndConnectorsSectionsMatchLocalSettings() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "remote-accounts-render-\(UUID().uuidString)")
         let binDir = root.appending(path: "bin")
@@ -2062,7 +1980,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             }
         }
 
-        // 1. Without the `settings` permission (read-only).
         XCTAssertFalse(model.canEditHostSettings)
         try await render("remote-accounts-readonly", size: size, titled: false) {
             VStack(alignment: .leading, spacing: 0) {
@@ -2101,7 +2018,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             .background(ParityTheme.canvas)
         }
 
-        // 2. Grant `settings` permission and render local vs. remote side by side.
         try await stack.server.setPermission(.settings, allowed: true, for: try XCTUnwrap(model.host.deviceID))
         try await waitUntil { model.canEditHostSettings }
 
@@ -2220,10 +2136,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// The host's usage and accounts outside its Settings sheet, as the local window shows this Mac's: the footer's Usage
-    /// lines and ⌘K's Usage and Harness Accounts, read while the window is open; the home's usage band; the new task's
-    /// accounts with their limits. Back and Forward in the title bar for one tab and ahead of the tabs for two, and a tab
-    /// dragged along the tab bar, as the local window's.
     func testHostUsageAccountsHistoryAndTabsDrawAsTheLocalOnesDo() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-usage-render-\(UUID().uuidString)")
         let project = folder.appending(path: "yardlet")
@@ -2267,7 +2179,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         defer { hosts.close(paired.id) }
         try await waitUntil { model.hasSnapshot && model.offersHostSettings && model.offersHostAccounts }
 
-        // The window follows the host's usage and accounts: read once, then as the host says they changed.
         model.followHostSummary()
         try await waitUntil { model.hostSettings?.usage != nil && model.hostAccountsState != nil }
         XCTAssertEqual(model.hostUsageToday, host.tokenUsage.todayLine)
@@ -2282,7 +2193,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
 
         let size = NSSize(width: 1280, height: 820)
         let todayLine = try XCTUnwrap(host.tokenUsage.todayLine)
-        // The home's projects with the host's usage over them, as the local home draws this Mac's.
         let homeView = UserDefaults.yardlet.object(forKey: NewTaskHomeView.key)
         UserDefaults.yardlet.set(NewTaskHomeView.projects.rawValue, forKey: NewTaskHomeView.key)
         defer { UserDefaults.yardlet.set(homeView, forKey: NewTaskHomeView.key) }
@@ -2294,12 +2204,10 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             XCTAssertTrue(elements.contains { $0.label == L10n.string("Back") }, "Back in the title bar")
         }
 
-        // The new task's accounts, each with its limits, as the host's own new-task list reads them.
         let options = await model.response(to: .newTaskOptions(projectID: RemoteTaskProjection.chatsProjectID,
             harness: HarnessKind.claudeCode.rawValue, settings: [:], accountID: nil, composer: true))
         let accounts = try XCTUnwrap(options.accounts)
         XCTAssertTrue(accounts.contains { !$0.usage.isEmpty && $0.checkedAt != nil }, accounts.description)
-        // Automatic, where the host offers it, is the local list's own row; an account names its organization.
         var listed = accounts
         listed[0].organization = "Acme"
         XCTAssertEqual(RemoteTaskAccounts.choice(listed[0], harness: .claudeCode).snapshot?.accountOrganization, "Acme")
@@ -2317,7 +2225,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             XCTAssertFalse(elements.contains { $0.label.contains(L10n.string("Status not verified")) }, elements.description)
         }
 
-        // Back and Forward step through what the window showed, passing over a task the host no longer lists.
         let history = RemoteHostShell()
         let gone = UUID()
         history.noteVisit(.session(gone), from: .session(parser.id))
@@ -2331,7 +2238,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         history.noteVisit(.home, from: .session(guide.id))
         XCTAssertEqual(history.forwardItems, [], "A new visit ends the forward list")
 
-        // One tab: Back and Forward in the title bar. Two: ahead of the tabs, and a tab dragged along the bar moves there.
         model.select(.task(parser.id.uuidString))
         try await waitUntil { model.conversations[parser.id.uuidString]?.isLoaded == true }
         let single = RemoteHostShell()
@@ -2504,8 +2410,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         await host.shutdown()
     }
 
-    // MARK: - Helpers
-
     func render(_ name: String, size: NSSize, model: RemoteHostModel, hosts: RemoteHostDirectory,
                         opensDetails: Bool = false,
                         check: ([WindowlessRender.AccessibilityElement]) -> Void = { _ in },
@@ -2514,14 +2418,10 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                          opening: opening, press: press) {
             RemoteHostView(model: model, directory: hosts)
                 .environment(\.opensDetailsForReview, opensDetails)
-                // As the app's Remote Mac scene gives it: Feedback beside the host's name.
                 .environment(\.yardletSendFeedback, YardletSendFeedbackAction { _ in })
         } check: { check($0) }
     }
 
-    /// Draws the view in an unshown window of `size`, in both appearances; a titled window draws its title
-    /// bar too, as the host's window shows its name and connection there. What `opening` matches is pressed until
-    /// nothing does (Show more on a long answer), then what `press` matches once.
     func render<Content: View>(_ name: String, size: NSSize, titled: Bool, title: String = "", subtitle: String = "",
                                        opening: ((String) -> Bool)? = nil, press: ((String) -> Bool)? = nil,
                                        ready: (([WindowlessRender.AccessibilityElement]) -> Bool)? = nil,
@@ -2543,7 +2443,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                 window.contentView = nil
                 window.close()
             }
-            // The main actor is given back between passes, so the views' tasks (a new task's menus) finish.
             for _ in 0..<20 {
                 Self.turnRunLoop(hosting)
                 await Task.yield()
@@ -2556,8 +2455,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                     try await Task.sleep(for: .milliseconds(15))
                 }
             }
-            // Navigation sent before mounting cannot reach a view's onChange observer. Deliver the
-            // local New task action now, then compare the same native input-focus state on both sides.
             onMounted?()
             if let focusedPlaceholder {
                 func field(in view: NSView) -> ComposerMarkdownTextView? {
@@ -2581,7 +2478,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                     return ready(WindowlessRender.accessibilityElements(in: hosting))
                 }
             }
-            // Folded parts opened, and a line pressed, as the person would, through the accessibility tree.
             if let opening {
                 var opened = 0
                 while opened < 20, hosting.pressAccessibilityElement(where: opening) {
@@ -2602,14 +2498,12 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
     }
 
-    /// Lays the view out and turns the main run loop once, as `WindowlessRender.Host.settle` does.
     private static func turnRunLoop(_ view: NSView) {
         view.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
     }
 }
 
-/// Follows the displayed account as the remote window does while preserving the native menu and its SwiftUI state.
 private struct RetainedTaskAccountMenu: View {
     let menu: SessionRailAccountMenu
     let model: RemoteHostModel

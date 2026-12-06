@@ -1,14 +1,9 @@
 import Foundation
 
-/// The calendar's Mac calendars: every account added to Calendar on this Mac (iCloud, Exchange, CalDAV, a Google
-/// account added there), through the same store the Apple Calendar connector's tools use (`MacDataStoring`,
-/// EventKit on the Mac). It only reads while macOS lets Yardlet reach the calendars and never asks: macOS asked
-/// once, when the connector was turned on. EventKit cannot answer invitations.
 struct MacCalendarTransport: CalendarAccountTransport {
     let store: any MacDataStoring
     let account: CalendarAccount
 
-    /// Every event calendar, the one new events go to first; each names the account Calendar keeps it in.
     func calendars() async throws -> [CalendarInfo] {
         let calendars = try read { try store.calendars(.calendars) }.map { calendar in
             CalendarInfo(id: CalendarKey(accountID: account.id, calendarID: calendar.id), name: calendar.title,
@@ -17,7 +12,6 @@ struct MacCalendarTransport: CalendarAccountTransport {
         return calendars.filter(\.isPrimary) + calendars.filter { !$0.isPrimary }
     }
 
-    /// EventKit ends an all-day event within its last day; the calendar's end is the midnight after it.
     func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent] {
         let days = Calendar.current
         return try read { try store.events(from: start, to: end, calendarIDs: [calendar.id.calendarID]) }.map { event in

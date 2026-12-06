@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Codex owns installing and enabling its plugins, including the bundled ones a shared `~/.codex`
-/// home brings to a Yardlet thread. The capability list only has to show them and say what state
-/// the marketplace listing reports.
 final class CodexPluginVisibilityTests: XCTestCase {
     private func bundledListing() -> JSONValue {
         .object([
@@ -73,7 +70,6 @@ final class CodexPluginVisibilityTests: XCTestCase {
             "chrome@openai-bundled",
             "An uninstalled plugin sorts after the installed ones"
         )
-        // An unnamed plugin still has to be identifiable in the list.
         XCTAssertEqual(
             plugins.first { $0.id == "unified-computer-use@openai-bundled" }?.displayName,
             "unified-computer-use"

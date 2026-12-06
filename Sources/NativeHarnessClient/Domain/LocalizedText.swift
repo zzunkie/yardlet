@@ -1,13 +1,8 @@
 import Foundation
 
-/// Words the app shows that another Mac's Yardlet can show in its own language: the catalog key they were
-/// made from, with the arguments filled into it, each again a key or words as they are (a file name). The
-/// words in this Mac's language are `resolved`; a remote client resolves the same text in its own
-/// (docs/REMOTE_PROTOCOL.md §15.19).
 struct LocalizedText: Codable, Equatable, Sendable {
     let key: String
     var args: [LocalizedText] = []
-    /// Words as they are, not a key: an argument such as a path or a host name.
     var isVerbatim = false
 
     init(_ key: String, _ args: LocalizedText...) {
@@ -21,13 +16,10 @@ struct LocalizedText: Codable, Equatable, Sendable {
         return text
     }
 
-    /// The words in this Mac's language.
     var resolved: String {
         resolved { L10n.string($0) } ?? key
     }
 
-    /// The words in the language `lookup` reads, or nil when a key is not in its catalog or a key's format
-    /// does not take exactly its arguments as words (`%@`, `%1$@`): a caller then shows the words it was sent.
     func resolved(_ lookup: (String) -> String?) -> String? {
         if isVerbatim { return key }
         guard let format = lookup(key) else { return nil }
@@ -38,7 +30,6 @@ struct LocalizedText: Codable, Equatable, Sendable {
         return String(format: format, arguments: values.compactMap { $0 as NSString? })
     }
 
-    /// The `%@` and `%n$@` a format takes, or -1 when it takes anything else.
     static func placeholderCount(_ format: String) -> Int {
         var count = 0
         var index = format.startIndex
@@ -61,7 +52,6 @@ struct LocalizedText: Codable, Equatable, Sendable {
 }
 
 extension L10n {
-    /// A key's words in this Mac's language, or nil when the catalog does not have the key.
     static func lookup(_ key: String) -> String? {
         let missing = "\u{1}"
         let value = string(key, fallback: missing)

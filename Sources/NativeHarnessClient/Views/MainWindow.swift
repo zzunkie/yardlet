@@ -1,16 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Builds a task's surface in a body of its own. What the surface reads from the model — the task's
-/// transcript, timeline, queue and provider state — is then observed by this view, not by
-/// `MainWindow`: a task streaming on screen redraws its surface without re-evaluating the window
-/// around it (the sidebar, the menu commands it publishes, and through them the menu bar and the
-/// scene).
-///
-/// While the task's views are out of the window (`TaskSurfacePresence`), it gives the views it made
-/// last and reads nothing, so what the task publishes while it is not shown updates none of its views;
-/// shown again, it reads the task as it is then. Before, a task streaming at the end of a long
-/// conversation in views the window kept cost the main thread about half as much as one on screen.
 struct TaskObservationScope<Content: View>: View {
     let content: () -> Content
     @Environment(\.taskSurfacePresence) private var presence
@@ -23,7 +13,6 @@ struct TaskObservationScope<Content: View>: View {
         return content
     }
 
-    /// The views made last, kept without being observed.
     private final class Made {
         var content: Content?
     }
@@ -37,60 +26,36 @@ struct MainWindow: View {
     @Bindable var model: AppModel
     @State private var isSidebarVisible = true
     @State private var sidebarSection: ShellSection = .tasks
-    /// This window's thread, account and search in the mailbox.
     @State private var mailWindow = MailWindowState()
     @State private var calendarWindow = CalendarWindowState()
-    /// Where the task list was left while another list takes its place.
     @State private var sidebarListPlace = SidebarListPlace()
-    /// This window's place in `AppModel.taskWindowIDs`: windows share one model, each says for itself
-    /// whether it shows Tasks.
     @State private var windowID = UUID()
     @State private var personalAgents: PersonalAgentCenter
     @State private var personalAccountID = AccountChoice.nativeID(for: .codex)
-    /// The width the person set by dragging the sidebar's line (`SidebarWidth`), kept across launches.
-    /// Only the sidebar's column and the title bar read it, so a drag does not rebuild the window.
     @State private var sidebarWidth = SidebarWidthState()
-    /// The views of the tasks this window showed alone last, kept to show again (`TaskSurfaceHost`).
     @State private var taskSurfaceHostings = TaskSurfaceHostings()
-    /// The task rows' hover card, drawn over the sidebar and the content beside it.
     @State private var sidebarHoverCard = SidebarHoverCardState()
-    /// A chat dragged in the sidebar that Projects can take, which lists Projects while it lasts.
     @State private var sidebarChatDrag = SidebarChatDrag()
-    /// The shown task's place in the sidebar while the list is scrolled away from its top. The window
-    /// is drawn again only when the hold changes the order, not each time the list crosses its top.
     @State private var sidebarOrderHold = SidebarOrderHold()
     @State private var isSidebarListAtTop = true
-    /// While the pointer is over the task list, every row keeps its place (`SidebarOrderHold.holdAll`).
     @State private var isPointerOverSidebarList = false
-    /// How the task list groups its rows, the same in every window and kept across launches.
     @AppStorage(SidebarGrouping.defaultsKey, store: .yardlet) private var sidebarGrouping = SidebarGrouping.project
     @State private var searchText = ""
-    /// Whose conversation holds the sidebar search, which the model keeps up to date as tasks stream.
     @State private var searchMemo: ConversationSearchMemo
-    /// The sidebar shows archived tasks in place of the task list until Back.
     @State private var isShowingArchivedTasks = false
     @State private var archivedSearchText = ""
-    /// The archived task whose conversation the window shows read-only in its item's place, while
-    /// the sidebar lists archived tasks. Held by this window only, and let go with the list.
     @State private var archivedReading: ArchivedTaskReading?
-    /// The sidebar shows the scheduled tasks, and the window the chosen one, until Back.
     @State private var schedulesWindow = ScheduledTasksWindowState()
-    /// The sidebar shows the activity view (the Codex app's priority threads) in place of the
-    /// task list until it is turned off.
     @State private var isShowingActivity = false
-    /// Where each task the activity view has listed sits while the view stays open.
     @State private var activityPlaces: [UUID: TaskAttentionPlace] = [:]
-    /// Collapsed projects and "Show more" in the sidebar.
     @State private var sidebarDisclosure = SidebarDisclosureStore()
     private var projects: ProjectStore { model.projects }
     private var newTaskDraft: NewTaskDraft { model.composerDrafts.home }
     @State private var sessionToRename: SessionRecord?
     @State private var sessionToDelete: SessionRecord?
     @State private var projectToEdit: UUID?
-    /// A chat about to be made a project, asked about first (`NewProjectSheet`).
     @State private var newProjectRequest: NewProjectRequest?
     @State private var projectToArchive: WorkspaceGroup?
-    /// The tasks nested under a task whose pull requests merged, about to be archived, asked about first.
     @State private var mergedTasksToArchive: [SessionRecord]?
     @State private var missingFolderArchive: AppModel.MissingFolderArchivePlan?
     @State private var projectToRemove: WorkspaceGroup?
@@ -100,9 +65,7 @@ struct MainWindow: View {
     @State private var splitToArchive: SplitGroup?
     @State private var splitRenameTitle = ""
     @State private var contentSize: CGSize = .zero
-    /// A window tab, a split pane or a side panel's tab being dragged in the window.
     @State private var windowDrag = WindowDragState()
-    /// The whole window's size, so a sheet such as Settings can be sized to fit inside it.
     @State private var windowSize: CGSize = .zero
     private struct ConnectionPresentation: Identifiable {
         let id = UUID()
@@ -113,32 +76,22 @@ struct MainWindow: View {
     }
     @State private var connectionPresentation: ConnectionPresentation?
     private var isPresentingHarnesses: Bool { connectionPresentation != nil }
-    /// Each task's session rail switch, kept with its workspace, and where each task's rail is
-    /// (`SessionRailStorage` keeps the switch a task shown next takes with the window).
     @State private var sessionRail: SessionRailWindowState
     @State private var isPresentingSettings = false
-    /// The connector directory opened from a task's rail or composer ("Add connectors"), over the
-    /// window rather than inside Settings.
     @State private var connectorAddStart: ConnectorAddSheet.Start?
-    /// The section and account filter the next Settings presentation opens on; General by default.
     @State private var settingsRoute: (destination: SettingsDestination, harness: HarnessKind?, startsAddingAccount: Bool)?
     @State private var isPresentingCommandPalette = false
     @State private var isPresentingImport = false
     @State private var isPresentingOtherAppImport = false
     @State private var pendingCommand: CommandPaletteItem?
     @State private var shellFocusBookmark: WindowFocusBookmark?
-    /// The new-task screen's keyboard handoff, which its panels share (`TaskWorkspaceStore.draft`).
     private var homeKeyboardFocus: TaskKeyboardFocus { model.taskWorkspaces.draft.keyboardFocus }
-    /// The panels the title bar's buttons and the View menu's keys act on: the shown task's, or the
-    /// new-task screen's.
     private var taskPanelState: Binding<TaskSurfaceNavigationProjection.PanelState> {
         guard let id = panelOwnerID else { return .constant(.init()) }
         let workspace = panelWorkspace(id)
         return Binding(get: { workspace.panels }, set: { workspace.setPanels($0) })
     }
 
-    /// The tasks in the window's tabs, their split views' panes among them, that have no rail switch of
-    /// their own, with their workspaces loaded as showing them would load them.
     private func openTabTaskIDs() -> [UUID] {
         let known = Set(model.store.sessions.map(\.id))
         let ids = model.splits.tabs.flatMap { item -> [UUID] in
@@ -152,35 +105,24 @@ struct MainWindow: View {
         return ids
     }
 
-    /// The workspace whose panels `id` names: a task's, or the new-task screen's.
     private func panelWorkspace(_ id: UUID) -> TaskWorkspaceState {
         id == TaskWorkspaceStore.draftID
             ? model.taskWorkspaces.draft
             : model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface)
     }
     @FocusState private var focusedTaskSurface: TaskSurface?
-    /// The task whose harness settings sheet is open.
     @State private var harnessSettingsSession: SessionRecord?
-    /// The section the sheet opens at: Skills from Codex's Skills list, Plugins from Claude Code's
-    /// `/plugin`, or the first one.
     @State private var harnessSettingsSection: HarnessSettingsSection?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.openWindow) private var openWindow
-    /// Yardlet › Install Update…, which the account menu also offers.
     @Environment(\.yardletInstallUpdate) private var installUpdate
-    /// An update waiting for tasks to finish, which the account menu shows and cancels too.
     @Environment(\.yardletUpdateWait) private var updateWait
-    /// Sparkle in a public build: the account menu's Check for Updates….
     @Environment(\.yardletSparkle) private var sparkle
-    /// A staged build ready to install: the sidebar's "Restart to update".
     @Environment(\.yardletStagedUpdate) private var stagedUpdate
-    /// The person on this Mac, read once for the account button.
     @State private var accountIdentity = SidebarAccountIdentity.current()
 
-    /// What the personal agents are read through in place of the chosen account's Dots, for a rendered
-    /// window; its drafts then stay in memory, in `personalAgentDrafts` when one is given.
     private let personalAgentReader: (() -> any PersonalAgentClient)?
 
     init(model: AppModel, personalAgentDrafts: PersonalAgentDrafts? = nil,
@@ -189,20 +131,15 @@ struct MainWindow: View {
         self.personalAgentReader = personalAgentReader
         _searchMemo = State(initialValue: model.conversationSearch())
         _sessionRail = State(initialValue: SessionRailWindowState(defaultShown: nil, workspaces: model.taskWorkspaces))
-        // What the app's windows last read of the dots is shown while this one reads its own.
         _personalAgents = State(initialValue: personalAgentReader != nil
             ? PersonalAgentCenter(drafts: personalAgentDrafts ?? PersonalAgentDrafts(), readings: model.personalAgentReadings)
             : PersonalAgentCenter(drafts: .live, preparer: PersonalAgentImagePreparation.live,
                                   responses: DotsResponseJournalFiles.live, readings: model.personalAgentReadings))
     }
 
-    /// What the task list shows in one pass of the window's body, worked out once: the sidebar, the
-    /// Task menu's rows and the pinned rows' menu items read the same lists.
     private struct SidebarLists {
-        /// Every project group and chat the task list can show, whatever a search shows.
         let groups: [WorkspaceGroup]
         let chats: [SessionRecord]
-        /// The rows the task list shows, while the window shows Tasks.
         let layout: SidebarProjection.Layout?
     }
 
@@ -213,14 +150,11 @@ struct MainWindow: View {
                                 ? sidebarLayout(groups: groups, chats: chats) : nil)
     }
 
-    /// The sidebar search's words, or nil while there is none.
     private var searchQuery: String? {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Whether a task's conversation holds the search, which the window reads without reading the
-    /// conversation: that would make it observe every task's and draw again whenever any task streams.
     private func conversationMatches(_ id: SessionRecord.ID, _ query: String) -> Bool {
         searchMemo.matches(id, query: query)
     }
@@ -235,19 +169,14 @@ struct MainWindow: View {
         projects.visibleGroups(sessions: listedSessions)
     }
 
-    /// The tasks the sidebar lists under Chats: in a chat's folder that no project holds.
     private var allChats: [SessionRecord] {
         projects.chats(sessions: listedSessions)
     }
 
-    /// The tasks as the task list orders them: every task where it was while the pointer is over the
-    /// list, and the shown task while the list is scrolled away from its top (`SidebarOrderHold`).
     private var listedSessions: [SessionRecord] {
         sidebarOrderHold.listing(model.store.listedSessions)
     }
 
-    /// Holds every row's place while the pointer is over the list, and the shown task's while the
-    /// list is away from its top; lets them go otherwise.
     private func holdSidebarOrder() {
         let state = sidebarGrouping == .state ? taskState : nil
         let listed = model.store.listedSessions
@@ -266,15 +195,12 @@ struct MainWindow: View {
         }
     }
 
-    /// A task's state, which the task list grouped by state lists it under.
     private var taskState: (SessionRecord) -> TaskAttentionState {
         let details = model.taskAttentionDetails
         let shellBusy = model.shellBusySessionIDs
         return { TaskAttentionProjection.state(of: $0, detail: details[$0.id], isShellBusy: shellBusy.contains($0.id)) }
     }
 
-    /// The state each task is listed under while the task list groups by state: a held task's as the
-    /// hold keeps it (`SidebarOrderHold`).
     private var sidebarState: ((SessionRecord) -> TaskAttentionState)? {
         guard sidebarGrouping == .state else { return nil }
         let held = sidebarOrderHold.heldStates
@@ -287,11 +213,8 @@ struct MainWindow: View {
         return TaskNavigationProjection.filteredSessions(chats, query: query, conversationMatches: conversationMatches)
     }
 
-    /// Every task the sidebar can list, whatever a search shows: what `⌥⌘A`, the Dock badge and the
-    /// activity view look through.
     private var sidebarSessions: [SessionRecord] { model.sidebarSessions }
 
-    /// The activity view's tasks in attention order, narrowed by the search as the task list is.
     private var activitySessions: [SessionRecord] {
         let listed = TaskAttentionProjection.activityList(
             in: sidebarSessions, details: model.taskAttentionDetails,
@@ -310,14 +233,10 @@ struct MainWindow: View {
         )
     }
 
-    /// Whether the sidebar shows the activity view: the Tasks tab lists it, not the archived tasks.
-    /// Personal agents and Mail show in its place while it stays on for Tasks.
     private var isActivityShown: Bool {
         isSidebarVisible && sidebarSection == .tasks && isShowingActivity && !isShowingArchivedTasks
     }
 
-    /// Turns the activity view on, keeping the places its tasks are listed at, or off while it shows.
-    /// Over the archived tasks, Personal agents or Mail, or with the sidebar hidden, it shows it.
     private func toggleActivity() {
         let wasShown = isActivityShown
         sidebarSection = .tasks
@@ -337,8 +256,6 @@ struct MainWindow: View {
         }
     }
 
-    /// "Mark all as read": every listed task with an unread result. They stay listed until the
-    /// view is turned off, as opened ones do.
     private func markActivityRead() {
         let listed = activitySessions
         activityPlaces = TaskAttentionProjection.places(
@@ -347,7 +264,6 @@ struct MainWindow: View {
         Task { await model.store.markRead(ids: unread) }
     }
 
-    /// A task opened while the activity view lists it keeps its place there once it is read.
     private func keepActivityPlace(of sessionID: UUID) {
         guard isShowingActivity, activityPlaces[sessionID] == nil,
               let session = activitySessions.first(where: { $0.id == sessionID }) else { return }
@@ -382,14 +298,12 @@ struct MainWindow: View {
         presentSettings(SettingsDestination(section), harness: harness)
     }
 
-    /// Opens Settings at a destination: its section, and the row it names scrolled to and highlighted.
     private func presentSettings(_ destination: SettingsDestination, harness: HarnessKind? = nil, startsAddingAccount: Bool = false) {
         rememberShellFocus()
         settingsRoute = (destination, harness, startsAddingAccount)
         isPresentingSettings = true
     }
 
-    /// Settings › Connectors › Google, where an account's Gmail is added to Mail.
     private func presentGoogleConnector() {
         guard let gmail = ConnectorPreset.preset(id: "gmail") else { return }
         rememberShellFocus()
@@ -401,9 +315,6 @@ struct MainWindow: View {
         connectorAddStart = .directory
     }
 
-    /// Every entry to a task's settings opens the one harness settings sheet (plan B6).
-    /// The way out of a failed turn while the task's login is not signed in. Only a failed task
-    /// asks: whether an account shares its history is read from the folders.
     private func signInRecovery(for session: SessionRecord) -> ConversationSignIn? {
         guard session.status == .failed || session.completionState == .failed else { return nil }
         let account = model.connections.choice(for: session.harness, connection: session.connection)
@@ -467,7 +378,6 @@ struct MainWindow: View {
 
     private func finishShellModal() {
         guard !hasPresentedModal, let bookmark = shellFocusBookmark else { return }
-        // AppKit must finish disposing the sheet's field editor before restoring the parent.
         DispatchQueue.main.async {
             guard !hasPresentedModal, shellFocusBookmark === bookmark else { return }
             shellFocusBookmark = nil
@@ -497,7 +407,6 @@ struct MainWindow: View {
         finishShellModal()
     }
 
-    /// Adds a folder as a project (showing it again if it was hidden) and starts a task there.
     private func addProject() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -520,10 +429,6 @@ struct MainWindow: View {
         homeKeyboardFocus.move(to: .chat)
     }
 
-    // MARK: - Personal agents
-
-    /// The sidebar's "Tasks | Personal agents" words: the agents in the task list's place, under the same
-    /// Home and Scheduled tasks, the chosen one's conversation beside it. The tasks keep what they showed.
     private func showPersonalAgents() {
         closeStandIns()
         closeArchivedTasks()
@@ -533,8 +438,6 @@ struct MainWindow: View {
         }
     }
 
-    /// Shows a dot in Personal agents under the account it was read with, and, with `thread`, opens
-    /// that task of the dot's in its reader once the dot is shown.
     private func revealPersonalAgent(_ identity: PersonalAgentIdentity, accountChoiceID: String,
                                      thread: PersonalAgentThread? = nil) {
         if personalAccounts.contains(where: { $0.id == accountChoiceID }) { personalAccountID = accountChoiceID }
@@ -542,9 +445,6 @@ struct MainWindow: View {
         showPersonalAgents()
     }
 
-    /// A row of the sidebar's Cloud section: a Codex Cloud task opens on its page in the default
-    /// browser, where the Codex CLI sends it; a dot's task opens in Personal agents, in the reader the
-    /// dot's details open it in.
     private func openCloudItem(_ item: SidebarCloudItem) {
         switch item {
         case let .codexCloud(task):
@@ -559,7 +459,6 @@ struct MainWindow: View {
         focusCurrentContent()
     }
 
-    /// The sidebar's section words.
     private func selectSection(_ section: ShellSection) {
         switch section {
         case .tasks: closePersonalAgents()
@@ -569,9 +468,6 @@ struct MainWindow: View {
         }
     }
 
-    // MARK: - Calendar
-
-    /// The calendar in the task list's place, its days beside it. The tasks keep what they showed.
     private func showCalendar() {
         closeStandIns()
         closeArchivedTasks()
@@ -581,16 +477,12 @@ struct MainWindow: View {
         }
     }
 
-    /// The calendar at the event's day, the event chosen beside the days.
     private func showEvent(_ event: CalendarEvent) {
         if !calendarWindow.range.contains(event.start) { calendarWindow.show(event.start, as: calendarWindow.span) }
         calendarWindow.selection = event.id
         showCalendar()
     }
 
-    // MARK: - Mail
-
-    /// The mailbox in the task list's place, the chosen thread beside it. The tasks keep what they showed.
     private func showMail() {
         closeStandIns()
         closeArchivedTasks()
@@ -619,9 +511,6 @@ struct MainWindow: View {
                     openSettings: { presentSettings(.connectors) })
     }
 
-    // MARK: - Scheduled tasks
-
-    /// The sidebar's "Scheduled tasks": the list in the task list's place, the chosen one beside it.
     private func showSchedules() {
         sidebarSection = .tasks
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
@@ -636,14 +525,12 @@ struct MainWindow: View {
         }
     }
 
-    /// A created-schedule row's Open: Scheduled tasks with that schedule chosen.
     private func showSchedule(_ id: UUID) {
         guard model.scheduledTasks.schedule(id: id) != nil else { return }
         schedulesWindow.selection = id
         showSchedules()
     }
 
-    /// The schedules a conversation's created-schedule rows read and open.
     private var scheduledTaskRowActions: ScheduledTaskRowActions {
         let center = model.scheduledTasks
         return ScheduledTaskRowActions(
@@ -654,8 +541,6 @@ struct MainWindow: View {
             open: { showSchedule($0) })
     }
 
-    /// The window shows its own item again: the scheduled tasks screen closes, and so does an archived
-    /// task's conversation shown in the item's place (the archived list stays).
     private func closeStandIns() {
         archivedReading = nil
         guard schedulesWindow.isShowing else { return }
@@ -669,7 +554,6 @@ struct MainWindow: View {
         })
     }
 
-    /// A new schedule starts with the new-task screen's place, harness, account, model and worktree.
     private func newScheduleDraft() -> ScheduleDraft {
         let draft = newTaskDraft
         let place: ScheduleDraft.Place
@@ -689,17 +573,11 @@ struct MainWindow: View {
                              modelChoice: harness.flatMap { draft.modelChoices[$0] }, startsInNewWorktree: worktree)
     }
 
-    /// "Use suggestion" on a Codex suggested task (`CodexSuggestedTaskCard`): as the Codex app opens a new
-    /// thread with the prompt in its composer, a new task in the same project and harness opens with
-    /// the prompt in its draft. Words already in the draft stay, before the prompt.
     private func startSuggestedTask(_ prompt: String, from session: SessionRecord) {
         newTaskDraft.takeSuggestedPrompt(prompt, project: projects.project(for: session), harness: session.harness)
         showNewTask()
     }
 
-    /// Options on a suggested task's chip (`TaskSuggestionOptionsPopover`): what its Start starts
-    /// with, over the new-task screen's own controls and model lists. Nil, with the reason on the
-    /// row, where it cannot start now.
     private func taskSuggestionOptions(_ suggestion: ConversationTaskSuggestion,
                                        from session: SessionRecord) -> TaskSuggestionOptionsContext? {
         let source = sessionRecord(session.id) ?? session
@@ -734,8 +612,6 @@ struct MainWindow: View {
             })
     }
 
-    /// The chips of `session`'s conversation, bound to it. Start and Do it here act in place; the
-    /// window stays on this task.
     private func taskSuggestionActions(for session: SessionRecord) -> TaskSuggestionActions {
         TaskSuggestionActions(
             resolution: { model.taskSuggestions.resolution(of: $0, in: session.id) },
@@ -773,13 +649,6 @@ struct MainWindow: View {
         activateRow(.session(id))
     }
 
-    // MARK: - Window layer
-
-    /// The window shows the new-task composer, one task, or a split view. A single task keeps the
-    /// shell exactly as it is without pane chrome, so the common one-task layout is unchanged. The title
-    /// bar heads what the tab shows: a task's or the new-task screen's area draws it over its conversation
-    /// side, so a side panel beside the conversation reaches the header's top. A split view's panes head
-    /// their tasks' areas themselves and reach the window's top, unless the window's tab bar stands over them.
     @ViewBuilder
     private var windowItemContent: some View {
         let item = model.splits.selection
@@ -808,7 +677,6 @@ struct MainWindow: View {
             VStack(spacing: 0) {
                 if let split = model.splits.activeSplit {
                     if let maximized = model.splits.maximizedPane {
-                        // The split view keeps its tree; only this pane is drawn until it is restored.
                         paneCell(maximized, split: split)
                     } else {
                         SplitNodeView(
@@ -826,28 +694,21 @@ struct MainWindow: View {
         }
     }
 
-    /// The window has two tabs or more, so its tab bar stands at its top over what the tab shows.
     private var hasTabBar: Bool { model.splits.tabs.count > 1 }
 
-    /// The tab bar shows over the window's item: the tasks are shown, with no screen in their place. The archived
-    /// list in the sidebar leaves the item shown until an archived task is chosen to read in its place.
     private var showsWindowTabBar: Bool {
         hasTabBar && sidebarSection == .tasks && !model.isRestoringIndex
             && !(isShowingArchivedTasks && archivedReading != nil) && !schedulesWindow.isShowing
     }
 
-    /// The window's top row, which the sidebar's top part and the window's buttons line up with.
     private var windowTopRowHeight: CGFloat {
         showsWindowTabBar ? ParityTheme.windowTabBarHeight : ParityTheme.titleBarHeight
     }
 
     private var isPaneMaximized: Bool { model.splits.maximizedPane != nil }
 
-    /// Shows the focused pane alone over its split view, or the split view again: the Split View menu, the
-    /// command palette and a pane header's button.
     private func toggleMaximizedPane() { model.splits.toggleMaximizedPane() }
 
-    /// The window's tab bar, with the title bar's sidebar part ahead of the tabs while the sidebar is hidden.
     private var windowTabBar: some View {
         WindowTabBar(
             tabs: TitleBarTabs(
@@ -864,7 +725,6 @@ struct MainWindow: View {
                 onToggleSidebar: toggleSidebar, onNewTask: showNewTask, height: ParityTheme.windowTabBarHeight)),
             history: titleBarHistory
         ) {
-            // A split view has no header of its own, so its tab's name opens its actions.
             switch model.splits.selection {
             case .split:
                 if let titleBarSplitTitle { titleBarSplitTitle }
@@ -889,16 +749,12 @@ struct MainWindow: View {
         let isAtWindowTop = !showsWindowTabBar && (isMaximized || frame?.y == 0)
         let isWindowTopLeft = isAtWindowTop && (isMaximized || frame?.x == 0)
         let leadsWindow = isWindowTopLeft && !isSidebarVisible
-        // The window's chrome ahead of the top-left pane's header: the sidebar part, Back and Forward.
         let history = isWindowTopLeft ? titleBarHistory : nil
         let chromeWidth = (leadsWindow ? TitleBarSidebarPart.collapsedWidth + 1 : 0)
             + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth : 0)
-        // That chrome is the window's, not the pane's: a press there leaves the pane's focus as it is.
         let chrome = CGSize(width: chromeWidth, height: chromeWidth > 0 ? ParityTheme.titleBarHeight : 0)
         return Group {
             if let session {
-                // The pane's header heads its task's area, where a side panel beside the conversation
-                // puts its tabs in the header's row.
                 TaskObservationScope { taskContent(for: session) }
                     .environment(\.taskAreaHeader, TaskAreaHeader(
                         height: isAtWindowTop ? ParityTheme.titleBarHeight : SplitLayoutMetrics.paneHeaderHeight,
@@ -916,16 +772,9 @@ struct MainWindow: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ParityTheme.canvas)
-        // The focused pane reads as the window's front: its title clear and its composer raised. The others lie
-        // under a faint wash, their titles faded (`SplitPaneHeader`) and their composers flat, so where typing
-        // goes shows from the composers alone. No outline doubles the dividers between panes. A pane waiting on
-        // an approval says so in its own progress line and the request docked above its composer, the one place
-        // the task view marks it in orange.
         .environment(\.splitPaneEmphasis, isFocused ? .focused : .unfocused)
-        // The composer taking the keyboard, by a click or Tab, brings its pane the focus.
         .environment(\.activateSplitPane, isFocused ? nil : SplitPaneActivation { focusPane(pane) })
         .overlay {
-            // The window's chrome in the top-left pane's header keeps its tone whichever pane has the focus.
             if !isFocused {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
@@ -938,11 +787,8 @@ struct MainWindow: View {
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        // A press on what AppKit draws in the pane (its composer's or conversation's text, a terminal, a browser
-        // page) never reaches the tap below.
         .background { PanePressMonitor(isActive: !isFocused, excludedTopLeading: chrome) { focusPane(pane) } }
         .contentShape(Rectangle())
-        // A simultaneous tap keeps the pane's own controls working while a click also claims focus.
         .simultaneousGesture(SpatialTapGesture().onEnded { tap in
             if !CGRect(origin: .zero, size: chrome).contains(tap.location) { focusPane(pane) }
         })
@@ -952,15 +798,10 @@ struct MainWindow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Pane"))
         .accessibilityValue(paneAccessibilityValue(session: session, isFocused: isFocused))
-        // Reading order follows the visible layout so moving pane focus cannot reorder VoiceOver.
         .accessibilitySortPriority(ParityAccessibility.mainContent - Double(order))
         .focusSection()
     }
 
-    /// The pane's task's header, whose buttons act on this pane's task (Claude app split panes each
-    /// have theirs), or for an empty pane what fills it. At the window's top it stands in for the title
-    /// bar, and in the top-left corner while the sidebar is hidden it keeps the title bar's part for the
-    /// window's buttons and the sidebar button.
     private func paneHeader(_ pane: SplitPane, session: SessionRecord?, isFocused: Bool,
                             isAtWindowTop: Bool, leadsWindow: Bool, history: TitleBarHistory?,
                             isMaximized: Bool) -> some View {
@@ -981,7 +822,6 @@ struct MainWindow: View {
             history: history,
             identity: { isFolded in
                 if let session {
-                    // A narrow pane's title takes the room of the harness's name, its mark staying.
                     TaskHeaderIdentity(session: session, actions: taskHeaderActions, compact: !isAtWindowTop,
                                        showsHarnessName: !isFolded, dragsByHarness: isAtWindowTop)
                         .id(session.id)
@@ -990,8 +830,6 @@ struct MainWindow: View {
                         Text(L10n.string("New task"))
                             .font(.parity(.caption, weight: .medium, scale: interfaceScale))
                             .lineLimit(1)
-                        // An empty pane is filled from the sidebar, the way a split's empty half is. The hint
-                        // is what the pane says to do, so it reads in secondary text (docs/DESIGN_SYSTEM.md).
                         Text(L10n.string("Or choose a task in the sidebar"))
                             .font(.parity(.caption, scale: interfaceScale))
                             .foregroundStyle(.secondary)
@@ -1008,7 +846,6 @@ struct MainWindow: View {
                         panelState: Binding(get: { workspace.panels }, set: { workspace.setPanels($0) }),
                         focusedSurface: isFocused ? $focusedTaskSurface : nil,
                         isFolded: isFolded,
-                        // The focused pane's header takes `⌘1`–`⌘4`, as the title bar does for one task.
                         registersShortcuts: isFocused,
                         onActivate: { focusPane(pane) },
                         find: workspace.conversationFind
@@ -1020,7 +857,6 @@ struct MainWindow: View {
         )
     }
 
-    /// What a task's header offers, in the title bar for one task and in each split pane's header.
     private var taskHeaderActions: TaskHeaderActions {
         TaskHeaderActions(
             accountName: { session in session.connection.map { model.connections.displayName(of: $0) } },
@@ -1044,8 +880,6 @@ struct MainWindow: View {
         )
     }
 
-    /// A task's server in a browser tab of the task, shown, with the keyboard on the page; in the default
-    /// browser when the task has no room for another tab.
     private func openServer(_ session: SessionRecord, _ server: TaskServerPort) {
         let workspace = model.taskWorkspaces.state(for: session.id, initialSurface: model.initialTaskSurface)
         guard workspace.showServer(server) else {
@@ -1055,7 +889,6 @@ struct MainWindow: View {
         workspace.keyboardFocus.move(to: .browser)
     }
 
-    /// "Back to conversation": the task's panels close and the composer takes focus.
     private func returnToConversation(_ session: SessionRecord) {
         let workspace = model.taskWorkspaces.state(for: session.id)
         workspace.setPanels(TaskSurfaceNavigationProjection.closingAllPanels(workspace.panels))
@@ -1076,8 +909,6 @@ struct MainWindow: View {
         model.splits.focusPane(pane.id)
     }
 
-    /// A sidebar row chosen: shown in the active tab, or with ⌘ held on the click in a new tab, as
-    /// a browser opens a link.
     private func activateRow(_ item: WindowItem) {
         if let event = NSApp.currentEvent, event.modifierFlags.contains(.command),
            [.leftMouseDown, .leftMouseUp].contains(event.type) {
@@ -1094,9 +925,6 @@ struct MainWindow: View {
         focusCurrentContent()
     }
 
-    /// View › Back, ⌘[ and the mouse's back button outside a browser page. The scheduled tasks list or
-    /// an archived task's conversation, which stand in for what the window shows, close first.
-    /// Personal agents keep no task history.
     private var goBack: (() -> Void)? {
         let hasStandIn = schedulesWindow.isShowing || archivedReading != nil
         guard sidebarSection == .tasks, hasStandIn || model.splits.canGoBack else { return nil }
@@ -1107,8 +935,6 @@ struct MainWindow: View {
         }
     }
 
-    /// Back and Forward in the window's top row while tasks show (`TitleBarHistoryNavigation`); the mail,
-    /// calendar and personal agents keep no task history and show none.
     private var titleBarHistory: TitleBarHistory? {
         guard sidebarSection == .tasks else { return nil }
         return TitleBarHistory(goBack: goBack, goForward: goForward)
@@ -1124,13 +950,6 @@ struct MainWindow: View {
         }
     }
 
-    /// A conversation's link to another task (`TaskLink`): that task, in a new tab on ⌘-click as a
-    /// sidebar row opens, or where the link's menu chose (`place`), as the row's menu opens it; the side
-    /// panel is that of `sidePanelOwnerID`, the task whose area shows the conversation. A conversation link
-    /// (`conversation://<UUID>`) to one of `session`'s own Antigravity subagents opens it beside the task, as
-    /// its row in the Agents card does; where the conversation is shown without the task's own side panel
-    /// (`conversationOnly`: a side panel or side chat), the window shows the task first. A Codex thread Yardlet
-    /// does not have opens in the Codex app; any other link to a task Yardlet does not have only beeps.
     private func openLinkedTask(_ link: TaskLink, url: URL, from session: SessionRecord, conversationOnly: Bool = false,
                                 place: TaskLinkPlace? = nil, sidePanelOwnerID: UUID? = nil) {
         let place = place ?? (NSApp.currentEvent?.modifierFlags.contains(.command) == true ? .newTab : nil)
@@ -1157,8 +976,6 @@ struct MainWindow: View {
         }
     }
 
-    /// A file's related task: its conversation where it last touched the file, in a new tab on ⌘-click
-    /// as a sidebar row opens.
     private func openFileTask(_ item: FileTasks.Item) {
         if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
             openInNewTab(.session(item.id))
@@ -1167,8 +984,6 @@ struct MainWindow: View {
         }
         Task { await model.revealCall(item.callID, in: item.id) }
     }
-
-    // MARK: - Tabs
 
     private func openInNewTab(_ item: WindowItem) {
         sidebarSection = .tasks
@@ -1224,8 +1039,6 @@ struct MainWindow: View {
         )
     }
 
-    /// A sidebar row's "Open in Split View": beside the focused pane when there is room for another,
-    /// else a beep; from the new-task screen, which has no pane to put it beside, the task is shown.
     private func openInSplitView(_ id: UUID) {
         guard sessionRecord(id) != nil else { return }
         guard model.splits.selection != .home else { return show(.session(id)) }
@@ -1244,16 +1057,12 @@ struct MainWindow: View {
         homeKeyboardFocus.move(to: .chat)
     }
 
-    /// The focused pane's size, read from the content area and the pane's share of the split.
     private var focusedPaneSize: CGSize? {
         guard contentSize != .zero else { return nil }
-        // Below the header, which heads one task's content; a split view's panes have their own. The tab bar
-        // stands outside the content.
         let headerHeight = model.splits.activeSplit != nil ? 0
             : showsWindowTabBar ? ParityTheme.areaHeaderHeight : ParityTheme.titleBarHeight
         let area = CGSize(width: contentSize.width, height: max(0, contentSize.height - headerHeight))
         guard let split = model.splits.activeSplit else { return area }
-        // A pane shown alone has the whole area.
         if model.splits.maximizedPane != nil { return area }
         guard let frame = split.root.frames()[split.focusedPaneID] else { return nil }
         return CGSize(width: area.width * frame.width, height: area.height * frame.height)
@@ -1263,13 +1072,10 @@ struct MainWindow: View {
         model.splits.canSplit && SplitLayoutMetrics.canSplit(focusedPaneSize, direction)
     }
 
-    /// The moves a task's menus and the command palette offer: the sidebar's projects, in its order.
     private func projectMoveOptions(for session: SessionRecord) -> TaskProjectMove.Options {
         model.projectMoveOptions(for: session, visibleProjects: allVisibleGroups.compactMap(\.project))
     }
 
-    /// Moves a task to a project, or back to Chats (nil). The shown task stays in sight: a
-    /// collapsed project it moves into opens, as going to a task in one does.
     private func moveTask(_ session: SessionRecord, to project: Project?) {
         Task {
             guard await model.moveTask(session, to: project) != nil, let project,
@@ -1279,15 +1085,11 @@ struct MainWindow: View {
         }
     }
 
-    /// Asks before making a chat a project of its own folder (`NewProjectSheet`): nothing is made
-    /// until the person confirms its name and folders.
     private func makeProject(from session: SessionRecord) {
         rememberShellFocus()
         newProjectRequest = model.newProjectRequest(for: session)
     }
 
-    /// Makes the project the New project sheet confirmed and moves the chat there
-    /// (`AppModel.makeProject(from:name:additionalRoots:)`). The shown chat stays in sight, as a move keeps it.
     private func createProject(from session: SessionRecord, name: String, additionalRoots: [URL]) {
         Task {
             guard let project = await model.makeProject(from: session, name: name, additionalRoots: additionalRoots),
@@ -1313,14 +1115,12 @@ struct MainWindow: View {
         )
     }
 
-    /// Tasks waiting on the person, which stay listed in a collapsed family.
     private var waitingSessionIDs: Set<UUID> {
         Set(model.store.sessions.lazy.filter {
             TaskAttentionProjection.waitingRequest(of: $0, detail: model.taskAttentionDetails[$0.id]) != nil
         }.map(\.id))
     }
 
-    /// Pinned rows in sidebar order, whatever the search shows, for `⌃1`–`⌃9`.
     private func pinnedRows(_ lists: SidebarLists) -> [SidebarRow] {
         SidebarProjection.layout(
             visibleGroups: lists.groups,
@@ -1332,7 +1132,6 @@ struct MainWindow: View {
         ).pinned.flatMap(\.rowsWithChildren)
     }
 
-    /// File › Refresh from the Claude App and Codex; nil while a pass runs.
     private var refreshFromOtherApps: (@MainActor () -> Void)? {
         guard !model.isFollowingSessionLists else { return nil }
         return { [model] in Task { await model.followSessionListsNow() } }
@@ -1382,12 +1181,10 @@ struct MainWindow: View {
         )
     }
 
-    /// The window's width once it is known, which narrows the sidebar so the content keeps its minimum.
     private var knownWindowWidth: CGFloat? {
         windowSize == .zero ? nil : windowSize.width
     }
 
-    /// The sidebar's footer: the person on this Mac, and the app-wide places the account menu opens.
     private var accountMenu: SidebarAccountMenuContext {
         let connections = model.connections
         return SidebarAccountMenuContext(
@@ -1408,7 +1205,6 @@ struct MainWindow: View {
         )
     }
 
-    /// Each item goes where its app menu or command palette item goes.
     private func openAccountMenuDestination(_ destination: SidebarAccountMenu.Destination) {
         switch destination {
         case .settings: presentSettings()
@@ -1450,9 +1246,6 @@ struct MainWindow: View {
         archivedReading = nil
     }
 
-    /// An archived task's conversation, read-only in the window's item's place, as the Codex app opens
-    /// an archived chat from its archive: read from the provider's own history, while the task stays
-    /// archived (`AppModel.readArchivedConversation`).
     private func openArchivedTask(_ record: ArchivedSessionRecord) {
         guard archivedReading?.record.id != record.id else { return }
         let reading = ArchivedTaskReading(record: record)
@@ -1460,8 +1253,6 @@ struct MainWindow: View {
         Task { await model.readArchivedConversation(reading) }
     }
 
-    /// Unarchive under the archived conversation: the task comes back and the window shows it, its
-    /// composer in the note's place, as the Codex app leaves its archive with the restored chat.
     private func unarchiveShownTask(_ record: ArchivedSessionRecord) {
         Task {
             await model.unarchive(record)
@@ -1471,8 +1262,6 @@ struct MainWindow: View {
         }
     }
 
-    /// The Task menu follows the rows the sidebar lists, the same order arrow keys move through.
-    /// While a sheet, alert, or the environment panel is up, the task commands wait for it.
     private func taskCommands(_ lists: SidebarLists) -> YardletTaskCommandSet {
         var targets = TaskCommandTargets()
         if !hasPresentedModal, sidebarSection == .tasks, let layout = lists.layout {
@@ -1530,9 +1319,6 @@ struct MainWindow: View {
         return commands
     }
 
-    /// View › Show/Hide side panel (⌘⌥B) and terminal (⌘J, and the Codex app's Control-`), and the
-    /// command palette, for the shown task or the new-task screen: what the title bar's buttons do from
-    /// the keyboard, so focus moves to what they show.
     private func toggleTaskPanel(_ targetID: String) {
         guard let id = panelOwnerID else { return }
         let workspace = panelWorkspace(id)
@@ -1546,8 +1332,6 @@ struct MainWindow: View {
         }
     }
 
-    /// Find searches the shown task's conversation (the focused pane in split view). It waits while
-    /// a sheet or alert is up, like the Task menu.
     private var conversationFind: ConversationFindModel? {
         guard !hasPresentedModal, let id = commandTaskID else { return nil }
         return model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface).conversationFind
@@ -1557,7 +1341,6 @@ struct MainWindow: View {
         split.sessionIDs.compactMap(sessionRecord)
     }
 
-    /// The name the split view's sidebar row shows.
     private func splitName(_ split: SplitGroup) -> String {
         split.customName ?? splitMembers(split).map(\.title).joined(separator: " + ")
     }
@@ -1573,9 +1356,6 @@ struct MainWindow: View {
         splitToArchive = split
     }
 
-    /// How the task's subagent cards and background-task rows name their harness and model: in the
-    /// composer's names, from the lists the harness last advertised for the task's account, and for
-    /// a Codex task its thread's model, which a child thread spawned without one inherits.
     private func harnessModelNames(for session: SessionRecord) -> HarnessModelNames {
         HarnessModelNames(
             harness: session.harness,
@@ -1585,13 +1365,11 @@ struct MainWindow: View {
         )
     }
 
-    /// A Codex task's open `/status` panel.
     private func codexStatusPanel(for session: SessionRecord) -> CodexStatusPanelState? {
         guard session.harness == .codex, let reading = model.codexStatusBySessionID[session.id] else { return nil }
         return CodexStatusPanelState(reading: reading, close: { model.closeCodexStatus(for: session) })
     }
 
-    /// A Claude task's bash mode (`!`). Other harnesses have none, as their apps have none.
     private func shellCommands(for session: SessionRecord) -> ClaudeShellCommandActions? {
         guard ComposerSessionOptionsProjection.wiring(for: session.harness).runsShellCommands else { return nil }
         return ClaudeShellCommandActions(
@@ -1603,11 +1381,6 @@ struct MainWindow: View {
         )
     }
 
-    /// - Parameters:
-    ///   - homeReply: the home answers the task in its composer's place (`NewTaskHome`): the
-    ///     composer's Escape and Tab and every send or answer go to the home too.
-    ///   - focusedSurface: the focus of the title bar's panel buttons where the task has a view graph of
-    ///     its own (`TaskSurfaceHost`); the window's otherwise.
     private func taskContent(for session: SessionRecord, conversationOnly: Bool = false, filePanelOwnerID: UUID? = nil,
                              homeReply: NewTaskHomeReplyHooks? = nil,
                              focusedSurface: FocusState<TaskSurface?>.Binding? = nil) -> some View {
@@ -1638,7 +1411,6 @@ struct MainWindow: View {
             onShowCodexCapabilities: { presentHarnessSettings(session) },
             conversationActions: homeReply.map { hooks in
                 conversationActions(for: session).replying(hooks, waitsBeyond: { requestID in
-                    // Another request of the task still waits: the home stays on it.
                     let task = sessionRecord(session.id) ?? session
                     return (model.railChildWait(task)?.requests ?? []).contains { $0.id != requestID }
                 })
@@ -1650,15 +1422,11 @@ struct MainWindow: View {
         .environment(\.claudeShellCommands, shellCommands(for: session))
         .environment(\.harnessModelNames, harnessModelNames(for: session))
         .environment(\.composerConnectors, composerConnectors(for: session))
-        // A side chat's conversation draws no rail of its own.
         .environment(\.sessionRail, conversationOnly ? nil : sessionRailServices(for: session))
         .environment(\.simulatorPanel, conversationOnly ? nil : simulatorPanelServices)
-        // While shown and detached, the conversation follows another app's writes, read-only.
         .task(id: "\(session.id)|\(model.isAttached(session.id))") {
             await model.followDetachedConversation(for: session)
         }
-        // A task whose folder is gone says so above its composer, looked at when it is shown and when
-        // the app comes to the front.
         .environment(\.taskFolderMissing, model.missingTaskFolders[session.id].map { missing in
             TaskFolderMissingNotice.local(missing, for: session, model: model) {
                 NewTaskDestination.askForFolder(prompt: L10n.string("Continue"))
@@ -1678,43 +1446,29 @@ struct MainWindow: View {
         }
         .disabled(model.isHeld(session, by: TaskBlocker.holdingOffActions))
         .environment(\.openURL, OpenURLAction { url in
-            // A link to another task opens that task, as the Claude app and Codex open theirs.
             if let link = TaskLink(url) {
                 openLinkedTask(link, url: url, from: session, conversationOnly: conversationOnly)
                 return .handled
             }
-            // A conversation link Yardlet cannot read names nothing another app opens either.
             if TaskLink.isConversation(url) {
                 NSSound.beep()
                 return .handled
             }
-            // Any other anchor names a place in the message, not a file.
             if url.scheme == nil, url.path(percentEncoded: false).isEmpty { return .discarded }
             guard url.isFileURL || url.scheme == nil else { return .systemAction }
-            // A folder opens in Finder, as the Codex app opens a folder link; an app or another package
-            // is shown there rather than run.
             if FileMenuActions.openFolderLink(url, in: session.workspaceURL) { return .handled }
             let owner = model.taskWorkspaces.state(for: panelOwnerID(for: session, filePanelOwnerID: filePanelOwnerID))
             if !owner.openFileTab(url, in: session.workspaceURL) { NSSound.beep() }
             return .handled
         })
-        // The menu of a link to another task also opens it beside this one: in a new tab, a split view, or
-        // the side panel of the task whose area shows the conversation.
         .environment(\.conversationLinkPlaces, ConversationLinkPlaces(task: { link, url, place in
             openLinkedTask(link, url: url, from: session, conversationOnly: conversationOnly, place: place, sidePanelOwnerID: filePanelOwnerID ?? session.id)
         }))
-        // A Codex suggested task's "Use suggestion" opens a new task holding its prompt.
         .environment(\.startSuggestedTask, { prompt in startSuggestedTask(prompt, from: session) })
-        // An agent's suggested task (`spawn_task`) is a chip that starts it under this task, sends it
-        // here, or lets the person choose what it starts with.
         .environment(\.taskSuggestionActions, taskSuggestionActions(for: session))
-        // A schedule an agent created (`create_scheduled_task`) is a row whose Open shows it.
         .environment(\.scheduledTaskRowActions, scheduledTaskRowActions)
-        // A setting an agent changed (`update_setting`) is a row whose Open shows its row in Settings.
         .environment(\.openSettings, { presentSettings($0) })
-        // A `run_agent` card reads its subagent's live line and conversation, and stops it.
         .environment(\.agentRunActions, agentRunActions(for: session, opensInPanel: !conversationOnly))
-        // A file change row's diff that is too long for the conversation continues here.
         .environment(\.openTaskChanges, {
             let owner = model.taskWorkspaces.state(for: panelOwnerID(for: session, filePanelOwnerID: filePanelOwnerID))
             var panels = owner.panels
@@ -1722,22 +1476,14 @@ struct MainWindow: View {
             owner.setPanels(panels)
             owner.keyboardFocus.move(to: .destination(for: .diff, panels: panels))
         })
-        // A file's related tasks in the review and the files panel, each opening its conversation where it
-        // touched the file, and that place, which the task's conversation goes to.
         .environment(\.fileTaskServices, FileTaskServices(
             currentTaskID: session.id, lookup: { await model.tasks(touching: $0) }, open: openFileTask))
         .environment(\.conversationPlace, model.conversationPlaceRequests[session.id].map { request in
             ConversationPlace(request: request, done: { model.finishConversationPlace(request, in: session.id) })
         })
-        // The task's values above belong to its identity: as the window opens another task, the
-        // outgoing task's views are not updated once more with the next task's values on the way out.
         .id(session.id)
     }
 
-    /// The task whose side panel a conversation's file link or long diff opens in: the task whose panel
-    /// shows the conversation (a side chat, another task's tab) when it has the same folder, else the
-    /// conversation's own task, which the window then shows, since the panel's Files and Review read
-    /// the panel's task's folder.
     private func panelOwnerID(for session: SessionRecord, filePanelOwnerID: UUID?) -> UUID {
         guard let ownerID = filePanelOwnerID, ownerID != session.id else { return session.id }
         if sessionRecord(ownerID)?.workspaceURL == session.workspaceURL { return ownerID }
@@ -1745,8 +1491,6 @@ struct MainWindow: View {
         return session.id
     }
 
-    /// Other tasks' conversations in `owner`'s side panel: the tasks the sidebar lists, most recent
-    /// first, each drawn as its own view draws it (`taskContent`, its conversation and composer).
     private func sidePanelTaskServices(for owner: SessionRecord) -> SidePanelTaskServices {
         SidePanelTaskServices(
             record: { id in id == owner.id ? nil : sessionRecord(id) },
@@ -1756,7 +1500,6 @@ struct MainWindow: View {
         )
     }
 
-    /// Other tasks' conversations in the new-task screen's side panel, as in a task's.
     private var draftSidePanelTaskServices: SidePanelTaskServices {
         SidePanelTaskServices(
             record: { sessionRecord($0) },
@@ -1768,10 +1511,6 @@ struct MainWindow: View {
         )
     }
 
-    /// Another task's conversation as a tab in the side panel of `ownerID`, a task or the new-task
-    /// screen. Showing it reads its saved conversation as hovering its sidebar row would
-    /// (`prefetchSavedConversation`): nothing resumes, and a turn cut off by a restart that waits for
-    /// the task to be opened keeps waiting. Seeing it marks it read, as a side chat does.
     private func sidePanelTaskTab(_ session: SessionRecord, ownerID: UUID,
                                   onClose: @escaping () -> Void) -> some View {
         let otherPane = model.splits.activeSplit?.pane(hosting: session.id)
@@ -1793,10 +1532,6 @@ struct MainWindow: View {
         }
     }
 
-    /// A sidebar row's "Open in Side Panel": its conversation as a tab in the side panel of the task
-    /// the window shows (in a split view, the focused pane's), or of the new-task screen; a link's menu
-    /// names the task whose area shows its conversation (`ownerID`). With neither shown, or for the
-    /// task shown itself, there is nothing to put it beside.
     private func openInSidePanel(_ id: UUID, ownerID: UUID? = nil) {
         guard let ownerID = ownerID ?? panelOwnerID, ownerID != id,
               ownerID == TaskWorkspaceStore.draftID || sessionRecord(ownerID) != nil, sessionRecord(id) != nil
@@ -1807,7 +1542,6 @@ struct MainWindow: View {
         workspace.keyboardFocus.move(to: .taskTab)
     }
 
-    /// What a task's conversation can ask of the app model, bound to the task.
     private func conversationActions(for session: SessionRecord) -> ConversationActions {
         ConversationActions(
             decide: { requestID, decision in
@@ -1874,9 +1608,6 @@ struct MainWindow: View {
         )
     }
 
-    /// Yardlet's connectors as this task's composer lists them: each one's state in this task
-    /// (`ConnectorCenter.state`, with what the harness was found to load itself), its switch, and
-    /// "Reconnect".
     private func composerConnectors(for session: SessionRecord) -> ComposerConnectorEnvironment {
         let center = model.connectorCenter
         let scope = model.connectorScopeBySessionID[session.id] ?? ConnectorTaskScope(harness: session.harness)
@@ -1885,7 +1616,6 @@ struct MainWindow: View {
             taskState: { record in center?.state(of: record, inTask: session.id, scope: scope) ?? .on },
             standInServerNames: Set(scope.leftOutNativeServers.map(\.name)),
             setOn: center.map { center in { id, on in center.setConnector(id, on: on, inTask: session.id) } },
-            // A service that needs the user's client or a new token is set up in Settings.
             reconnect: center.map { center in { id in
                 if let record = center.record(id),
                    center.needsAccountApp(for: record) || record.needsSetupBeforeConnecting || (record.authorization == .token && record.status == .signInRequired) {
@@ -1899,9 +1629,6 @@ struct MainWindow: View {
             target: .init(center: center.map(ObjectIdentifier.init), taskID: session.id, scope: scope))
     }
 
-    /// What a task's composer can ask of the app model, bound to the task. Whether the task has a
-    /// follow-up queue, which submit its drafts take, and where its controls read their choices
-    /// comes from the composer's wiring; the queue's actions are the same for every provider.
     private func composerActions(for session: SessionRecord) -> ComposerActions {
         let wiring = ComposerSessionOptionsProjection.wiring(for: session.harness)
         var actions = ComposerActions(
@@ -1958,7 +1685,6 @@ struct MainWindow: View {
             actions.runCodexCommand = { command in
                 switch command {
                 case .rename: presentTaskRename(session)
-                // A side chat's own composer has no Side command; the parent opens it.
                 case .sideChat: openSideChat(for: session)
                 default: Task { await model.runCodexComposerCommand(command, in: session) }
                 }
@@ -1969,8 +1695,6 @@ struct MainWindow: View {
 
     private var newTaskHome: some View { newTaskHome(takesDraftWorkspace: false) }
 
-    /// The new-task screen in the tab that shows it, with the panels a task's screen has; the task it
-    /// starts takes them over. An empty split pane shows the screen without them (13.47).
     private var newTaskWorkspace: some View {
         NewTaskWorkspace(
             draft: newTaskDraft,
@@ -2017,17 +1741,11 @@ struct MainWindow: View {
                 content: { session, hooks in AnyView(homeReplyContent(session, hooks: hooks)) },
                 isShownElsewhere: { model.splits.activeSplit?.pane(hosting: $0) != nil },
                 focus: { model.taskWorkspaces.state(for: $0).keyboardFocus.move(to: .chat) }),
-            // A visual fixture's screen names nothing of this Mac's own disk, memory or heat.
             readMacConditions: model.usesVisualFixture
                 ? { @Sendable in [] } : { @Sendable in await MacConditionReader.notices() }
         )
-        // The lists read the pull requests the sidebar rows read.
         .environment(model.pullRequests)
-        // A pane without a session keeps the shell's home focus path, not the focused task's.
         .environment(\.taskKeyboardFocus, homeKeyboardFocus)
-        // Its nearly spent limits are the Usage lines' readings. With the usage band shown, an account is
-        // read again once its reading is 15 minutes old, the span its pace needs between two readings; one
-        // a menu, a list or a limit card made meanwhile is used instead.
         .task(id: model.tokenUsage.isEnabled) {
             await model.checkUsageAccounts()
             while model.tokenUsage.isEnabled, !Task.isCancelled {
@@ -2038,8 +1756,6 @@ struct MainWindow: View {
         }
     }
 
-    /// The home's reading of the tasks (`AppModel.newTaskHomeActivity`), with what is this window's own: the
-    /// notice line's limits, the usage band, the window's height, and Scheduled tasks and the calendar.
     private var newTaskHomeActivity: NewTaskHomeActivity {
         var activity = model.newTaskHomeActivity()
         activity.notices = {
@@ -2054,8 +1770,6 @@ struct MainWindow: View {
         return activity
     }
 
-    /// Settings › Usage: the counts and limits the app reads anew in the page's body. A visual fixture
-    /// shows none of this Mac's.
     private var settingsUsage: SettingsUsageContext? {
         guard !model.usesVisualFixture else { return nil }
         let model = model
@@ -2068,9 +1782,6 @@ struct MainWindow: View {
             })
     }
 
-    /// A task the home answers in its composer's place: its conversation and composer as a side-panel
-    /// tab draws them, its saved conversation read as hovering its sidebar row would (nothing resumes,
-    /// and a turn a restart cut off that waits for the task to be opened keeps waiting).
     private func homeReplyContent(_ session: SessionRecord, hooks: NewTaskHomeReplyHooks) -> some View {
         TaskObservationScope {
             taskContent(for: session, conversationOnly: true, filePanelOwnerID: TaskWorkspaceStore.draftID,
@@ -2113,7 +1824,6 @@ struct MainWindow: View {
         }
     }
 
-    /// The split view the tab shows: its sidebar row's name and actions, for its window tab.
     private var titleBarSplitTitle: SplitViewTitleMenu? {
         guard !schedulesWindow.isShowing, let split = model.splits.activeSplit else { return nil }
         return SplitViewTitleMenu(
@@ -2126,22 +1836,16 @@ struct MainWindow: View {
         )
     }
 
-    /// The task the View menu's rail key, Find and the palette's task commands act on: the shown task
-    /// (the focused pane's in a split view), none while scheduled tasks are shown in its place.
     private var commandTaskID: UUID? {
         schedulesWindow.isShowing || sidebarSection != .tasks ? nil : model.store.selectedSessionID
     }
 
-    /// Task › Stop: the shown task's turn, as the composer's Stop and the palette's Stop stop it. Nil
-    /// while that task does not run.
     private var stopShownTask: (() -> Void)? {
         guard commandTaskID != nil, let session = model.store.selectedSession,
               session.status == .running || session.status == .waitingForApproval else { return nil }
         return { Task { await model.interrupt(session) } }
     }
 
-    /// The panels the View menu's ⌘J and ⌘⌥B, the palette and "Open in Side Panel" act on: the shown
-    /// task's, or the new-task screen's while the tab shows it.
     private var panelOwnerID: UUID? {
         guard sidebarSection == .tasks else { return nil }
         if let commandTaskID { return commandTaskID }
@@ -2224,7 +1928,6 @@ struct MainWindow: View {
                         onMakeProject: makeProject,
                         onNest: { task, parent in Task { await model.nest(task, under: parent) } },
                         onNewNestedTask: { session in
-                            // A chat in a folder of the person's own nests a task in that folder.
                             let isChat = projects.isChat(session)
                                 && (session.isMovedToChats || projects.isChatFolder(session.workspaceURL))
                             let project = model.project(for: session)
@@ -2268,7 +1971,6 @@ struct MainWindow: View {
                         },
                         place: sidebarListPlace
                     )
-                    // A note from the sidebar's Feedback names the screen beside it.
                     .environment(\.yardletFeedbackSurface, model.splits.selection == .home ? .home : .localTask)
                     .environment(\.shellBusyTaskIDs, model.shellBusySessionIDs)
                     .environment(\.openWindowItemInNewTab, WindowItemNewTabAction(open: openInNewTab))
@@ -2306,7 +2008,6 @@ struct MainWindow: View {
                             }
                         }
                     } else if sidebarSection == .mail {
-                        // The thread's browser panel reaches the window's top, its tabs in the title bar's row.
                         MailWorkspace(center: model.mailbox, window: mailWindow, actions: mailActions,
                                       panel: model.mailbox.isEnabled ? model.taskWorkspaces.mail : nil,
                                       onNewMessage: {
@@ -2353,7 +2054,6 @@ struct MainWindow: View {
                                 onUnarchive: { unarchiveShownTask(archivedReading.record) },
                                 onReadEarlier: { Task { await model.readEarlierArchivedHistory(archivedReading) } })
                         }
-                        // A task unarchived or deleted meanwhile is no longer shown as archived.
                         .onChange(of: model.store.archivedSessions) { _, archived in
                             guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }
                             self.archivedReading = nil
@@ -2369,7 +2069,6 @@ struct MainWindow: View {
                             if showsWindowTabBar { windowTabBar }
                             windowItemContent
                                 .onGeometryChange(for: CGSize.self) { $0.size } action: { contentSize = $0 }
-                                // The side panel's default width reads the window's height, as the Codex app's does.
                                 .environment(\.taskWindowHeight, windowSize.height > 0 ? windowSize.height : nil)
                         }
                     }
@@ -2398,11 +2097,9 @@ struct MainWindow: View {
                 SidebarHoverCardLayer(state: sidebarHoverCard)
             }
         }
-        // The label that follows a window drag, over everything.
         .overlay { WindowDragPreviewLayer(drag: windowDrag) }
         .environment(\.windowDrag, windowDrag)
         .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
-        // The window's buttons stay centred on the window's top row, the title bar's or the tab bar's.
         .background(WindowChromeAlignmentAnchor(rowHeight: windowTopRowHeight))
         .background { SessionRailStorage(state: sessionRail, tabsKnown: !model.isRestoringIndex, openTaskIDs: openTabTaskIDs) }
         .task(id: personalLoadKey) {
@@ -2410,7 +2107,6 @@ struct MainWindow: View {
             else { await personalAgents.disconnect() }
         }
         .onDisappear { Task { await personalAgents.disconnect() } }
-        // The app's watch marks the dots with something new, and learns which dot this window shows.
         .environment(\.personalAgentWatch, model.personalAgentWatch)
         .environment(\.mailbox, model.mailbox)
         .environment(\.calendarCenter, model.calendar)
@@ -2418,7 +2114,6 @@ struct MainWindow: View {
             model.mailbox.setVisible(section == .mail, window: windowID)
         }
         .onDisappear { model.mailbox.setVisible(false, window: windowID) }
-        // A new mail's notification was clicked: this window shows its thread.
         .onChange(of: model.mailReveal, initial: true) { _, thread in
             guard let thread else { return }
             model.mailReveal = nil
@@ -2426,13 +2121,11 @@ struct MainWindow: View {
             mailWindow.select(thread, in: model.mailbox)
             showMail()
         }
-        // A window leaves the calendar when it is turned off.
         .onChange(of: model.calendar.isEnabled) { _, enabled in
             guard !enabled else { return }
             calendarWindow.reset()
             if sidebarSection == .calendar { selectSection(.tasks) }
         }
-        // A window leaves the mailbox when it is turned off.
         .onChange(of: model.mailbox.accounts) { _, accounts in
             mailWindow.forgetAccounts(keeping: Set(accounts.map(\.id)))
         }
@@ -2442,19 +2135,16 @@ struct MainWindow: View {
             if sidebarSection == .mail { selectSection(.tasks) }
         }
         .onAppear { personalAgents.watch = model.personalAgentWatch }
-        // A dot's notification was clicked: this window shows it, and no other window does too.
         .onChange(of: model.personalAgentReveal, initial: true) { _, reveal in
             guard let reveal else { return }
             model.personalAgentReveal = nil
             revealPersonalAgent(reveal.agent, accountChoiceID: reveal.accountChoiceID)
         }
-        // Only the task on screen is looked up, when it comes into view and while it stays.
         .onChange(of: model.pullRequestTargets(), initial: true) { _, targets in
             model.pullRequests.show(targets)
         }
     }
 
-    /// The title bar's part over the sidebar.
     private var sidebarTitleBar: some View {
         TitleBarSidebarPart(
             isSidebarVisible: true,
@@ -2509,7 +2199,6 @@ struct MainWindow: View {
         let key = personalLoadKey
         await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey,
                                      makeClient: model.dotsReader(runtime: runtime, connection: account.connection))
-        // The account whose dots were just read is the one the app watches for new messages.
         guard !Task.isCancelled, personalAgents.sourceKey == key, personalAgents.hasLoaded, personalAgents.failure == nil else { return }
         model.notePersonalAgentsRead(accountChoiceID: account.id, hasAgents: !personalAgents.agents.isEmpty)
     }
@@ -2519,9 +2208,6 @@ struct MainWindow: View {
         Task { await connectPersonalAgents() }
     }
 
-    /// The title bar beside the sidebar for what the tab shows: `item` is the window's item the tab shows
-    /// (the shown task or the new-task screen), nil for a screen in its place (scheduled tasks, restoring),
-    /// which shows no task's header. Under the window's tab bar it is the item's header, a step down.
     private func titleBar(for item: WindowItem?, focusedSurface: FocusState<TaskSurface?>.Binding? = nil,
                           title: String? = nil, accessory: AnyView? = nil) -> IntegratedTitleBar {
         let session = item.flatMap { item -> SessionRecord? in
@@ -2567,7 +2253,6 @@ struct MainWindow: View {
         )
     }
 
-    /// A task dragged onto the tab bar gets a tab of its own there, which shows.
     private func openInOwnTab(_ id: UUID, before: WindowItem?) {
         guard sessionRecord(id) != nil else { return }
         sidebarSection = .tasks
@@ -2577,16 +2262,12 @@ struct MainWindow: View {
         focusCurrentContent()
     }
 
-    /// Carries out a drag in the window (`WindowDragState`): a tab along the tab bar or a side panel's
-    /// strip, a task beside a pane, a pane onto another's middle, a task onto the tab bar. Another task's
-    /// conversation dragged out of a side panel leaves the panel for where it went.
     private func performWindowDrop(_ subject: WindowDragSubject, on target: WindowDropTarget) {
         let geometry = windowDrag.geometry
         switch target {
         case let .windowTabs(index):
             let before = geometry.windowTabs?.id(before: index) as? WindowItem
             if case let .windowTab(item) = subject {
-                // The dragged tab shows, as Safari shows a tab once it is pressed.
                 model.splits.moveTab(item, before: before)
                 return selectTab(item)
             }
@@ -2605,7 +2286,6 @@ struct MainWindow: View {
             guard case let .panelTab(_, tab) = subject else { return }
             let before = geometry.panelStrips[owner]?.id(before: index) as? String
             let workspace = panelWorkspace(owner)
-            // The dragged tab shows, as a dragged window tab does.
             let moved = TaskSurfaceNavigationProjection.movingTab(tab, before: before, in: workspace.panels)
             workspace.setPanels(TaskSurfaceNavigationProjection.showing(tab, in: moved))
         }
@@ -2617,21 +2297,16 @@ struct MainWindow: View {
         workspace.setPanels(TaskSurfaceNavigationProjection.closingTrailingTab(tab, in: workspace.panels))
     }
 
-    /// The title bar as the header of the area that shows the tab's task or new-task screen.
     private func titleBarHeader(for item: WindowItem, focusedSurface: FocusState<TaskSurface?>.Binding? = nil) -> TaskAreaHeader {
-        // Under the window's tab bar the header is a step down and no longer moves the window.
         TaskAreaHeader(height: showsWindowTabBar ? ParityTheme.areaHeaderHeight : ParityTheme.titleBarHeight,
                        isTitleBar: !showsWindowTabBar,
                        content: AnyView(titleBar(for: item, focusedSurface: focusedSurface)))
     }
 
-    /// The title bar's rail button, the View menu and ⌃⌘I: the shown task's rail (the focused pane's
-    /// in split view) goes away, or comes back beside the conversation or raised over it.
     private func toggleSessionRail() {
         sessionRail.toggle(for: model.store.selectedSessionID)
     }
 
-    /// What the window gives a task's Simulator tab.
     private var simulatorPanelServices: SimulatorPanelServices {
         SimulatorPanelServices(center: model.simulators, screens: .shared,
                                taskTitle: { [model] id in model.store.sessions.first { $0.id == id }?.title },
@@ -2640,7 +2315,6 @@ struct MainWindow: View {
                                handoffs: model.simulatorTools.handoffs)
     }
 
-    /// What the window gives a task's rail.
     private func sessionRailServices(for session: SessionRecord) -> SessionRailServices {
         SessionRailServices(
             window: sessionRail,
@@ -2661,8 +2335,6 @@ struct MainWindow: View {
             agents: railAgentServices(for: session))
     }
 
-    /// A `run_agent` card reads its subagent's live line and conversation, and stops it; its
-    /// conversation opens beside the task, or in a sheet where the task's panels are not shown.
     private func agentRunActions(for session: SessionRecord, opensInPanel: Bool) -> AgentRunActions {
         var actions = AgentRunActions(
             run: { model.sessionTools.run(agentID: $0, prompt: $1, hostTaskID: session.id) },
@@ -2676,7 +2348,6 @@ struct MainWindow: View {
         return actions
     }
 
-    /// What the rail's Agents, Background tasks and Preview cards read from the app for a task.
     private func railAgentServices(for session: SessionRecord) -> SessionRailAgentServices {
         var services = SessionRailAgentServices()
         services.agentRuns = { model.railAgentRuns(hostedBy: session.id) }
@@ -2704,7 +2375,6 @@ struct MainWindow: View {
         return services
     }
 
-    /// The task's browser tab the agent drives in its running turn, and the page's title.
     private static func browserPreviewTab(for session: UUID) -> SessionRailBrowserTab? {
         guard MacBrowserHost.isAvailable, let id = BrowserAgentUse.shared.tabs[session],
               let tab = MacBrowserHost.shared.client.tabs(forSession: session).first(where: { $0.id == id })
@@ -2712,9 +2382,6 @@ struct MainWindow: View {
         return SessionRailBrowserTab(tab: id, title: tab.title, key: tab.key)
     }
 
-    /// What a child task's row in the Agents card answers for it, as its own conversation does: its
-    /// requests, and a Codex question's answer into its running turn, or as its next message once the
-    /// turn ended and it can start one.
     private func childRequestActions(_ id: UUID) -> ConversationActions {
         guard let child = sessionRecord(id) else { return ConversationActions() }
         let own = conversationActions(for: child)
@@ -2729,7 +2396,6 @@ struct MainWindow: View {
         return actions
     }
 
-    /// A child task's row in the Agents card: that task, in a new tab on ⌘-click as a sidebar row opens.
     private func openTaskFromRail(_ id: UUID) {
         if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
             openInNewTab(.session(id))
@@ -2771,10 +2437,7 @@ struct MainWindow: View {
         .background(WindowInitialFocusReset().allowsHitTesting(false))
         .background(MouseNavigationMonitor(goBack: hasPresentedModal ? nil : goBack,
                                            goForward: hasPresentedModal ? nil : goForward))
-        // Keep ordinary shell controls monochrome. Semantic status, links, and the primary send
-        // action opt into Yardlet's accent explicitly at their point of use.
         .tint(Color.primary)
-        // The model asks for a review target; the shell keeps where the keyboard was before the sheet takes it.
         .onChange(of: model.pendingCodexReview != nil) { _, presented in
             if presented { rememberShellFocus() }
         }
@@ -2814,8 +2477,6 @@ struct MainWindow: View {
                 initialSection: settingsRoute?.destination.section.rawValue ?? model.initialSettingsSection,
                 destination: settingsRoute?.destination,
                 notificationCenter: model.systemNotificationCenter,
-                // The connectors the composers and the rail read (the app's own, unless a visual fixture
-                // put its own in place).
                 connectors: model.connectorCenter ?? MacAgentToolService.shared.connectors,
                 vault: MacAgentToolService.shared.vault,
                 accounts: SettingsAccountsContext(
@@ -2853,7 +2514,6 @@ struct MainWindow: View {
             ImportConversationSheet(model: model,
                 projects: projects.visibleGroups(sessions: model.store.sessions).compactMap(\.project),
                 initialWorkspace: newTaskDraft.workspaceURL,
-                // The DEBUG history fixture opens on Codex's search; launches leave both nil.
                 initialHarness: model.initialCodexHistoryQuery == nil ? nil : .codex,
                 initialSearchTerm: model.initialCodexHistoryQuery,
                 onDismiss: { isPresentingImport = false })
@@ -2862,7 +2522,6 @@ struct MainWindow: View {
             OtherAppImportSheet(model: model, onDismiss: { isPresentingOtherAppImport = false })
         }
         .focusedSceneValue(\.yardletSettingsPresented, modalBinding($isPresentingSettings))
-        // Panels that link to their settings (the browser panel's menu) open Settings at the row.
         .environment(\.openSettings, { presentSettings($0) })
         .focusedSceneValue(\.yardletCommandPalettePresented, modalBinding($isPresentingCommandPalette))
         .focusedSceneValue(\.yardletImportPresented, modalBinding($isPresentingImport))
@@ -2891,16 +2550,13 @@ struct MainWindow: View {
                 if sidebarSection == .tasks { Task { await model.store.markRead(id: current) } }
             }
         }
-        // Only a window showing Tasks shows the selected task; coming back to them reads it.
         .onAppear(perform: reportTaskSurface)
         .onChange(of: sidebarSection) { _, _ in reportTaskSurface() }
         .onChange(of: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { _, isEmpty in
             if isEmpty { searchMemo.clear() }
         }
         .onDisappear { model.setShowsTasks(false, inWindow: windowID) }
-        // A notification led to a task archived since: the archived list is where it is restored.
         .onChange(of: model.archivedTasksRevealRequest) { _, _ in showArchivedTasks() }
-        // ⌘, in another Mac's window shows this Mac's Settings here, in the first main window to see it.
         .onChange(of: model.isSettingsRequested, initial: true) { _, requested in
             guard requested, model.isSettingsRequested else { return }
             model.isSettingsRequested = false
@@ -2912,7 +2568,6 @@ struct MainWindow: View {
             closeStandIns()
             focusCurrentContent()
         }
-        // A notification or the menu bar menu opens the window again once it was closed.
         .onAppear { TaskResourceUsageWindow.reopenMainWindow = { openWindow(id: "main") } }
     }
 
@@ -3022,7 +2677,6 @@ struct MainWindow: View {
             }
         } message: {
             if let tasks = mergedTasksToArchive {
-                // Which tasks go, by name, as the agents' archive card lists them.
                 Text(SidebarMergedNestedTasks.confirmationList(tasks.map(\.title)))
                 if model.containsAttachedCodexTask(tasks) {
                     Text(L10n.string("Archive attached Codex tasks confirmation"))
@@ -3163,7 +2817,6 @@ struct MainWindow: View {
         )
     }
 
-    /// The window layer has no toolbar of its own, so the palette mirrors the Split View menu.
     private var splitPaletteItems: [CommandPaletteItem] {
         var items: [CommandPaletteItem] = []
         for direction in [SplitDirection.right, .down] where canSplit(direction) {
@@ -3253,8 +2906,6 @@ struct MainWindow: View {
         return items
     }
 
-    /// The tasks ⌘K finds: those the sidebar lists, most recent first, without the one on screen, each
-    /// opening as its sidebar row does.
     private var commandPaletteTasks: [CommandPaletteItem] {
         model.sidebarSessions
             .filter { $0.id != model.store.selectedSessionID }
@@ -3271,11 +2922,9 @@ struct MainWindow: View {
             }
     }
 
-    /// The settings ⌘K finds, as Settings search finds them in this window, each opening its row in Settings.
     private func commandPaletteSettings(_ query: String) -> [CommandPaletteItem] {
         let context = model.settingsContext
         let settings = YardletSettingCatalog.all.compactMap { setting in setting.target(in: context).map { (setting, $0) } }
-        // The sections the Settings sheet offers from the same objects.
         let sections = SettingsSection.available(
             hasAccounts: true, hasConnectors: true, hasVault: true, hasRemote: model.remoteControl != nil,
             hasYardletAccount: model.remoteControl?.relayURL != nil, hasCLIUpdates: model.cliUpdates != nil,
@@ -3391,7 +3040,6 @@ struct MainWindow: View {
                     action: { toggleTaskPanel(TaskSurface.terminal.rawValue) }
                 )
             ]
-            // The new-task screen has no task for a rail.
             if commandTaskID != nil {
                 panelItems.insert(CommandPaletteItem(
                     id: "toggle-session-rail",
@@ -3409,7 +3057,6 @@ struct MainWindow: View {
         }
         if let session = model.store.selectedSession {
             if session.status == .running || session.status == .waitingForApproval {
-                // Task › Stop's words.
                 items.append(
                     CommandPaletteItem(
                         id: "interrupt-\(session.id)",
@@ -3479,7 +3126,6 @@ struct MainWindow: View {
                     }
                 )
             )
-            // The palette lists commands, not submenus: one per project the task can move to.
             for command in TaskProjectMove.commands(projectMoveOptions(for: session)) {
                 let systemName = switch command.target {
                 case .project: "folder"

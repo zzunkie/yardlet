@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Self-update: a staged build replaces the installed bundle only after the app has quit, keeps the
-/// previous bundle, and changes nothing when the staged build cannot be verified.
 final class YardletUpdaterTests: XCTestCase {
     private var root: URL!
 
@@ -39,8 +37,6 @@ final class YardletUpdaterTests: XCTestCase {
         XCTAssertEqual(candidate.builtAt, Date(timeIntervalSince1970: 1_791_291_600))
         XCTAssertNoThrow(try YardletUpdater.verifySignature(of: candidate.bundleURL))
 
-        // Install Update… does not go back: a staged build numbered below the installed one is not offered, by
-        // number and not by spelling; one of the same number or a later one is.
         let numbered = try bundle(at: root.appending(path: "Numbered/Yardlet.app"), marker: "installed", version: "100")
         for (version, isOffered) in [("99", false), ("9.9", false), ("100", true), ("100.1", true), ("101", true)] {
             try FileManager.default.removeItem(at: staged)
@@ -56,7 +52,6 @@ final class YardletUpdaterTests: XCTestCase {
         XCTAssertTrue(YardletUpdater.isEarlier(nil, than: "100"), "A build without a number does not replace one with it")
         XCTAssertFalse(YardletUpdater.isEarlier("1", than: nil))
 
-        // A link to a build elsewhere is not moved into place.
         let elsewhere = root.appending(path: "Elsewhere/Yardlet.app")
         try FileManager.default.createDirectory(at: elsewhere.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: staged, to: elsewhere)
@@ -66,9 +61,6 @@ final class YardletUpdaterTests: XCTestCase {
         }
     }
 
-    /// The sidebar's "Restart to update" and its menu bar line follow the staged build without checking
-    /// its signature: nothing staged, another app's build or the installed build shows nothing; a new
-    /// build shows, and a build staged over it is read again although the last digest is kept.
     @MainActor
     func testRestartToUpdateShowsOnlyAStagedBuildOfThisAppThatDiffersFromTheInstalledOne() async throws {
         let updates = root.appending(path: "Updates")
@@ -126,7 +118,6 @@ final class YardletUpdaterTests: XCTestCase {
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: updates.path).filter { $0.hasPrefix(".incoming") }
         XCTAssertEqual(leftovers, [])
 
-        // A build numbered below the installed app's is refused here, before anything is copied.
         let newer = try bundle(at: root.appending(path: "Newer/Yardlet.app"), marker: "installed", version: "34")
         let older = try bundle(at: root.appending(path: "older/Yardlet.app"), marker: "older", executableSuffix: "older",
                                version: "33")
@@ -173,7 +164,6 @@ final class YardletUpdaterTests: XCTestCase {
         XCTAssertTrue(try String(contentsOf: updates.appending(path: "install.log"), encoding: .utf8)
             .contains("nothing changed"))
 
-        // A build holding a file linked from elsewhere stays out too, though its signature verifies.
         try FileManager.default.removeItem(at: staged)
         let linked = try bundle(at: staged, marker: "linked", executableSuffix: "linked")
         try FileManager.default.linkItem(at: linked.appending(path: "Contents/Resources/marker.txt"),
@@ -184,7 +174,6 @@ final class YardletUpdaterTests: XCTestCase {
         XCTAssertTrue(try String(contentsOf: updates.appending(path: "install.log"), encoding: .utf8)
             .contains("holds a link"))
 
-        // Nor does a build numbered below the installed one, staged while the app was quitting.
         let current = try bundle(at: root.appending(path: "Current/Yardlet.app"), marker: "current", version: "34")
         try FileManager.default.removeItem(at: staged)
         try bundle(at: staged, marker: "older", executableSuffix: "older", version: "33.9")
@@ -200,11 +189,8 @@ final class YardletUpdaterTests: XCTestCase {
         XCTAssertEqual(try marker(current), "same number")
     }
 
-    // MARK: - Fixtures
-
     private let identifier = "com.zzunkie.yardlet"
 
-    /// A minimal ad-hoc signed app bundle whose resources carry a marker.
     @discardableResult
     private func bundle(at url: URL, marker: String, identifier: String = "com.zzunkie.yardlet",
                         executableSuffix: String = "", version: String? = nil) throws -> URL {

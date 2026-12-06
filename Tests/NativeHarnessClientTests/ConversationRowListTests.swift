@@ -108,8 +108,6 @@ final class ConversationRowListTests: XCTestCase {
         let last = try XCTUnwrap(history.tracker.rowFrame?(history.turns[239].id))
         let clip = controller.scrollView.contentView
         let document = try XCTUnwrap(controller.scrollView.documentView)
-        // At the ideal bottom the overscan starts exactly at the last row. The actual clip
-        // starts a quarter point earlier and reaches into the unvisited penultimate row.
         let height = (last.height + ConversationLayout.turnSpacing + ConversationLayout.bottomPadding) / 2
         clip.postsBoundsChangedNotifications = false
         clip.bounds = CGRect(x: 0, y: document.frame.height - height - 0.25, width: clip.bounds.width, height: height)
@@ -117,7 +115,6 @@ final class ConversationRowListTests: XCTestCase {
         XCTAssertFalse(history.requested.contains(238))
         controller.update(list, environment: .init())
         XCTAssertTrue(history.requested.contains(238))
-        // Refining the estimate can move the pinned end. Cross the same seam at its measured position.
         clip.setBoundsOrigin(NSPoint(x: 0, y: document.frame.height - height - 0.25))
         controller.update(list, environment: .init())
         let cells = document.subviews.compactMap { $0 as? ConversationRowCell }
@@ -164,7 +161,6 @@ final class ConversationRowListTests: XCTestCase {
         controller.update(history.list(), environment: .init())
         let document = try XCTUnwrap(scroll.documentView)
         let beyondEnd = document.frame.height - clip.bounds.height + 12
-        // AppKit allows these origins during a trackpad gesture, but constrains synthetic scrolls.
         clip.stretching = true
         clip.scroll(to: NSPoint(x: 0, y: beyondEnd))
         NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
@@ -206,7 +202,6 @@ final class ConversationRowListTests: XCTestCase {
             })
         }
         XCTAssertEqual(released, 0)
-        // This block runs after the first drain and ahead of any continuation it schedules.
         await withCheckedContinuation { done in
             DispatchQueue.main.async {
                 XCTAssertEqual(released, 2)

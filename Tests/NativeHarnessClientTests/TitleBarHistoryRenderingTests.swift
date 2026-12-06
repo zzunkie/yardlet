@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Back and Forward in the window's top row (`TitleBarHistoryNavigation`): once, ahead of what heads the
-/// window, for one task, for tabs and for a split view, and enabled as far as the window's history goes.
-/// Review images go to `.build/title-bar-history-qa/`.
 @MainActor
 final class TitleBarHistoryRenderingTests: XCTestCase {
     private let now = Date()
@@ -13,7 +10,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
     func testBackAndForwardLeadTheWindowsTopRowOnceForOneTaskTabsAndASplitView() async throws {
         let directory = try WindowlessRender.directory("title-bar-history-qa")
         let (model, sessions) = try makeModel()
-        // Two tasks visited: Back goes to the first, Forward has nowhere to go.
         model.splits.activate(.session(sessions[0].id))
         model.splits.activate(.session(sessions[1].id))
 
@@ -22,8 +18,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         }
         try await render("single-sidebar-hidden", model: model, in: directory, size: NSSize(width: 1180, height: 640),
                          hidesSidebar: true) { _ in }
-        // The window's narrowest with the sidebar: the header part still has room for its buttons beside Back and
-        // Forward, so nothing folds or runs under them (a split pane's header is where they fold).
         try await render("single-narrow", model: model, in: directory, size: NSSize(width: 760, height: 640)) { _ in }
 
         model.splits.openInOwnTab(sessions[2].id, before: nil)
@@ -50,8 +44,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         try await render("split-left-focused", model: splitModel, in: directory, size: NSSize(width: 1280, height: 640)) { _ in }
     }
 
-    /// Back, then Forward, from the title bar's buttons: each goes where the window's history says and turns the
-    /// other on or off.
     func testBackThenForwardFromTheTitleBar() async throws {
         let (model, sessions) = try makeModel()
         model.splits.activate(.session(sessions[0].id))
@@ -71,8 +63,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         XCTAssertEqual(isEnabled(L10n.string("Back"), in: host.hosting), true)
     }
 
-    /// Back and Forward in the top-left pane's header are the window's, not the pane's: pressing them while the
-    /// other pane has the focus leaves the focus there (`PanePressMonitor` and the pane's tap leave them out).
     func testPressingBackOrForwardInAnUnfocusedPaneLeavesTheFocusWhereItWas() async throws {
         let (model, sessions) = try makeModel()
         model.splits.activate(.session(sessions[2].id))
@@ -83,8 +73,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         XCTAssertEqual(split.focusedPaneID, right, "The new pane has the focus")
         let host = makeHost(model, size: NSSize(width: 1280, height: 640))
         defer { host.close() }
-        // Real presses go through the app's event dispatch, which reaches only a window that is ordered in:
-        // far off every screen and fully transparent.
         host.window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         host.window.orderFrontRegardless()
         host.settle(passes: 12)
@@ -99,7 +87,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
                     pressure: type == .leftMouseDown ? 1 : 0)))
             }
         }
-        // Forward has nowhere to go: the press does nothing at all.
         try press(L10n.string("Forward"))
         host.settle(passes: 6)
         XCTAssertEqual(model.splits.activeSplit?.focusedPaneID, right, "A press on Forward focused the pane under it")
@@ -113,7 +100,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         XCTAssertEqual(model.splits.activeSplit?.focusedPaneID, right, "Forward comes back to the pane that had the focus")
     }
 
-    /// Mail, the calendar and personal agents keep no task history and show no Back or Forward.
     func testScreensOtherThanTasksShowNoBackOrForward() async throws {
         let (model, sessions) = try makeModel()
         model.splits.activate(.session(sessions[0].id))
@@ -172,7 +158,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         }
     }
 
-    /// The window drawn in both appearances, `check` run on the light one.
     private func render(_ name: String, model: AppModel, in directory: URL, size: NSSize, hidesSidebar: Bool = false,
                         check: (WindowlessRender.Host<AnyView>) async throws -> Void) async throws {
         for appearance in WindowlessRender.Appearance.allCases {

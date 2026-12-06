@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Send Feedback's contract with the relay's `POST /v1/feedback` (relay/README.md): the fields sent and
-/// nothing else, one id for every retry of one note, and what the sheet lists before sending. Renders go to
-/// `.build/private-feedback-qa`, light and dark: `feedback-*` a note from the sidebar, `problem-*` a report
-/// from an error card with an email added, `failed-*` after a failed send, `sent-*` after one went.
 @MainActor
 final class PrivateFeedbackTests: XCTestCase {
     private let problem = PrivateFeedbackContext.problem(
@@ -25,7 +21,6 @@ final class PrivateFeedbackTests: XCTestCase {
         XCTAssertEqual(context["surface"] as? String, "localTask")
         XCTAssertEqual(context["error"] as? [String: String], ["kind": "actionFailed", "code": "overloaded_error"])
 
-        // A note from the sidebar: the app's version and the screen, no macOS version or agent.
         let note = PrivateFeedbackSubmission(id: UUID(), context: .feedback(surface: .home, app: "0.11.16 (38)"),
                                              message: "Hi", replyTo: "me@example.com")
         let noteObject = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(note)) as? [String: Any])
@@ -33,7 +28,6 @@ final class PrivateFeedbackTests: XCTestCase {
         XCTAssertEqual(noteObject["context"] as? [String: String], ["app": "0.11.16 (38)", "surface": "home"])
     }
 
-    /// Only a provider's code goes, never the message around it.
     func testAnErrorsCodeIsReadWithoutItsMessage() {
         XCTAssertEqual(PrivateFeedbackContext.errorCode(in: #"API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#),
                        "overloaded_error")
@@ -53,7 +47,6 @@ final class PrivateFeedbackTests: XCTestCase {
         XCTAssertNil(PrivateFeedbackClient.endpoint(forRelay: "relay.example.test"))
     }
 
-    /// A failed send keeps the note and sends it again under the same id; a changed note is a new one.
     func testSendingAgainReusesTheNotesId() async throws {
         let posted = Posted()
         let client = PrivateFeedbackClient(endpoint: URL(string: "https://relay.example.test/v1/feedback")) { request in
@@ -107,8 +100,6 @@ final class PrivateFeedbackTests: XCTestCase {
         bodies.compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
-    /// Cancel, the close button and ⌘W all ask before losing a note and wait while it is going; a send
-    /// stopped by closing says nothing went wrong; a closed sheet lets go of its window and the note.
     func testClosingAsksFirstStopsTheSendAndLetsGoOfTheNote() async throws {
         let form = PrivateFeedbackForm(context: problem, client: .offline)
         XCTAssertTrue(form.mayClose(), "Nothing written")
@@ -129,14 +120,12 @@ final class PrivateFeedbackTests: XCTestCase {
         try await waitUntil { hanging.state == .editing }
         XCTAssertEqual(hanging.message, "Going")
 
-        // Control characters the endpoint refuses are left out; tabs and line breaks stay.
         hanging.message = "a\u{0007}b\tc\nd\u{0085}"
         XCTAssertEqual(hanging.trimmedMessage, "ab\tc\nd")
         hanging.addsEmail = true
         hanging.email = "dä@example.com"
         XCTAssertFalse(hanging.emailIsValid, "Printable US-ASCII only, as the endpoint takes")
 
-        // A parent that is never shown, so nothing comes onto the screen.
         let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 500), styleMask: [.titled],
                               backing: .buffered, defer: true)
         parent.alphaValue = 0

@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import NativeHarnessClient
 
-/// Commit, Branch and repository choices read real temporary repositories with the selected Git.
 struct GitReviewScopeTests {
     @Test func testCommitScopeListsRecentCommitsAndShowsOnlyTheChosenCommit() async throws {
         let root = try makeRepository()
@@ -65,7 +64,6 @@ struct GitReviewScopeTests {
         let merge = try #require(try await service.recentCommits(workspaceURL: root).first)
         #expect(merge.subject == "Merge feature")
         let snapshot = try await service.load(workspaceURL: root, target: .commit(merge.id))
-        // What the merge brought into main, not what main already had.
         #expect(snapshot.files.map(\.path) == ["feature.txt"])
         #expect(snapshot.lines.contains { $0.text == "+feature" })
     }
@@ -107,13 +105,11 @@ struct GitReviewScopeTests {
         try git(["checkout", "-q", "-b", "feature"], in: root)
         let service = GitDiffService()
 
-        // Without origin/HEAD, local main comes before master.
         #expect(try await service.baseBranch(workspaceURL: root) == .found("refs/heads/main"))
 
         try git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], in: root)
         #expect(try await service.baseBranch(workspaceURL: root) == .found("refs/remotes/origin/trunk"))
 
-        // An origin/HEAD whose branch is gone falls back to the local branches.
         try git(["update-ref", "-d", "refs/remotes/origin/trunk"], in: root)
         #expect(try await service.baseBranch(workspaceURL: root) == .found("refs/heads/main"))
 
@@ -133,13 +129,11 @@ struct GitReviewScopeTests {
         let service = GitDiffService()
         #expect(try await service.baseBranch(workspaceURL: root) == .current)
 
-        // A local branch that origin/HEAD names is the base as well.
         try git(["update-ref", "refs/remotes/origin/trunk", "HEAD"], in: root)
         try git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], in: root)
         try git(["checkout", "-q", "-b", "trunk"], in: root)
         #expect(try await service.baseBranch(workspaceURL: root) == .current)
 
-        // A detached HEAD is compared like a branch.
         try git(["checkout", "-q", "--detach"], in: root)
         #expect(try await service.baseBranch(workspaceURL: root) == .found("refs/remotes/origin/trunk"))
     }
@@ -190,7 +184,6 @@ struct GitReviewScopeTests {
         let found = try await service.repositories(
             containing: [first, plain, first.appending(path: "nested"), second]
         )
-        // Folders outside Git are skipped and a folder inside a repository names that repository.
         #expect(found.map(\.lastPathComponent) == ["first", "second repo 한글"])
         #expect(try await service.repositories(containing: [plain, first]).map(\.lastPathComponent) == ["first"])
         #expect(try await service.load(workspaceURL: found[0]).files.map(\.path) == ["first.txt"])
@@ -210,7 +203,6 @@ struct GitReviewScopeTests {
         #expect(review.resolveRepository(among: found, workspaceURL: workspace) == found[0])
         #expect(review.repositoryPath == nil)
 
-        // With one repository the review reads the task folder, as before the menu existed.
         review.repositoryPath = found[1].path(percentEncoded: false)
         #expect(review.resolveRepository(among: [found[1]], workspaceURL: workspace) == workspace)
         #expect(review.repositoryPath == nil)
@@ -230,7 +222,6 @@ struct GitReviewScopeTests {
 
     @MainActor
     @Test func testReviewSavedWithOnlyUnstagedAndStagedDecodesUnchanged() throws {
-        // The shape written before the Commit and Branch scopes and the repository menu existed.
         let previous = Data("""
         {"version":1,"panels":{"trailingSurfaceID":"diff","isTerminalPresented":false},\
         "layout":{"panelWidth":520,"terminalHeight":240,"isExpanded":false},\
@@ -247,7 +238,6 @@ struct GitReviewScopeTests {
         #expect(state.transcript.bookmark.anchorID == "message-7")
         #expect(state.layout.panelWidth == 520)
 
-        // Unchosen commit and repository stay out of what is written.
         let rewritten = String(decoding: try JSONEncoder().encode(state.snapshot), as: UTF8.self)
         #expect(!rewritten.contains("\"commit\"") && !rewritten.contains("repositoryPath"))
 
@@ -262,8 +252,6 @@ struct GitReviewScopeTests {
         restored.review.scope = .staged
         #expect(restored.review.selectedPath == "Sources/한글 👩🏽‍💻.swift")
     }
-
-    // MARK: - Fixture repositories
 
     private func makeRepository(at directory: URL? = nil) throws -> URL {
         let root = directory ?? FileManager.default.temporaryDirectory.appending(path: "nhc-review-\(UUID().uuidString)")
@@ -286,7 +274,6 @@ struct GitReviewScopeTests {
     private func git(_ arguments: [String], in directory: URL, date: String = "2026-09-20T12:00:00Z") throws {
         let process = Process()
         process.executableURL = GitExecutableLocator.preferredURL()
-        // The fixture never reads the user's own Git configuration, identity or signing setup.
         process.arguments = ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"] + arguments
         process.currentDirectoryURL = directory
         process.environment = ProcessInfo.processInfo.environment.merging([

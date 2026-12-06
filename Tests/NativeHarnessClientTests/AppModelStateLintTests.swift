@@ -1,16 +1,8 @@
 import Foundation
 import XCTest
 
-/// Keeps `AppModel` from gathering more state (docs/ARCHITECTURE.md, "Checks that only tighten").
-/// `AppModel` holds what the whole app shares. A stored property added there is state a feature keeps
-/// app-wide instead of with an owner of its own, and a dictionary keyed by an ID (nearly always a
-/// task's) is per-task state that every path ending a task has to clear. Both counts may only fall: a
-/// change that removes some lowers its limit here, and a change that must add some raises it and says
-/// why in its pull request.
 final class AppModelStateLintTests: XCTestCase {
-    /// Stored instance properties of `AppModel`.
     private static let storedPropertyLimit = 232
-    /// Of those, dictionaries keyed by a `UUID`.
     private static let idKeyedDictionaryLimit = 61
 
     func testAppModelTakesOnNoNewState() throws {
@@ -80,7 +72,6 @@ final class AppModelStateLintTests: XCTestCase {
     private struct StoredProperty {
         let name: String
         let type: String
-        /// What follows `=` when the declaration gives no type.
         let initializer: String
 
         var isIDKeyedDictionary: Bool {
@@ -88,17 +79,12 @@ final class AppModelStateLintTests: XCTestCase {
         }
     }
 
-    /// A property declaration at the start of a line: its attributes and modifiers (`static` and
-    /// `class` are left out, so type properties never match), `var` or `let`, the name, the type and
-    /// what follows it.
     private static let declaration = try? NSRegularExpression(pattern:
         #"^(?:@\w+(?:\([^)]*\))?\s+)*"#
             + #"(?:(?:private|fileprivate|internal|public|package)(?:\(set\))?\s+"#
             + #"|nonisolated(?:\(unsafe\))?\s+|lazy\s+|weak\s+|unowned\s+|override\s+)*"#
             + #"(var|let)\s+(\w+)\s*(?::\s*([^={]+?))?\s*(=.*|\{.*)?$"#)
 
-    /// The stored instance properties declared directly in `AppModel`'s body. Swift keeps stored
-    /// properties out of extensions, so the class's own declaration holds all of them.
     private static func storedProperties(in source: String) throws -> [StoredProperty] {
         let declaration = try XCTUnwrap(declaration)
         let lines = code(of: source).components(separatedBy: "\n")
@@ -134,8 +120,6 @@ final class AppModelStateLintTests: XCTestCase {
         text.range(of: #"^\s*(willSet|didSet)\b"#, options: .regularExpression) != nil
     }
 
-    /// `source` with its comments removed and the contents of its string literals left out, so the
-    /// braces and declarations that remain are the code's own. Lines keep their places.
     private static func code(of source: String) -> String {
         let scalars = Array(source.unicodeScalars)
         var out = String.UnicodeScalarView()

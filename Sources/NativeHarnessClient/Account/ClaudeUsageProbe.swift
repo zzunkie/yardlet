@@ -1,15 +1,6 @@
 import Foundation
 
-/// Reads a Claude subscription's plan limits the way Claude Code's own usage screen does: the
-/// official CLI answers a `get_usage` control request with its own login. No model request is
-/// sent, no conversation is written, and Yardlet never handles a credential.
 enum ClaudeUsageProbe {
-    /// Waits off this path for a CLI whose input ended, and stops it only past `grace`. Its output
-    /// stays open and read meanwhile, as a closed one would end the CLI at its next write. Reading
-    /// stops where the output ends (`readChunks`). A reader left on the ended pipe runs again at
-    /// once; this one stayed until `waitUntilExit()` returned, which off the main thread can be long
-    /// after the CLI has gone (`NativeProcessTree.terminate(process:)`), and kept a core busy for
-    /// over a minute after an account check (2026-11-09).
     private static func endWhenDone(_ process: Process, output: Pipe, grace: Duration) {
         output.fileHandleForReading.readChunks { _ in }
         Task.detached(priority: .utility) {
@@ -33,7 +24,6 @@ enum ClaudeUsageProbe {
     ) async -> Reading {
         await LoginShellPath.ready()
         let probe = Task.detached(priority: .utility) { () throws -> Reading in
-            // An empty private folder keeps the probe out of every project's settings and history.
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: "Yardlet-ClaudeUsage-\(UUID().uuidString)", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
@@ -52,17 +42,10 @@ enum ClaudeUsageProbe {
             process.standardError = FileHandle.childNullDevice()
             var values = RuntimeProcessEnvironment.values(executableURL: executableURL,
                 overrides: ["NO_COLOR": "1"].merging(environment) { _, new in new })
-            // The CLI counts the usage endpoint as nonessential traffic.
             values.removeValue(forKey: "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
             process.environment = values
             try NativeProcessTree.run(process, asAgent: true)
 
-            // This process may be the one that renews the login: its token expired, and the server
-            // answers a renewal with a new refresh token and retires the old one. Stopped in between,
-            // the stored login holds a token the server no longer takes, and the next renewal ends the
-            // login for everything that shares it. So the CLI is never stopped first: the end of its
-            // input ends it, once it has saved what it is saving, and only one that stays past
-            // `exitGrace` is stopped.
             let timeoutTask = Task {
                 do { try await Task.sleep(for: timeout) } catch { return }
                 try? input.fileHandleForWriting.close()
@@ -103,8 +86,6 @@ enum ClaudeUsageProbe {
         return (try? await probe.value) ?? .failed
     }
 
-    /// Projects the CLI's `limits` rows, or its older `five_hour`/`seven_day` objects when the
-    /// rows are absent. A login without plan limits (an API key, for example) reports none.
     static func usage(from response: JSONValue?) -> [AccountUsageMetric]? {
         guard let response, response["rate_limits_available"]?.boolValue != false,
               let limits = response["rate_limits"], limits.objectValue != nil else { return nil }
@@ -155,10 +136,6 @@ enum ClaudeUsageProbe {
             resetsAt: resetsAt, evidence: .exactQuota, windowMinutes: minutes, model: model)
     }
 
-    /// An account's limits after a session reported its plan limits on the stream. Each window
-    /// the report measured replaces the row a check produced for it, so the account list follows
-    /// the session between checks; a window the account has no row for yet gets one. A refused
-    /// window the report gave no figure for is full.
     static func usage(_ metrics: [AccountUsageMetric], updatedBy limit: HarnessRateLimit) -> [AccountUsageMetric] {
         var updated = metrics
         for reading in limit.measuredWindows {
@@ -177,8 +154,6 @@ enum ClaudeUsageProbe {
         return updated
     }
 
-    /// Whether a row a check produced is the window a stream report measured. Rows keep the
-    /// check's `claude:<kind>:<model>` id, in the current `limits` names or the older ones.
     private static func reads(_ reading: HarnessRateLimit.WindowUsage, _ id: String) -> Bool {
         let parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3, parts[0] == "claude" else { return false }

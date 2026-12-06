@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// The sign-in and sign-out console of an accounts presentation. Account readings belong to the
-/// `ProviderConnectionStore` it was given: the console only runs a harness's own sign-in or sign-out
-/// command and, for a CLI that stays open after it, reports what its read-only probe found to that store.
 @MainActor
 @Observable
 final class AccountCenterModel {
@@ -23,15 +20,11 @@ final class AccountCenterModel {
         broker = HarnessAccountBroker(codexEnvironmentManager: codexEnvironmentManager)
     }
 
-    /// True the first time it is asked, so a presentation starts its checks once even when its
-    /// accounts and harnesses pages appear more than once.
     func claimInitialLoad() -> Bool {
         defer { hasClaimedInitialLoad = true }
         return !hasClaimedInitialLoad
     }
 
-    /// Starts a DEBUG-owned presentation command without account discovery or a
-    /// provider runtime. Production callers enter through `login` and `logout`.
     func seedConnectionFlow(
         harness: HarnessKind,
         command: AccountInteractiveCommand
@@ -42,8 +35,6 @@ final class AccountCenterModel {
         loginController.start(command)
     }
 
-    /// Opens the harness's sign-in for the default login or `connection`. `email`, the address of an
-    /// account signing in again, is filled in where the harness's sign-in takes one.
     func login(
         descriptor: HarnessDescriptor,
         connection: ProviderConnection? = nil,
@@ -88,19 +79,14 @@ final class AccountCenterModel {
         } else {
             loginController.start(command)
         }
-        // Pi and older Antigravity versions stay in their editor after signing in.
         if descriptor.id == .pi || (descriptor.id == .antigravityCLI && command.initialInput != nil) {
             follow(descriptor: descriptor, executableURL: executableURL, runtimeSelections: runtimeSelections,
                    until: { [weak self] in
-                       // A Pi login completes for the provider it was opened for.
                        $0.state == .signedIn && (descriptor.id != .pi || self?.activeConnection?.providerID != nil)
                    })
         }
     }
 
-    /// Signs the default login out with the harness's own command. With `signsInAfter`, the
-    /// harness's sign-in opens in the same console once the sign-out has finished, so a login the
-    /// harness keeps in one place (Antigravity's keychain item) can change to another account.
     func logout(
         descriptor: HarnessDescriptor,
         signsInAfter: Bool = false,
@@ -127,7 +113,6 @@ final class AccountCenterModel {
                                  executableURL: executableURL, runtimeSelections: runtimeSelections)
             }
         }
-        // A CLI with an in-terminal /logout command stays open after signing out.
         if command.initialInput != nil {
             follow(descriptor: descriptor, executableURL: executableURL, runtimeSelections: runtimeSelections,
                    until: { $0.state == .signedOut })
@@ -147,8 +132,6 @@ final class AccountCenterModel {
         connectionVerificationID = nil
     }
 
-    /// A CLI that stays open after changing the account finishes when its read-only probe confirms
-    /// the change. A reading of the default account is also published to the accounts store.
     private func follow(
         descriptor: HarnessDescriptor,
         executableURL: URL,
@@ -163,16 +146,12 @@ final class AccountCenterModel {
                 guard let self, self.isFollowing(verificationID, descriptor.id, executableURL, runtimeSelections)
                 else { return }
                 guard self.loginController.isRunning else { return }
-                // A probe of the default login is that login's reading; a saved account's probe
-                // only tells the console when to finish.
                 let readsDefault = self.activeConnection?.homePath == nil
                 let read = readsDefault ? self.connections.beginRead(ofDefault: descriptor.id) : nil
                 let snapshot = await self.connections.readDefault(descriptor, executableURL: executableURL,
                     connection: self.activeConnection, authOnly: true)
                 guard !Task.isCancelled, self.isFollowing(verificationID, descriptor.id, executableURL,
                     runtimeSelections), self.loginController.isRunning else { return }
-                // A check can supersede this read while the same console is still open. Discard
-                // only this result and keep following.
                 if let read, !self.connections.finishRead(read, with: snapshot) { continue }
                 guard isDone(snapshot) else { continue }
                 if descriptor.id == .antigravityCLI, snapshot.state == .signedIn {

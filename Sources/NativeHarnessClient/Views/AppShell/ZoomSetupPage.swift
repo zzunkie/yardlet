@@ -1,11 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Connectors → Set up Zoom: Zoom's own MCP servers, one per product (Meetings, Team
-/// Chat, Docs), through one Zoom app of the person's own, since Zoom registers no client by itself
-/// (docs/CONNECTORS.md, "Directory"). The steps open Zoom's app builder and copy the redirect URL
-/// and the read scopes of the products picked; the client ID and secret are pasted once and serve
-/// every product, each of which then signs in in the browser.
 struct ZoomSetupPage: View {
     let center: ConnectorCenter
     @State private var clientID = ""
@@ -15,9 +10,6 @@ struct ZoomSetupPage: View {
     @State private var error: String?
     @AppStorage(ConnectorSetupProgress.key) private var openedSteps = ""
 
-    /// - Parameters:
-    ///   - product: the product the page was opened for; all start picked either way.
-    ///   - clientID: the field starts with this (review renders).
     init(center: ConnectorCenter, product: ConnectorPreset? = nil, clientID: String = "") {
         self.center = center
         _clientID = State(initialValue: clientID)
@@ -142,8 +134,6 @@ struct ZoomSetupPage: View {
         .padding(.top, 2)
     }
 
-    /// Adds each picked product not added yet with the app, or gives one added already the app,
-    /// and signs each in.
     private func connect() {
         let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -155,7 +145,6 @@ struct ZoomSetupPage: View {
                 for preset in products {
                     if let existing = added.first(where: { $0.presetID == preset.id }) {
                         try await center.useRegisteredClient(id: id, secret: secret, for: existing.id)
-                        // One sign-in at a time: a registered app's redirect is the one fixed port.
                         await center.waitForConnection(existing.id)
                     } else {
                         let record = try await center.add(name: preset.name, serverURL: preset.serverURL,

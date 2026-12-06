@@ -19,11 +19,6 @@ enum HarnessProtocolExternalConformanceError: Error, Equatable, Sendable {
     case missingEvent(localSessionID: UUID, kind: HarnessProtocolEventKind)
 }
 
-/// Drives the portable lifecycle against an independently launched adapter.
-///
-/// This runner deliberately uses only YHP requests and events. It does not import
-/// or downcast an in-process `HarnessAdapter`, so passing it proves the same
-/// process, JSONL, admission, schema, and cleanup boundary used by third parties.
 struct HarnessProtocolExternalConformanceRunner: Sendable {
     private let requestTimeout: Duration
     private let eventTimeout: Duration

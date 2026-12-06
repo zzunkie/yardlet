@@ -19,8 +19,6 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertTrue(snapshot.canLogin)
         XCTAssertFalse(snapshot.canLogout)
 
-        // A provider of the person's own needs no OpenAI sign-in (Codex 0.166.0 answers so), and
-        // reads as signed out would stop tasks that run.
         let ownProvider = HarnessAccountBroker.codexSnapshot(
             account: .object(["account": .null, "requiresOpenaiAuth": .bool(false)]),
             rateLimits: nil,
@@ -63,7 +61,6 @@ final class AccountBoundaryTests: XCTestCase {
         )
         XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(noMessage))
 
-        // The prefix alone wraps transient failures and must not match.
         let wrappedTransient = CodexRPCRequestFailure(
             requestID: 3,
             payload: .object(["message": .string("Failed to refresh token: upstream timeout")])
@@ -76,7 +73,6 @@ final class AccountBoundaryTests: XCTestCase {
         )
         XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(wrappedCachedTransient))
 
-        // The expiry phrase may appear in `data` instead of `message`.
         let inData = CodexRPCRequestFailure(
             requestID: 3,
             payload: .object([
@@ -86,7 +82,6 @@ final class AccountBoundaryTests: XCTestCase {
         )
         XCTAssertTrue(HarnessAccountBroker.isTokenExpiredError(inData))
 
-        // The expiry phrase inside a nested JSON `data` object is still found.
         let nestedData = CodexRPCRequestFailure(
             requestID: 3,
             payload: .object([
@@ -96,14 +91,12 @@ final class AccountBoundaryTests: XCTestCase {
         )
         XCTAssertTrue(HarnessAccountBroker.isTokenExpiredError(nestedData))
 
-        // HarnessAdapterError.processExited with token-expiry stderr is detected.
         let exitedExpired = HarnessAdapterError.processExited(
             code: 1,
             message: "Your access token could not be refreshed. Please log out and sign in again."
         )
         XCTAssertTrue(HarnessAccountBroker.isTokenExpiredError(exitedExpired))
 
-        // A transient processExited is not.
         let exitedTransient = HarnessAdapterError.processExited(
             code: 1, message: "upstream timeout"
         )
@@ -362,7 +355,6 @@ final class AccountBoundaryTests: XCTestCase {
     }
 
     func testOpenCodeProviderEvidenceReadsDecoratedCountFooterInsteadOfCredentialsHeading() {
-        // OpenCode 1.18.18 keeps the box-drawing heading even with NO_COLOR=1.
         for count in [0, 1, 12] {
             let output = """
             \u{1B}[0m
@@ -506,7 +498,6 @@ final class AccountBoundaryTests: XCTestCase {
         )
         XCTAssertEqual(loginCommand?.arguments, ["login"])
         XCTAssertNil(loginCommand?.initialInput)
-        // `muse logout` removes the saved Meta credential; it is offered once a login is read.
         XCTAssertEqual(logoutCommand?.arguments, ["logout"])
     }
 
@@ -595,7 +586,6 @@ final class AccountBoundaryTests: XCTestCase {
             ),
             .unknown
         )
-        // Kimi Code 0.36's own rows: `kimi login` adds the managed provider; none is signed out.
         XCTAssertEqual(
             HarnessAccountBroker.commandAccountState(
                 for: .kimiCode,
@@ -613,7 +603,6 @@ final class AccountBoundaryTests: XCTestCase {
             ),
             .signedOut
         )
-        // Kiro CLI 3.5.0's `whoami`: it exits 1 without a sign-in, and names the method with one.
         for (exitCode, output, state) in [
             (Int32(1), "Not logged in\n", AccountAuthState.signedOut),
             (0, "Logged in with Builder ID\nEmail: owner@example.test\n", .signedIn),
@@ -716,7 +705,6 @@ final class AccountBoundaryTests: XCTestCase {
             .signedIn
         )
 
-        // A saved account is read in its own folder, the `GROK_HOME` its Grok runs with.
         let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .grokBuild))
         func account(_ home: URL) -> HarnessAccountBroker {
             HarnessAccountBroker(connection: ProviderConnection(id: UUID().uuidString, name: "B", harness: .grokBuild,
@@ -1202,9 +1190,6 @@ final class AccountBoundaryTests: XCTestCase {
         )
     }
 
-    /// Codex's own browser sign-in: the address its App Server answers is opened, the sign-in ends on Codex's
-    /// completion of that login and no other, and cancelling cancels that login and ends the App Server. Its
-    /// device-code sign-in asks for `chatgptDeviceCode` and shows the address and code it answers.
     func testCodexBrowserSignInOpensCodexsAddressAndEndsOnThatLoginsCompletion() async throws {
         func transport() -> FakeCodexAccountTransport {
             FakeCodexAccountTransport(responses: [
@@ -1245,7 +1230,6 @@ final class AccountBoundaryTests: XCTestCase {
         let cancel = await cancelled.requests.first { $0.method == "account/login/cancel" }
         XCTAssertEqual(cancel?.params, .object(["loginId": .string("login-1")]))
 
-        // A computer with no browser of its own: Codex's device code, shown with its address, ends the same way.
         let device = FakeCodexAccountTransport(responses: [
             "initialize": [.object([:])],
             "account/login/start": [.object([
@@ -1536,10 +1520,6 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertEqual(snapshot.accountLabel, "usage@example.test")
     }
 
-    /// Codex resets go through each account's own App Server (`scripts/fixtures/codex-usage-reset.py`):
-    /// the count and the reset that expires first come with the limits, a use names that reset and
-    /// one attempt ID, the account is read again afterwards, an attempt without an answer is sent
-    /// again with the same ID, and another account's home sees none of it.
     func testCodexResetsAreReadAndUsedUnderEachAccountsOwnLogin() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-usage-reset-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -1625,7 +1605,6 @@ final class AccountBoundaryTests: XCTestCase {
         await store.useUsageReset(choice, runtimeSelections: selections)
         XCTAssertEqual(store.usageResetStates["personal"], .answered(.noResets, left: 1))
 
-        // No answer: the next use sends the same attempt, which the service may already have done.
         try answer(.object(["error": .object(["code": .integer(-32000), "message": .string("upstream timeout")])]),
                    for: personal)
         await store.useUsageReset(choice, runtimeSelections: selections)
@@ -1661,7 +1640,6 @@ final class AccountBoundaryTests: XCTestCase {
     }
 }
 
-/// The addresses a sign-in handed to the browser.
 private actor OpenedAddresses {
     private(set) var urls: [URL] = []
     func add(_ url: URL) { urls.append(url) }

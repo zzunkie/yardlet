@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The latest turn's checklist, kept in the composer's column while the transcript scrolls.
 struct ConversationPlanDock: View, Equatable {
     let plan: ConversationPlan
 
@@ -88,7 +87,6 @@ struct ConversationPlanDock: View, Equatable {
     }
 }
 
-/// A plan step as it reads in either the composer dock or the session rail.
 struct ConversationPlanStepRow: View {
     let step: ConversationPlan.Step
     let isCurrent: Bool

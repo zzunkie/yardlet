@@ -2,12 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Runs Yardlet's own Codex adapter against a real App Server on a copy of a saved thread, and
-/// records every request, response, and notification. Nothing here starts a model turn: the probe
-/// only resumes, which reads the thread and applies its settings in the copy.
-///
-/// `CODEX_HOME` must name a scratch home (a copy of the rollout, never `auth.json`); the probe
-/// refuses the user's own `~/.codex`.
 final class CodexResumeProbeLiveTests: XCTestCase {
     private struct Probe {
         let binaryURL: URL
@@ -42,8 +36,6 @@ final class CodexResumeProbeLiveTests: XCTestCase {
         )
     }
 
-    /// The resume Yardlet sends (bootstrap page, the Yardlet MCP server's `config`, the
-    /// project's other roots) is accepted, and every frame it brings decodes.
     func testResumeWithYardletParametersDecodesEveryFrame() async throws {
         let probe = try probe()
         let log = LiveWireLog()
@@ -77,8 +69,6 @@ final class CodexResumeProbeLiveTests: XCTestCase {
         await transport.stop()
     }
 
-    /// Another App Server that has the thread open (the Codex app's, in the user's case) makes
-    /// Yardlet's resume fail with the provider's own reason, and Yardlet says why.
     func testResumeOfAThreadAnotherAppServerHoldsSaysWhy() async throws {
         let probe = try probe()
         let holder = CodexProcessTransport(executableURL: probe.binaryURL, requestTimeout: .seconds(120))
@@ -113,7 +103,6 @@ final class CodexResumeProbeLiveTests: XCTestCase {
 }
 
 extension LiveWireLog {
-    /// Every line as JSON, one per line, for reading the run afterwards.
     func write(to url: URL?) {
         guard let url else { return }
         let text = lines.compactMap { line -> String? in
@@ -126,21 +115,15 @@ extension LiveWireLog {
         try? Data((text + "\n").utf8).write(to: url)
     }
 
-    /// The `method` of every frame the App Server sent.
     var incomingMethods: [String] {
         lines.filter { $0.channel == "codex" && $0.direction == "in" }.compactMap { $0.value["method"]?.stringValue }
     }
 
-    /// The `method` of every request Yardlet sent.
     var outgoingMethods: [String] {
         lines.filter { $0.channel == "codex" && $0.direction == "out" }.compactMap { $0.value["method"]?.stringValue }
     }
 }
 
-/// One cheap real turn, steered once, on a new thread in the sandbox folder, through Yardlet's
-/// adapter and the user's normal Codex login. It records what the current App Server sends during
-/// a turn so every notification and item it brings can be checked against Yardlet's reading of
-/// them. It never resumes a saved thread.
 final class CodexTurnProbeLiveTests: XCTestCase {
     func testOneSteeredTurnOnANewSandboxThreadEndsWithoutAnError() async throws {
         let environment = ProcessInfo.processInfo.environment
@@ -183,7 +166,6 @@ final class CodexTurnProbeLiveTests: XCTestCase {
             )]),
             submission: .start, to: handle
         )
-        // Steer while the command runs, as a follow-up sent during a turn does.
         var steered = false
         for _ in 0..<200 where !steered {
             try await Task.sleep(for: .milliseconds(100))

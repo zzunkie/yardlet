@@ -1,16 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Send Feedback: a note the person writes to the Yardlet team, sent privately to the relay's feedback
-/// endpoint (`POST /v1/feedback`, relay/README.md), which mails it to the team. Nothing is sent until the
-/// person presses Send, and nothing is collected in the background. What goes with the note is shown
-/// before it is sent: the app's version and the kind of screen, and from an error card also the macOS
-/// version, the agent and the error's kind and code. Conversations, titles, file paths, accounts, logs,
-/// screenshots and secrets are never attached; an error's message stays on this Mac.
 struct PrivateFeedbackContext: Equatable, Sendable {
     enum Kind: String, Sendable { case feedback, problem }
 
-    /// The kind of screen the note was written from.
     enum Surface: String, Sendable {
         case home, localTask, remoteHost, remoteTask, settings, other
 
@@ -26,35 +19,28 @@ struct PrivateFeedbackContext: Equatable, Sendable {
         }
     }
 
-    /// An error card's kind of failure and, when the provider named one, its code.
     struct Failure: Equatable, Sendable {
-        /// "signIn", "actionFailed", "sessionFailed", "taskStart", "accountCheck", "yardletSignIn",
-        /// "remoteConnection".
         var kind: String
         var code: String?
     }
 
     var kind: Kind
     var surface: Surface
-    /// "0.11.16 (38)".
     var app: String
     var macOS: String?
     var harness: String?
     var failure: Failure?
 
-    /// A note from the sidebar, the Help menu or a remote window: the app's version and the screen.
     static func feedback(surface: Surface, app: String = currentApp) -> Self {
         Self(kind: .feedback, surface: surface, app: app)
     }
 
-    /// A report from an error card: also the macOS version, the agent and the error's kind and code.
     static func problem(surface: Surface, harness: HarnessKind?, failure: Failure,
                         app: String = currentApp, macOS: String = currentMacOS) -> Self {
         Self(kind: .problem, surface: surface, app: app, macOS: macOS, harness: harness?.displayName,
              failure: Failure(kind: failure.kind, code: failure.code.flatMap(safeCode)))
     }
 
-    /// What the sheet lists under "Included", in the order sent.
     var includedLines: [(label: String, value: String)] {
         var lines = [(L10n.string("App version"), app)]
         if let macOS { lines.append(("macOS", macOS)) }
@@ -71,8 +57,6 @@ struct PrivateFeedbackContext: Equatable, Sendable {
             && lhs.harness == rhs.harness && lhs.failure == rhs.failure
     }
 
-    // MARK: This Mac
-
     static var currentApp: String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = [info["CFBundleShortVersionString"] as? String,
@@ -85,11 +69,6 @@ struct PrivateFeedbackContext: Equatable, Sendable {
         return "macOS \(system.majorVersion).\(system.minorVersion)" + (system.patchVersion > 0 ? ".\(system.patchVersion)" : "")
     }
 
-    // MARK: Error codes
-
-    /// The code a provider put in its error, without the message around it: an error body's `type` or
-    /// `code` (`overloaded_error`, `rate_limit_exceeded`), else an HTTP status the message names
-    /// (`API Error: 529`, `status 401`). Nil when there is none; the message itself is never sent.
     static func errorCode(in message: String?) -> String? {
         guard let message = message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty else { return nil }
         if let start = message.firstIndex(of: "{"),
@@ -106,15 +85,12 @@ struct PrivateFeedbackContext: Equatable, Sendable {
         return message[match].range(of: #"[1-5][0-9]{2}$"#, options: .regularExpression).map { String(message[match][$0]) }
     }
 
-    /// A code as it is sent: letters, digits, `_`, `-` and `.`, at most 60 of them; anything else is not
-    /// a code and is left out.
     static func safeCode(_ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespaces)
         return text.range(of: #"^[A-Za-z0-9_.\-]{1,60}$"#, options: .regularExpression) != nil ? text : nil
     }
 }
 
-/// The note as the endpoint takes it (relay/README.md, "Feedback").
 struct PrivateFeedbackSubmission: Encodable, Equatable {
     struct Context: Encodable, Equatable {
         struct Failure: Encodable, Equatable {
@@ -128,14 +104,12 @@ struct PrivateFeedbackSubmission: Encodable, Equatable {
         var error: Failure?
     }
 
-    /// The same for every retry of one note, so the endpoint mails it once.
     var id: String
     var kind: String
     var message: String
     var replyTo: String?
     var context: Context
 
-    /// The longest note the endpoint takes.
     static let maximumMessageLength = 4000
 
     init(id: UUID, context: PrivateFeedbackContext, message: String, replyTo: String?) {
@@ -149,14 +123,10 @@ struct PrivateFeedbackSubmission: Encodable, Equatable {
     }
 }
 
-/// Sends a note to the endpoint. The endpoint is the relay this build carries (`YardletRelayURL`), or
-/// `YARDLET_FEEDBACK_URL` for a local relay; a build with neither cannot send and says so.
 struct PrivateFeedbackClient: Sendable {
     enum Outcome: Equatable {
         case accepted
-        /// The note was not taken; the person may send it again, which sends the same note.
         case failed(String)
-        /// The send was stopped here, as the sheet closed; nothing is said about it.
         case cancelled
     }
 
@@ -175,7 +145,6 @@ struct PrivateFeedbackClient: Sendable {
         return relay.flatMap(endpoint(forRelay:))
     }
 
-    /// `wss://relay.example/` → `https://relay.example/v1/feedback`.
     static func endpoint(forRelay relay: String) -> URL? {
         guard var components = URLComponents(string: relay.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = components.scheme?.lowercased(), components.host?.isEmpty == false else { return nil }
@@ -190,7 +159,6 @@ struct PrivateFeedbackClient: Sendable {
         return components.url
     }
 
-    /// An http or https address with a host, else nil.
     static func webURL(_ text: String) -> URL? {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
@@ -226,8 +194,6 @@ struct PrivateFeedbackClient: Sendable {
     }
 }
 
-/// What the sheet edits and sends. A failed send keeps the note; sending the same note again reuses its
-/// id, so the endpoint mails it once even when an earlier try reached it.
 @MainActor @Observable
 final class PrivateFeedbackForm {
     enum State: Equatable {
@@ -241,7 +207,6 @@ final class PrivateFeedbackForm {
     var message = ""
     var addsEmail = false
     var email = ""
-    /// Closing asked with an unsent note: the sheet asks whether to discard it.
     var confirmsDiscard = false
     private(set) var state = State.editing
     @ObservationIgnored private let client: PrivateFeedbackClient
@@ -253,7 +218,6 @@ final class PrivateFeedbackForm {
         self.client = client
     }
 
-    /// The note as sent: without the control characters the endpoint refuses (tabs and line breaks stay).
     var trimmedMessage: String {
         String(String.UnicodeScalarView(message.unicodeScalars.filter { !Self.isRefusedControl($0) }))
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -269,30 +233,24 @@ final class PrivateFeedbackForm {
 
     var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
     var isTooLong: Bool { trimmedMessage.count > PrivateFeedbackSubmission.maximumMessageLength }
-    /// Printable US-ASCII in the shape the endpoint takes for a reply address.
     var emailIsValid: Bool {
         !addsEmail || trimmedEmail.isEmpty
             || (trimmedEmail.count <= 254 && trimmedEmail.unicodeScalars.allSatisfy { (0x21...0x7E).contains($0.value) }
                 && trimmedEmail.range(of: #"^[^@]+@[^@]+\.[^@]+$"#, options: .regularExpression) != nil)
     }
     var canSend: Bool { !trimmedMessage.isEmpty && !isTooLong && emailIsValid && state != .sending && state != .sent }
-    /// Closing would lose something the person wrote.
     var hasUnsentNote: Bool { state != .sent && (!trimmedMessage.isEmpty || (addsEmail && !trimmedEmail.isEmpty)) }
 
-    /// Starts sending, kept so closing the sheet can stop it (`cancelSending`).
     func startSending() {
         guard canSend else { return }
         sending = Task { await send() }
     }
 
-    /// Stops a send under way; the note goes back to editing.
     func cancelSending() {
         sending?.cancel()
         sending = nil
     }
 
-    /// Closing, from Cancel, the close button or ⌘W: allowed at once when nothing would be lost; while a
-    /// note is going it is not, and with an unsent note the sheet asks first.
     func mayClose() -> Bool {
         if state == .sending { return false }
         if hasUnsentNote {
@@ -319,15 +277,9 @@ final class PrivateFeedbackForm {
     }
 }
 
-// MARK: - Presenting
-
-/// Opens Send Feedback as a sheet over the window it was asked from, or as a window of its own when there is
-/// none or that window already shows a sheet (Settings). One at a time: asked again, the open one comes
-/// forward. DEBUG QA replaces `open` so nothing opens on the person's screen.
 @MainActor
 enum PrivateFeedbackPresenter {
     static var open: @MainActor (_ context: PrivateFeedbackContext, _ window: NSWindow?) -> Void = present
-    /// The open one, released as it closes.
     fileprivate(set) static var shown: PrivateFeedbackWindow?
 
     private static func present(_ context: PrivateFeedbackContext, over window: NSWindow?) {
@@ -341,9 +293,6 @@ enum PrivateFeedbackPresenter {
     }
 }
 
-/// The sheet's window and its form. Cancel, the close button and ⌘W all go through `mayClose`; once
-/// closed, the send is stopped and the window lets go of its content, so neither the window nor the note
-/// outlives it.
 @MainActor
 final class PrivateFeedbackWindow: NSObject, NSWindowDelegate {
     let window: NSWindow
@@ -373,7 +322,6 @@ final class PrivateFeedbackWindow: NSObject, NSWindowDelegate {
         return false
     }
 
-    /// Closes for good: stops a send, takes the window down and breaks its hold on the form.
     func finish() {
         form.cancelSending()
         if let parent = window.sheetParent { parent.endSheet(window) } else { window.orderOut(nil) }
@@ -383,8 +331,6 @@ final class PrivateFeedbackWindow: NSObject, NSWindowDelegate {
     }
 }
 
-/// Opens Send Feedback from the sidebar, an error card or a remote window. Equal to every other, as
-/// `YardletReportProblemAction` is, so the window is not evaluated again for a new closure.
 struct YardletSendFeedbackAction: Equatable {
     let open: @MainActor (PrivateFeedbackContext) -> Void
 
@@ -404,14 +350,11 @@ private struct YardletFeedbackSurfaceKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Send Feedback, for the sidebar's Feedback button and an error card's Send problem report. Nil
-    /// where nothing should open, as in a test's window; the button is then left out.
     var yardletSendFeedback: YardletSendFeedbackAction? {
         get { self[YardletSendFeedbackKey.self] }
         set { self[YardletSendFeedbackKey.self] = newValue }
     }
 
-    /// The kind of screen a note sent from here names: a task unless the window says otherwise.
     var yardletFeedbackSurface: PrivateFeedbackContext.Surface {
         get { self[YardletFeedbackSurfaceKey.self] }
         set { self[YardletFeedbackSurfaceKey.self] = newValue }

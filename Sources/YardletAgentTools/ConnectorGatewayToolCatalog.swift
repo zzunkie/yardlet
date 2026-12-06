@@ -1,17 +1,9 @@
 import Foundation
 
-/// Compact discovery and dispatch tools for connected Yardlet connectors on harnesses whose MCP tool
-/// declaration budget drops large schemas when hundreds of connector tools are listed flat (Antigravity CLI).
-///
-/// Listing these two tools instead of every connector's tools keeps Yardlet's own session, browser,
-/// schedule and simulator tools inside the harness's eager budget while every connected service's
-/// tools stay reachable through `AgentToolBroker` and `ConnectorCenter` with the same toggles,
-/// argument validation, authentication and credential scrubbing.
 package enum ConnectorGatewayToolCatalog {
     package static let listTools = "list_connector_tools"
     package static let callTool = "call_connector_tool"
 
-    /// Maximum matching tools returned with full JSON schemas before switching to compact summaries.
     package static let detailedSchemaLimit = 20
 
     package static let staticTools: [AgentToolDefinition] = tools(services: [])
@@ -73,8 +65,6 @@ package enum ConnectorGatewayToolCatalog {
                         ])
                     ])
                 ]),
-                // It changes nothing itself: Yardlet checks and, where the task asks, asks the person about each
-                // call it makes as about a direct one (`AgentToolBroker`), so a harness need not ask about it first.
                 readOnly: true,
                 openWorld: true
             )

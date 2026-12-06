@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Starts the Linux host built in BIN_DIR in a home of its own, as a person would from a terminal, and checks what
-# docs/LINUX_HOST.md says of it: it answers `status` while it runs and says it is not running otherwise, a second host
-# for the same account refuses to start, a project can be added, and SIGTERM ends it with exit 0. It prints what the
-# host left in its home, for the list in docs/LINUX_HOST.md, "What it keeps".
-#
-#   scripts/linux/check-host.sh BIN_DIR
 set -euo pipefail
 bin=${1:?usage: check-host.sh BIN_DIR}
 yardlet=$bin/yardlet

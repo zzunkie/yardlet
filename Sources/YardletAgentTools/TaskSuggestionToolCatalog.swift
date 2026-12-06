@@ -1,24 +1,13 @@
 import Foundation
 
-/// The task suggestion tools Yardlet offers every harness that loads its MCP server, after the
-/// Claude app's `spawn_task` and `dismiss_task` (its `ccd_session` server, desktop 2.37337.1).
-/// `spawn_task` flags out-of-scope work: the app answers with a task ID and the conversation shows
-/// the call as a chip whose Start starts the task under this one, as the Claude app's does. Neither
-/// tool starts a model turn, and neither changes anything outside Yardlet's own record of the chip:
-/// only the person's click does.
 package enum TaskSuggestionToolCatalog {
     package static let spawnTask = "spawn_task"
     package static let dismissTask = "dismiss_task"
-    /// `spawn_task`'s place arguments: another project's root, as the Claude app's `cwd`, or a task
-    /// to nest under, named as the session tools name tasks.
     package static let cwd = "cwd"
     package static let parentTaskID = "parent_task_id"
-    /// `spawn_task`'s choice of no project: the task starts as a chat, as New Task's "No project".
     package static let chat = "chat"
     package static let selfReference = SessionToolCatalog.selfReference
 
-    /// The Claude app's limits: a prompt of at most 32,000 characters, a title kept to 200 and a
-    /// summary to 2,000.
     package static let maximumPromptLength = 32_000
     package static let maximumTitleLength = 200
     package static let maximumSummaryLength = 2_000
@@ -27,7 +16,6 @@ package enum TaskSuggestionToolCatalog {
         tools.first { $0.name == name }
     }
 
-    /// `task_` and eight lowercase hex digits, as the Claude app issues them.
     package static func newTaskID() -> String {
         var generator = SystemRandomNumberGenerator()
         let value = UInt32.random(in: .min ... .max, using: &generator)
@@ -42,16 +30,9 @@ package enum TaskSuggestionToolCatalog {
         return scalars.dropFirst(5).allSatisfy { hexDigits.contains($0) }
     }
 
-    /// The marker every `spawn_task` result carries, which the conversation reads the chip's task ID
-    /// from: `task_id: task_1a2b3c4d`.
     package static let taskIDLabel = "task_id: "
-    /// Words only Yardlet's result has, so a conversation imported from the Claude app, whose own
-    /// `spawn_task` answers much the same, does not draw Yardlet chips.
     package static let resultSignature = "A chip is showing for the user in Yardlet"
 
-    /// The task ID a `spawn_task` result names, when the text is Yardlet's result. The session rail
-    /// asks this of every finished call each time it updates, so the text is searched as UTF-8 bytes,
-    /// which both markers are, with the C library's byte search rather than character by character.
     package static func taskID(inResult text: String?) -> String? {
         guard let text, byteOffset(of: resultSignature, in: text) != nil,
               let label = byteOffset(of: taskIDLabel, in: text) else { return nil }
@@ -60,7 +41,6 @@ package enum TaskSuggestionToolCatalog {
         return isTaskID(candidate) ? candidate : nil
     }
 
-    /// Where `needle` first occurs in `text`, in UTF-8 bytes from its start.
     private static func byteOffset(of needle: String, in text: String) -> Int? {
         var text = text, needle = needle
         return text.withUTF8 { haystack in
@@ -80,8 +60,6 @@ package enum TaskSuggestionToolCatalog {
         }
     }
 
-    /// `place` words where Start starts the task when the agent named a place ("in /path, nested under
-    /// this one", "nested under task … in its project").
     package static func notedResult(taskID: String, place: String? = nil) -> String {
         "Noted (\(taskIDLabel)\(taskID)). \(resultSignature): one click starts it as a new task "
             + (place ?? "nested under this one")

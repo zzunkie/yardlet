@@ -2,8 +2,6 @@ import QuickLook
 import SwiftUI
 import YardletRemote
 
-/// The local Review surface with host-backed reads. Only the task ID crosses the window boundary;
-/// its host folders are requested when the panel opens, never inferred from a sidebar placeholder.
 struct RemoteReviewPane: View {
     let model: RemoteHostModel
     let taskID: String

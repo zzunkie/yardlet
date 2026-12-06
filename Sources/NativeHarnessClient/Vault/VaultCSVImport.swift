@@ -1,10 +1,5 @@
 import Foundation
 
-/// Sign-ins exported from a browser or password manager as CSV (design §8.1): Chrome's and
-/// 1Password's `name`/`title`, `url`, `username`, `password` columns and Bitwarden's `name`,
-/// `login_uri`, `login_username`, `login_password`, in any order and among other columns, with the
-/// two-factor code where the export has one (1Password's and Apple Passwords' `OTPAuth`, Bitwarden's
-/// `login_totp`; design §14).
 enum VaultCSVImport {
     struct Entry: Equatable, Sendable {
         var name: String
@@ -20,11 +15,6 @@ enum VaultCSVImport {
     private static let passwordColumns = ["password", "login_password"]
     private static let codeColumns = ["otpauth", "login_totp", "totp"]
 
-    /// The sign-ins in an export, in file order. A row is left out without a password or two-factor code; one
-    /// without a site Yardlet can fill on (`VaultSite.suggestion(for:)`) keeps only its code, as a code with no site
-    /// the person links (design §14.3). A row that follows one of the same name, username, password and code joins it
-    /// with its sites: an export writes a sign-in's sites in rows one after another (`VaultCSVExport`). Rows apart from
-    /// each other stay apart, as two accounts that share a password are.
     static func entries(_ text: String, suffixes: PublicSuffixList = .bundled) -> [Entry] {
         let rows = records(text)
         guard let header = rows.first else { return [] }
@@ -60,8 +50,6 @@ enum VaultCSVImport {
         return entries
     }
 
-    /// The sites of one row's address field. Bitwarden puts several addresses in one field; an
-    /// address without a scheme is read as https.
     private static func sites(in field: String, suffixes: PublicSuffixList) -> [String] {
         var sites: [String] = []
         for part in field.split(whereSeparator: { $0 == "," || $0.isNewline }) {
@@ -74,10 +62,6 @@ enum VaultCSVImport {
         return sites
     }
 
-    /// RFC 4180 records: fields split at commas, a quoted field may hold commas, line breaks and
-    /// doubled quotes, and lines end in CRLF, LF or CR. Blank lines are left out. Read by Unicode
-    /// scalar, as other managers' parsers read bytes: a comma or quote followed by a combining mark
-    /// is still a comma or a quote.
     static func records(_ text: String) -> [[String]] {
         var records: [[String]] = []
         var record: [String] = []
@@ -135,12 +119,6 @@ enum VaultCSVImport {
 }
 
 extension VaultCenter {
-    /// Saves imported sign-ins and says how many were saved. One already in the vault for the same
-    /// site and username takes the new password and keeps the rest; any other becomes a new item
-    /// the agent may use at any time, as an item made by hand is. A name already taken gets the
-    /// username after it, so an agent can name either. A code with no site is left out when an item
-    /// already keeps it, as an authenticator app's import is. Codes with no site whose account's
-    /// sign-in came in take its site (`linkCodesToTheirSignIns`).
     @discardableResult
     func importSignIns(_ entries: [VaultCSVImport.Entry]) async -> Int {
         await beginChange()
@@ -151,7 +129,6 @@ extension VaultCenter {
             if let existing = items.first(where: { item in
                 item.username == entry.username && item.sites.contains { entry.sites.contains($0) }
             }) {
-                // A secret the keychain would not give back, or one whose item changed outside Yardlet, is left as it is.
                 guard var secret = try? await trustedSecret(of: existing) else { continue }
                 if !entry.password.isEmpty { secret.password = entry.password }
                 if let code = entry.oneTimeCode { secret.oneTimeCode = code }

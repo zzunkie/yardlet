@@ -2,15 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// How long opening the accounts list takes to show values and to finish its checks, and how many
-/// CLI processes it starts, with three saved Claude accounts and a signed-out default, all
-/// remembered from an earlier launch. Each scenario prints an `ACCOUNT-TIMING` line.
-///
-/// The suite reads through simulated CLIs (`auth status` 0.6 s, usage 0.9 s, counted as the
-/// processes they stand for), so its assertions hold the scheduler's promises on a loaded machine:
-/// a check already running is joined, and a reading confirmed within the last minute is kept.
-/// `YARDLET_ACCOUNT_TIMING=1` also runs the same scenarios against a fake Claude CLI with the same
-/// latencies, to measure how long the real scheduler takes.
 @MainActor final class AccountCheckTimingTests: XCTestCase {
     private var roots: [URL] = []
 
@@ -50,9 +41,7 @@ import XCTest
             }
             let before = await fixture.launches()
             let start = ContinuousClock.now
-            // Every row shows a reading the moment the list opens.
             let shownAtOpen = store.choices(for: [.claudeCode]).filter { $0.snapshot != nil }.count
-            // What Settings › Harness Accounts runs when it opens.
             await store.check(defaultsOf: nil, savedOf: nil, runtimeSelections: fixture.runtime)
             let elapsed = ContinuousClock.now - start
             await picker?.value
@@ -86,7 +75,6 @@ import XCTest
         for round in 1...2 {
             let before = await fixture.launches()
             let start = ContinuousClock.now
-            // What the list runs when the chip's popover opens.
             await store.check(defaultsOf: scope.defaults, savedOf: scope.saved, runtimeSelections: fixture.runtime)
             let launches = await fixture.launches() - before
             print("ACCOUNT-TIMING \(reader) popover-open-\(round): checksDone="
@@ -94,7 +82,6 @@ import XCTest
             if strict { XCTAssertEqual(launches, round == 1 ? 7 : 0) }
             try await Task.sleep(for: .milliseconds(500))
         }
-        // The refresh button checks again even though the readings are fresh.
         let before = await fixture.launches()
         await store.check(defaultsOf: scope.defaults, savedOf: scope.saved, policy: .refresh,
             runtimeSelections: fixture.runtime)
@@ -104,7 +91,6 @@ import XCTest
         }
     }
 
-    /// What the new-task account chip runs when the home composer shows.
     private func pickerChecks(_ store: ProviderConnectionStore, _ runtime: RuntimeSelectionStore) async {
         await store.check(defaultsOf: [.claudeCode], savedOf: [], runtimeSelections: runtime)
         if store.selection[.claudeCode] == nil, store.defaultSnapshots[.claudeCode]?.state == .signedOut,
@@ -123,14 +109,12 @@ import XCTest
         let runtime: RuntimeSelectionStore
         let log: URL
         let simulated: SimulatedProcesses?
-        /// CLI processes started so far: the fake CLI's own log, or what the simulated reads stand for.
         func launches() async -> Int {
             if let simulated { return await simulated.count }
             return ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").count
         }
     }
 
-    /// Three saved Claude accounts and a signed-out default, all remembered from two hours ago.
     private func makeFixture(_ reader: Reader) throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "account-timing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -153,7 +137,6 @@ import XCTest
         earlier.publishDefaults([HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil,
             state: .signedOut, accountLabel: nil, detail: "", credentialOwner: "",
             checkedAt: Date().addingTimeInterval(-7_200), usage: [], canLogin: true, canLogout: false)])
-        // Answers only for account folders inside this fixture; any other folder is signed out.
         let cli = root.appending(path: "claude")
         let log = root.appending(path: "launches.log")
         try Data("""
@@ -183,8 +166,6 @@ import XCTest
             return Fixture(store: ProviderConnectionStore(fileURL: files.0, snapshotCacheURL: files.1),
                 runtime: runtime, log: log, simulated: nil)
         }
-        // The same answers and latencies without processes: a default login's `auth status`, and a
-        // saved account's `auth status` followed by its usage probe.
         let simulated = SimulatedProcesses()
         let store = ProviderConnectionStore(fileURL: files.0, snapshotCacheURL: files.1,
             defaultLoader: { descriptor, executable in

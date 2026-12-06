@@ -223,7 +223,6 @@ final class RemoteConnectorSetupTests: XCTestCase {
         environment.googleWorkspaceTransport = google
         let center = ConnectorCenter(environment: environment)
         let coordinator = RemoteConnectorSetupCoordinator()
-        // A client saved on an existing account cannot authorize a new account.
         let missing = try start(coordinator, center: center, draft: .init(presetID: "gmail", clientID: "  "))
         try await waitUntil { try self.poll(coordinator, id: missing, center: center).status == .failed }
         XCTAssertNil(try poll(coordinator, id: missing, center: center).connectorID)
@@ -246,7 +245,6 @@ final class RemoteConnectorSetupTests: XCTestCase {
         XCTAssertEqual(firstForm["redirect_uri"], "http://127.0.0.1:47823/callback")
         XCTAssertEqual(firstForm["client_secret"], FakeGoogle.clientSecret)
 
-        // Signing in to the same account again merges it, so the operation must name the surviving connector.
         let duplicate = try start(coordinator, center: center, draft: .init(presetID: "gmail", clientID: FakeGoogle.clientID,
                                                                           clientSecret: FakeGoogle.clientSecret))
         let (merged, _) = try await completeOAuth(coordinator, id: duplicate, center: center)
@@ -257,7 +255,6 @@ final class RemoteConnectorSetupTests: XCTestCase {
         XCTAssertEqual(center.record(existing.id)?.googleOAuthClientID, existing.googleOAuthClientID)
         let personal = try XCTUnwrap(try credentials.load(recordID))
 
-        // Change the other account's client in place through remote setup.
         google.signInAs = try XCTUnwrap(existing.account)
         let editID = UUID().uuidString
         _ = try coordinator.handle(.init(action: .start, operationID: editID,
@@ -327,7 +324,6 @@ final class RemoteConnectorSetupTests: XCTestCase {
         let id = UUID().uuidString
         _ = try coordinator.handle(.init(action: .start, operationID: id, connectorID: record.id.uuidString),
                                    owner: owner, center: center).get()
-        // This happens before the coordinator's task is scheduled on the actor.
         center.connect(record.id)
         try await waitUntil { try self.poll(coordinator, id: id, center: center).status == .failed }
         XCTAssertTrue(center.isConnecting(record.id))

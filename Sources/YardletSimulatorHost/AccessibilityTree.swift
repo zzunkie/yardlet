@@ -4,23 +4,12 @@ import Foundation
 import ObjectiveC
 import YardletSimulatorHostProtocol
 
-/// The app in front's accessibility elements, read as Xcode's Accessibility Inspector and Meta's idb read them: macOS's
-/// AccessibilityPlatformTranslation framework (`AXPTranslator`) asks the device's own accessibility runtime for the app
-/// and each element's attributes through CoreSimulator (`-[SimDevice sendAccessibilityRequestAsync:completionQueue:
-/// completionHandler:]`), and hands back macOS accessibility elements that live in the helper's process. Nothing goes
-/// through macOS's accessibility API to another process, so no Accessibility permission is involved; the helper's
-/// sandbox, which reaches no TCC service, is the same as for frames and input.
-///
-/// Requests run one at a time on the main queue, which the helper leaves free otherwise; the device's answers come on
-/// a queue of their own while a request waits for them.
 final class AccessibilityTree: @unchecked Sendable {
     static let frameworkPath =
         "/System/Library/PrivateFrameworks/AccessibilityPlatformTranslation.framework/AccessibilityPlatformTranslation"
-    /// A screen of an ordinary app has tens of elements, a long list a few hundred; each costs a few round trips.
     static let maximumElements = 600
     static let maximumDepth = 64
     static let timeLimit = 15.0
-    /// How long one request to the device may take.
     static let requestTimeout = 5.0
 
     static let translatorMethods = ["setBridgeTokenDelegate:", "frontmostApplicationWithDisplayId:bridgeDelegateToken:",
@@ -35,7 +24,6 @@ final class AccessibilityTree: @unchecked Sendable {
         self.bridge = bridge
     }
 
-    /// The framework and every class and method the tree uses, or nil (the helper then offers no tree).
     static func load() -> AccessibilityTree? {
         guard dlopen(frameworkPath, RTLD_NOW) != nil,
               let translatorClass: AnyClass = NSClassFromString("AXPTranslator"),
@@ -58,7 +46,6 @@ final class AccessibilityTree: @unchecked Sendable {
         return AccessibilityTree(translator: translator, bridge: bridge)
     }
 
-    /// The elements of the app in front on `device` (a `SimDevice`), with its application element at the top.
     func elements(of device: AnyObject) throws -> (elements: [SimulatorAccessibilityElement], truncated: Bool) {
         let token = UUID().uuidString
         bridge.add(device, for: token)
@@ -87,7 +74,6 @@ final class AccessibilityTree: @unchecked Sendable {
 
         mutating func read(_ element: AnyObject, depth: Int) -> SimulatorAccessibilityElement {
             count += 1
-            // The elements a translation hands back ask the device through the token they carry.
             if let translation = ObjC.object(element, "translation") {
                 _ = translation.perform(NSSelectorFromString("setBridgeDelegateToken:"), with: token as NSString)
             }
@@ -124,7 +110,6 @@ final class AccessibilityTree: @unchecked Sendable {
         return rect.origin.x.isFinite && rect.origin.y.isFinite && rect.width.isFinite && rect.height.isFinite ? rect : .zero
     }
 
-    /// A string, or a number or truth value as its text; nil when empty.
     private static func text(_ value: Any?) -> String? {
         let text: String? = switch value {
         case let string as String: string
@@ -136,8 +121,6 @@ final class AccessibilityTree: @unchecked Sendable {
     }
 }
 
-/// The translator's way to the devices: each request carries the token of the tree being read, which names the device
-/// it goes to.
 private final class Bridge: NSObject {
     static let sendSelector = "sendAccessibilityRequestAsync:completionQueue:completionHandler:"
 
@@ -173,7 +156,6 @@ private final class Bridge: NSObject {
         return send
     }
 
-    /// Frames come in the device's points, which is what the tree gives.
     @objc func accessibilityTranslationConvertPlatformFrameToSystem(_ rect: CGRect, withToken token: NSString) -> CGRect {
         rect
     }

@@ -1,33 +1,22 @@
 import Foundation
 import YardletAgentTools
 
-/// The mailbox's Microsoft account (Microsoft 365 or Outlook.com), through Microsoft Graph v1.0 with the
-/// account's connector sign-in (`Mail.ReadWrite`, `Mail.Send`; no other permission). A thread is an
-/// Outlook conversation (`conversationId`); lists are a folder's newest messages gathered by
-/// conversation, and a thread is read in full only when opened. Reading never marks anything read.
 struct OutlookMailTransport: MailAccountTransport {
     let api: GraphAPI
     let account: MailAccount
     static let pageSize = 50
 
-    /// The fields a list reads of each message; no body.
     static let listFields = "id,conversationId,subject,from,toRecipients,receivedDateTime,isRead,flag,hasAttachments,"
         + "bodyPreview,isDraft,webLink,inferenceClassification"
 
-    /// Outlook's own folders by their well-known names, in the mailbox's order of roles.
     static let wellKnown: [(name: String, role: MailFolderRole)] = [
         ("inbox", .inbox), ("sentitems", .sent), ("drafts", .drafts), ("archive", .archive),
         ("junkemail", .spam), ("deleteditems", .trash),
     ]
 
-    // MARK: - Folders and lists
-
-    /// Outlook's well-known folders as the mailbox names them in the account's own language, then the
-    /// account's other top-level folders by name.
     func folders() async throws -> [MailFolder] {
         var folders: [MailFolder] = []
         for known in Self.wellKnown {
-            // An account without an Archive folder answers 404 for it.
             guard let json = try? await api.get(["me", "mailFolders", known.name],
                                                 [URLQueryItem(name: "$select", value: "id,displayName,unreadItemCount,totalItemCount")]),
                   let id = json["id"]?.stringValue else { continue }
@@ -53,7 +42,6 @@ struct OutlookMailTransport: MailAccountTransport {
         try await page(["me", "mailFolders", try GraphAPI.segment(folder.id), "messages"], pageToken: pageToken)
     }
 
-    /// Graph's search over the whole mailbox (KQL); Graph answers a search by relevance and date.
     func search(_ query: String, pageToken: String?) async throws -> MailPage {
         let json: ToolJSON
         if let pageToken {
@@ -80,8 +68,6 @@ struct OutlookMailTransport: MailAccountTransport {
                         nextPageToken: json["@odata.nextLink"]?.stringValue)
     }
 
-    /// Messages newest first gathered into one line per conversation, in the order its newest message
-    /// came.
     static func threads(_ messages: [ToolJSON], account: MailAccount) -> [MailThreadSummary] {
         var order: [String] = []
         var byConversation: [String: [ToolJSON]] = [:]
@@ -95,7 +81,6 @@ struct OutlookMailTransport: MailAccountTransport {
         }
     }
 
-    /// A conversation's line from its messages, newest first.
     static func summary(conversation: String, messages: [ToolJSON], account: MailAccount) -> MailThreadSummary? {
         let sent = messages.filter { $0["isDraft"] != .bool(true) }
         guard let newest = sent.first ?? messages.first else { return nil }
@@ -118,9 +103,6 @@ struct OutlookMailTransport: MailAccountTransport {
             hasDraft: messages.contains { $0["isDraft"] == .bool(true) })
     }
 
-    // MARK: - A thread
-
-    /// Every message of the conversation, in every folder, oldest first, with its HTML.
     func thread(_ threadID: String) async throws -> MailThread {
         let messages = try await conversation(threadID, fields: Self.listFields + ",ccRecipients,bccRecipients,replyTo,"
             + "internetMessageId,createdDateTime,body,parentFolderId", html: true)
@@ -146,8 +128,6 @@ struct OutlookMailTransport: MailAccountTransport {
                           webURL: webLink.flatMap(URL.init(string:)))
     }
 
-    /// The conversation's messages oldest first. Graph takes no `$orderby` with this filter, so they are
-    /// put in order here.
     private func conversation(_ id: String, fields: String, html: Bool = false) async throws -> [ToolJSON] {
         let quoted = id.replacingOccurrences(of: "'", with: "''")
         var json = try await api.get(["me", "messages"], [URLQueryItem(name: "$filter", value: "conversationId eq '\(quoted)'"),
@@ -189,7 +169,6 @@ struct OutlookMailTransport: MailAccountTransport {
         }
     }
 
-    /// A message read in full, and whether it has files to list.
     static func message(_ json: ToolJSON) -> (message: MailMessage, hasFiles: Bool, id: String)? {
         guard let id = json["id"]?.stringValue else { return nil }
         let html = json["body"]?["contentType"]?.stringValue?.lowercased() == "html" ? json["body"]?["content"]?.stringValue : nil
@@ -212,10 +191,6 @@ struct OutlookMailTransport: MailAccountTransport {
         return (message, json["hasAttachments"] == .bool(true), id)
     }
 
-    // MARK: - Changes
-
-    /// Outlook keeps read state per message, so a thread is changed message by message: read or unread,
-    /// the newest flagged (or every flag cleared), or its messages in the inbox, spam or the trash moved.
     func change(_ threadID: String, _ change: MailThreadChange) async throws {
         let messages = try await conversation(threadID, fields: "id,isRead,isDraft,flag,parentFolderId")
         func patch(_ message: ToolJSON, _ body: ToolJSON) async throws {
@@ -248,12 +223,6 @@ struct OutlookMailTransport: MailAccountTransport {
         }
     }
 
-    // MARK: - Drafts
-
-    /// A new message is a draft in Drafts; a reply, reply to all or forward starts from Graph's own
-    /// (`createReply`, `createReplyAll`, `createForward`), which threads it and carries a forward's files.
-    /// Then what the person wrote replaces its fields, and chosen files are added once each, a large one
-    /// through an upload session.
     func saveDraft(_ composition: MailComposition) async throws -> String {
         var fields: [String: ToolJSON] = [
             "subject": .string(composition.subject),
@@ -289,15 +258,9 @@ struct OutlookMailTransport: MailAccountTransport {
         return draftID
     }
 
-    /// Graph takes a file under 3 MB in one request; a file this size or larger goes through an
-    /// upload session.
     static let attachmentLimit = 3 * 1024 * 1024
-    /// The bytes each request of an upload session carries, under the 4 MB Graph asks for.
     static let uploadRange = 10 * 320 * 1024
 
-    /// Adds the files to a saved message, as the mailbox and Outlook's tools both do: a small file in
-    /// one request, a larger one through an upload session (`createUploadSession`, then its bytes in
-    /// order, a range at a time, to the session's own address). An upload that fails is cancelled.
     static func attach(_ files: [URL], to messageID: String, api: GraphAPI) async throws {
         let attachments = ["me", "messages", try GraphAPI.segment(messageID), "attachments"]
         for url in files {
@@ -325,7 +288,6 @@ struct OutlookMailTransport: MailAccountTransport {
             do {
                 var offset = 0
                 while offset < size {
-                    // A file that got shorter since it was checked ends the upload rather than leaving it unfinished.
                     guard let range = try file.read(upToCount: min(uploadRange, size - offset)), !range.isEmpty else {
                         throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: url])
                     }
@@ -347,16 +309,10 @@ struct OutlookMailTransport: MailAccountTransport {
         try await api.delete(["me", "messages", try GraphAPI.segment(draftID)])
     }
 
-    /// An Outlook draft is a message in Drafts, known by its own ID.
     func draftID(forMessage messageID: String) async throws -> String { messageID }
 
-    // MARK: - New mail
-
-    /// The inbox's changes from now on: a delta query over the last day's mail, followed to its
-    /// `deltaLink`, with the time it was taken.
     func changeCursor() async throws -> String {
         let since = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(-86_400))
-        // The link Graph gives back keeps this selection, so it names what `changes` reads.
         var json = try await api.get(["me", "mailFolders", "inbox", "messages", "delta"],
                                      [URLQueryItem(name: "$select", value: "id,conversationId,isRead,isDraft,receivedDateTime,inferenceClassification"),
                                       URLQueryItem(name: "$filter", value: "receivedDateTime ge \(since)")])
@@ -365,9 +321,6 @@ struct OutlookMailTransport: MailAccountTransport {
         return Self.cursor(link, at: .now)
     }
 
-    /// What changed in the inbox after the cursor: any message is a change, and an unread one that came
-    /// after the cursor was taken, not a draft and in the Focused inbox where Outlook sorts, arrived. A
-    /// link Graph no longer knows starts again.
     func changes(since cursor: String) async throws -> MailChanges {
         guard let (link, taken) = Self.parse(cursor) else {
             return MailChanges(cursor: try await changeCursor(), changed: true, arrivedThreadIDs: [])
@@ -395,7 +348,6 @@ struct OutlookMailTransport: MailAccountTransport {
         return MailChanges(cursor: Self.cursor(deltaLink, at: .now), changed: !items.isEmpty, arrivedThreadIDs: arrived)
     }
 
-    /// The delta link and when it was taken, kept together as one cursor.
     static func cursor(_ link: String, at date: Date) -> String {
         "\(Int(date.timeIntervalSince1970))|\(link)"
     }
@@ -404,8 +356,6 @@ struct OutlookMailTransport: MailAccountTransport {
         guard let bar = cursor.firstIndex(of: "|"), let seconds = Double(cursor[..<bar]) else { return nil }
         return (String(cursor[cursor.index(after: bar)...]), Date(timeIntervalSince1970: seconds))
     }
-
-    // MARK: - Graph's shapes
 
     static func person(_ recipient: ToolJSON?) -> MailAddress? {
         guard let address = recipient?["emailAddress"]?["address"]?.stringValue, !address.isEmpty else { return nil }
@@ -416,7 +366,6 @@ struct OutlookMailTransport: MailAccountTransport {
         (recipients?.arrayValue ?? []).compactMap(person)
     }
 
-    /// The typed field as Graph's recipients.
     static func recipients(_ field: String) -> ToolJSON {
         .array(MailAddressList.parse(field).map { address in
             var email: [String: ToolJSON] = ["address": .string(address.address)]

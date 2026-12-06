@@ -1,22 +1,4 @@
 #!/bin/zsh
-# Checks the Simulator tab with a real Android phone on USB: builds a debug bundle without the browser engine, copies it
-# as a QA bundle (prepare-qa.sh) and launches it in the background with a temporary home (qa-launch.sh: never active,
-# its windows past every screen) and the DEBUG fixture SimulatorPanelQA (`--ui-fixture-simulator-check`,
-# `YARDLET_SIMULATOR_QA_ANDROID_DEVICE`). The fixture lists the phone by the serial number it reports, opens Settings on
-# it, shows it live and scrolls Settings through the tab, lets the agents' tools take its screenshot, swipe and read its
-# elements after its card, goes Home and turns the switch off, which ends the server on the phone. Nothing else on the
-# phone is opened, changed or installed, and adb commands go to that phone and to emulators alone.
-#
-# The phone must be listed ready by `adb devices`, awake and unlocked: the check never wakes or unlocks it, and stops
-# otherwise. It leaves the screen on Home for the phone's own timeout to turn off; turning it off at once would lock
-# it. However the run ends, the app is ended by its process ID, any server file of Yardlet's left in the phone's
-# /data/local/tmp is deleted and named, and the QA bundle and home go to the Trash. The adb server is left running.
-# Captures and result.json go to .build/simulator-qa/android-device-<time>/; they show the phone's Settings, which may
-# hold the person's account.
-#
-#   ANDROID_HOME   the SDK (~/Library/Android/sdk by default)
-#
-# usage: scripts/simulator-qa/run-android-device-check.sh <adb serial>
 set -euo pipefail
 ROOT=${0:A:h:h:h}
 cd "$ROOT"

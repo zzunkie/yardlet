@@ -2,22 +2,16 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A typed `@word` searches the task's folders and becomes the same context mention the `@`
-/// button adds. These pin where the word is recognized, how files rank, and how listing is
-/// bounded and cached.
 final class ComposerFileMentionTests: XCTestCase {
-    // MARK: - The typed word
 
     func testAnAtThatStartsAWordAtTheCaretOpensTheList() {
         XCTAssertEqual(ComposerMentions.token(in: "@", caret: 1), .init(location: 0, length: 1, query: ""))
         XCTAssertEqual(ComposerMentions.token(in: "look at @Sess", caret: 13),
                        .init(location: 8, length: 5, query: "Sess"))
-        // The whole word counts even when the caret sits inside it.
         XCTAssertEqual(ComposerMentions.token(in: "fix @Sources/App and", caret: 9),
                        .init(location: 4, length: 12, query: "Sources/App"))
         XCTAssertEqual(ComposerMentions.token(in: "first line\n@읽기", caret: 14),
                        .init(location: 11, length: 3, query: "읽기"))
-        // Without a known caret the end of the text is used.
         XCTAssertEqual(ComposerMentions.token(in: "see @read", caret: nil as Int?)?.query, "read")
     }
 
@@ -32,9 +26,7 @@ final class ComposerFileMentionTests: XCTestCase {
     func testTheEditorCaretAppliesOnlyToTheTextItWasMeasuredIn() {
         let text = "@one and @two"
         XCTAssertEqual(ComposerMentions.token(in: text, caret: ComposerCaret(text: text, selection: NSRange(location: 4, length: 0)))?.query, "one")
-        // A caret from an older text falls back to the end, never to a stale offset.
         XCTAssertEqual(ComposerMentions.token(in: text, caret: ComposerCaret(text: "@one", selection: NSRange(location: 4, length: 0)))?.query, "two")
-        // A selected range is not a place to type a mention.
         XCTAssertNil(ComposerMentions.token(in: text, caret: ComposerCaret(text: text, selection: NSRange(location: 1, length: 3))))
     }
 
@@ -47,16 +39,12 @@ final class ComposerFileMentionTests: XCTestCase {
         XCTAssertTrue(try remove("look at @Sess and fix", caret: 13) == ("look at and fix", 8))
         XCTAssertTrue(try remove("look at @Sess", caret: 13) == ("look at", 7))
         XCTAssertTrue(try remove("@Sess", caret: 5) == ("", 0))
-        // A line break is the reader's, so it stays.
         XCTAssertTrue(try remove("first\n@Sess", caret: 11) == ("first\n", 6))
         XCTAssertTrue(try remove("한글 @파일 끝", caret: 6) == ("한글 끝", 3))
-        // A token from text that has since changed is not applied to the new text.
         let stale = try XCTUnwrap(ComposerMentions.token(in: "see @old", caret: 8))
         XCTAssertNil(ComposerMentions.removing(stale, from: "see @new"))
         XCTAssertNil(ComposerMentions.removing(stale, from: "see"))
     }
-
-    // MARK: - Ranking
 
     private func ranked(_ paths: [String], _ query: String, limit: Int = 10) -> [String] {
         WorkspaceFileRanking.rank(WorkspaceFileRanking.entries(forFiles: paths), query: query, limit: limit)
@@ -79,7 +67,6 @@ final class ComposerFileMentionTests: XCTestCase {
             "Sources/App/Views/SessionTranscriptView.swift",
             "Sources/App/Session/Store.swift"
         ])
-        // Scattered letters still find files, after every contiguous match.
         XCTAssertEqual(Set(ranked(paths, "stv")), [
             "Sources/App/Views/SessionTranscriptView.swift",
             "Sources/App/Views/SideStatusTextView.swift",
@@ -92,7 +79,6 @@ final class ComposerFileMentionTests: XCTestCase {
     func testAnExactStemShallowPathAndFileComeFirst() {
         let paths = ["deep/nested/folder/README.md", "README.md", "docs/README.markdown"]
         XCTAssertEqual(ranked(paths, "readme"), ["README.md", "docs/README.markdown", "deep/nested/folder/README.md"])
-        // Folders are offered as well, after a file of the same rank.
         XCTAssertEqual(ranked(["views/a.swift", "src/views.swift"], "views"),
                        ["src/views.swift", "views/", "views/a.swift"])
     }
@@ -113,8 +99,6 @@ final class ComposerFileMentionTests: XCTestCase {
         XCTAssertEqual(ranked(paths, "MAIN.SWIFT").count, 2)
         XCTAssertEqual(ranked(paths, "설명서"), [decomposed], "Typed Hangul finds a decomposed file name")
     }
-
-    // MARK: - Listing
 
     private func makeFolder() throws -> URL {
         let root = FileManager.default.temporaryDirectory
@@ -168,14 +152,11 @@ final class ComposerFileMentionTests: XCTestCase {
 
         let files = try XCTUnwrap(WorkspaceFileListing.gitFiles(in: root))
         XCTAssertEqual(Set(files), [".gitignore", "tracked/a.swift", "untracked.md"])
-        // A folder Git does not own is not a Git listing; the walk takes over.
         let plain = try makeFolder()
         try write("only.txt", in: plain)
         XCTAssertNil(WorkspaceFileListing.gitFiles(in: plain))
         XCTAssertEqual(WorkspaceFileListing.files(in: plain), ["only.txt"])
     }
-
-    // MARK: - Cache and roots
 
     func testAListingIsSharedForAShortWhileThenReadAgain() async throws {
         let calls = Counter()
@@ -220,7 +201,6 @@ final class ComposerFileMentionTests: XCTestCase {
         let search = ComposerFileMentionSearch(index: index)
         let roots = [URL(filePath: "/tmp/mentions", directoryHint: .isDirectory)]
         search.update(query: "alp", roots: roots)
-        // A newer query replaces the pending one before it answers.
         search.update(query: "beta", roots: roots)
         try await waitUntil { search.isSearching == false }
         XCTAssertEqual(search.matches.map(\.relativePath), ["b/beta.swift"])

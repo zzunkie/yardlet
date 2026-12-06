@@ -27,15 +27,10 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
     private var additionalRootsByLocalSessionID: [UUID: [URL]] = [:]
     private var yardletInstructionsByLocalSessionID: [UUID: String] = [:]
     private var agentToolServerByLocalSessionID: [UUID: AgentToolServerLaunch] = [:]
-    /// The extension written for each session's running process, kept while Pi may load it again
-    /// (`switch_session` rebuilds the runtime).
     private var agentToolExtensionByLocalSessionID: [UUID: URL] = [:]
     private let environmentOverrides: [String: String]
-    /// Sessions whose process saves no session file (`--no-session`, `run_agent`).
     private var historyFreeSessionIDs = Set<UUID>()
 
-    /// The flag that keeps a session in memory only: Pi's `--no-session` ("Don't save session
-    /// (ephemeral)", `pi --help` 0.84.1; still so in 1.6.1).
     static func historyFreeArguments(for kind: HarnessKind) -> [String]? {
         kind == .pi ? ["--no-session"] : nil
     }
@@ -59,9 +54,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         }
     }
 
-    /// The project's other roots, held for this session's own process. The Pi RPC request has no
-    /// field for them, so they would have to reach the agent as a launch flag its executable
-    /// documents — `pi` has none, so the launch stays what it was.
     func setAdditionalWorkspaceRoots(_ roots: [URL], for localSessionID: UUID) {
         if roots.isEmpty {
             additionalRootsByLocalSessionID.removeValue(forKey: localSessionID)
@@ -70,19 +62,14 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         }
     }
 
-    /// Yardlet instructions for this session's own process, passed as Pi's `--append-system-prompt`. Oh My
-    /// Pi is not installed here to check, so it receives nothing.
     func setYardletInstructions(_ instructions: YardletInstructionsDelivery?, for localSessionID: UUID) {
         yardletInstructionsByLocalSessionID[localSessionID] = instructions?.text
     }
 
-    /// The Yardlet MCP server for this session's next launch, loaded with `-e` (`AgentToolInjectionRoute.piExtension`).
     func setAgentToolServer(_ server: AgentToolServerLaunch?, for localSessionID: UUID) {
         agentToolServerByLocalSessionID[localSessionID] = server
     }
 
-    /// The flag that loads the server's extension. An extension that cannot be written leaves the launch
-    /// as it was rather than failing the task.
     func agentToolArguments(for localSessionID: UUID) -> [String] {
         guard let server = agentToolServerByLocalSessionID[localSessionID],
               let file = try? server.writePiExtension(for: localSessionID) else { return [] }
@@ -90,9 +77,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         return ["-e", file.path(percentEncoded: false)]
     }
 
-    /// Forgets the session's server and deletes the extension written for it, which holds the task's
-    /// token: its process is stopping, or never started. The next start is handed the server again.
-    /// It runs before any wait, so a start of the same session meanwhile keeps the file it writes.
     private func forgetAgentToolServer(for localSessionID: UUID) {
         agentToolServerByLocalSessionID.removeValue(forKey: localSessionID)
         if let file = agentToolExtensionByLocalSessionID.removeValue(forKey: localSessionID) {
@@ -100,7 +84,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         }
     }
 
-    /// The instruction flags for this session's launch in `workspaceURL` (`YardletInstructionsLaunch`).
     func instructionArguments(for localSessionID: UUID, workspaceURL: URL) -> [String] {
         guard YardletInstructionsRoute.route(for: kind) == .piAppendSystemPrompt else { return [] }
         return YardletInstructionsLaunch.piArguments(
@@ -108,8 +91,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
             environment: ProcessInfo.processInfo.environment.merging(environmentOverrides) { _, new in new })
     }
 
-    /// The catalog's arguments, plus the extra-root flag when this CLI documents one. A task with
-    /// no extra roots, and every CLI without such a flag, launches exactly as before.
     func launchArguments(for localSessionID: UUID) -> [String] {
         launchArguments + HarnessWorkspaceRootLaunchArguments.arguments(
             for: additionalRootsByLocalSessionID[localSessionID] ?? [],
@@ -117,8 +98,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         ) + (historyFreeSessionIDs.contains(localSessionID) ? Self.historyFreeArguments(for: kind) ?? [] : [])
     }
 
-    /// The session's own process starts with `--no-session`, so Pi writes no session file for it.
-    /// False for a runtime without the flag, and for a session whose process already runs.
     func keepNoHistory(for localSessionID: UUID) -> Bool {
         guard Self.historyFreeArguments(for: kind) != nil, transports[localSessionID] == nil else { return false }
         historyFreeSessionIDs.insert(localSessionID)
@@ -150,9 +129,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
                 hasStructuredPermissions: true,
                 hasStructuredActivities: true,
                 hasPlans: false,
-                // The prompt command carries `images`.
                 acceptsImages: true,
-                // No Pi RPC projection carries subagent activity.
                 hasSubagents: false
             ),
             fingerprint: fingerprint
@@ -173,7 +150,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
             if let sessionFile = state["data"]?["sessionFile"]?.stringValue {
                 providerSessionID = sessionFile
             } else if historyFreeSessionIDs.contains(request.localSessionID) {
-                // A session in memory has no file to name it; it is never resumed.
                 providerSessionID = state["data"]?["sessionId"]?.stringValue ?? request.localSessionID.uuidString
             } else {
                 throw HarnessAdapterError.capabilityUnavailable(
@@ -252,8 +228,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         try await sendPrompt(text: prompt, images: [], to: session)
     }
 
-    /// pi's RPC prompt already carries `images`; the composer's attachment reaches it as an
-    /// image, not as a path pasted into the message.
     func send(_ input: HarnessUserInput, to session: HarnessSessionHandle) async throws {
         try await sendPrompt(
             text: input.promptText,
@@ -330,7 +304,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
 
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
         let stream = eventChannel.subscribe(to: session.localSessionID)
-        // A session that ended with its process before anyone listened ends at once, after its events.
         if handles[session.localSessionID] != session { eventChannel.finish(session.localSessionID) }
         return stream
     }
@@ -437,7 +410,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
                 guard !Task.isCancelled else { break }
                 await self?.accept(frame, for: localSessionID)
             }
-            // Closing cancels this first; otherwise the process ended on its own.
             guard !Task.isCancelled else { return }
             await self?.transportEnded(transport, for: localSessionID)
         }
@@ -636,8 +608,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         requestSessionStats(for: localSessionID)
     }
 
-    /// Pi publishes token and cost totals on request rather than on the event stream, so the
-    /// finished turn asks once. A runtime without the command simply reports nothing.
     private func requestSessionStats(for localSessionID: UUID) {
         guard let transport = transports[localSessionID] else { return }
         let requestID = takeRequestID(prefix: "stats")
@@ -675,8 +645,6 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         emit(.sessionStatusChanged(.failed), for: localSessionID)
     }
 
-    /// The session's Pi RPC process ended on its own. An active turn fails with an error, session
-    /// state is cleared so future sessions spawn a fresh process, and the event stream finishes.
     private func transportEnded(_ ended: any PiRPCTransport, for localSessionID: UUID) async {
         guard transports[localSessionID] === ended else { return }
         transports.removeValue(forKey: localSessionID)

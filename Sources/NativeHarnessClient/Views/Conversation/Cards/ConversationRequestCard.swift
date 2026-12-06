@@ -1,38 +1,17 @@
 import SwiftUI
 
-/// The one card for a request a provider asks the person to answer, for every harness (plan B4,
-/// M12a): an approval with the provider's own options, a choice or free-text question, a plan to
-/// review, and what the request would do (a change preview, the command, Codex's own context).
-///
-/// It draws `ConversationRequest` alone. Its answers are the request's `responses`, laid out the
-/// same way for every harness (the denial first, the prominent answer last), and each goes back by
-/// its route through `ConversationActions.respond(_:_:)`. A host that cannot carry a form's answer
-/// or a provider option gets the plain answers instead (`offeredResponses`). A request Yardlet does
-/// not answer offers nothing and says why. Once answered, the card keeps what was asked and reads as
-/// the answer it got: a question form as each question and its answer, as the provider recorded it
-/// (`ConversationRequest.recordedAnswers`), or as the card sent it until the record arrives.
 struct ConversationRequestCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let request: ConversationRequest
     let actions: ConversationActions
-    /// Whether the composer's keys answer this request: only the oldest of the ones waiting, so the
-    /// keys show on that one card.
     var answeredByComposerKeys = true
-    /// How many requests wait behind this one in the dock, which its band counts so the edges stacked
-    /// above it read as requests (`ConversationRequestDock`).
     var waitingBehind = 0
 
     @State private var input: ConversationRequestFormInput
-    /// Which keys allow a request from the composer (`ComposerApprovalKey`).
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @State private var questionIndex: Int
-    /// What the card sent for a question form, which it reads as until the provider's record arrives.
     @State private var sent: ConversationRequestFormInput?
 
-    /// - Parameters:
-    ///   - input: what the form starts with (renders only). A waiting question that takes one answer
-    ///     starts on its first option, as both apps start it.
-    ///   - questionIndex: the question a form of several starts on (renders only).
     init(request: ConversationRequest, actions: ConversationActions, answeredByComposerKeys: Bool = true,
          waitingBehind: Int = 0, input: ConversationRequestFormInput = .init(), questionIndex: Int = 0) {
         self.request = request
@@ -54,8 +33,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// A request waiting for the person, on the neutral panel both apps draw one on: what it asks, what it would
-    /// do, and its answers.
     private var pendingCard: some View {
         let responses = offeredResponses
         let usesDescriptionAsHeadline = request.descriptionHeadline != nil
@@ -118,10 +95,6 @@ struct ConversationRequestCard: View {
         .modifier(ConversationRequestSurface(header: AnyView(header)))
     }
 
-    /// An answered request as both apps leave one in the conversation: no panel of its own. A question form
-    /// reads as its questions and answers, and a form as the values it sent, under how it ended
-    /// (`ConversationAnsweredBlock`); a plan as the plan under how it ended; anything else as one muted line
-    /// saying how it ended, with the provider's words when it gave any.
     @ViewBuilder
     private var answered: some View {
         switch request.form {
@@ -135,7 +108,6 @@ struct ConversationRequestCard: View {
                 planBody(plan, onPanel: false)
             }
         case let .mcpForm(form):
-            // The form as it was sent, read-only, as an answered question reads as its answers.
             ConversationAnsweredBlock { outcomeLine } content: {
                 CodexMCPElicitationFormView(form: form, input: $input.fields, isAnswerable: false)
             }
@@ -144,7 +116,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// How the request ended and what it was about, in the secondary colour, with the provider's message under it.
     private var outcomeLine: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             ConversationOutcomeLabel(symbol: outcomeSymbol, state: stateTitle, title: request.title,
@@ -154,18 +125,15 @@ struct ConversationRequestCard: View {
         .help(request.method ?? "")
     }
 
-    /// What the card offers while the request waits, by what the host can carry back.
     private var offeredResponses: [ConversationRequestResponse] {
         guard request.state == .pending else { return [] }
         return request.offeredResponses(canChooseOption: actions.chooseOption != nil, canAnswer: actions.answer != nil)
     }
 
-    /// The form takes input only while one of the offered answers sends it.
     private func answersForm(_ responses: [ConversationRequestResponse]) -> Bool {
         responses.contains { $0.route == .structured }
     }
 
-    /// A waiting question form draws the answers in its last question's row.
     private func drawsAnswersInForm(_ responses: [ConversationRequestResponse]) -> Bool {
         guard answersForm(responses) else { return false }
         switch request.form {
@@ -174,12 +142,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    // MARK: - Header
-
-    /// The panel's header band, as the Claude app heads its question card: the accent symbol for what the request
-    /// waits for and the request's title, or the tool's name when the provider described the call (its description
-    /// then heads the body). A question form's band also carries the question's label and its place among several
-    /// (`ConversationQuestionBand`).
     @ViewBuilder
     private var header: some View {
         if let steps = request.form?.questionSteps, !steps.isEmpty {
@@ -201,8 +163,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// What the waiting request asks for: a plan's review, a form, or an approval (a question's band is
-    /// `ConversationQuestionBand`'s).
     private var waitingSymbol: String {
         switch request.form {
         case .choices, .freeText: "questionmark.bubble"
@@ -212,7 +172,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// An answerable card is not an approval, so its resolved state reads as the answer it was.
     private var stateTitle: String { request.stateTitle }
 
     private var outcomeSymbol: String {
@@ -224,7 +183,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// Why an answered card ended the way it did, in the provider's words.
     @ViewBuilder
     private var stateNote: some View {
         switch request.state {
@@ -244,10 +202,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    // MARK: - What the request would do
-
-    /// The provider's own decision context (Codex): its reasons and fields. A free-text question
-    /// shows its questions instead.
     private var showsProviderContext: Bool {
         if case .freeText = request.form { return false }
         return true
@@ -281,11 +235,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    // MARK: - Forms
-
-    /// The provider's own questions, one at a time while the request waits, and each with its answer
-    /// once it is answered. Every question, header, option label and description is the text the
-    /// request carried.
     @ViewBuilder
     private func questionForm(_ steps: [ConversationQuestionStep], responses: [ConversationRequestResponse]) -> some View {
         if request.state == .pending {
@@ -294,7 +243,6 @@ struct ConversationRequestCard: View {
                 steps: steps, input: $input, index: $questionIndex, isAnswerable: isAnswerable,
                 submit: submitForm
             ) {
-                // In the row the form ends with, after its Skip.
                 ForEach(Array(responses.enumerated()), id: \.offset) { _, response in
                     responseButton(response)
                 }
@@ -307,7 +255,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// Sends the form by its prominent answer, if one of the answers offered now sends the form.
     private func submitForm() {
         let responses = offeredResponses
         guard let response = responses.first(where: { $0.route == .structured && $0.role == .primary })
@@ -315,8 +262,6 @@ struct ConversationRequestCard: View {
         send(response)
     }
 
-    /// The plan exactly as the provider wrote it, in its own markdown: on a waiting request's panel in a well
-    /// of the elevated surface, which stands off the panel's shade, and in the conversation on the subtle fill.
     private func planBody(_ plan: String, onPanel: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.row)
         return TranscriptMarkdownText(text: plan)
@@ -329,10 +274,6 @@ struct ConversationRequestCard: View {
             .accessibilityLabel(L10n.string("Proposed plan"))
     }
 
-    // MARK: - Answers
-
-    /// The answers right-aligned in one row, the prominent one last; stacked when the row does not
-    /// fit the card.
     private func responseButtons(_ responses: [ConversationRequestResponse]) -> some View {
         let controls = ConversationRequestResponses.controls(responses)
         return ViewThatFits(in: .horizontal) {
@@ -359,8 +300,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// The wider allows as one split button: the narrowest by its short name, which its click gives, and
-    /// all of them in the menu, each with its scope on a second line. The tooltip keeps the full words.
     @ViewBuilder
     private func widerAllowsButton(_ wider: [ConversationRequestResponse]) -> some View {
         let first = wider[0]
@@ -389,14 +328,12 @@ struct ConversationRequestCard: View {
         .help(first.title)
     }
 
-    /// Sends `response` with what the form holds; a question form keeps what it sent.
     private func send(_ response: ConversationRequestResponse) {
         guard let route = request.route(for: response, input: input) else { return }
         if response.route == .structured, request.form?.questionSteps.isEmpty == false { sent = input }
         actions.respond(request.id, route)
     }
 
-    /// An answer's button, with the key that gives it inside, as both apps show "Esc" and "⏎" in theirs.
     @ViewBuilder
     private func responseButton(_ response: ConversationRequestResponse) -> some View {
         let route = request.route(for: response, input: input)
@@ -425,8 +362,6 @@ struct ConversationRequestCard: View {
         }
     }
 
-    /// The composer's keys that give this answer (`ComposerApprovalKey`): "Allow once" and the
-    /// one-time denial of a request a notification could answer.
     private func keys(for response: ConversationRequestResponse) -> [KeyboardShortcut] {
         guard actions.answersFromComposer, answeredByComposerKeys,
               let pending = NotificationApprovalProjection.pendingRequest(for: request) else { return [] }
@@ -436,20 +371,12 @@ struct ConversationRequestCard: View {
     }
 }
 
-/// The panel a waiting request sits on (`ConversationRequestPanel`), under its header band when it has one, as the
-/// Claude app heads its question card. No control on it draws a focus ring: the focused question shows its picked
-/// option by the selection fill, a field its caret, and an answer button the key that gives it
-/// (docs/DESIGN_SYSTEM.md, "Semantic colors").
 struct ConversationRequestSurface: ViewModifier {
     var header: AnyView? = nil
 
-    /// The panel's inset, inside its header band and its body.
     static let inset = ParitySpace.s16
-    /// The gap between the body's blocks: what it asks, what it would do, the form and the answers.
     static let blockSpacing = ParitySpace.s12
-    /// The band's content height: the question pager's buttons, so a band with them and one without are as tall.
     static let bandContentHeight: CGFloat = 20
-    /// An option row's inset beside its words, for a question's options and a form's choices alike.
     static let optionInset = ParitySpace.s12
 
     func body(content: Content) -> some View {
@@ -476,9 +403,6 @@ struct ConversationRequestSurface: ViewModifier {
     }
 }
 
-/// A waiting request's panel, as the Codex app draws its request panel: a neutral surface a shade off the
-/// conversation's and the composer's, with a hairline border, never tinted by the request's state or kind. The
-/// elevated surface alone is the light canvas's white, where a waiting request read as more of the conversation.
 struct ConversationRequestPanel: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.surface)
@@ -488,8 +412,6 @@ struct ConversationRequestPanel: View {
     }
 }
 
-/// How many more requests wait behind the one in front of the dock, at the end of its band; nothing when
-/// it waits alone.
 struct ConversationRequestsBehindLabel: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let count: Int
@@ -505,8 +427,6 @@ struct ConversationRequestsBehindLabel: View {
     }
 }
 
-/// A key inside a button, as both apps draw one: the key's glyph in a small outlined box ("Esc" for escape), a
-/// caption beside the button's label.
 struct ConversationKeyCap: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let shortcut: KeyboardShortcut
@@ -517,15 +437,12 @@ struct ConversationKeyCap: View {
             .fixedSize()
             .padding(.horizontal, ParitySpace.s4)
             .frame(minWidth: 16 * interfaceScale, minHeight: 16 * interfaceScale)
-            // A key's corner, rounder than a control's would look on a box this small.
             .overlay { RoundedRectangle(cornerRadius: 4).stroke(.foreground.opacity(0.3)) }
             .opacity(0.85)
             .accessibilityHidden(true)
     }
 }
 
-/// How a request ended, on one secondary line: the outcome's symbol and words, what the request was, and the
-/// provider's words about it, cut to the line.
 struct ConversationOutcomeLabel: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let symbol: String
@@ -553,9 +470,6 @@ struct ConversationOutcomeLabel: View {
     }
 }
 
-/// An answered question or form as it stays in the conversation: one quiet block on the subtle fill, with how
-/// it ended on its first line and what was answered under it, so the questions and their answers read as one
-/// record rather than as more of the conversation.
 struct ConversationAnsweredBlock<Header: View, Content: View>: View {
     @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> Content
@@ -574,9 +488,6 @@ struct ConversationAnsweredBlock<Header: View, Content: View>: View {
 }
 
 extension View {
-    /// A text field on a waiting request's panel, drawn as the composer draws its own: plain text on the
-    /// input surface with a hairline edge and the row radius, no bezel and no focus ring; the caret shows
-    /// where typing goes (docs/DESIGN_SYSTEM.md, "Semantic colors").
     func conversationRequestField() -> some View {
         modifier(ConversationRequestFieldStyle())
     }

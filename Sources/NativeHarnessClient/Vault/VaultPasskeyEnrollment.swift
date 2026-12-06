@@ -1,8 +1,5 @@
 import Foundation
 
-/// The person makes a Yardlet passkey for the page in front of them (design §5.2, §8.3 "Make a Vault
-/// Passkey"): for two minutes the tab's next passkey registration goes to an empty virtual authenticator,
-/// and the credential it makes, private key included, goes into the vault.
 @MainActor
 enum VaultPasskeyEnrollment {
     static let window: Duration = .seconds(120)
@@ -13,8 +10,6 @@ enum VaultPasskeyEnrollment {
         case failed(String)
     }
 
-    /// Waits for the page's registration on `cdp` (the tab's own connection) and saves the passkey: to
-    /// the one item saved for the page if there is one, else to a new item named after the site.
     static func enroll(on cdp: any BrowserAgentCDP, pageAddress: String, vault: VaultCenter,
                        timeout: Duration = .seconds(15), cancelled: @escaping @MainActor () -> Bool = { false }) async -> Outcome {
         guard let origin = VaultSite.origin(of: pageAddress), let site = VaultSite.suggestion(for: pageAddress, suffixes: vault.suffixes) else {

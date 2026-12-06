@@ -1,9 +1,6 @@
 import Foundation
 
-/// The routing ledger's lines: written only while the person has the
-/// evaluation on, from what Yardlet already holds when a turn or a subagent ends.
 extension AppModel {
-    /// A task's turn ended (it was running or waiting and now is not).
     func recordTurnForRoutingEvaluation(_ sessionID: UUID, status: SessionStatus, at endedAt: Date) {
         guard let evaluation = routingEvaluation, evaluation.isEnabled,
               let session = store.sessions.first(where: { $0.id == sessionID }) else { return }
@@ -28,9 +25,7 @@ extension AppModel {
         recordWithGitState(entry, workspaceURL: session.workspaceURL, in: evaluation)
     }
 
-    /// A `run_agent` subagent ended.
     func recordAgentRunForRoutingEvaluation(_ run: AgentRun, state: AgentRun.State, at endedAt: Date = Date()) {
-        // One a quit cut off ended on nothing of its own to weigh.
         guard let evaluation = routingEvaluation, evaluation.isEnabled, state != .interrupted else { return }
         let outcome: RoutingLedgerEntry.Outcome = switch state {
         case .stopped: .stopped
@@ -48,7 +43,6 @@ extension AppModel {
         recordWithGitState(entry, workspaceURL: run.workspaceURL, in: evaluation)
     }
 
-    /// The model and effort the task's controls show now, else what the task itself chose.
     func routingModelSelection(for session: SessionRecord) -> (model: String?, effort: String?) {
         if session.harness == .codex {
             let selection = codexCapabilitiesBySessionID[session.id]?.modelCatalog.selection
@@ -75,7 +69,6 @@ extension AppModel {
         RoutingLedgerEntry.Tokens(input: usage.inputTokens, cachedInput: usage.cachedInputTokens, output: usage.outputTokens)
     }
 
-    /// Adds the folder's commit and uncommitted changes (none outside a repository), then writes.
     private func recordWithGitState(_ entry: RoutingLedgerEntry, workspaceURL: URL, in evaluation: RoutingEvaluationStore) {
         Task {
             var entry = entry

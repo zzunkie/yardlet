@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude Code offers "don't ask again" as `permission_suggestions` on its `can_use_tool` request
-/// and applies that choice when the allow answer returns them as `updatedPermissions`. These cover
-/// reading the offer, naming where it is kept, the answer's wire shape, the card's choices, and the
-/// YHP route the app ships. The suggestion shapes are the ones Claude Code 2.1.281 builds.
 final class ClaudePermissionSuggestionTests: XCTestCase {
     private let bashPrefixRule: JSONValue = .object([
         "type": .string("addRules"),
@@ -39,8 +35,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         "destination": .string("session")
     ])
 
-    // MARK: - Reading the offer
-
     func testSessionOnlySuggestionsAreOfferedForTheSession() throws {
         let offer = try XCTUnwrap(ClaudePermissionSuggestions.offer(from: request(
             suggestions: [outsideReadForSession, outsideDirectoryForSession]
@@ -49,7 +43,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertEqual(offer.action.kind, "allow_session")
         XCTAssertEqual(offer.action.decision, .allow)
         XCTAssertEqual(offer.action.label, L10n.string("Allow for session"))
-        // The CLI's list comes back exactly as it was sent.
         XCTAssertEqual(offer.updates, [outsideReadForSession, outsideDirectoryForSession])
     }
 
@@ -79,7 +72,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         )
         XCTAssertEqual(local.updates, [bashPrefixRule, outsideDirectoryForSession])
 
-        // A tool allowed only for a while (a browser tool that acts in a page) keeps the same rules for the session.
         let forSession = try XCTUnwrap(ClaudePermissionSuggestions.sessionOffer(from: request(
             suggestions: [bashPrefixRule, outsideDirectoryForSession]
         )))
@@ -110,40 +102,32 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
     }
 
     func testNoOfferWhereTheChoiceCannotBeNamedOrMustNotBeShown() {
-        // Nothing to offer.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(suggestions: nil)))
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(suggestions: [])))
-        // The CLI asks hosts to omit the persistent choice for this ask.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(
             suggestions: [bashPrefixRule],
             extra: ["suppress_always_allow_rule": .bool(true)]
         )))
-        // A safety check requires manual approval; the native dialog narrows the list itself.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(
             suggestions: [bashPrefixRule],
             extra: ["classifier_approvable": .bool(false)]
         )))
-        // A destination this client cannot name.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(
             suggestions: [rule(destination: "policySettings")]
         )))
-        // The bypass is chosen only in the selector, which asks first; a suggestion would not.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(suggestions: [.object([
             "type": .string("setMode"),
             "mode": .string("bypassPermissions"),
             "destination": .string("session")
         ])])))
-        // A mode written to a settings file would change every later session's default.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(suggestions: [.object([
             "type": .string("setMode"),
             "mode": .string("acceptEdits"),
             "destination": .string("localSettings")
         ])])))
-        // A file rule and a session mode switch are two scopes one label cannot name.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(
             suggestions: [bashPrefixRule, acceptEditsForSession]
         )))
-        // Replacing or removing rules, or adding a deny rule, is not an allow.
         XCTAssertNil(ClaudePermissionSuggestions.offer(from: request(suggestions: [.object([
             "type": .string("replaceRules"),
             "rules": .array([.object(["toolName": .string("Bash")])]),
@@ -157,8 +141,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
             "destination": .string("session")
         ])])))
     }
-
-    // MARK: - The shape the answer goes back in
 
     func testTheSuggestionsReturnAsUpdatedPermissionsBesideTheOriginalInput() throws {
         let input: JSONValue = .object(["command": .string("npm run test:unit")])
@@ -176,7 +158,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertEqual(payload["updatedInput"], input)
         XCTAssertEqual(payload["updatedPermissions"], .array([bashPrefixRule]))
 
-        // A plain allow carries no permission update at all.
         let once = ClaudeProtocol.permissionResponse(
             requestID: "permission-2",
             decision: .allow,
@@ -188,8 +169,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         )
     }
 
-    // MARK: - The card's choices
-
     func testTheCardOffersAllowOnceTheSuggestionAndDenyAndAllowStaysOnce() throws {
         let offer = try XCTUnwrap(ClaudePermissionSuggestions.offer(from: request(
             suggestions: [bashPrefixRule]
@@ -199,8 +178,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertEqual(actions.map(\.decision), [.allow, .allow, .deny])
         XCTAssertEqual(actions.map(\.label).first, L10n.string("Allow"))
         XCTAssertEqual(actions.map(\.label).last, L10n.string("Deny"))
-        // The card's prominent button and every plain allow resolve to the one-time choice, never
-        // to the one that outlasts the call, whichever order the choices are listed in.
         for ordering in [actions, actions.reversed()] {
             XCTAssertEqual(
                 PermissionActionPreference.preferred(from: ordering, decision: .allow)?.id,
@@ -222,8 +199,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
             "allow"
         )
     }
-
-    // MARK: - Adapter
 
     func testTheAdapterOffersTheChoiceAndAppliesTheCLIsOwnSuggestions() async throws {
         let transport = FakeClaudeTransport()
@@ -263,7 +238,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertEqual(applied["updatedInput"], input)
         XCTAssertEqual(applied["updatedPermissions"], .array([bashPrefixRule]))
 
-        // Allow once and deny keep their plain answers.
         await transport.emit(canUseTool(
             requestID: "bash-2",
             toolName: "Bash",
@@ -287,7 +261,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertEqual(denied["behavior"]?.stringValue, "deny")
         XCTAssertNil(denied["updatedPermissions"])
 
-        // A choice the request never offered is refused rather than guessed at.
         await transport.emit(canUseTool(
             requestID: "bash-4",
             toolName: "Bash",
@@ -341,8 +314,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         let approved = try await Self.lastResponse(transport)
         XCTAssertNil(approved["updatedPermissions"])
 
-        // A question call whose form could not be read stays a plain approval, still without
-        // the offer, because its tool is not one whose approval has a scope to keep.
         await transport.emit(canUseTool(
             requestID: "question-1",
             toolName: "AskUserQuestion",
@@ -354,8 +325,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertTrue(question.actions.isEmpty)
         await adapter.close(handle)
     }
-
-    // MARK: - The route the app ships
 
     func testTheChoiceAndItsAnswerCrossTheYHPRouteTheAppShips() async throws {
         let transport = FakeClaudeTransport()
@@ -393,7 +362,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         let offer = try XCTUnwrap(ClaudePermissionSuggestions.offer(from: .object([
             "permission_suggestions": .array(suggestions)
         ])))
-        // The choices reach the card exactly as the adapter defined them.
         XCTAssertEqual(request.actions, ClaudePermissionSuggestions.actions(for: offer))
 
         try await routed.respond(to: "edit-yhp", selectedActionID: "allow_session", in: handle)
@@ -402,7 +370,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertEqual(applied["updatedInput"], input)
         XCTAssertEqual(applied["updatedPermissions"], .array(suggestions))
 
-        // A plain allow over the same route picks the one-time choice and applies nothing.
         await transport.emit(canUseTool(
             requestID: "edit-yhp-2",
             toolName: "Edit",
@@ -415,8 +382,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         XCTAssertEqual(once["behavior"]?.stringValue, "allow")
         XCTAssertNil(once["updatedPermissions"])
 
-        // A request without suggestions keeps the plain card, and its plain answers still reach
-        // the CLI now that the adapter also answers by choice.
         await transport.emit(canUseTool(
             requestID: "bash-yhp",
             toolName: "Bash",
@@ -488,9 +453,6 @@ final class ClaudePermissionSuggestionTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Helpers
-
-    /// The body of the last answer the adapter wrote to the CLI.
     private static func lastResponse(_ transport: FakeClaudeTransport) async throws -> JSONValue {
         let sent = await transport.sentValues
         return try XCTUnwrap(sent.last?["response"]?["response"])

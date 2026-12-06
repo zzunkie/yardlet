@@ -3,8 +3,6 @@ import YardletRemote
 
 extension RemoteItem: @retroactive Identifiable {}
 
-/// The error a turn ended on, or the plan limit that stopped it with what its card offers (§6.7, §15.17), and the next
-/// step the Mac's card gives (§15.31): Try Again on an error, Resume on a limit card once the limit reset.
 struct ErrorView: View {
     let item: RemoteItem
     let context: ItemContext
@@ -40,7 +38,6 @@ struct ErrorView: View {
             }
             TimelineView(.everyMinute) { timeline in
                 if resumes(at: timeline.date) {
-                    // The limit reset: the Mac's card offers Resume where it offered to continue on its own.
                     Button("Resume") {
                         context.session.nextStep(context.taskID, turnID: item.turnId, action: .resumeAfterReset)
                     }
@@ -69,8 +66,6 @@ struct ErrorView: View {
     }
 }
 
-/// The limit card's account list (§15.17): the task's account and those that share its history. Why the Mac did not
-/// move the task shows here, not under the sheet.
 private struct AccountChooser: View {
     let context: ItemContext
     @Environment(\.dismiss) private var dismiss
@@ -91,7 +86,6 @@ private struct AccountChooser: View {
                             }
                             .disabled(isMoving)
                         } else {
-                            // The task's own account reads in full; one it cannot move to is dimmed.
                             row(account).opacity(account.current == true ? 1 : 0.5)
                         }
                     }
@@ -157,7 +151,6 @@ private struct AccountChooser: View {
     }
 }
 
-/// One limit window of an account: a short meter, then "Session 12% · Resets 4:00 PM".
 private struct UsageLine: View {
     let usage: RemoteAccount.Usage
     let session: HostSession
@@ -186,7 +179,6 @@ private struct UsageLine: View {
         }
         if let resetsAt = usage.resetsAt {
             let date = session.date(resetsAt)
-            // The clock time today, else a short date with it ("Nov 20, 1:56 AM").
             let time = Calendar.current.isDateInToday(date)
                 ? date.formatted(date: .omitted, time: .shortened)
                 : date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
@@ -196,8 +188,6 @@ private struct UsageLine: View {
     }
 }
 
-/// A task the agent suggests, with what the Mac's chip offers now (§15.9): Start, Do It Here and Dismiss, and Options
-/// from a Mac that reads the chip's choices for the phone; else what became of it. Why a Start failed shows under it.
 struct SuggestionView: View {
     let item: RemoteItem
     let context: ItemContext
@@ -220,7 +210,6 @@ struct SuggestionView: View {
             }
             if !actions.isEmpty {
                 HStack(alignment: .top, spacing: 8) {
-                    // The answers wrap to another line where the screen or the text size leaves no room.
                     FlowLayout(spacing: 8) {
                         if actions.contains(RemoteSuggestionAction.start.rawValue) {
                             Button("Start as New Task") { act(.start) }.prominentButton()
@@ -258,7 +247,6 @@ struct SuggestionView: View {
                                       title: item.title ?? "")
             }
         }
-        // Started, sent or dismissed meanwhile, here or on the Mac: its Options have nothing left to start.
         .onChange(of: offersOptions) { _, offered in
             if !offered { isShowingOptions = false }
         }
@@ -287,8 +275,6 @@ struct SuggestionView: View {
     }
 }
 
-/// A line's output and changes (§15.8), read when it opens; in full detail what the line holds, at once and followed
-/// while it runs (§15.31). A file change still reads its diffs.
 struct LineDetailView: View {
     let session: HostSession
     let taskID: String
@@ -296,7 +282,6 @@ struct LineDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var detail: RemoteItemDetail? { session.conversations[taskID]?.details[item.id] }
-    /// The line as it is now.
     private var live: RemoteItem { session.conversations[taskID]?.item(item.id) ?? item }
 
     var body: some View {
@@ -322,7 +307,6 @@ struct LineDetailView: View {
         .presentationDetents([.medium, .large])
     }
 
-    /// The output and diffs `itemDetail` read.
     private var fetched: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let command = item.detail, item.activity == "command" {
@@ -370,7 +354,6 @@ struct LineDetailView: View {
     }
 }
 
-/// A unified diff, added lines green and removed lines red.
 struct DiffView: View {
     let patch: String
 

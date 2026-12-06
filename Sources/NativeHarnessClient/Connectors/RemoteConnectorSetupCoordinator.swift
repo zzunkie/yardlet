@@ -1,7 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// One bounded, cancellable setup per authenticated connection. Secrets never enter account projections or logs.
 @MainActor
 final class RemoteConnectorSetupCoordinator {
     @MainActor private final class Operation {
@@ -103,7 +102,6 @@ final class RemoteConnectorSetupCoordinator {
         for operation in Array(operations.values) where operation.owner == owner && operation.state.status == .working {
             finish(operation, status: .cancelled)
         }
-        // A closed/revoked connection will never poll again. Drop its completed state too.
         let ids = operations.filter { $0.value.owner == owner }.map(\.key)
         for id in ids { operations[id] = nil }
         completed.removeAll { ids.contains($0) }
@@ -127,7 +125,6 @@ final class RemoteConnectorSetupCoordinator {
         } catch let failure as SetupFailure {
             finish(operation, status: .failed, message: failure.message)
         } catch {
-            // Provider errors can repeat request values. Keep credentials and URLs out of this response.
             finish(operation, status: .failed,
                    message: L10n.string("The service could not be connected. Check its setup and try again."))
         }
@@ -147,7 +144,6 @@ final class RemoteConnectorSetupCoordinator {
         } else if let draft = request.draft {
             id = try await add(draft, in: center)
             operation.createdConnectorIDs.append(id)
-            // Account creation starts the connection before returning, without an intervening await.
             if operation.accountService?.accountProvider != nil { operation.ownsConnection = true }
             operation.connectionID = id
             try Task.checkCancellation()
@@ -199,8 +195,6 @@ final class RemoteConnectorSetupCoordinator {
         while completed.count > 32 { operations[completed.removeFirst()] = nil }
     }
 
-    /// A cancelled keychain/network call may finish later. Its new record is removed only after the connection
-    /// has unwound, so a late credential save cannot recreate a secret after removal.
     private func cleanUp(_ operation: Operation, center: ConnectorCenter) async {
         guard operation.discardCreated else { return }
         if operation.ownsConnection, let id = operation.connectionID {

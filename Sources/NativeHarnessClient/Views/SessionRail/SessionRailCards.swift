@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The inside of one rail card.
 struct SessionRailCardBody: View {
     let kind: SessionRailCardKind
     let content: SessionRailContent
@@ -29,7 +28,6 @@ struct SessionRailCardBody: View {
         case .changes:
             if let changes = content.changes { SessionRailChangesCard(changes: changes, actions: actions) }
         case .suggestions:
-            // A chip's own row: Start and ✕ act as the chip's do, so the two change together.
             SessionRailLimitedList(items: content.suggestions, limit: 5) { TaskSuggestionRailRow(suggestion: $0) }
         case .agents:
             if let agents = content.agents { SessionRailAgentsCard(agents: agents, actions: actions.agents) }
@@ -49,10 +47,6 @@ struct SessionRailCardBody: View {
     }
 }
 
-// MARK: - Outputs
-
-/// The files the task wrote, newest first: five, then "Show N more". A file opens in the task's Files
-/// panel; its menu opens it in its own app or shows it in Finder.
 struct SessionRailOutputsCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let outputs: [SessionRailContent.Output]
@@ -105,7 +99,6 @@ struct SessionRailOutputsCard: View {
     }
 }
 
-/// A list of rows that shows its first `limit` and "Show {count} more" (`Z184O6N3fq`).
 struct SessionRailLimitedList<Item: Identifiable, Row: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let items: [Item]
@@ -128,10 +121,6 @@ struct SessionRailLimitedList<Item: Identifiable, Row: View>: View {
     }
 }
 
-// MARK: - Environment
-
-/// Where the task runs: on this Mac or in its own worktree, its folder and extra folders, its branch,
-/// the instruction files there and its harness. What the title bar's Environment popover listed.
 struct SessionRailEnvironmentCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let environment: SessionRailContent.Environment
@@ -191,8 +180,6 @@ struct SessionRailEnvironmentCard: View {
         }
     }
 
-    /// Instruction files stay owned by the folder and the harness. Codex reports what it loaded;
-    /// every other harness can only be told that the file exists, never that it was read.
     @ViewBuilder private var instructionSources: some View {
         let sources = environment.instructionSources
         if !sources.isEmpty {
@@ -223,10 +210,6 @@ struct SessionRailEnvironmentCard: View {
     }
 }
 
-// MARK: - Settings
-
-/// The model, mode, permissions and account the task's next turn runs with, through the same
-/// controls as the composer's row.
 struct SessionRailSettingsCard: View {
     let settings: SessionRailContent.Settings
     let actions: SessionRailActions
@@ -270,7 +253,6 @@ struct SessionRailSettingsCard: View {
                         .accessibilityLabel(L10n.string("Account"))
                         .accessibilityValue(account)
                     } else {
-                        // Its end where the controls above end their words (`ParityComposerControl`).
                         Text(account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             .padding(.horizontal, 7)
                     }
@@ -293,10 +275,6 @@ struct SessionRailSettingsCard: View {
     }
 }
 
-// MARK: - Usage
-
-/// How much of the account's plan limits have been used, matching the Context card's fill direction
-/// directly above it.
 struct SessionRailUsageCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let account: SessionRailAccount
@@ -338,18 +316,11 @@ struct SessionRailUsageCard: View {
     }
 }
 
-// MARK: - Connectors
-
-/// Yardlet's connectors and the session's MCP servers, those that need the person first: three, then
-/// "Show N more", what the composer's list notes, and "Add connectors" (the directory over the window)
-/// beside "Manage connectors" (Settings), as the Claude app's connector list offers both.
 struct SessionRailConnectorsCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let list: ComposerConnectorList
     let actions: SessionRailActions
 
-    /// The pauses before reading a server still connecting again: the Claude app's
-    /// `repollForLateStdioServers` reads once after a second and once two seconds later (`[1e3,2e3]`).
     static let followPauses: [Duration] = [.seconds(1), .seconds(2)]
 
     var body: some View {
@@ -379,7 +350,6 @@ struct SessionRailConnectorsCard: View {
             .parityPointer()
             .padding(.top, ParitySpace.s4)
         }
-        // Read when the card appears and again whenever what it lists changes.
         .task(id: list) {
             await Self.follow(list, refresh: actions.refreshConnectors) { pause in
                 try await Task.sleep(for: pause)
@@ -387,9 +357,6 @@ struct SessionRailConnectorsCard: View {
         }
     }
 
-    /// Reads the session's servers once and, while one of them is still connecting, again after
-    /// each of `followPauses`, as the Claude app reads a session's late servers; a list that changes
-    /// starts the card's task afresh.
     static func follow(_ list: ComposerConnectorList, refresh: () async -> Void,
                        pause: (Duration) async throws -> Void) async {
         await refresh()
@@ -402,9 +369,6 @@ struct SessionRailConnectorsCard: View {
     }
 }
 
-// MARK: - Progress
-
-/// The task's plan, its current step marked (the Claude app's Progress card).
 struct SessionRailProgressCard: View {
     let progress: SessionRailContent.Progress
 
@@ -425,27 +389,15 @@ struct SessionRailProgressCard: View {
     }
 }
 
-// MARK: - Background tasks
-
-/// What the Background tasks card asks of the task for Codex's background terminals.
 @MainActor
 struct SessionRailTerminalActions {
     var open: (CodexBackgroundTerminal) -> Void = { _ in }
     var canOpen = true
     var stop: (CodexBackgroundTerminal) -> Void = { _ in }
-    /// The Codex app's "Stop all background terminals".
     var stopAll: () -> Void = {}
     var isStopping: (String) -> Bool = { _ in false }
 }
 
-/// The task's real background work while it runs: what will check in on it, soonest first — a Claude
-/// Code task's session jobs, where the Claude app lists its loops, and Yardlet's schedules that continue
-/// the task, as the Codex app shows a heartbeat on its thread — then shells, monitors and workflows, a
-/// Codex thread's background terminals; four, then "Show N more". Agents have their own card. A row
-/// opens its output beside the task (the Claude app's Background tasks pane, the Codex app's output tab)
-/// and stops it; "Stop all" stops every one after asking, as the composer's line. A session job has no
-/// stop: the CLI takes no request to end one (the Claude app's stop sends the model a message asking it
-/// to). A schedule's row opens it in Scheduled tasks, where it is paused or changed.
 struct SessionRailBackgroundTasksCard: View {
     let projection: BackgroundTasksProjection
     var terminals: [CodexBackgroundTerminal] = []
@@ -477,7 +429,6 @@ struct SessionRailBackgroundTasksCard: View {
     private var items: [Item] {
         let now = Date()
         let calendar = Calendar.autoupdatingCurrent
-        // One that will not run (a paused schedule) after those that will; otherwise in the order given.
         let timed = jobs.map { ($0.nextRun(after: now)?.date, Item.job($0)) }
             + schedules.map { (ScheduleRunPolicy.nextRun(of: $0, now: now, calendar: calendar), Item.schedule($0)) }
         let soonest = timed.enumerated().sorted { a, b in
@@ -487,7 +438,6 @@ struct SessionRailBackgroundTasksCard: View {
         return soonest.map(\.element.1) + projection.rows.map(Item.task) + terminals.map(Item.terminal)
     }
 
-    /// The tasks "Stop all" would stop.
     private var stoppableCount: Int {
         let tasks = actions.flatMap { actions in
             actions.stop == nil ? nil : projection.stopAllTargets(isStopping: actions.isStopping).count
@@ -577,8 +527,6 @@ struct SessionRailBackgroundTasksCard: View {
     }
 }
 
-/// A session job the task's CLI holds: its prompt, then its schedule, when it runs next and when it
-/// ends, kept current by the minute.
 struct SessionJobRailRow: View {
     let job: ClaudeSessionJob
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -613,9 +561,6 @@ struct SessionJobRailRow: View {
     }
 }
 
-/// A Yardlet schedule whose runs continue the task, in its session jobs' shape: its name, then how it
-/// repeats and when it runs next, kept current by the minute; one that is off says so in the list's
-/// words. A click opens it in Scheduled tasks.
 struct ScheduleRailRow: View {
     let schedule: ScheduledTask
     var open: ((UUID) -> Void)? = nil
@@ -665,19 +610,12 @@ struct ScheduleRailRow: View {
     }
 }
 
-// MARK: - Preview
-
-/// A small live view of where the agent works out of sight: the browser tab it drives, or the
-/// screen a computer-use call returned (`SessionRailPreview`). Clicking the browser view opens the
-/// browser panel, where the Preview card then goes away, as the Codex app's picture in picture focuses
-/// the Browser Use tab; clicking the screen opens it over the window, as a conversation image opens.
 struct SessionRailPreviewCard: View {
     let preview: SessionRailPreview
     var openBrowser: (() -> Void)? = nil
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.openImageViewer) private var openImageViewer
 
-    /// The Claude app's computer-use preview keeps to 288 pt high (`max-h-72`); a page fits 16:10.
     private static let height: CGFloat = 156
 
     var body: some View {

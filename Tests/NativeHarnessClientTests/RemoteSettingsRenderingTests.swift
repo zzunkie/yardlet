@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletRemote
 
-/// Renders Settings › Remote offscreen into `.build/remote-qa`, light and dark; nothing listens and
-/// its keys stay in memory.
 @MainActor
 final class RemoteSettingsRenderingTests: XCTestCase {
     private var onPower = true
@@ -21,7 +19,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         XCTAssertFalse(offElements.contains { $0.label == L10n.string("Pair a device") })
         XCTAssertFalse(offElements.contains { $0.label == L10n.string("Keep this Mac awake on power") })
 
-        // Kept awake only while the remote is on, the setting is on and the Mac is on power.
         service.setKeepsAwakeOnPower(true)
         XCTAssertFalse(service.isKeepingAwake)
         onPower = false
@@ -35,7 +32,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         service.relayState = .connected
         XCTAssertEqual(service.reach, .init(direct: true, tailscale: true, relay: .connected, directFailure: nil))
 
-        // One phone connected now, on the same network: its first message makes it the device's connection.
         let ticket = await service.server.openPairing()
         let phone = try await PipePhone.connect(
             server: service.server, macStatic: identity.noise, phoneKey: .generate(),
@@ -64,7 +60,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         XCTAssertTrue(pairingElements.contains { $0.label == L10n.string("Get the Android app") }, pairingElements.description)
         XCTAssertTrue(pairingElements.contains { $0.label == L10n.string("Keep this Mac awake on power") })
 
-        // A phone pairs with the QR's secret: the pairing closes and the new phone is named.
         let tablet = try await PipePhone.connect(
             server: service.server, macStatic: identity.noise, phoneKey: .generate(),
             hello: RemoteHandshakeHello(name: "Galaxy Tab", pair: RemoteEncoding.base64url(parsed.secret)),
@@ -72,7 +67,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(tablet.reply.paired, true)
         try await waitUntil { service.pairing == nil && service.pairedDeviceName == "Galaxy Tab" }
 
-        // A phone signed in to the account asks to link; the Mac shows its number.
         await service.server.setAcceptsLinks(true)
         let (linking, code, _) = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
         try await waitUntil { service.linkRequest?.code == code }
@@ -160,7 +154,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
                    in: WindowlessRender.directory("remote-qa"), size: NSSize(width: 820, height: 820))
         let denial = Task { await service.setPermission(.terminal, allowed: false, for: device) }
         try await waitUntil { !events.values.isEmpty }
-        // Hold the SECOND write too: inspecting the first completed write must already show OFF.
         await gate.arm()
         await gate.release()
         await grant.value
@@ -268,7 +261,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         XCTAssertNotNil(service.removalError)
         XCTAssertTrue(service.devices.contains { $0.id == deviceID })
         try await phone.waitUntilClosed(.unavailable)
-        // The unsuccessful attempt must not leave a permanent in-memory revocation behind.
         let reconnected = try await PipePhone.connect(server: service.server, macStatic: identity.noise, phoneKey: key,
             hello: RemoteHandshakeHello(name: "Test phone"), targetKey: identity.noise.publicKey, expectsReply: true)
         XCTAssertTrue(reconnected.reply.ok)
@@ -290,9 +282,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(audit.entries().filter { $0.type == "revoke" }.map(\.result), ["failed", "failed", "ok"])
     }
 
-    /// Settings › Yardlet Account into `.build/remote-qa/yardlet-account-*.png`: before signing in with remote
-    /// connections off (the providers read as the page opens, and the line that the account finds this Mac
-    /// once they are on) and on, then signed in with them on and off. The relay is `StubRelay`.
     func testTheYardletAccountSectionDrawsBeforeAndAfterSigningIn() async throws {
         StubRelay.reset()
         StubRelay.providers = ["github", "google"]
@@ -372,14 +361,11 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         await service.shutdown()
     }
 
-    // MARK: - Helpers
-
     private func makeService(store supplied: RemoteDeviceStore? = nil, audit: RemoteAuditLog? = nil) async throws -> (RemoteControlService, RemoteIdentity) {
         let suite = testDefaultsSuite("RemoteSettingsRenderingTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
         let store = supplied ?? RemoteDeviceStore(fileURL: nil)
-        // Yardlet on a laptop paired before, last seen yesterday.
         _ = await store.addSecure(name: "MacBook Air", publicKey: Data(repeating: 3, count: 32), platform: "macos",
                                   now: Date().addingTimeInterval(-86_400))
         let identity = RemoteIdentity.generate()
@@ -420,7 +406,6 @@ final class RemoteSettingsRenderingTests: XCTestCase {
 
 }
 
-/// A deterministic persistence failure without depending on the test runner's filesystem privileges.
 private struct DeviceStoreWriteFailure {
     let root: URL
     let directory: URL

@@ -1,21 +1,14 @@
 import SwiftUI
 
-/// Removing a saved account whose tasks can go on under another account sharing the same history
-/// (`ProviderConnectionStore.taskMoveTargets`). As account tools offer to hand a removed account's
-/// work to another account, it moves the tasks there first, archived ones too; or it leaves them in
-/// the account's folder, as Remove from List does. The login and the folder stay either way.
 struct AccountRemovalSheet: View {
     struct Request: Identifiable {
         let connection: ProviderConnection
-        /// The folders the tasks can move to.
         let targets: [Target]
         let tasks: AccountTaskCount
-        /// How the heading names the account (`ProviderConnectionStore.displayName(of:)`).
         var title: String? = nil
         var id: String { connection.id }
     }
 
-    /// A folder the tasks can move to, named as the account list names it.
     struct Target: Identifiable {
         let connection: ProviderConnection
         let title: String

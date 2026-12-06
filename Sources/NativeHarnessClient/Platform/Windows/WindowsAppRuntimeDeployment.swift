@@ -1,31 +1,10 @@
 import Foundation
 import WinSDK
 
-/// The Windows App Runtime's packages the app carries, put in place for this Windows user when any is missing, so
-/// no one installs the runtime on their own (docs/PLATFORM_PORTABILITY.md, "Installing and updating the Windows
-/// app"). `Windows/scripts/pack.ps1` puts the x64 packages of the Windows App SDK's Runtime package in
-/// `WindowsAppRuntime` beside the executable: the framework the app starts against, its Main and Singleton packages
-/// and its DDLM, with `MSIX.identities`, which names each file's package as its manifest does
-/// (`Windows/scripts/generate-bindings.ps1`; Microsoft's `MSIX.inventory` names the DDLM and the Singleton by a pattern).
-///
-/// A package is there when this user has one of its family for x64 at that version or later; a later one is used as
-/// it is, as the Windows App SDK's own deployment does. The rest are added with Windows' package manager
-/// (`PackageManager.AddPackageAsync`), the framework first, as Microsoft's runtime installer adds them, and the
-/// Singleton, whose notifications process may be running, with that process shut down, as the Windows App SDK
-/// replaces it. A PC can have the framework alone, as
-/// an app from the Store brings it; without the Singleton an app without a package cannot register for
-/// notifications ("Class not registered", seen on a PC), and without the framework it does not start.
-///
-/// It runs while Velopack's Setup and Update.exe wait on the app's install and update hooks (`VelopackStart`), inside
-/// their time limit, and again as the app starts, before the Windows App Runtime does, for a hook that ran out of
-/// time or a copy not installed by Setup. When nothing is missing it reads the user's packages and adds nothing.
 enum WindowsAppRuntimeDeployment {
-    /// The folder beside the executable that holds the packages, and the file in it that names them.
     static let folderName = "WindowsAppRuntime"
     static let inventoryName = "MSIX.identities"
 
-    /// One package the app carries, as `MSIX.identities` names it: `<file>=<package full name>`, the full name being
-    /// `<name>_<version>_<architecture>_<resource>_<publisher ID>`.
     struct Package: Equatable, Sendable {
         let file: String
         let name: String
@@ -36,7 +15,6 @@ enum WindowsAppRuntimeDeployment {
         var familyName: String { "\(name)_\(publisherID)" }
         var isSingleton: Bool { name.contains(".Singleton") }
 
-        /// The framework comes first and the others after it, in the order Microsoft's installer adds them.
         var order: Int {
             if name.contains(".Main") { return 1 }
             if isSingleton { return 2 }
@@ -54,7 +32,6 @@ enum WindowsAppRuntimeDeployment {
             publisherID = parts[4]
         }
 
-        /// Whether an installed package's full name is this one at its version or later, for x64 or any architecture.
         func isSatisfied(by fullName: String) -> Bool {
             guard let installed = Package(file: "", fullName: fullName), installed.familyName == familyName,
                   installed.architecture == architecture || installed.architecture == "neutral" else { return false }
@@ -68,7 +45,6 @@ enum WindowsAppRuntimeDeployment {
         }
     }
 
-    /// The packages `inventory` names, the framework first.
     static func packages(inventory: String) -> [Package] {
         inventory.split(whereSeparator: \.isNewline).compactMap { line -> Package? in
             let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -77,7 +53,6 @@ enum WindowsAppRuntimeDeployment {
         }.enumerated().sorted { ($0.element.order, $0.offset) < ($1.element.order, $1.offset) }.map(\.element)
     }
 
-    /// Adds what is missing, waiting at most `seconds`, and says what it did, for the QA log.
     static func ensure(within seconds: Int) -> String {
         guard let folder = executableFolder.map({ $0 + "\\" + folderName }),
               let inventory = try? String(contentsOfFile: folder + "\\" + inventoryName, encoding: .utf8) else {
@@ -90,8 +65,6 @@ enum WindowsAppRuntimeDeployment {
         guard !missing.isEmpty else { return "runtime: in place (\(carried.count) packages)" }
         let outcome = Outcome()
         let finished = DispatchSemaphore(value: 0)
-        // The package manager is called on a thread of its own in the multithreaded apartment, which leaves the app's
-        // thread for the single-threaded apartment WinUI starts in, and lets a hook give up waiting in time.
         let worker = Thread {
             _ = RoInitialize(RO_INIT_MULTITHREADED)
             outcome.set(add(missing, from: folder))
@@ -107,7 +80,6 @@ enum WindowsAppRuntimeDeployment {
         return failures.isEmpty ? "runtime: added \(names)" : "runtime: not added: \(failures.joined(separator: "; "))"
     }
 
-    /// Adds `packages` from `folder` in turn, each once the one before it is in place; the words of each that failed.
     private static func add(_ packages: [Package], from folder: String) -> [String] {
         guard let winRT = WinRT.shared else { return ["combase.dll lacks the calls the package manager needs"] }
         guard let manager = winRT.activate("Windows.Management.Deployment.PackageManager", as: WinRT.packageManagerID),
@@ -120,7 +92,6 @@ enum WindowsAppRuntimeDeployment {
         }
         var failures: [String] = []
         for package in packages {
-            // A path, as the Windows App SDK's own deployment hands the package manager one.
             let options: UInt32 = package.isSingleton ? WinRT.forceTargetApplicationShutdown : 0
             if let failure = winRT.addPackage(folder + "\\" + package.file, options: options, manager: manager, uris: uris) {
                 failures.append("\(package.name): \(failure)")
@@ -129,12 +100,6 @@ enum WindowsAppRuntimeDeployment {
         return failures
     }
 
-    /// The Windows Runtime calls the package manager needs, made through its interfaces as C++ makes them: the WinUI
-    /// bindings put every Windows namespace in one Swift module, where this namespace's `PackageStatus` and
-    /// `Windows.ApplicationModel`'s are one name, so `Windows.Management.Deployment` is not projected. The interfaces'
-    /// identifiers and the order of their methods are the Windows SDK's (`windows.management.deployment.idl`,
-    /// `windows.foundation.idl`, `asyncinfo.idl`); an object's methods follow `IUnknown`'s three and `IInspectable`'s
-    /// three.
     private final class WinRT: @unchecked Sendable {
         typealias Object = UnsafeMutableRawPointer
         typealias Out = UnsafeMutablePointer<Object?>
@@ -144,11 +109,8 @@ enum WindowsAppRuntimeDeployment {
         typealias DeleteString = @convention(c) (Object?) -> Int32
         typealias QueryInterface = @convention(c) (Object?, UnsafePointer<GUID>?, Out?) -> Int32
         typealias Release = @convention(c) (Object?) -> UInt32
-        /// `IUriRuntimeClassFactory.CreateUri(HSTRING, Uri**)`.
         typealias CreateUri = @convention(c) (Object?, Object?, Out?) -> Int32
-        /// `IPackageManager.AddPackageAsync(Uri*, IIterable<Uri*>*, DeploymentOptions, IAsyncOperationWithProgress**)`.
         typealias AddPackageAsync = @convention(c) (Object?, Object?, Object?, UInt32, Out?) -> Int32
-        /// `IAsyncInfo`'s `Status` and `ErrorCode`.
         typealias GetValue = @convention(c) (Object?, UnsafeMutablePointer<Int32>?) -> Int32
 
         static var packageManagerID: GUID { GUID(Data1: 0x9A7D_4B65, Data2: 0x5E8F, Data3: 0x4FC7,
@@ -157,9 +119,7 @@ enum WindowsAppRuntimeDeployment {
                                                      Data4: (0xA2, 0x18, 0x03, 0x3E, 0x75, 0xB0, 0xC0, 0x84)) }
         static var asyncInfoID: GUID { GUID(Data1: 0x0000_0036, Data2: 0x0000, Data3: 0x0000,
                                                     Data4: (0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46)) }
-        /// `DeploymentOptions.ForceTargetApplicationShutdown`.
         static let forceTargetApplicationShutdown: UInt32 = 0x40
-        /// `AsyncStatus`: Started, then Completed, Canceled or Error.
         static let started: Int32 = 0
         static let completed: Int32 = 1
 
@@ -168,7 +128,6 @@ enum WindowsAppRuntimeDeployment {
         let createString: CreateString
         let deleteString: DeleteString
 
-        /// Loaded once from combase.dll in System32.
         static let shared: WinRT? = {
             let places = DWORD(LOAD_LIBRARY_SEARCH_SYSTEM32)
             guard let module = "combase.dll".withCString(encodedAs: UTF16.self, { LoadLibraryExW($0, nil, places) })
@@ -192,7 +151,6 @@ enum WindowsAppRuntimeDeployment {
             self.deleteString = deleteString
         }
 
-        /// The method at `index` of `object`'s interface.
         static func method<F>(_ object: Object, _ index: Int, as _: F.Type) -> F {
             let table = object.load(as: UnsafeRawPointer.self)
             return unsafeBitCast(table.load(fromByteOffset: index * MemoryLayout<UnsafeRawPointer>.stride,
@@ -210,7 +168,6 @@ enum WindowsAppRuntimeDeployment {
             return found
         }
 
-        /// A string the Windows Runtime takes (`HSTRING`), for the call `body` makes with it.
         func withString<T>(_ text: String, _ body: (Object?) -> T) -> T? {
             let units = Array(text.utf16)
             var string: Object?
@@ -220,7 +177,6 @@ enum WindowsAppRuntimeDeployment {
             return body(string)
         }
 
-        /// A new object of `className`, asked for `interface`.
         func activate(_ className: String, as interface: GUID) -> Object? {
             var instance: Object?
             guard withString(className, { activateInstance($0, &instance) }).map({ $0 >= 0 }) == true,
@@ -229,7 +185,6 @@ enum WindowsAppRuntimeDeployment {
             return WinRT.query(instance, interface)
         }
 
-        /// `className`'s activation factory, as `interface`.
         func factory(_ className: String, as interface: GUID) -> Object? {
             var interface = interface
             var factory: Object?
@@ -238,7 +193,6 @@ enum WindowsAppRuntimeDeployment {
             return factory
         }
 
-        /// Adds the package at `path` and waits until Windows has; nil once it is in place, else why not.
         func addPackage(_ path: String, options: UInt32, manager: Object, uris: Object) -> String? {
             var uri: Object?
             let created = withString(path) { WinRT.method(uris, 6, as: CreateUri.self)(uris, $0, &uri) }
@@ -266,7 +220,6 @@ enum WindowsAppRuntimeDeployment {
         }
     }
 
-    /// What the worker thread found, read once it has finished.
     private final class Outcome: @unchecked Sendable {
         private let lock = NSLock()
         private var stored: [String] = []
@@ -278,7 +231,6 @@ enum WindowsAppRuntimeDeployment {
         }
     }
 
-    /// The executable's folder as Windows writes it.
     private static var executableFolder: String? {
         var buffer = [UInt16](repeating: 0, count: 32_768)
         let length = Int(GetModuleFileNameW(nil, &buffer, DWORD(buffer.count)))
@@ -288,7 +240,6 @@ enum WindowsAppRuntimeDeployment {
         return String(path[..<separator])
     }
 
-    /// The full names of this user's packages in `family` (kernel32's `GetPackagesByPackageFamily`).
     static func installedFullNames(family: String) -> [String] {
         guard let lookup = packagesByFamily else { return [] }
         return family.withCString(encodedAs: UTF16.self) { familyName in

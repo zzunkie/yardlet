@@ -1,10 +1,6 @@
 import Foundation
 import Network
 
-/// The v2 listener for direct paths (§11.1, §11.3): one WebSocket listener on every interface, port 47616
-/// or a free one when that is taken, advertised with Bonjour under the Mac's discovery id rather than its
-/// name. Every connection is a `RemoteSecureConnection`; nothing is served before its Noise handshake, so
-/// unlike v1 there is no need to pick addresses.
 public final class RemoteSecureListener: RemoteDirectListening, @unchecked Sendable {
     public typealias State = RemoteDirectListenerState
     public typealias Advertisement = RemoteDirectAdvertisement
@@ -13,14 +9,12 @@ public final class RemoteSecureListener: RemoteDirectListening, @unchecked Senda
     private let staticKey: RemoteKeyPair
     private let preferredPort: UInt16
     private let advertisement: Advertisement?
-    /// Tests bind loopback only.
     private let loopbackOnly: Bool
     private let queue = DispatchQueue(label: "yardlet.remote.secure-listener")
     private var listener: NWListener?
     private var channels: [ObjectIdentifier: RemoteNWFrameChannel] = [:]
     private var state = State.stopped
     private var triedFallback = false
-    /// Told on the listener's queue whenever its state changes.
     public var onStateChange: (@Sendable (State) -> Void)?
 
     public init(server: RemoteServer, staticKey: RemoteKeyPair, port: UInt16 = RemoteProtocol.securePort,
@@ -59,21 +53,16 @@ public final class RemoteSecureListener: RemoteDirectListening, @unchecked Senda
         let websocket = NWProtocolWebSocket.Options()
         websocket.autoReplyPing = true
         websocket.maximumMessageSize = RemoteNoise.maxMessageLength
-        // A browser always sends Origin; a web page must not reach the remote.
         websocket.setClientRequestHandler(queue) { _, headers in
             let fromBrowser = RemoteWebSocket.isFromBrowser(headers.map { $0.name })
             return NWProtocolWebSocket.Response(status: fromBrowser ? .reject : .accept, subprotocol: nil,
                                                 additionalHeaders: fromBrowser ? nil : [RemoteWebSocket.acceptedHeader])
         }
         parameters.defaultProtocolStack.applicationProtocols.insert(websocket, at: 0)
-        // Not shared: a second Yardlet (a QA build) must not take half of this one's phones; it falls
-        // back to a free port instead.
         parameters.allowLocalEndpointReuse = false
         parameters.includePeerToPeer = false
         if loopbackOnly {
             parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port) ?? .any)
-            // On iOS a listener that accepts local connections only is handed none (the phone app's demo Mac); the
-            // loopback address alone keeps every other device out there.
             #if os(macOS)
             parameters.acceptLocalOnly = true
             #endif
@@ -111,8 +100,6 @@ public final class RemoteSecureListener: RemoteDirectListening, @unchecked Senda
         listener.start(queue: queue)
     }
 
-    /// The preferred port is taken (another Yardlet, an old process): any free port, which Bonjour and
-    /// message 2 name.
     private func fallBackOrFail(_ message: String) {
         if !triedFallback, preferredPort != 0 {
             triedFallback = true
@@ -176,7 +163,6 @@ public final class RemoteSecureListener: RemoteDirectListening, @unchecked Senda
             let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
             switch metadata?.opcode {
             case .binary?:
-                // Network.framework hands over whole frames: one that does not decrypt is refused.
                 if channel.secure?.receive(data ?? Data()) == false { channel.secure?.refuse() }
                 self.receive(on: channel)
             case .close?:
@@ -199,7 +185,6 @@ public final class RemoteSecureListener: RemoteDirectListening, @unchecked Senda
         }
     }
 
-    /// Which path a phone came over, from its address.
     static func path(of endpoint: NWEndpoint) -> RemotePath {
         guard case let .hostPort(host, _) = endpoint else { return .local }
         let address: String
@@ -213,7 +198,6 @@ public final class RemoteSecureListener: RemoteDirectListening, @unchecked Senda
     }
 }
 
-/// A WebSocket connection carrying binary frames.
 final class RemoteNWFrameChannel: RemoteFrameChannel, @unchecked Sendable {
     let connection: NWConnection
     private let queue: DispatchQueue
@@ -221,7 +205,6 @@ final class RemoteNWFrameChannel: RemoteFrameChannel, @unchecked Sendable {
     let acceptedAt = Date()
     var secure: RemoteSecureConnection?
     private var isClosing = false
-    /// Bytes handed to the connection that it has not passed to the network yet (on `queue`).
     private var unsent = 0
 
     init(connection: NWConnection, queue: DispatchQueue, host: String) {
@@ -230,14 +213,11 @@ final class RemoteNWFrameChannel: RemoteFrameChannel, @unchecked Sendable {
         self.host = host
     }
 
-    /// Not yet past message 2: the WebSocket is still opening or the Noise handshake is not done.
     var isHandshaking: Bool { secure?.isHandshaking ?? true }
 
     func sendFrame(_ frame: Data) {
         queue.async { [self] in
             guard !isClosing else { return }
-            // A phone that asks and never reads would leave every answer here: past the limit the connection goes,
-            // with what it held (§7).
             unsent += frame.count
             guard unsent <= RemoteProtocol.maxUnsentBytes else {
                 isClosing = true

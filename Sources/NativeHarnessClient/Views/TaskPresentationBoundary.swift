@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// The harness-neutral handoff point for task-owned presentation.
-///
-/// The legacy transcript remains the compatibility output for every harness while
-/// Codex receives its typed projection as an optional side channel. This keeps the
-/// common session identity and the conversation and composer actions stable while
-/// Codex-specific timeline and composer behavior evolves independently.
 struct TaskPresentationBoundary: View {
     var conversationOnly = false
     var sideChat: AnyView? = nil
@@ -16,12 +10,9 @@ struct TaskPresentationBoundary: View {
     let workspaceState: TaskWorkspaceState
     @Binding var panelState: TaskSurfaceNavigationProjection.PanelState
     var focusedSurface: FocusState<TaskSurface?>.Binding
-    /// The task's transcript, read where it is drawn (`TaskTranscriptView`).
     let transcript: TaskTranscriptReader
-    /// The task's saved conversation is being read from the provider's own history.
     var isReadingSavedConversation = false
     let errorMessage: String?
-    /// The task's Codex state, read where it is drawn (`TaskCodexStateReader`).
     let codexTaskState: TaskCodexStateReader
     let codexHistorySelection: CodexHistorySearchSelection?
     let codexQueue: [CodexQueuedSubmission]

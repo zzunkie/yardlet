@@ -1,10 +1,7 @@
 import Foundation
 import WinSDK
 
-/// File Explorer, where the Mac's "Show in Finder" shows a task's or a project's folder: a window on the folder that
-/// holds it, with it selected, as Finder shows it.
 enum WindowsFileExplorer {
-    /// False when Windows did not open File Explorer.
     @discardableResult
     static func reveal(_ url: URL) -> Bool {
         let selection = "/select,\"\(url.nativePath)\""
@@ -15,7 +12,6 @@ enum WindowsFileExplorer {
                 }
             }
         }
-        // ShellExecuteW reports success as a value above 32.
         return Int(bitPattern: result) > 32
     }
 }

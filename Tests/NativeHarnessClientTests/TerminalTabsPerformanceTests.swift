@@ -4,11 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Terminal tabs printing a lot at once cost the main thread what their output costs, whatever the
-/// number of tabs: the panel draws nothing again while they print (none of what it reads changes),
-/// and a tab it does not show is in no window and draws nothing. SwiftTerm parses each tab's output on
-/// the main queue in reads of up to 128 KB and draws a shown tab at most once a frame. Four tabs
-/// printing 4 × 100,000 lines are timed against one tab printing as much; the times go to the log.
 @MainActor
 final class TerminalTabsPerformanceTests: XCTestCase {
     func testTabsPrintingALotRedrawNothing() async throws {
@@ -24,7 +19,6 @@ final class TerminalTabsPerformanceTests: XCTestCase {
                 size: NSSize(width: 1_000, height: 320), appearance: .light)
             defer { host.close() }
             host.settle()
-            // Each tab's shell starts once the panel has shown it.
             for index in 0..<tabCount {
                 if index > 0 { workspace.openTerminalTab(in: folder, launch: launch, taskID: nil) }
                 let shell = workspace.terminals[index]
@@ -61,7 +55,6 @@ final class TerminalTabsPerformanceTests: XCTestCase {
 }
 
 extension TerminalTabsPerformanceTests {
-    /// A process's memory as Activity Monitor counts it.
     static func footprint(of pid: pid_t) -> Int64 {
         var usage = rusage_info_v2()
         let result = withUnsafeMutablePointer(to: &usage) {
@@ -70,7 +63,6 @@ extension TerminalTabsPerformanceTests {
         return result == 0 ? Int64(usage.ri_phys_footprint) : 0
     }
 
-    /// The test's own child processes: the tabs' shells.
     static func childProcesses() -> [pid_t] {
         var pids = [pid_t](repeating: 0, count: 64)
         let count = proc_listchildpids(getpid(), &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
@@ -78,7 +70,6 @@ extension TerminalTabsPerformanceTests {
     }
 }
 
-/// The terminal panel as a task's screen builds it.
 private struct TabsHost: View {
     let workspace: TaskWorkspaceState
     let folder: URL

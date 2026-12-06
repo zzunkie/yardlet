@@ -1,11 +1,6 @@
 import Foundation
 
-// A conversation's links to other tasks (`TaskLink`): the task each one names, in Yardlet.
-
 extension AppModel {
-    /// The task a conversation's link names, or nil when Yardlet has none open: a task by its ID or
-    /// by its harness's session ID, and a Claude app session by the Claude Code session its file
-    /// names. Only the one session file is read; nothing starts.
     func task(linkedBy link: TaskLink) async -> SessionRecord? {
         switch link {
         case let .task(id), let .conversation(id):

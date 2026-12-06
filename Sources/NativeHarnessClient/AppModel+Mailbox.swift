@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// The mailbox follows Settings › Mailbox and the mail accounts connected in Settings › Connectors:
-/// turned on, it shows each connected Gmail account and reads its inbox; turned off, it forgets all
-/// it read.
 extension AppModel {
     func startMailbox(defaults: UserDefaults = .yardlet) {
         guard mailboxPreferenceObserver == nil else { return }
@@ -16,7 +13,6 @@ extension AppModel {
             forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
         ) { [weak self] _ in
             Task { @MainActor in
-                // Any setting posts this; only the mailbox's own changes anything here.
                 guard let self, MailboxPreference.isOn(in: watched) != self.mailbox.isEnabled else { return }
                 self.followMailbox(defaults: watched)
             }
@@ -24,8 +20,6 @@ extension AppModel {
         followMailbox(defaults: defaults)
     }
 
-    /// Shows the accounts the setting and the connectors say, reading an inbox only when its account
-    /// is new to the mailbox. While it is on, the next change to the connectors is followed again.
     func followMailbox(defaults: UserDefaults = .yardlet) {
         let isOn = MailboxPreference.isOn(in: defaults)
         mailbox.setEnabled(isOn)
@@ -77,10 +71,6 @@ extension AppModel {
         systemNotificationCenter.removeNotifications(identifiers: identifiers)
     }
 
-    /// New mail as system notifications, through the same permission as task notifications: each
-    /// thread's sender and subject, or one count for more than three at once. Nothing is told while
-    /// a window shows the mailbox and Yardlet is the active app, or with Settings › Notifications ›
-    /// New mail off.
     func postMailNotifications(_ threads: [MailThreadSummary], defaults: UserDefaults = .yardlet) async {
         guard MailboxPreference.notifies(in: defaults),
               !(mailbox.isShown && applicationAttention?.isActive == true),
@@ -113,7 +103,6 @@ extension AppModel {
 
     static let mailNotificationsAtOnce = 3
 
-    /// A new mail's notification was clicked: Yardlet comes forward and a window shows the thread.
     func revealMailThread(_ thread: MailThreadKey) {
         applicationAttention?.bringForward()
         mailReveal = thread

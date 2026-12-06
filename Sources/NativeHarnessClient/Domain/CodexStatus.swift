@@ -1,15 +1,11 @@
 import Foundation
 
-/// One window of a Codex plan limit, as the App Server's `RateLimitWindow` reports it.
 struct CodexRateLimitWindow: Codable, Equatable, Sendable {
     var usedPercent: Double
     var windowDurationMinutes: Int64?
-    /// Unix seconds.
     var resetsAt: Int64?
 }
 
-/// One metered limit, the App Server's `RateLimitSnapshot`: the account's general Codex limit or
-/// one model's own.
 struct CodexRateLimitSnapshot: Codable, Equatable, Sendable {
     var limitID: String?
     var limitName: String?
@@ -17,11 +13,8 @@ struct CodexRateLimitSnapshot: Codable, Equatable, Sendable {
     var secondary: CodexRateLimitWindow?
 }
 
-/// What `account/rateLimits/read` reported for the account a task runs under.
 struct CodexAccountRateLimits: Codable, Equatable, Sendable {
-    /// The general limit: `rateLimits`, the `codex` bucket.
     var general: CodexRateLimitSnapshot?
-    /// The named limits of single models: the other `rateLimitsByLimitId` buckets.
     var models: [CodexRateLimitSnapshot] = []
 
     init(general: CodexRateLimitSnapshot?, models: [CodexRateLimitSnapshot] = []) {
@@ -34,7 +27,6 @@ struct CodexAccountRateLimits: Codable, Equatable, Sendable {
         let keyed = response?["rateLimitsByLimitId"]?.objectValue ?? [:]
         let generalID = general?.limitID ?? "codex"
         self.general = general ?? keyed[generalID].flatMap(Self.snapshot)
-        // As the Codex app reads its usage response, a model's limit counts only with a name.
         models = keyed.filter { $0.key != generalID }.sorted { $0.key < $1.key }.compactMap { key, value in
             guard var snapshot = Self.snapshot(value),
                   let name = snapshot.limitName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
@@ -61,29 +53,20 @@ struct CodexAccountRateLimits: Codable, Equatable, Sendable {
     }
 }
 
-/// An open `/status` panel's reading of the account's rate limits.
 struct CodexStatusReading: Equatable, Sendable {
     var rateLimits: CodexAccountRateLimits?
     var isReading = false
 }
 
-/// The Codex app's `/status` panel (`composer.statusPlain.*`), row by row: the chat's session and
-/// thread IDs, the context it has left, and the account's rate limits for the selected model.
 struct CodexStatusProjection: Equatable {
     enum Row: Equatable {
-        /// `Session/Thread:`, `Session:`, `Thread:` or `Threads:` with IDs that can be selected.
         case identifiers(label: String, ids: [String])
-        /// A label and its value; the value's parenthetical part reads quieter.
         case value(label: String, text: String, metadata: String?)
-        /// A rate-limit window, whose bar fills with the share left.
         case rateLimit(label: String, remainingPercent: Double, text: String, metadata: String)
-        /// A model's own limits, as a heading over its windows.
         case section(String)
-        /// The gap before an alert.
         case spacer
     }
 
-    /// The panel's words in the app's language, or in one named language.
     struct Words: Equatable {
         var languageCode: String?
         var locale: Locale = .current
@@ -98,20 +81,12 @@ struct CodexStatusProjection: Equatable {
     }
 
     let rows: [Row]
-    /// The language the rows were written in, for the panel's own heading and buttons.
     let words: Words
 
-    /// - Parameters:
-    ///   - sessionID: the thread's `sessionId`, which threads of one session tree share; the
-    ///     thread's own ID stands in for it when the thread has not reported one.
-    ///   - rateLimits: the account's last reading; nil with `isReadingRateLimits` while the first
-    ///     reading is on its way, which leaves the rate-limit rows out until it arrives.
     init(sessionID: String? = nil, threadID: String?, descendantThreadIDs: [String], tokenUsage: CodexThreadTokenUsage?,
          rateLimits: CodexAccountRateLimits?, isReadingRateLimits: Bool = false, selectedModel: String?,
          now: Date = Date(), words: Words = Words()) {
         var rows: [Row] = []
-        // As in the Codex app: the session, then the thread when it is not the session's root,
-        // then the subagent threads the chat spawned.
         let sessionID = sessionID ?? threadID
         var seen = Set(sessionID.map { [$0] } ?? [])
         let threadIDs = ([threadID].compactMap { $0 } + descendantThreadIDs).filter { seen.insert($0).inserted }
@@ -129,7 +104,6 @@ struct CodexStatusProjection: Equatable {
         self.words = words
     }
 
-    /// The subagent threads the chat spawned, which the Codex app lists as the session's threads.
     static func descendantThreadIDs(in state: CodexTaskState?) -> [String] {
         var seen = Set<String>(), ids: [String] = []
         for turn in state?.thread?.turns ?? [] {
@@ -147,7 +121,6 @@ struct CodexStatusProjection: Equatable {
         return ids
     }
 
-    /// The last turn's tokens against the model window, as the Codex app counts them.
     private static func context(_ usage: CodexThreadTokenUsage?, words: Words) -> Row? {
         guard let usage, let window = usage.modelContextWindow, window > 0, usage.last.totalTokens >= 0 else { return nil }
         let used = min(usage.last.totalTokens, window)
@@ -161,8 +134,6 @@ struct CodexStatusProjection: Equatable {
 
     private static func rateLimitRows(_ limits: CodexAccountRateLimits?, selectedModel: String?,
                                       now: Date, words: Words) -> [Row] {
-        // The general limit, then the selected model's own (or, with no model chosen, the limit
-        // the account names as active), as the Codex app filters its usage entries.
         let wanted = normalizedLimitName(selectedModel)
             ?? normalizedLimitName(limits?.general?.limitName).flatMap { $0 == "codex" ? nil : $0 }
         let models = wanted.map { name in limits?.models.filter { normalizedLimitName($0.limitName) == name } ?? [] } ?? []
@@ -171,7 +142,6 @@ struct CodexStatusProjection: Equatable {
 
         var rows: [Row] = [], sections = Set<String>()
         for entry in entries {
-            // The same windows the account list and a limit card draw, in the app's words.
             for window in AccountLimitWindow.windows(entry.snapshot, words: words) {
                 if let name = entry.name {
                     let section = words.format("%@ limit:", name.replacingOccurrences(of: "_", with: "-"))
@@ -197,8 +167,6 @@ struct CodexStatusProjection: Equatable {
         return rows
     }
 
-    /// A limit nine-tenths used, which the Codex app still mentions when its windows have no
-    /// length to list them by.
     private static func alert(_ snapshot: CodexRateLimitSnapshot?) -> (remaining: Double, minutes: Int64?)? {
         let primary = snapshot?.primary, secondary = snapshot?.secondary
         let primaryUsed = primary?.usedPercent ?? 0, secondaryUsed = secondary?.usedPercent ?? 0
@@ -208,7 +176,6 @@ struct CodexStatusProjection: Equatable {
         return (min(max(100 - (window?.usedPercent ?? 0), 0), 100), window?.windowDurationMinutes)
     }
 
-    /// The Codex app's name for a window by its length: `5h limit`, `7d limit`, `1mo limit`, …
     static func windowLabel(minutes: Int64?, words: Words = Words()) -> String {
         guard let minutes, minutes > 0 else { return words.string("Rate limit") }
         func near(_ value: Int64, _ target: Int64) -> Bool {
@@ -226,7 +193,6 @@ struct CodexStatusProjection: Equatable {
         return words.format("%lldm limit", minutes)
     }
 
-    /// When a window resets, as the Codex app says it: `now`, a time within a day, else a date.
     static func resetTime(_ date: Date, now: Date, locale: Locale) -> String {
         let seconds = date.timeIntervalSince(now).rounded(.down)
         if seconds <= 0 { return RelativeTime.now(locale: locale) }
@@ -234,7 +200,6 @@ struct CodexStatusProjection: Equatable {
         return date.formatted(Date.FormatStyle().month(.abbreviated).day().locale(locale))
     }
 
-    /// The Codex app compares limit names and model IDs case-blind, with `_`, `.` and spaces as `-`.
     static func normalizedLimitName(_ name: String?) -> String? {
         guard let name else { return nil }
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

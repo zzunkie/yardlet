@@ -3,22 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opens the composer's model menu in a real window, as a click does, and counts what its popover
-/// lists against the model lists Yardlet keeps (`model-catalogs.json`, in the shape the app saves
-/// it): every model and every effort level, for Claude Code and Codex, in the task composer and the
-/// new-task composer. Each menu is opened twice: with the lists already kept, and before them, when
-/// opening the menu reads them and the choices arrive in the open popover. The second is how the
-/// installed app showed one model and no effort levels: the popover kept the height of its
-/// loading row and the lists, left to their scroll views, got none of it.
-///
-/// The window is ordered in off screen and transparent (a popover needs a window on screen); no
-/// provider is contacted and no task attaches.
 @MainActor
 final class ComposerModelMenuWindowTests: XCTestCase {
     private enum Arrival: String { case kept, whenOpened }
 
-    /// Not an async test: the menu reads its list in a main-actor task, which runs only while the
-    /// test turns the run loop outside one.
     func testTheTaskComposersMenuListsEveryModelAndEffort() throws {
         for harness in [HarnessKind.claudeCode, .codex] {
             for arrival in [Arrival.kept, .whenOpened] {
@@ -62,13 +50,10 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         }
     }
 
-    /// A first run knows no Antigravity models until `agy models` answers. The menu says when it has
-    /// not, and Retry reads the list again.
     func testAMenuWithNoListSaysSoAndRetryReadsItAgain() throws {
         let fixture = try CatalogFixture(arrival: .whenOpened, in: self)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ModelMenuWindow")))
         let runtimes = RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false)
-        // A runtime is known for its harness by its name.
         let agy = fixture.root.appending(path: "agy")
         try Data("#!/bin/sh\n".utf8).write(to: agy)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agy.path)
@@ -113,9 +98,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         XCTAssertEqual(listed.buttons(in: [L10n.string("Retry")]), [])
     }
 
-    /// Task › Select model (⌃⇧M, the Codex app's `composer.openModelPicker`) asks the shown task's
-    /// keyboard focus for the model menu, and the composer's control opens it at the effort; the
-    /// session rail's copy of the control does not take the request.
     func testTheTaskMenusKeyOpensTheComposersModelMenu() throws {
         let fixture = try CatalogFixture(arrival: .kept, in: self)
         let session = SessionRecord(harness: .codex, workspaceURL: fixture.root,
@@ -146,8 +128,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         XCTAssertNil(focus.request, "Taken once")
     }
 
-    // MARK: - The check
-
     private func checkMenu<Content: View>(of harness: HarnessKind, in view: Content, size: NSSize, name: String) throws {
         let host = WindowlessRender.Host(view.frame(width: size.width, height: size.height), size: size)
         defer {
@@ -164,24 +144,20 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         XCTAssertTrue(trigger.accessibilityPerformPress?() ?? false, name)
         let expected = ModelMenuCatalogFixture.expected(for: harness)
 
-        // The effort list opens first, under the chosen model.
         let popover = try XCTUnwrap(waitForPopover(of: host, rows: expected.efforts), "\(name): no popover")
         XCTAssertEqual(popover.buttons(in: expected.efforts), expected.efforts, "\(name): effort rows")
         XCTAssertEqual(popover.buttons(in: expected.efforts, visibleOnly: true), expected.efforts,
                        "\(name): effort rows inside the popover")
         try popover.write("\(name) effort")
-        // The popover is the task window's own child window, so it is drawn in front of the
-        // composer card, and it opens above the control rather than over the composer's row.
         XCTAssertTrue(host.window.childWindows?.contains(popover.window) == true, name)
         XCTAssertGreaterThanOrEqual(popover.window.frame.minY, triggerFrame.maxY - 1,
                                     "\(name): \(popover.window.frame) covers \(triggerFrame)")
 
-        // The model row opens the model list.
         let modelRow = try XCTUnwrap(popover.content.accessibilityElement(labelled: L10n.string("Model")), name)
         XCTAssertTrue(modelRow.accessibilityPerformPress?() ?? false, name)
         let models = try XCTUnwrap(waitForPopover(of: host, rows: expected.models), "\(name): no model list")
         XCTAssertEqual(models.buttons(in: expected.models), expected.models, "\(name): model rows")
-        host.settle(passes: 12, interval: 0.03) // past the list's slide, for the picture
+        host.settle(passes: 12, interval: 0.03)
         try models.write("\(name) models")
         let visible = models.buttons(in: expected.models, visibleOnly: true)
         XCTAssertEqual(visible, Array(expected.models.prefix(visible.count)), name)
@@ -189,7 +165,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
                                     "\(name): visible model rows")
     }
 
-    /// A list longer than this scrolls inside the popover (280 pt of 32 pt rows).
     private static let visibleRowsAtLeast = 8
 
     @MainActor
@@ -197,14 +172,12 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         let window: NSWindow
         let content: NSView
 
-        /// The popover as drawn, for review, in `.build/model-menu-window-qa/`.
         func write(_ name: String) throws {
             let file = name.replacingOccurrences(of: " ", with: "-") + ".png"
             try WindowlessRender.writePNG(try WindowlessRender.capture(content),
                                           to: try WindowlessRender.directory("model-menu-window-qa").appending(path: file))
         }
 
-        /// The rows among `names`, in the order the popover lists them.
         func buttons(in names: [String], visibleOnly: Bool = false) -> [String] {
             WindowlessRender.accessibilityElements(in: content, within: visibleOnly ? window.frame : nil)
                 .filter { $0.role == NSAccessibility.Role.button.rawValue && names.contains($0.label) }
@@ -212,7 +185,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         }
     }
 
-    /// The host's popover once it shows `rows` (as many as fit), or as it is after a few seconds.
     private func waitForPopover<Content: View>(of host: WindowlessRender.Host<Content>, rows: [String]) -> Popover? {
         var popover: Popover?
         for _ in 0..<100 {
@@ -224,8 +196,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         }
         return popover
     }
-
-    // MARK: - Fixtures
 
     private func makeModel(catalogs: HarnessModelCatalogStore, sessions: [SessionRecord]) throws -> AppModel {
         let suite = testDefaultsSuite("ModelMenuWindow")
@@ -246,8 +216,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
         return model
     }
 
-    /// A catalog store read from the fixture file, or an empty one that the fixture's lists reach
-    /// when the menu asks for them, as a model list read does.
     @MainActor
     private struct CatalogFixture {
         let root: URL
@@ -268,7 +236,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
             catalogs = arrival == .kept ? kept : HarnessModelCatalogStore(locations: locations, environment: [:])
         }
 
-        /// What a model list read leaves in the store.
         func arrive() {
             catalogs.recordClaude(kept.claudeModels(for: nil), for: nil)
             catalogs.recordCodex(kept.codexModels(for: nil), for: nil)
@@ -276,8 +243,6 @@ final class ComposerModelMenuWindowTests: XCTestCase {
     }
 }
 
-/// A task's composer as the task screen builds it: its model choices come from the app model,
-/// which reads the catalog store, so a list that arrives redraws it.
 private struct TaskComposerUnderTest: View {
     let model: AppModel
     let session: SessionRecord
@@ -298,9 +263,6 @@ private struct TaskComposerUnderTest: View {
     }
 }
 
-/// `~/.yardlet/model-catalogs.json` in the shape the app keeps it: seven Codex models with six
-/// efforts each under the native scope, and thirteen Claude Code models with five effort levels
-/// each under an account's scope.
 enum ModelMenuCatalogFixture {
     static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra"]
     static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
@@ -332,9 +294,6 @@ enum ModelMenuCatalogFixture {
         return try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
-    /// The rows the menu lists, as it names them: the model list, and the effort list of the model
-    /// a task starts on (Claude Code's default model, with its own Default level first; Codex's
-    /// default model).
     static func expected(for harness: HarnessKind) -> (models: [String], efforts: [String]) {
         switch harness {
         case .codex:
@@ -346,8 +305,6 @@ enum ModelMenuCatalogFixture {
 }
 
 private extension NSView {
-    /// The first accessibility element under the view with this label, found as an assistive app
-    /// finds it (`AXEnhancedUserInterface` on while looking).
     func accessibilityElement(labelled label: String) -> AnyObject? {
         WindowlessRender.withAccessibilityTree {
             func visit(_ node: AnyObject) -> AnyObject? {

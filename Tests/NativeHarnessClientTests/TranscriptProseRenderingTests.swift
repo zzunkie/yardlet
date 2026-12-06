@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A message's prose is one text a drag selects across — paragraphs, headings, lists, quotes and
-/// code blocks — and copying it gives the words as they read. Tables and the Codex cards stay views
-/// of their own between such texts. Review images go to `.build/conversation-text/`.
 @MainActor
 final class TranscriptProseRenderingTests: XCTestCase {
     static let message = """
@@ -58,19 +55,16 @@ final class TranscriptProseRenderingTests: XCTestCase {
         defer { host.close() }
         host.settle()
         let texts = Self.proseTextViews(in: host.hosting)
-        // The prose before the table, and the line after it.
         XCTAssertEqual(texts.count, 2)
         let first = try XCTUnwrap(texts.first)
         XCTAssertTrue(first.string.hasPrefix("What changed\n"))
         XCTAssertTrue(first.string.contains("Nothing else changed: a parse still took 240~400ms before and takes 110~150ms now."))
-        // Two tildes strike; one stays a tilde, as a range writes it.
         let storage = try XCTUnwrap(first.textStorage)
         var struck: [String] = []
         storage.enumerateAttribute(.strikethroughStyle, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             if value != nil { struck.append(storage.attributedSubstring(from: range).string) }
         }
         XCTAssertEqual(struck, ["still"])
-        // Lines break between words, as `Text` breaks them: Korean at its spaces, not between any two syllables.
         var strategies: [NSParagraphStyle.LineBreakStrategy] = []
         storage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
             if let style = value as? NSParagraphStyle { strategies.append(style.lineBreakStrategy) }
@@ -126,9 +120,6 @@ final class TranscriptProseRenderingTests: XCTestCase {
         }
     }
 
-    /// A message that starts with a code block draws the block's header row, and its Copy, inside the
-    /// message, as one that starts with words does: TextKit 2 leaves no room above a text's first
-    /// paragraph, where the header is drawn.
     func testAMessageThatStartsWithCodeDrawsItsHeaderInside() throws {
         let text = "```swift\nfunc parse() -> [Token] { [.end] }\n```\n\nThat is the parser."
         try WindowlessRender.hostedInBothAppearances("prose-code-first", in: WindowlessRender.directory("conversation-text"),
@@ -144,10 +135,6 @@ final class TranscriptProseRenderingTests: XCTestCase {
         XCTAssertTrue(container.bounds.contains(copy.frame), "\(copy.frame) in \(container.bounds)")
     }
 
-    /// A message's text view, and what TextKit 2 builds inside it (the views that draw its lines and
-    /// its selection, and its layout manager with every line it laid out), are let go with the message.
-    /// A conversation opened again builds its messages anew; on macOS 27 each one let go otherwise left
-    /// its laid-out text behind.
     func testAMessageLeavesNothingBehindOnceItIsGone() async throws {
         var host: WindowlessRender.Host<Message>? = WindowlessRender.Host(
             Message(scheme: .light), size: NSSize(width: 720, height: 1_000), appearance: .light)
@@ -174,9 +161,6 @@ final class TranscriptProseRenderingTests: XCTestCase {
 }
 
 extension TranscriptProseRenderingTests {
-    /// Going to a match inside a message's text brings it to the middle of the conversation, as the
-    /// scroll target `Text` placed did; so does going to one in a table's cell, which the table's own
-    /// point brings there (`conversationFindAnchor`), when find first goes to it, on Return and on ⌘G.
     func testGoingToAMatchInATextOrATableBringsItToTheMiddle() async throws {
         var entries: [TranscriptEntry] = []
         for index in 0..<8 {
@@ -224,8 +208,6 @@ extension TranscriptProseRenderingTests {
                                       to: WindowlessRender.directory("conversation-text").appending(path: "find-in-text.png"))
         XCTAssertEqual(match.midY, visible.midY, accuracy: visible.height * 0.15, "The match is in the middle")
 
-        // The scroll to the match's turn and the table's point centering itself both move the
-        // conversation; the conversation stays on the match.
         find.query = "Store.done"
         await find.waitForSearch()
         for move in ["typing", "Return", "⌘G"] {
@@ -242,7 +224,6 @@ extension TranscriptProseRenderingTests {
                                       to: WindowlessRender.directory("conversation-text").appending(path: "find-in-table.png"))
     }
 
-    /// The points tables and other drawn views place for find's current match.
     static func findPoints(in root: NSView) -> [NSView] {
         (type(of: root) == ConversationFindCenteringView.self ? [root] : []) + root.subviews.flatMap(findPoints)
     }
@@ -253,8 +234,6 @@ extension TranscriptProseRenderingTests {
 }
 
 extension TranscriptProseRenderingTests {
-    /// A link opens through SwiftUI's `openURL`, as a `Text`'s does; a relative one is a file in the
-    /// task's folder, which the window opens in its file panel.
     func testALinkOpensThroughOpenURLRelativeToTheTasksFolder() throws {
         var opened: [URL] = []
         let view = Message(scheme: .light)
@@ -272,7 +251,6 @@ extension TranscriptProseRenderingTests {
         XCTAssertEqual(opened.map { $0.path(percentEncoded: false) }, ["/tmp/yardlet-prose/Sources/Parser.swift"])
     }
 
-    /// The interface size setting scales the text, headings and code with it.
     func testTheInterfaceSizeScalesTheText() throws {
         func height(_ scale: CGFloat) throws -> CGFloat {
             let host = WindowlessRender.Host(Message(scheme: .light).environment(\.yardletInterfaceScale, scale),
@@ -287,15 +265,6 @@ extension TranscriptProseRenderingTests {
 }
 
 extension TranscriptProseRenderingTests {
-    /// A table wider than its message wraps its cells to fit, as the Codex and Claude apps' tables do,
-    /// at the conversation's narrowest beside the side panel (560 pt, 496 inside its gutters), at the
-    /// 616 pt a 1200 pt window gave and at the widest message, and measures at the height it is drawn
-    /// at, as a turn measures its messages before placing them (`ConversationTurnHosting`). Only a
-    /// table whose words cannot fit side by side scrolls sideways, and then its scroller shows. Review
-    /// images: `.build/conversation-text/table-*.png`.
-    ///
-    /// A scroller with room of its own (a mouse, or CI's runners, which have no pointing device) is left out of a
-    /// message measured before it is in a window; the turn measures it again once placed, which is compared there.
     func testAWideTableWrapsItsCellsToFitTheMessage() throws {
         let functions = """
         | File | Function | What it does |
@@ -355,7 +324,6 @@ extension TranscriptProseRenderingTests {
         var height: CGFloat = 0
     }
 
-    /// `message`'s height measured as a turn's hosting measures it once in the window (`ConversationTurnHosting`).
     private static func heightPlaced(_ message: some View, width: CGFloat, in host: WindowlessRender.Host<some View>) -> CGFloat {
         let hosting = NSHostingController(rootView: message.fixedSize(horizontal: false, vertical: true))
         hosting.sizingOptions = []

@@ -4,9 +4,6 @@ import XCTest
 final class LineDelimitedProcessChannelTests: XCTestCase {
     private typealias Event = LineDelimitedProcessChannel.Event
 
-    /// A line written just before the process exits is delivered, and the exit comes after it with
-    /// the process's last words on standard error. The exit is reported while the end of the output
-    /// can still be in the pipe, so a channel that passed the exit on as it came would drop it.
     func testALineWrittenJustBeforeTheProcessExitsIsDeliveredBeforeItsExit() async throws {
         let lines = 2_000
         let executable = try script("""
@@ -35,8 +32,6 @@ final class LineDelimitedProcessChannelTests: XCTestCase {
         XCTAssertEqual(channel.exitCode, 3)
     }
 
-    /// Lines arrive whole however the process's writes cut them, without `\n` or `\r\n`, and what
-    /// Yardlet writes reaches the process.
     func testLinesArriveWholeHoweverTheWritesCutThem() async throws {
         let executable = try script(#"""
         #!/bin/sh
@@ -60,9 +55,6 @@ final class LineDelimitedProcessChannelTests: XCTestCase {
         XCTAssertEqual(events.last, .exited(code: 0, stderr: ""))
     }
 
-    /// A child the process leaves behind with the pipes open holds the exit back only for the drain
-    /// grace, and the line written before the exit still comes first. What the child writes later
-    /// does not replace the process's own last words.
     func testAChildHoldingThePipesOpenDelaysTheExitOnlyForTheGrace() async throws {
         let executable = try script(#"""
         #!/bin/sh
@@ -100,10 +92,6 @@ final class LineDelimitedProcessChannelTests: XCTestCase {
         XCTAssertEqual(channel.stderrText, "fatal: gave up")
     }
 
-    /// Under a line limit, a longer line arrives cut to one byte more than the limit as soon as it
-    /// has grown that long, without waiting for its end; the rest of it is dropped and the lines
-    /// after it arrive whole. A line of exactly the limit is whole even when its `\r` and `\n`
-    /// come in separate writes.
     func testALineLongerThanTheLimitArrivesCutAndTheLinesAfterItWhole() async throws {
         let executable = try script(#"""
         #!/bin/sh
@@ -124,7 +112,6 @@ final class LineDelimitedProcessChannelTests: XCTestCase {
             for await event in events { await received.add(event) }
         }
 
-        // The second line has not ended: the process waits for its input before it writes on.
         try await waitUntil { await received.events.count == 2 }
         try channel.write(Data("go\n".utf8))
         await reading.value

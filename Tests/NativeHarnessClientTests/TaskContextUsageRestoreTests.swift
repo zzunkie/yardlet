@@ -4,11 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The composer's context ring and the session rail's Context card after Yardlet restarts: what the
-/// index kept for the task (`sessions.context_usage`), then the provider's own history when the task
-/// opens (Claude Code's transcript, Codex's rollout), and a live report over both. Nothing here
-/// starts a provider process or a turn. Fixtures use the providers' real key shapes with made-up
-/// numbers; renders go to `.build/context-restore-qa/`.
 @MainActor
 final class TaskContextUsageRestoreTests: XCTestCase {
     private static let claudeSessionID = "6B1D3F0A-2C4E-4A57-8E9F-0A1B2C3D4E5F"
@@ -23,11 +18,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    // MARK: - Claude Code's transcript
-
-    /// CLI 2.1.299 counts the last main-chain response's `input_tokens + cache_creation_input_tokens +
-    /// cache_read_input_tokens` (`rGn`), not its output; a sidechain, a `<synthetic>` notice and an
-    /// API error after it are not that response.
     func testClaudeUsageIsTheLastResponsesInputAndCache() throws {
         let chain: [JSONValue] = [
             Self.user("Fix the flaky test", uuid: "u-1", parent: nil),
@@ -49,8 +39,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
                        accuracy: 0.001)
     }
 
-    /// A response with iterations counts its last one that is not a compaction (`Y8`); a compaction
-    /// after the last response leaves no count, as the CLI has none until the next response.
     func testIterationsAndCompactionsCountAsTheCLICountsThem() throws {
         var iterated = Self.assistant(uuid: "a-1", parent: "u-1", input: 50, cacheCreation: 50, cacheRead: 50, output: 5)
         iterated = Self.with(iterated, iterations: [
@@ -73,7 +61,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         ]), "A response that counts nothing in the window gives no count")
     }
 
-    /// The reader opening a detached task already uses carries the count with the entries it reads.
     func testTheTranscriptReaderCarriesTheCount() throws {
         let config = root.appending(path: "config")
         let workspace = root.appending(path: "project")
@@ -85,8 +72,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertEqual(read.contextUsage?.model, "claude-opus-5-5")
     }
 
-    /// `get_context_usage` names the model its window is for, and the name crosses the protocol's
-    /// codec with the rest of the usage, as the product route (YHP) carries it.
     func testTheReportedModelCrossesTheProtocol() throws {
         let usage = try XCTUnwrap(ClaudeProtocol.contextUsage(from: Self.contextUsageResponse(total: 480_000)))
         XCTAssertEqual(usage.contextWindowModel, "claude-opus-5-5")
@@ -99,10 +84,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
                      "A payload from before it reads without it")
     }
 
-    // MARK: - Codex's rollout
-
-    /// The last `token_count` with `info` in the rollout, as Codex's App Server replays it on resume;
-    /// a later one with only rate limits is not usage.
     func testCodexUsageIsTheRolloutsLatestTokenCount() throws {
         let file = root.appending(path: "rollout.jsonl")
         try Self.rollout([
@@ -119,8 +100,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertEqual(summary.summaryText, "64.6k / 258.4k (25%)")
     }
 
-    /// Only the newest part of a long rollout is read, further back while it holds no usage, up to a
-    /// bound; a first line cut by the read is skipped.
     func testALongRolloutIsReadFromItsEnd() throws {
         let filler = Data((String(repeating: #"{"type":"response_item","payload":{"type":"message","text":"x"}}"#, count: 1)
                            + "\n").utf8)
@@ -139,10 +118,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertNil(CodexRolloutTokenUsage.latest(inLines: cut, startsMidLine: true))
     }
 
-    // MARK: - The index
-
-    /// An index from before the column gains it with every row intact; a saved value reads back,
-    /// survives a save of the task's own fields, and stays with an archived task.
     func testAnOlderIndexGainsTheColumnAndKeepsItsRows() async throws {
         let database = root.appending(path: "session-index.sqlite3")
         let id = UUID()
@@ -188,11 +163,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertNil(TaskContextUsageSnapshot.decoded(#"{"version":99}"#), "A shape this build cannot read reads as none")
     }
 
-    // MARK: - After a restart
-
-    /// A Claude task's report is kept; after a restart the ring and the rail read it back before the
-    /// task connects, with no process started; the window its model had is kept in the model
-    /// catalog; and the next live report replaces the kept value through the usual merge.
     func testAKeptReportShowsAfterARestartAndALiveReportReplacesIt() async throws {
         let database = root.appending(path: "session-index.sqlite3")
         let catalogFile = root.appending(path: "model-catalogs.json")
@@ -210,7 +180,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertEqual(before.modelCatalogs.claudeContextWindows, ["claude-opus-5-5": 1_000_000])
         await before.shutdown()
 
-        // The restart: a new model over the same index, and a runtime that has not been asked anything.
         let second = FakeHarnessAdapter(kind: .claudeCode)
         let after = try makeModel(repository: repository, adapter: second, catalogFile: catalogFile, restores: true)
         await after.restoreIndex()
@@ -224,7 +193,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertEqual(untouched.0 + untouched.1 + untouched.2, 0, "Nothing started")
         XCTAssertEqual(untouched.3, [])
 
-        // Live beats kept: the task connects and reports.
         await after.resume(restored)
         let newer = HarnessProtocolUsage(inputTokens: 10, cachedInputTokens: 500_000, outputTokens: 900, reasoningTokens: nil,
                                          totalCostUSD: 0.5, contextWindowTokens: 1_000_000, contextUsedTokens: 510_000,
@@ -237,9 +205,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// A detached Claude task never seen live: opening it reads its transcript's last response and
-    /// gives it the window its model last had here, without starting anything. A task that chose the
-    /// `[1m]` suffix looks the model up with it; a model with no window known leaves the ring as before.
     func testOpeningADetachedClaudeTaskReadsItsTranscript() async throws {
         let fixture = try await makeDetachedClaudeTask(records: Self.conversation(cacheRead: 410_000))
         fixture.model.modelCatalogs.recordClaudeContextWindow(1_000_000, model: "claude-opus-5-5")
@@ -262,8 +227,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertEqual(million.model.providerUsageBySessionID[million.task.id]?.contextWindowTokens, 1_000_000)
     }
 
-    /// What the index kept is the CLI's own `/context` count taken after the transcript's last
-    /// response, so it stays; a conversation that went on after it (in another app) reads again.
     func testAKeptCountStaysUntilTheConversationGoesOnElsewhere() async throws {
         let kept = Self.claudeSnapshot(used: 480_000, window: 1_000_000,
                                        at: ISO8601DateFormatter().date(from: "2026-10-17T04:00:00Z")!)
@@ -286,12 +249,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
                      "The old breakdown is not the new count's")
     }
 
-    /// A detached Codex task: opening it reads its thread as before and, from the rollout that read
-    /// names, the latest token usage, which shows until the thread reports its own. Nothing is
-    /// resumed and no turn starts; after a restart the index has it before the thread is read.
-    /// Restoring selects the task, and choosing a task starts reading it (docs/NATIVE_SESSION_STORAGE.md,
-    /// "Reading long histories in parts"), so the restarted App Server holds that read until the index's
-    /// value is seen.
     func testOpeningADetachedCodexTaskReadsItsRollout() async throws {
         let rollout = root.appending(path: "rollout-2026-10-17T03-00-00-thread-saved.jsonl")
         try Self.rollout([Self.sessionMeta, Self.tokenCount(lastTotal: 64_600, window: 258_400),
@@ -324,8 +281,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         XCTAssertFalse(restarted.model.isAttached(restarted.session.id))
     }
 
-    /// The composer and the rail show the thread's own usage once it has some; what was read back is
-    /// only what shows until then.
     func testACodexThreadsOwnUsageBeatsWhatWasReadBack() throws {
         let restored = Self.codexUsage(lastTotal: 64_600, window: 258_400)
         let live = Self.codexUsage(lastTotal: 129_200, window: 258_400)
@@ -350,8 +305,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         }
     }
 
-    /// The whole window after a simulated restart, a Claude task and a Codex task, light and dark:
-    /// the ring beside the model menu and the rail's Context card, before either task connects.
     func testTheRingAndTheCardDrawAfterARestart() async throws {
         let directory = try WindowlessRender.directory("context-restore-qa")
         let kept = Self.claudeSnapshot(used: 480_000, window: 1_000_000, at: Date())
@@ -363,7 +316,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         let codexRepository = InMemorySessionRepository()
         let codex = try await makeDetachedCodexTask(rollout: rollout, repository: codexRepository)
         await codex.model.refreshConversationStatus(for: codex.session)
-        // The conversation the window opens on; what the index kept was taken after its last response.
         await claude.model.refreshConversationStatus(for: claude.task)
         XCTAssertEqual(claude.model.providerUsageBySessionID[claude.task.id], kept.provider)
         for (name, model, task, expected, percent) in [
@@ -372,7 +324,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         ] {
             model.splits.activate(.session(task.id))
             for cardOpen in [false, true] {
-                // The card starts folded with its percentage; opened, it lists the numbers.
                 model.taskWorkspaces.state(for: task.id).railFolds.setFolded(.context, !cardOpen)
                 for appearance in WindowlessRender.Appearance.allCases {
                     let host = WindowlessRender.Host(
@@ -396,8 +347,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
             }
         }
     }
-
-    // MARK: - Fixtures
 
     private struct RestoredCodexDetail: View {
         let session: SessionRecord
@@ -446,7 +395,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         let config: URL
     }
 
-    /// A saved Claude task on an account whose config holds its transcript, not connected this launch.
     private func makeDetachedClaudeTask(records: [JSONValue], kept: TaskContextUsageSnapshot? = nil,
                                         chosenModel: String? = nil, responseModel: String = "claude-opus-5-5",
                                         title: String = "Context") async throws -> ClaudeTask {
@@ -483,8 +431,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         let transport: FakeCodexTransport
     }
 
-    /// A saved Codex task behind the product route (YHP over the App Server adapter) and a fake App
-    /// Server whose `thread/read` names `rollout`.
     private func makeDetachedCodexTask(rollout: URL, repository: any SessionRepository,
                                        restores: Bool = false) async throws -> CodexTask {
         let base = root.appending(path: UUID().uuidString)
@@ -564,8 +510,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         return names
     }
 
-    // MARK: Claude Code records (2.1.299 key shapes, made-up values)
-
     private static func conversation(cacheRead: Int64) -> [JSONValue] {
         [user("Fix the flaky test", uuid: "u-1", parent: nil),
          assistant(uuid: "a-1", parent: "u-1", input: 3, cacheCreation: 1_000, cacheRead: 20_000, output: 400,
@@ -624,7 +568,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
         return .object(object)
     }
 
-    /// `get_context_usage` as CLI 2.1.299 answers it (the summary detail), made-up numbers.
     private static func contextUsageResponse(total: Int64) -> JSONValue {
         .object([
             "categories": .array([
@@ -652,8 +595,6 @@ final class TaskContextUsageRestoreTests: XCTestCase {
                 contextWindowModel: "claude-opus-5-5"),
             codex: nil)
     }
-
-    // MARK: Codex rollout lines (0.163 key shapes, made-up values)
 
     private static func rollout(_ lines: [JSONValue]) -> Data {
         var data = Data()

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The same title field and confirmation in local and host windows.
 struct TaskRenameAlert: ViewModifier {
     @Binding var session: SessionRecord?
     @Binding var title: String

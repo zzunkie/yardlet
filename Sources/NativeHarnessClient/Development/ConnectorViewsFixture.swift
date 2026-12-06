@@ -3,19 +3,6 @@ import AppKit
 import Foundation
 import WebKit
 
-/// A Claude Code task whose conversation called a stand-in connector's tools that name MCP App views, so a QA
-/// bundle shows the views in a real window without a model turn (docs/CONNECTORS.md, "MCP Apps", and
-/// `scripts/connector-qa/mcp-apps-server.py`). The connector is the one QA adds as "QA Apps", so its tools are
-/// `qa_apps_…`; a view is drawn once the connector is connected when the window opens.
-///
-/// - `--ui-fixture=connector-views`: one turn that read the stand-in's profile view.
-/// - `--ui-fixture-connector-views=github` with `--ui-fixture-get-me=<file>` (a `get_me` result's text, kept outside
-///   the repository): one turn that read GitHub's own profile view.
-/// - `--ui-fixture-connector-views=pull-request`: one turn whose call shows GitHub's own view for a new pull request,
-///   with a finished result.
-/// - `--ui-fixture-connector-views=long`: 300 turns, a call with a view in every sixth and in the last.
-/// - `--ui-fixture-connector-views-report=<folder>`: what each view's row shows, twice a second for 30 seconds,
-///   to `views.log`, and then the window as the app draws it, to `window.png` (`ConnectorViewsFixtureReport`).
 extension VisualFixtureScenario {
     static func makeConnectorViews(arguments: [String], workspaceURL: URL) -> VisualFixtureScenario {
         let isLong = arguments.contains("--ui-fixture-connector-views=long")
@@ -95,10 +82,6 @@ extension VisualFixtureScenario {
     }
 }
 
-/// What a QA run reads of the views without the screen: a QA bundle's window is clear and off every screen
-/// (`QABackground`), so a capture of the display shows nothing of it. Each line of `views.log` is a row's view at
-/// one moment: its state, the height the row gives it, and whether the server asked for a border. `window.png` is the
-/// window drawn by the app into an image, each web view's own picture over its place.
 @MainActor
 enum ConnectorViewsFixtureReport {
     static let taskID = UUID(uuidString: "00000000-0000-0000-0000-00000000F701")!
@@ -122,7 +105,6 @@ enum ConnectorViewsFixtureReport {
               let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
         content.cacheDisplay(in: content.bounds, to: bitmap)
         for webView in webViews(in: content) {
-            // Only the part the conversation's scroll view shows.
             let visible = webView.visibleRect
             guard !visible.isEmpty else { continue }
             let configuration = WKSnapshotConfiguration()
@@ -136,7 +118,6 @@ enum ConnectorViewsFixtureReport {
             NSGraphicsContext.restoreGraphicsState()
         }
         try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "window.png"))
-        // Each view whole, as tall as it reported, even where the conversation scrolls part of it out of sight.
         for (index, webView) in webViews(in: content).enumerated() {
             guard let snapshot = try? await webView.takeSnapshot(configuration: nil),
                   let image = snapshot.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }

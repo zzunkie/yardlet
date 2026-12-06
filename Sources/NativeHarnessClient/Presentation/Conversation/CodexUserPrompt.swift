@@ -1,36 +1,10 @@
 import Foundation
 
-// The message the Codex app sends for the person (Codex desktop app 26.1007, bundle `com.openai.codex`).
-// Its composer writes what it attached as context
-// sections, then `## My request:`, then what the person typed (`Ccn`, `Icn` in `app-shared`); the IDE
-// extension writes `## My request for Codex:`. The Codex app shows the request in the bubble
-// (`zp`: the text after the marker), draws some sections as attachments above it and some as words
-// under it, and leaves the rest out (`owr`, the `user-message` case in `sites-end-resource`). Copy copies
-// the request; an edit edits the request and sends it again after the same context (`zae`).
-
-/// A sent message the Codex app wrote around the person's request.
 struct CodexUserPrompt: Equatable, Sendable {
-    /// What the person typed: what the bubble shows, "Copy message" copies and an edit edits.
     let request: String
-    /// The sent text up to the request, as an edit sends it again (`zae`): the context, then the
-    /// line that opens the request.
     let requestPrefix: String
-    /// The sections the Codex app draws.
     let attachments: CodexPromptAttachments
 
-    /// The text read as the Codex app reads a sent message, or nil when it is no such message.
-    ///
-    /// The request follows the last `## My request:` (or `## My request for Codex:`) line, as the
-    /// Codex app splits the text on the marker and keeps the last part (`zp`); a message that joins
-    /// several prompts shows its last request, as there. A marker quoted inside a code block of the
-    /// request does not count: the Codex app cuts such a request at it, Yardlet keeps it whole. The
-    /// attachments are those of the context before the first marker, as the app reads them (`Mp`).
-    /// - A Codex thread reads every message this way; when the text does not open with one of the
-    ///   app's sections, a marker inside a code block from its start does not count either.
-    /// - Any other harness reads only the exact shape: text that opens with one of the app's
-    ///   sections, and markers alone on their lines. Text that merely holds `## My request` is its
-    ///   own text. Diff comments there read only as Yardlet writes them (`DiffCommentPrompt.parse`),
-    ///   so a message Yardlet sent with comments shows as it would in a Codex task.
     static func parse(_ text: String, harness: HarnessKind) -> Self? {
         guard text.contains("## My request") else { return nil }
         if let pageComment = pageCommentForm(text) { return pageComment }
@@ -39,12 +13,9 @@ struct CodexUserPrompt: Equatable, Sendable {
         let opensWithSection = lines.first { !$0.text.allSatisfy(\.isWhitespace) }
             .map { line in appSectionOpeners.contains { line.text.hasPrefix($0) } } ?? false
         guard harness == .codex || opensWithSection else { return nil }
-        // Diff and browser comments Yardlet wrote read the same in every harness, but outside Codex
-        // only in the exact shape it writes them (`DiffCommentPrompt`).
         if harness != .codex,
            lines.contains(where: { $0.text == DiffCommentPrompt.header || $0.text == BrowserCommentPrompt.header }),
            DiffCommentPrompt.parse(text) == nil { return nil }
-        // Every marker line, and whether a code block opened from the start of the text holds it.
         var candidates: [(index: Int, isInCodeBlock: Bool)] = []
         var fence = FenceState()
         for (index, line) in lines.enumerated() {
@@ -56,7 +27,6 @@ struct CodexUserPrompt: Equatable, Sendable {
         }
         if !opensWithSection { candidates.removeAll { $0.isInCodeBlock } }
         guard let first = candidates.first else { return nil }
-        // The last marker that is not inside a code block of the request after it.
         let markerLines = Set(candidates.map(\.index))
         let chosen = candidates.first { candidate in
             var fence = FenceState()
@@ -79,15 +49,9 @@ struct CodexUserPrompt: Equatable, Sendable {
         )
     }
 
-    /// The marker the Codex app writes before a request (`Pp`).
     static let marker = "## My request:"
-    /// The markers it reads (`Kae`): its own, and the IDE extension's.
     static let markers = ["## My request:", "## My request for Codex:"]
 
-    // MARK: - Forms
-
-    /// `<page-comment-context>` … `</page-comment-context>` then `## My request:` (`Bae`, `Nae`): a
-    /// comment left on a page, whose context the app hides.
     private static func pageCommentForm(_ text: String) -> Self? {
         let open = "<page-comment-context>\n", close = "\n</page-comment-context>\n", request = marker + "\n"
         guard text.hasPrefix(open),
@@ -98,8 +62,6 @@ struct CodexUserPrompt: Equatable, Sendable {
                     requestPrefix: String(text[..<start]), attachments: CodexPromptAttachments())
     }
 
-    /// A JSON object of untrusted context, a blank line, then `## My request:` (`xNi`): the context
-    /// is the app's to read, not the person's words.
     private static func untrustedContextForm(_ text: String) -> Self? {
         let separator = "\n\n" + marker + "\n"
         guard text.hasPrefix("{"), let found = text.range(of: separator),
@@ -109,11 +71,9 @@ struct CodexUserPrompt: Equatable, Sendable {
                     requestPrefix: String(text[..<found.upperBound]), attachments: CodexPromptAttachments())
     }
 
-    /// The first lines of the sections the Codex app (and its IDE extension) writes.
     static let appSectionOpeners: [String] = CodexPromptAttachments.sectionHeaders.keys.sorted()
         + [CodexPromptAttachments.browserContextOpen, CodexPromptAttachments.responseAnnotationsHeader]
 
-    /// A line of the text: where it starts, its words, and where the next line starts.
     private struct Line {
         let start: String.Index
         let text: Substring
@@ -132,8 +92,6 @@ struct CodexUserPrompt: Equatable, Sendable {
         }
     }
 
-    /// Fenced code blocks as CommonMark opens and closes them: up to three spaces, then three or more
-    /// backticks or tildes; a block closes on a run as long of the same character.
     private struct FenceState {
         private var open: (character: Character, length: Int)?
 
@@ -157,9 +115,6 @@ struct CodexUserPrompt: Equatable, Sendable {
 }
 
 extension CodexComposerDraft {
-    /// What editing a Codex request puts in the composer, as the Codex app's edit does: a message the
-    /// app wrote around a request reads as the request alone, and `requestPrefix` is what an edit
-    /// sends again before the edited request (`zae`). Nil for any other message.
     var codexRequestForEditing: (draft: CodexComposerDraft, requestPrefix: String)? {
         guard let index = inputs.firstIndex(where: { if case .text = $0 { true } else { false } }),
               case let .text(value, _) = inputs[index],
@@ -170,7 +125,6 @@ extension CodexComposerDraft {
         return (draft, prompt.requestPrefix)
     }
 
-    /// The edited request sent again after the context it was sent with (`zae`).
     func sendingCodexRequest(after requestPrefix: String) -> CodexComposerDraft {
         var draft = self
         if let index = inputs.firstIndex(where: { if case .text = $0 { true } else { false } }),
@@ -183,36 +137,26 @@ extension CodexComposerDraft {
     }
 }
 
-/// The context sections of a sent message that the Codex app draws (`owr`). Everything else it wrote
-/// there (the IDE's open files and selection, the in-app browser's tabs, worktree and app
-/// instructions, referenced conversations) is for the model and is not drawn.
 struct CodexPromptAttachments: Equatable, Sendable {
-    /// A file the person mentioned or pasted (`d8t`), drawn as a chip that opens it at its lines.
     struct File: Equatable, Sendable {
         var label: String
-        /// An absolute path.
         var path: String
         var startLine: Int?
         var endLine: Int?
-        /// Text the person pasted, which the app keeps as a file.
         var isPasted = false
-        /// An attached image, which the message shows as its image instead.
         var isImage = false
 
-        /// The chip's line note (`Fn`): "12" or "12-20", no punctuation.
         var lineInfo: String? {
             guard let startLine else { return nil }
             if let endLine, endLine != startLine { return "\(startLine)-\(endLine)" }
             return "\(startLine)"
         }
 
-        /// The chip's name (`JB`): the label without a line note it already ends with.
         var name: String {
             guard lineInfo != nil else { return label }
             return label.replacing(/(?:\s+\(\s*\d+(?:-\d+)?\s*\)|\s+\d+(?:-\d+)?)(\s*)$/, with: "")
         }
 
-        /// The file at its first line, for the task's file viewer (`#L12-L20`).
         var link: URL {
             var components = URLComponents(url: URL(filePath: path), resolvingAgainstBaseURL: false)
             if let lineInfo { components?.fragment = "L" + lineInfo.replacingOccurrences(of: "-", with: "-L") }
@@ -220,40 +164,27 @@ struct CodexPromptAttachments: Equatable, Sendable {
         }
     }
 
-    /// A comment the person attached (`_Cr`): on a diff, or on the in-app browser or a document.
     struct Comment: Equatable, Sendable {
         var path: String?
         var lines: String?
         var body: String
     }
 
-    /// What the request was sent as, which the app writes under the bubble.
     enum Mode: Equatable, Sendable, CaseIterable {
-        /// `## Code review guidelines:`: "Review mode".
         case review
-        /// `## Pull request fix:`: "PR fix".
         case pullRequestFix
-        /// `## Auto resolve merge:`: "Auto resolve conflicts".
         case autoResolveConflicts
     }
 
     var files: [File] = []
-    /// Files uploaded from another surface, by name (`RCr`).
     var uploads: [String] = []
-    /// `## Prior conversation with Codex:` outside review and PR fixes: "Previous context".
     var referencesPriorConversation = false
-    /// `## Pull request merge task:` with its pull request: "PR #N".
     var mergeTaskPullRequest: Int?
-    /// `# Failing PR checks:`, by check name.
     var failingChecks: [String] = []
-    /// `# Pull request merge conflict:`; its pull request when it names one.
     var mergeConflict: MergeConflict?
-    /// Browser, document and artifact comments, and the response annotations: "N annotations".
     var annotations: [Comment] = []
     var responseAnnotationCount = 0
-    /// Diff comments: "N comments".
     var comments: [Comment] = []
-    /// `# Selected text:`, each selection's text.
     var selections: [String] = []
     var modes: [Mode] = []
 
@@ -261,17 +192,13 @@ struct CodexPromptAttachments: Equatable, Sendable {
         var pullRequest: Int?
     }
 
-    /// Nothing to draw.
     var isEmpty: Bool { self == Self() }
 
-    /// The files a message shows as chips: an image it also sent shows as that image (`bsn`).
     func shownFiles(imagePaths: [String]) -> [File] {
         guard !imagePaths.isEmpty else { return files }
         let images = Set(imagePaths.map { $0.lowercased() })
         return files.filter { !$0.isImage && !images.contains($0.path.lowercased()) }
     }
-
-    // MARK: - Reading
 
     static let browserContextOpen = "<in-app-browser-context source=\"ambient-ui-state\">"
     static let browserContextClose = "</in-app-browser-context>"
@@ -280,11 +207,9 @@ struct CodexPromptAttachments: Equatable, Sendable {
     fileprivate enum Section {
         case filesMentioned, filesPasted, diffComments, browserComments, selectedText, failingChecks
         case mergeConflict, mergeTask, priorConversation, review, pullRequestFix, autoResolve
-        /// For the model only.
         case hidden
     }
 
-    /// The section headers the Codex app writes, each a line of its own (`Bp`, `mH` in `app-shared`).
     fileprivate static let sectionHeaders: [String: Section] = [
         "# Files mentioned by the user:": .filesMentioned,
         "# Files pasted by the user:": .filesPasted,
@@ -314,10 +239,8 @@ struct CodexPromptAttachments: Equatable, Sendable {
 
     init() {}
 
-    /// The attachments the context before a request holds.
     init(context: String) {
         var context = Substring(context)
-        // A leading `# Response annotations:` block (`Mae`): its JSON lists the annotations.
         let annotationsOpen = "\n" + Self.responseAnnotationsHeader + "\n"
         if context.hasPrefix(annotationsOpen),
            let jsonStart = context.range(of: "\n<response-annotations>\n")?.upperBound,
@@ -390,9 +313,6 @@ struct CodexPromptAttachments: Equatable, Sendable {
         }
     }
 
-    /// `## label: /path (lines 3-5)` lines (`u8t`), each perhaps followed by `Image attachment: true`
-    /// or library metadata; the list ends at the first other line. `Uploaded file: {…}` lines name
-    /// files uploaded elsewhere (`RCr`).
     private mutating func readFiles(_ lines: [Substring], isPasted: Bool) {
         var isListing = true
         for line in lines {
@@ -418,9 +338,6 @@ struct CodexPromptAttachments: Equatable, Sendable {
         }
     }
 
-    /// `## label: path`, the path absolute, perhaps with ` (line 3)` or ` (lines 3-5)` after it; a
-    /// pasted file's label is a JSON string. The label may hold `: `, so the split moves left until
-    /// the rest is a path.
     static func file(in line: Substring, isPasted: Bool) -> File? {
         guard let heading = line.firstMatch(of: /^##\s+(.+)$/) else { return nil }
         let body = heading.1
@@ -446,20 +363,15 @@ struct CodexPromptAttachments: Equatable, Sendable {
         return nil
     }
 
-    /// An absolute path (`VM`) on either kind of computer: POSIX's, or a Windows drive or share.
     private static func isAbsolutePath(_ path: String) -> Bool {
         PathRules.posix.isAbsolute(path) || PathRules.windows.isAbsolute(path)
     }
 
     private struct ReadComment {
         var comment: Comment
-        /// A browser, PDF or artifact comment, which the app counts as an annotation.
         var isAnnotation: Bool
     }
 
-    /// The comments of a comment section (`zCr`, `_Cr`): each from a `## Comment`, `## User Comment`
-    /// or `## Requested annotation` line, its place on `File:` and `Lines:` lines, its words after
-    /// `Comment:`.
     private static func comments(in lines: [Substring]) -> [ReadComment] {
         let starts = { (line: Substring) in
             line.hasPrefix("## Comment") || line.hasPrefix("## User Comment") || line.hasPrefix("## Requested annotation")
@@ -488,12 +400,10 @@ struct CodexPromptAttachments: Equatable, Sendable {
         }
     }
 
-    /// A comment on the in-app browser, a PDF or an artifact (`DCr`), not on a diff.
     private static func isAnnotationPath(_ path: String) -> Bool {
         path.hasPrefix("browser:") || path.hasPrefix("pdf:") || path.hasPrefix("artifact:")
     }
 
-    /// The runs of lines from each line `starts` accepts to the next one.
     private static func blocks(in lines: [Substring], startingWith starts: (Substring) -> Bool) -> [[Substring]] {
         var blocks: [[Substring]] = []
         for line in lines {
@@ -506,7 +416,6 @@ struct CodexPromptAttachments: Equatable, Sendable {
         return blocks
     }
 
-    /// `Pull request: #12` (`XCr`, `ZCr`).
     private static func pullRequestNumber(in lines: [Substring]) -> Int? {
         for line in lines {
             if let match = line.firstMatch(of: /^Pull request:\s*#(\d+)\s*$/) { return Int(match.1) }

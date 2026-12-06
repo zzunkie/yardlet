@@ -13,14 +13,9 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     private let executableURL: URL
     private let runtimeCompatibility: CodexRuntimeCompatibility
     private let clientVersion: String
-    /// The connection to the App Server the adapter's sessions share. A stopped one cannot start
-    /// again, so the session after it gets a new one from `makeTransport`.
     private var transport: any CodexTransport
     private let makeTransport: @Sendable () -> any CodexTransport
-    /// The App Server stopped with no session left on it; the next session starts a new one.
     private var transportStopped = false
-    /// Sessions being created or resumed. Their App Server is in use from their first request,
-    /// before their handles exist, so the last task closing meanwhile does not stop it.
     private var sessionsStarting = 0
     private var unsubscribing: [String: Task<Void, Never>] = [:]
     private var checkingResumeWorkspaces: Set<UUID> = []
@@ -36,10 +31,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
     private var transportEnded = false
     private var initialized = false
-    /// The handshake in flight. The actor lets a second request in while the first awaits the
-    /// runtime, so a request that finds one waits for it instead of sending `initialize` again.
     private var initialization: Task<Void, Error>?
-    /// Moves on when the transport ends or stops, so a handshake answered after that is not used.
     private var initializationGeneration = 0
     private var reviewTurnIDByLocalSessionID: [UUID: String] = [:]
     private var notificationTask: Task<Void, Never>?
@@ -57,17 +49,13 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     private var modelSelectionByLocalSessionID: [UUID: CodexModelSelection] = [:]
     private var runLocationByLocalSessionID: [UUID: CodexRunLocation] = [:]
     private var additionalRootsByLocalSessionID: [UUID: [URL]] = [:]
-    /// Where threads' visualization folders go; nil (a scripted transport) gives turns none.
     private let visualizationFolders: CodexVisualizationFolders?
-    /// The folders a running turn made for its visualizations, taken away at its end if it left them empty.
     private var visualizationFoldersMadeByLocalSessionID: [UUID: [URL]] = [:]
     private var agentToolServerByLocalSessionID: [UUID: AgentToolServerLaunch] = [:]
     private var yardletInstructionsByLocalSessionID: [UUID: String] = [:]
-    /// Threads to start or fork ephemeral, written nowhere (`run_agent`, a side chat).
     private var historyFreeSessionIDs = Set<UUID>()
     private var instructionSourcesByLocalSessionID: [UUID: [String]] = [:]
     private var serverRequestContexts: [String: ApprovalContext] = [:]
-    /// A closed session's events and numbering stay here; only its stream finishes.
     private var eventChannel = HarnessEventChannel()
     private var presentationStateByLocalSessionID: [UUID: CodexTaskState] = [:]
     private var runtimeNoticesAwaitingTask: [(method: String, params: JSONValue)] = []
@@ -76,17 +64,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     ] = [:]
     private var presentationSequenceByLocalSessionID: [UUID: UInt64] = [:]
     private var pendingPresentationPublicationByLocalSessionID: [UUID: CodexTaskState] = [:]
-    /// The publication each task's pending state waits for, and when it is due.
     private var presentationFlushes: [UUID: (due: ContinuousClock.Instant, task: Task<Void, Never>)] = [:]
-    /// Answer text streamed since each task's last event, which goes as one `.assistantDelta` with the
-    /// task's next event or when its presentation's text would be published (`holdAnswerText`).
     private var heldAnswerText: [UUID: (text: String, rawData: Data?, send: Task<Void, Never>)] = [:]
 
     private let namesNewThreads: Bool
-    /// Threads this adapter started whose first request has not been sent yet.
     private var unnamedNewThreadSessionIDs = Set<UUID>()
     private var threadNamingTasks: [UUID: Task<Void, Never>] = [:]
-    /// Final messages of the side turns that name threads, keyed by their ephemeral thread.
     private var titleTurns: [String: TitleTurn] = [:]
 
     private struct TitleTurn {
@@ -96,19 +79,13 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         var timeoutTask: Task<Void, Never>?
     }
 
-    /// Next-message predictions after a turn (`CodexMessagePrediction`).
     private let predictsNextMessages: Bool
     private let asksForNextMessageSuggestions: @Sendable () -> Bool
-    /// The App Server version reported in the initialization handshake.
     private var appServerVersion: String?
-    /// The runtime said it has no `thread/prediction/request`, so this process forks as the app does.
     private var predictionRequestUnavailable = false
     private var modelProviderByLocalSessionID: [UUID: String] = [:]
-    /// The one prediction a task waits for: the turn it follows. A newer turn replaces it.
     private var predictionBySessionID: [UUID: PendingPrediction] = [:]
-    /// When each task off screen was last on it (`setUnseen`); a task not listed is on screen.
     private var unseenSinceBySessionID: [UUID: Date] = [:]
-    /// The fork turns that make predictions, keyed by their ephemeral thread.
     private var predictionTurns: [String: PredictionTurn] = [:]
 
     private struct PendingPrediction: Equatable {
@@ -121,18 +98,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         var turnID: String?
         var streamedText = ""
         var finalMessage: String?
-        /// The turn ended by itself (no interrupt needed).
         var ended = false
         var result: String??
         var continuation: CheckedContinuation<String?, Never>?
         var timeoutTask: Task<Void, Never>?
     }
 
-    /// `namesNewThreads` and `predictsNextMessages` are on for the app's runtime adapters; a
-    /// scripted transport leaves them off so each test sees only the requests it scripted.
-    /// `asksForNextMessageSuggestions` is the "Next message suggestions" setting, read at each
-    /// turn's end: off, no prediction is asked for at all. A given `transport` serves every App
-    /// Server the adapter starts; `transportFactory` makes one for each, as the app's own does.
     init(
         executableURL: URL,
         runtimeCompatibility: CodexRuntimeCompatibility = .restorationBaseline,
@@ -215,10 +186,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         )
     }
 
-    /// The task's saved permission (`CodexRunLocation.storageKey`) and mode
-    /// (`CodexCollaborationPreset.storageKey`), handed over before the thread starts or resumes so
-    /// the thread carries them from its first request; a task without either keeps Ask for approval
-    /// and the default mode.
     func setLaunchOptions(_ options: [String: String], for localSessionID: UUID) {
         let location = CodexRunLocation.restored(from: options)
         if location == .askForApproval {
@@ -229,8 +196,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         collaborationPresetByLocalSessionID[localSessionID] = CodexCollaborationPreset.restored(from: options)
     }
 
-    /// The project's other roots, handed over before the thread starts or resumes. An empty list
-    /// leaves the request exactly as a single-folder task sends it.
     func setAdditionalWorkspaceRoots(_ roots: [URL], for localSessionID: UUID) {
         if roots.isEmpty {
             additionalRootsByLocalSessionID.removeValue(forKey: localSessionID)
@@ -239,20 +204,14 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    /// The Yardlet MCP server for the thread this task starts, resumes, or forks into, sent as the
-    /// thread's `config` override.
     func setAgentToolServer(_ server: AgentToolServerLaunch?, for localSessionID: UUID) {
         agentToolServerByLocalSessionID[localSessionID] = server
     }
 
-    /// Yardlet instructions for the thread this task starts, resumes, or forks into, sent as the thread's
-    /// `developerInstructions`.
     func setYardletInstructions(_ instructions: YardletInstructionsDelivery?, for localSessionID: UUID) {
         yardletInstructionsByLocalSessionID[localSessionID] = instructions?.text
     }
 
-    /// Read the task's effective configuration through its own App Server so account, project and
-    /// command-line settings have the same precedence as on the thread itself.
     private func threadOverrides(for localSessionID: UUID, workspaceURL: URL) async
         -> (config: JSONValue?, developerInstructions: String?) {
         let server = agentToolServerByLocalSessionID[localSessionID]?.codexConfig
@@ -270,8 +229,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             YardletInstructionsLaunch.codexDeveloperInstructions(
                 configured: configuration["developer_instructions"]?.stringValue, yardlet: $0)
         }
-        // A typed default can be false without a user setting. Respect a configured origin for
-        // either the enabled key or the whole update_plan table.
         let key = "tools.update_plan.enabled"
         guard needsPlanDefault, let origins = response.result?["origins"]?.objectValue,
               origins[key] == nil, origins["tools.update_plan"] == nil else {
@@ -282,17 +239,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return (.object(config), instructions)
     }
 
-    /// The thread this session starts or forks into is ephemeral: the App Server keeps it in memory
-    /// only, so it is in neither the Codex app's list nor an import, and it is not named. Only a
-    /// thread not started yet can be; a resumed one is already saved.
     func keepNoHistory(for localSessionID: UUID) -> Bool {
         guard handles[localSessionID] == nil else { return false }
         historyFreeSessionIDs.insert(localSessionID)
         return true
     }
 
-    /// The instruction files Codex reported loading for this thread. `nil` means the runtime
-    /// said nothing, which must not be presented as an empty result.
     func instructionSources(for localSessionID: UUID) -> [String]? {
         instructionSourcesByLocalSessionID[localSessionID]
     }
@@ -311,9 +263,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    /// Runs a session's start, which holds the App Server as an open session does. One that fails
-    /// leaves the App Server running: detached tasks on the account read their threads through it
-    /// with no session of their own.
     private func startingSession(
         _ start: () async throws -> HarnessSessionHandle
     ) async throws -> HarnessSessionHandle {
@@ -349,7 +298,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         applySnapshot(response.result?["thread"], for: request.localSessionID)
         emit(.sessionStarted(handle), for: request.localSessionID)
         emit(.sessionStatusChanged(.ready), for: request.localSessionID)
-        // A thread kept nowhere is in no list, so it needs no name.
         if namesNewThreads, !historyFreeSessionIDs.contains(request.localSessionID) {
             unnamedNewThreadSessionIDs.insert(request.localSessionID)
         }
@@ -366,14 +314,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         workspaceURL: URL
     ) async throws -> HarnessSessionHandle {
         let checksWorkspace = checkingResumeWorkspaces.remove(localSessionID) != nil
-        // A shared server keeps the old cwd until it has acknowledged the last unsubscribe.
         if let closing = unsubscribing[providerSessionID] { await closing.value }
         try await ensureInitialized()
-        // The locked resume schema can return an initial `thread/turns/list` page and opaque
-        // head cursors in the same response. Ask for a bounded, fully-renderable bootstrap page
-        // while retaining a legacy retry for older compatible runtimes that reject the additive
-        // fields. This keeps resume deterministic without making runtime compatibility depend on
-        // one optional schema extension.
         let additionalRoots = additionalRootsByLocalSessionID[localSessionID] ?? []
         let overrides = await threadOverrides(for: localSessionID, workspaceURL: workspaceURL)
         let runLocation = runLocationByLocalSessionID[localSessionID] ?? .askForApproval
@@ -398,9 +340,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                     )
                 )
             } catch let failure as CodexRPCRequestFailure where !failure.isThreadWriterConflict {
-                // Only a runtime that answered and refused the request is asked again without the
-                // bootstrap fields. A timeout or an ended process would only fail again, and the
-                // retry asks for the whole history, which a long thread makes very large.
                 response = try await transport.request(
                     CodexProtocol.resumeThread(
                         id: takeRequestID(),
@@ -449,10 +388,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return handle
     }
 
-    /// `thread/resume` can return a renderable turn page that contains only narrative items.
-    /// Merge the provider's item history as a best-effort supplement so completed command and
-    /// tool cards survive a process restart. Older compatible runtimes may not implement the
-    /// additive endpoint, so failure must not make an otherwise valid resume fail.
     private func hydrateResumeItemHistory(for session: HarnessSessionHandle) async {
         do {
             let response = try await transport.request(
@@ -472,13 +407,9 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 backwardsCursor: page.backwardsCursor
             )
             guard !loadedPage.entries.isEmpty else { return }
-            // The unscoped item endpoint can include cards from turns outside the bounded resume
-            // page. Do not invent placeholder in-progress turns for those orphaned entries; their
-            // owning turns and items will arrive together if the user pages backwards.
             taskReducer.mergeItemPage(loadedPage, into: &state)
             publish(state, for: session.localSessionID)
         } catch {
-            // Resume remains authoritative for thread identity even when item hydration is absent.
         }
     }
 
@@ -526,8 +457,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         emitPostServerResponseStatus(for: session.localSessionID)
     }
 
-    /// `turn/start` with the task's mode, permission and model. A turn that may write also gets the thread's
-    /// visualization folder among its workspace roots, as the Codex app's turns do (`CodexVisualizationFolders`).
     private func startTurn(
         in session: HarnessSessionHandle,
         input: [CodexUserInput],
@@ -538,7 +467,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         finishVisualizationFolders(for: localSessionID)
         let visualization = runLocation.writesWorkspace
             ? visualizationFolders?.prepare(threadID: session.providerSessionID) : nil
-        // Kept before the request: the turn can end before its acknowledgement arrives.
         if let visualization { visualizationFoldersMadeByLocalSessionID[localSessionID] = visualization.made }
         do {
             return try await transport.request(CodexProtocol.startTurn(
@@ -556,7 +484,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    /// The turn ended: what it made for visualizations and left empty goes.
     private func finishVisualizationFolders(for localSessionID: UUID) {
         guard let made = visualizationFoldersMadeByLocalSessionID.removeValue(forKey: localSessionID) else { return }
         visualizationFolders?.finish(made: made)
@@ -585,15 +512,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         })
     }
 
-    /// Stops as the Codex app stops (26.1016 `interruptConversation`): every request still waiting
-    /// on the task is answered no first, then the turn is interrupted. An MCP server that asked
-    /// (Computer Use's "Allow … to use Whale?") hears decline rather than waiting on a card whose
-    /// turn has ended, and the card reads as denied at once.
-    ///
-    /// A stop that finds no turn running has nothing to stop, and that is no failure: the turn ended
-    /// first, on its own or because the person denied a request with "Deny and stop" (`cancel`,
-    /// which Codex takes as an interrupt). The same holds when the turn ends while the request is on
-    /// its way and the App Server answers that no turn is active.
     func interrupt(_ session: HarnessSessionHandle) async throws {
         try requireRegistered(session)
         let declined = await declinePendingServerRequests(for: session.localSessionID)
@@ -614,8 +532,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    /// A request this task no longer waits on: already answered, by an earlier answer to the same
-    /// card or by the end of its turn. Another answer to it has nothing left to do.
     private func isAnswered(_ requestID: String, in localSessionID: UUID) -> Bool {
         guard serverRequestContexts[requestID] == nil,
               let request = presentationStateByLocalSessionID[localSessionID]?.serverRequestsByID[requestID]
@@ -705,8 +621,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         emitPostServerResponseStatus(for: session.localSessionID)
     }
 
-    /// The answer stopping gives each kind of request, the Codex app's: decline, no permissions,
-    /// no answers. Dynamic tool calls and older reviews are left to the turn's end, as there.
     static func stopAnswer(for method: String) -> CodexServerRequestResponse? {
         switch method {
         case "item/commandExecution/requestApproval": .command(.decline)
@@ -719,7 +633,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    /// Whether any request was answered.
     private func declinePendingServerRequests(for localSessionID: UUID) async -> Bool {
         let pending = serverRequestContexts
             .filter { $0.value.localSessionID == localSessionID }
@@ -739,9 +652,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return declined
     }
 
-    /// A restored approval can belong to a turn the provider already marked terminal while the
-    /// prior app process shut down. Resolving that app-local card must not manufacture a running
-    /// session when the resumed provider has no active turn.
     private func emitPostServerResponseStatus(for localSessionID: UUID) {
         emit(
             .sessionStatusChanged(
@@ -782,9 +692,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return presentationStateByLocalSessionID[session.localSessionID] ?? .empty
     }
 
-    /// A saved thread as `thread/read` gives it, with its newest turns from `thread/turns/list`
-    /// (or every turn from `thread/read` when `newestTurns` is nil). Nothing is registered or
-    /// published: the thread is not loaded or resumed and no session exists for it.
     func readThreadPresentation(threadID: String, newestTurns: Int64?) async throws -> CodexTaskState {
         try await ensureInitialized()
         let response = try await transport.request(
@@ -801,8 +708,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return state
     }
 
-    /// A page of a saved thread's turns, asked newest first with every item (`thread/turns/list`
-    /// works on a thread no App Server has loaded), returned oldest first. Nothing is registered.
     func readThreadTurns(threadID: String, cursor: String?, limit: Int64) async throws -> CodexTurnPage {
         try await ensureInitialized()
         let response = try await transport.request(
@@ -862,8 +767,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         for session: HarnessSessionHandle
     ) async throws -> AsyncStream<CodexTaskState> {
         try requireRegistered(session)
-        // These are complete snapshots. A busy renderer needs the newest state, not a
-        // backlog of obsolete partial answers; lossless events use a separate stream.
         let pair = AsyncStream<CodexTaskState>.makeStream(bufferingPolicy: .bufferingNewest(1))
         pair.continuation.yield(
             presentationStateByLocalSessionID[session.localSessionID] ?? .empty
@@ -885,9 +788,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         )
     }
 
-    /// `thread/start` and `thread/resume` report the instruction files the thread actually
-    /// loaded. A runtime that omits the field leaves the previous answer alone rather than
-    /// asserting that nothing applies.
     private func captureInstructionSources(_ result: JSONValue?, for sessionID: UUID) {
         guard let values = result?["instructionSources"]?.arrayValue else { return }
         instructionSourcesByLocalSessionID[sessionID] = values.compactMap(\.stringValue)
@@ -963,8 +863,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             }
         }
         modelSelectionByLocalSessionID[session.localSessionID] = selection
-        // A model, effort or Fast choice leaves the mode alone: the next turn carries the mode
-        // with this model and effort in its settings, as the Codex app keeps the two apart.
         return CodexModelCatalog(models: models, selection: selection)
     }
 
@@ -976,7 +874,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return capabilityProjector.modes(from: response.result)
     }
 
-    /// The thread's MCP servers, every page of `mcpServerStatus/list` for it. Reading starts no turn.
     func mcpServers(for session: HarnessSessionHandle) async throws -> [HarnessMCPServerStatus] {
         try requireRegistered(session)
         try await ensureInitialized()
@@ -995,7 +892,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return servers
     }
 
-    /// The App Server reports servers only when asked; the app keeps what it last read.
     func reportedMCPServers(for localSessionID: UUID) async -> [HarnessMCPServerStatus]? { nil }
 
     func skills(in workspaceURL: URL) async throws -> [CodexSkillSummary] {
@@ -1006,14 +902,11 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return capabilityProjector.skills(from: response.result)
     }
 
-    /// Turns the skill on or off in this account's `config.toml` (`skills/config/write`). A running
-    /// thread keeps the skills it started with; a new one gets the change.
     func setSkill(at path: String, enabled: Bool) async throws {
         try await ensureInitialized()
         let response = try await transport.request(
             CodexProtocol.writeSkillConfig(id: takeRequestID(), path: path, enabled: enabled)
         )
-        // Settings Codex is required to keep (an administrator's) can leave the skill as it was.
         if let effective = response.result?["effectiveEnabled"]?.boolValue, effective != enabled {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("Codex settings keep this skill as it was"))
         }
@@ -1129,7 +1022,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 L10n.string("Task title cannot be empty")
             )
         }
-        // The person's name wins over one still being generated.
         unnamedNewThreadSessionIDs.remove(session.localSessionID)
         threadNamingTasks.removeValue(forKey: session.localSessionID)?.cancel()
         try await ensureInitialized()
@@ -1142,8 +1034,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         )
     }
 
-    /// Runs beside the first request's own turn, as in the official app. A name the thread got
-    /// meanwhile, from the person or from another client, is kept.
     private func nameThread(from request: String, for session: HarnessSessionHandle) async {
         defer { threadNamingTasks.removeValue(forKey: session.localSessionID) }
         guard let title = await generateThreadTitle(from: request, workspaceURL: session.workspaceURL),
@@ -1151,7 +1041,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
               (presentationStateByLocalSessionID[session.localSessionID]?.thread?.name ?? "").isEmpty else { return }
         let rename = CodexProtocol.setThreadName(id: takeRequestID(), threadID: session.providerSessionID, name: title)
         guard (try? await transport.request(rename)) != nil else { return }
-        // `thread/name/updated` reports the same name; applying it here does not depend on it.
         var state = presentationStateByLocalSessionID[session.localSessionID] ?? .empty
         if taskReducer.applyNotification(
             method: "thread/name/updated",
@@ -1174,10 +1063,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         ), prompt: CodexThreadTitle.prompt(for: request), timeout: CodexThreadTitle.timeout)
     }
 
-    /// A name for a task from its recent conversation, when the person asks (`RecentConversationTitle`):
-    /// one turn of the account's newest luna model on an ephemeral, read-only side thread in an empty
-    /// folder, as a new thread is named. It needs no attached task, and the task's thread is not
-    /// touched.
     func suggestTaskTitle(fromRecentConversation excerpt: String) async throws -> String {
         try await ensureInitialized()
         let folder = try RecentConversationTitle.makeFolder()
@@ -1195,8 +1080,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return title
     }
 
-    /// One title turn on the side thread `start` opens, which is then let go. Nil when the turn
-    /// fails, runs out of time or answers outside the schema.
     private func runTitleTurn(_ start: CodexRPCRequest, prompt: String, timeout: Duration) async -> String? {
         guard let response = try? await transport.request(start),
               let sideThreadID = try? threadID(from: response) else { return nil }
@@ -1253,16 +1136,10 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         continuation?.resume(returning: result)
     }
 
-    // MARK: - Next-message prediction
-
     func setUnseen(since date: Date?, for localSessionID: UUID) {
         unseenSinceBySessionID[localSessionID] = date
     }
 
-    /// After a turn of a saved thread ends, as the Codex app asks. Never for a thread kept nowhere
-    /// (`run_agent`, whose fork mode the App Server refuses anyway), in Plan mode, or on another
-    /// provider than OpenAI's (the app's own exclusions), not for a task no one has looked at within
-    /// `NextMessageSuggestionPreference.unseenWindow`, and not at all with the setting off.
     private func schedulePrediction(after sourceTurnID: String, for localSessionID: UUID) {
         cancelPrediction(for: localSessionID)
         guard predictsNextMessages, asksForNextMessageSuggestions(),
@@ -1280,8 +1157,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         predictionBySessionID[localSessionID] == prediction
     }
 
-    /// A new turn, a newer prediction, or the task closing lets the waiting one go; a fork turn
-    /// still running is stopped.
     private func cancelPrediction(for localSessionID: UUID) {
         predictionBySessionID.removeValue(forKey: localSessionID)
         for (threadID, turn) in predictionTurns where turn.localSessionID == localSessionID {
@@ -1293,7 +1168,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         let localSessionID = session.localSessionID
         if !predictionRequestUnavailable {
             do {
-                // A runtime that implements it answers with `thread/prediction/updated`.
                 _ = try await transport.request(CodexMessagePrediction.request(
                     id: takeRequestID(), threadID: session.providerSessionID, sourceTurnID: prediction.sourceTurnID))
                 return
@@ -1338,7 +1212,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         deliverPrediction(CodexMessagePrediction.suggestion(fromFinalMessage: finalMessage), for: localSessionID)
     }
 
-    /// Only while nothing runs and the setting is still on; the app model drops a late one too.
     private func deliverPrediction(_ suggestion: String?, for localSessionID: UUID) {
         guard let suggestion, handles[localSessionID] != nil, asksForNextMessageSuggestions(),
               resolvedActiveTurnID(for: localSessionID) == nil else { return }
@@ -1351,8 +1224,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return CodexMessagePrediction.effort(for: options.first { $0.model == model })
     }
 
-    /// `thread/prediction/updated` for the turn the task waits on. A failed result, an unknown one,
-    /// or one for an older turn shows nothing and reports nothing.
     private func acceptPredictionUpdate(_ params: JSONValue?, for localSessionID: UUID) {
         guard let update = CodexMessagePrediction.update(from: params),
               update.threadID == handles[localSessionID]?.providerSessionID,
@@ -1388,7 +1259,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         case "item/started", "item/completed":
             guard let item = params?["item"], let type = item["type"]?.stringValue else { return }
             guard CodexMessagePrediction.quietItemTypes.contains(type) else {
-                // The model acts instead of predicting: stop the turn, suggest nothing.
                 finishPredictionTurn(threadID, result: nil)
                 return
             }
@@ -1416,9 +1286,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         continuation?.resume(returning: result)
     }
 
-    /// Archives a thread by its ID, loaded here or not: `thread/archive` shuts a loaded thread down
-    /// and moves its rollout to `archived_sessions`, as the Codex app and CLI archive one. A thread
-    /// that is no longer open (archived elsewhere, or gone) is left as it is.
     func archiveThread(threadID: String) async throws {
         try await ensureInitialized()
         do {
@@ -1433,7 +1300,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         try await ensureInitialized()
         var terminals: [CodexBackgroundTerminal] = []
         var cursor: String?
-        // A few pages at most: a thread keeps a handful of commands running, not hundreds.
         for _ in 0..<4 {
             let response = try await transport.request(CodexProtocol.listBackgroundTerminals(
                 id: takeRequestID(), threadID: session.providerSessionID, cursor: cursor))
@@ -1458,8 +1324,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             id: takeRequestID(), threadID: session.providerSessionID))
     }
 
-    /// Brings an archived thread back to the open list. A thread that is no longer archived (unarchived
-    /// in the Codex app, say, or gone) is left as it is.
     func unarchiveThread(threadID: String) async throws {
         try await ensureInitialized()
         do {
@@ -1478,7 +1342,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 threadID: session.providerSessionID
             )
         )
-        // As the Codex app does when it deletes a thread, but only the folder Yardlet made.
         visualizationFolders?.remove(threadID: session.providerSessionID)
     }
 
@@ -1493,8 +1356,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                     "Unsupported Codex collaboration mode: \(preset.mode)"
                 )
             }
-            // The mode's turn needs a model; a preset without one uses the chat's, which the
-            // thread reported when it started or resumed.
             guard preset.model != nil || modelSelectionByLocalSessionID[session.localSessionID] != nil else {
                 throw HarnessAdapterError.capabilityUnavailable(
                     "Codex has not reported this chat's model yet"
@@ -1511,8 +1372,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         for session: HarnessSessionHandle
     ) async throws {
         try requireRegistered(session)
-        // The selection is applied to the next `turn/start`; `turn/steer` takes no permission, so
-        // a turn already running keeps the one it started with.
         if location == .askForApproval {
             runLocationByLocalSessionID.removeValue(forKey: session.localSessionID)
         } else {
@@ -1562,20 +1421,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             workspaceURL: session.workspaceURL
         )
         register(handle)
-        // Collaboration and run-location selections are app-local next-turn state. A whole-thread
-        // fork keeps the source thread's intent, so carry those selections to the new local handle
-        // without inventing any provider-side fork parameters.
         if let preset = collaborationPresetByLocalSessionID[session.localSessionID] {
             collaborationPresetByLocalSessionID[newLocalSessionID] = preset
         }
         if let location = runLocationByLocalSessionID[session.localSessionID] {
             runLocationByLocalSessionID[newLocalSessionID] = location
         }
-        // `thread/fork` may return the newly-created thread envelope. Preserve that
-        // provider-owned identity/provenance immediately when it is present instead of
-        // leaving the forked presentation state empty until a later notification arrives.
-        // The locked contract still permits a response containing only `thread.id`, so
-        // this remains additive and does not invent a turn-scoped fork snapshot.
         captureModelSelection(response.result, for: newLocalSessionID)
         if let selection = modelSelectionByLocalSessionID[session.localSessionID] {
             modelSelectionByLocalSessionID[newLocalSessionID] = selection
@@ -1598,7 +1449,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
         let users = page.turns.filter(\.hasNativeUserMessage)
         guard users.last?.id == edit.targetID else {
-            // Retry after a lost revert acknowledgement is safe only at the exact retained head.
             guard users.last?.id == edit.previousID, !page.turns.contains(where: { $0.id == edit.targetID }),
                   users.last != nil || (edit.previousID == nil && page.turns.isEmpty) else {
                 throw HarnessAdapterError.capabilityUnavailable(L10n.string("This message can no longer be edited."))
@@ -1637,7 +1487,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
         syncActiveTurnID(from: fresh, for: session.localSessionID)
         publish(fresh, for: session.localSessionID)
-        // Revert is already durable. History read failure must not repeat the mutation on retry.
         _ = try? await loadTurns(for: session, cursor: nil, limit: 50)
     }
 
@@ -1649,7 +1498,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
         defer { retryingSessionIDs.remove(session.localSessionID) }
 
-        // Read the runtime status separately: paginated thread/read need not contain turns.
         let response = try await transport.request(CodexProtocol.readThread(
             id: takeRequestID(), threadID: session.providerSessionID, includeTurns: false))
         try requireRegistered(session)
@@ -1678,19 +1526,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         guard let newTurnID = started.result?["turn"]?["id"]?.stringValue, !newTurnID.isEmpty else {
             throw HarnessAdapterError.invalidProviderEvent("turn/start response is missing turn.id")
         }
-        // A terminal notification can arrive before the turn/start acknowledgement.
         if presentationStateByLocalSessionID[session.localSessionID]?.thread?.turns
             .first(where: { $0.id == newTurnID })?.status.isTerminal == true { return }
         activeTurnIDByLocalSessionID[session.localSessionID] = newTurnID
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
     }
 
-    /// The Codex app's continuation of a cut-off turn: an empty `turn/start` on the resumed thread, once
-    /// its runtime is idle. After a quit, its update continuation (`app_update_resume`), which Yardlet
-    /// sends after any quit; unlike the app, the latest turn must also be the one the quit cut off
-    /// (interrupted, or still in progress in the saved record). After a lost connection, its Resume
-    /// (`resume_interrupted_task`), on a latest turn that failed on a connection error
-    /// (`CodexTurnErrorPresentation.isConnectionCut`). Any other turn is left as it ended.
     func continueInterruptedTurn(in session: HarnessSessionHandle, after cut: TurnCut) async throws -> Bool {
         try requireRegistered(session)
         guard retryingSessionIDs.insert(session.localSessionID).inserted else { return false }
@@ -1716,7 +1557,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         guard let newTurnID = started.result?["turn"]?["id"]?.stringValue, !newTurnID.isEmpty else {
             throw HarnessAdapterError.invalidProviderEvent("turn/start response is missing turn.id")
         }
-        // A terminal notification can arrive before the turn/start acknowledgement.
         if presentationStateByLocalSessionID[session.localSessionID]?.thread?.turns
             .first(where: { $0.id == newTurnID })?.status.isTerminal == true { return true }
         activeTurnIDByLocalSessionID[session.localSessionID] = newTurnID
@@ -1797,8 +1637,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         serverRequestContexts = serverRequestContexts.filter {
             $0.value.localSessionID != session.localSessionID
         }
-        // The task attached again hears only its new runtime: this one's events, such as a failed turn's
-        // error, were handled once and are not replayed to it.
         heldAnswerText.removeValue(forKey: session.localSessionID)?.send.cancel()
         eventChannel.close(session.localSessionID)
         presentationStateByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -1807,8 +1645,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         presentationFlushes.removeValue(forKey: session.localSessionID)?.task.cancel()
         presentationContinuations.removeValue(forKey: session.localSessionID)?.finish()
 
-        // As the Codex app lets a conversation go: the App Server unloads a thread no client follows, and ends with
-        // the last task on its account below. Not waited for, so quitting Yardlet does not wait on each thread.
         if !handles.isEmpty || sessionsStarting > 0, initialized, !transportEnded,
            !handles.values.contains(where: { $0.providerSessionID == session.providerSessionID }) {
             let request = CodexThreadTitle.unsubscribe(id: takeRequestID(), threadID: session.providerSessionID)
@@ -1818,14 +1654,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 unsubscribing[threadID] = nil
             }
         }
-        // The adapter stays usable: the next session or read starts a new App Server (`ensureInitialized`).
         if handles.isEmpty, sessionsStarting == 0, !transportStopped {
             for threadID in titleTurns.keys { finishTitleTurn(threadID, result: nil) }
             for threadID in predictionTurns.keys { finishPredictionTurn(threadID, result: nil) }
             notificationTask?.cancel()
             notificationTask = nil
             endInitialization()
-            // Before the wait, so a session starting meanwhile starts a new App Server instead of this one.
             initialized = false
             modelOptions = nil
             modelOptionsFetchedAt = nil
@@ -1863,7 +1697,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         guard !transportEnded else {
             throw HarnessAdapterError.invalidProviderEvent(L10n.format("Connection to %@ ended.", "Codex"))
         }
-        // The App Server stopped with the last session; a stopped one cannot start again.
         if transportStopped {
             modelOptions = nil
             modelOptionsFetchedAt = nil
@@ -1875,7 +1708,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         let generation = initializationGeneration
         let task = Task { try await initializeTransport(generation: generation) }
         initialization = task
-        // Done or failed, the next request starts from `initialized`; a failure is tried again.
         defer { if initialization == task { initialization = nil } }
         try await task.value
     }
@@ -1911,13 +1743,10 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
         appServerVersion = CodexMessagePrediction.appServerVersion(
             fromUserAgent: response.result?["userAgent"]?.stringValue)
-        // A new process may be a newer runtime that implements the request.
         predictionRequestUnavailable = false
         initialized = true
     }
 
-    /// A handshake whose transport ended or stopped while it waited ends there, as a request on
-    /// the ended connection does.
     private func requireCurrentInitialization(_ generation: Int) throws {
         guard generation == initializationGeneration, !transportEnded else {
             throw HarnessAdapterError.invalidProviderEvent(L10n.format("Connection to %@ ended.", "Codex"))
@@ -1935,8 +1764,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     private func accept(_ frame: CodexRawFrame) async {
         let message = frame.message
 
-        // A JSON-RPC message with both an id and method is a server request. Keep
-        // it separate from notifications so unknown requests cannot disappear.
         if let rpcID = message.id, let method = message.method {
             let threadID = message.params?["threadId"]?.stringValue
             let localSessionID = threadID.flatMap { localSessionIDByThreadID[$0] }
@@ -2022,9 +1849,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                     )
                     return
                 }
-                // Keep the request pending for the Codex-specific presentation
-                // surface. The typed response API is the only path that can
-                // satisfy these schemas without weakening their shape.
                 return
             }
 
@@ -2043,7 +1867,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             return
         }
 
-        // A prediction's fork never reaches the task's timeline or events.
         if let threadID = message.params?["threadId"]?.stringValue, predictionTurns[threadID] != nil {
             acceptPredictionTurnNotification(message, threadID: threadID)
             return
@@ -2087,7 +1910,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         if message.method == "turn/started",
            let turnID = message.params?["turn"]?["id"]?.stringValue {
             activeTurnIDByLocalSessionID[localSessionID] = turnID
-            // What was predicted after the last turn no longer fits (the app drops it here too).
             cancelPrediction(for: localSessionID)
             emit(.sessionStatusChanged(.running), for: localSessionID, rawData: frame.data)
             return
@@ -2104,20 +1926,17 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             if let turnID = message.params?["turn"]?["id"]?.stringValue {
                 schedulePrediction(after: turnID, for: localSessionID)
             }
-            // A turn Codex ended on its own connection error says so before it ends.
             if message.params?["turn"]?["status"]?.stringValue == "failed",
                CodexTurnErrorPresentation.isConnectionCut(message.params?["turn"]?["error"]) {
                 emit(.turnCutOff(.connection), for: localSessionID, rawData: frame.data)
             }
         }
 
-        // A frame takes a number even when it projects to no event; answer text goes with what follows.
         if message.method == "item/agentMessage/delta", let delta = message.params?["delta"]?.stringValue {
             eventChannel.emit(for: localSessionID, projecting: { _ in nil })
             holdAnswerText(delta, for: localSessionID, rawData: frame.data)
             return
         }
-        // Streamed thinking, plans and command output make no event of their own here.
         if !CodexTaskReducer.streamingTextMethods.contains(message.method ?? "") { sendHeldAnswerText(for: localSessionID) }
         if eventChannel.emit(for: localSessionID, projecting: { sequence in
             projector.project(message, rawData: frame.data, localSessionID: localSessionID, sequence: sequence)
@@ -2156,7 +1975,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             state.thread?.turnsNextCursor = cursor
             syncActiveTurnID(from: state, for: localSessionID)
             publish(state, for: localSessionID)
-        } catch { /* Keep the completed review and cached history if optional hydration fails. */ }
+        } catch {  }
     }
 
     private func isApprovalMethod(_ method: String) -> Bool {
@@ -2253,10 +2072,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    /// `configWarning`, `deprecationNotice`, and a `warning` without a thread concern the whole
-    /// runtime, so every attached task shows them in its current or next turn. One that arrives
-    /// before any task is attached, as a configuration warning does after `initialize`, goes to
-    /// the first task attached.
     private func acceptRuntimeNotice(method: String, params: JSONValue) {
         guard !handles.isEmpty else {
             runtimeNoticesAwaitingTask.append((method, params))
@@ -2277,7 +2092,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             sequence: nextPresentationSequence(for: handle.localSessionID),
             to: &state
         ) else { return }
-        // Before its thread loads, a task only keeps the notice for its first turn.
         if state.thread == nil {
             presentationStateByLocalSessionID[handle.localSessionID] = state
         } else {
@@ -2318,10 +2132,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             .map(chronologicalPage(fromDescending:))
         if let initialPage {
             let pageTurnIDs = Set(initialPage.turns.map(\.id))
-            // `excludeTurns` plus `initialTurnsPage` defines the bounded resume window. Some
-            // runtimes still include older snapshot turns, so keep only overlap with the page;
-            // older history returns through explicit backwards pagination instead of inflating
-            // launch or resurrecting stale activity.
             state.thread?.turns.removeAll { !pageTurnIDs.contains($0.id) }
         }
         let threadIsSettled = state.thread?.status.isSettled == true
@@ -2332,10 +2142,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             guard turn.status == .inProgress else { return false }
             if threadIsSettled { return true }
             guard let newestInitialTimestamp else { return false }
-            // A resume snapshot can retain orphaned in-progress turns without timestamps even
-            // when the bounded history page already proves newer completed work exists. Those
-            // turns cannot establish a live provider execution, so fail closed and let a fresh
-            // turn notification recreate any genuinely active work.
             guard let startedAt = turn.startedAt else { return true }
             return startedAt < newestInitialTimestamp
         }
@@ -2353,9 +2159,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                     .filter { $0.status == .inProgress }
                     .map(\.id)
             )
-            // A genuinely active turn is chronologically last. If newer terminal turns already
-            // exist, an earlier `inProgress` record is provider-history residue rather than live
-            // work and must not resurrect a spinner after resume.
             state.thread?.turns.removeAll { supersededTurnIDs.contains($0.id) }
         }
         syncActiveTurnID(from: state, for: localSessionID)
@@ -2370,10 +2173,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         )
     }
 
-    /// Keep imperative composer actions and typed presentation state on the same provider-owned
-    /// turn identity. Resume can return an in-progress turn before a new notification arrives;
-    /// falling back to the reducer projection prevents the visible Steer affordance from getting
-    /// ahead of the adapter's interrupt/steer guard.
     private func resolvedActiveTurnID(for localSessionID: UUID) -> String? {
         if let activeTurnID = activeTurnIDByLocalSessionID[localSessionID] {
             return activeTurnID
@@ -2394,20 +2193,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    /// How long the state a notification made may wait before it is published, so that what the App
-    /// Server sent with it is drawn in the same update. Text waits 100 ms: tokens come in bursts, and each
-    /// state crosses the protocol bridge and lays out the visible chats again. A card that starts or
-    /// settles waits a display frame: the App Server sends a card's `item/completed` with the next card's
-    /// `item/started`, and published one at a time they were drawn as two whole updates of the window in
-    /// one pass of the main thread. Requests, approvals and a turn's start and end are published at once,
-    /// with whatever waited.
     static func publicationDelay(for method: String) -> Duration? {
         if CodexTaskReducer.streamingTextMethods.contains(method) { return .milliseconds(100) }
         if method == "item/started" || method == "item/completed" { return .milliseconds(16) }
         return nil
     }
 
-    /// Publishes `state` now, or within `delay` with the states that come after it.
     private func publish(
         _ state: CodexTaskState,
         for localSessionID: UUID,
@@ -2423,7 +2214,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
         pendingPresentationPublicationByLocalSessionID[localSessionID] = state
         let due = ContinuousClock.now + delay
-        // A publication due no later takes this state with it.
         if let flush = presentationFlushes[localSessionID], flush.due <= due { return }
         presentationFlushes[localSessionID]?.task.cancel()
         presentationFlushes[localSessionID] = (due, Task { [weak self] in
@@ -2434,7 +2224,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     }
 
     private func flushPresentationPublication(for localSessionID: UUID, due: ContinuousClock.Instant) {
-        // A publication moved sooner, or made at once, since this one was due.
         guard presentationFlushes[localSessionID]?.due == due else { return }
         presentationFlushes.removeValue(forKey: localSessionID)
         guard let state = pendingPresentationPublicationByLocalSessionID.removeValue(
@@ -2472,11 +2261,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         eventChannel.emit(payload, for: localSessionID, rawProviderEvent: rawData)
     }
 
-    /// Keeps a fragment of a streaming answer for the task's next event. The App Server sends an answer a
-    /// few characters a frame, and each event crosses the protocol bridge and wakes the main thread, which
-    /// publishes the transcript on a cadence of its own (`AppModel.transcriptPublicationInterval`) and,
-    /// while a turn runs, draws the conversation from the presentation, whose text waits as long. The text
-    /// goes when anything else for the task does, or when the presentation's would.
     private func holdAnswerText(_ text: String, for localSessionID: UUID, rawData: Data) {
         if var held = heldAnswerText[localSessionID] {
             held.text += text
@@ -2492,7 +2276,6 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         })
     }
 
-    /// Sends the task's held answer text, before anything that came after it.
     private func sendHeldAnswerText(for localSessionID: UUID) {
         guard let held = heldAnswerText.removeValue(forKey: localSessionID) else { return }
         held.send.cancel()
@@ -2510,12 +2293,10 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     }
 }
 
-/// A Codex task forks its attached thread with `thread/fork`, through a completed turn when asked.
 extension CodexAdapter: HarnessSessionBranching {
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { .attachedSession }
 }
 
-/// A Codex task's archive, unarchive, delete, and rename also act on its thread.
 extension CodexAdapter: HarnessSessionLifecycleProviding {
     func archiveProviderSession(providerSessionID: String) async throws {
         try await archiveThread(threadID: providerSessionID)

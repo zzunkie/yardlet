@@ -3,8 +3,6 @@ import YardletAgentTools
 @testable import NativeHarnessClient
 
 extension ConnectorCenter {
-    /// A call as a model makes it from the task's list: a tool its service's accounts share, whose list
-    /// offers one account, names that account when the call names none.
     func callNamingTheOnlyAccount(_ name: String, _ arguments: [String: ToolJSON],
                                   for context: ConnectorToolContext) async -> AgentToolResult? {
         var arguments = arguments

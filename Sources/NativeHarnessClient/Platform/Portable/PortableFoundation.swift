@@ -3,11 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-// What Apple's Foundation and Combine give the engine and Foundation elsewhere lacks, in the
-// smallest shape the engine uses.
-
 #if !canImport(Darwin)
-/// The inline styles a Markdown run carries (Foundation's `InlinePresentationIntent`).
 struct InlinePresentationIntent: OptionSet, Hashable, Codable, Sendable {
     let rawValue: UInt
     static let emphasized = Self(rawValue: 1 << 0)
@@ -42,20 +38,16 @@ extension AttributeDynamicLookup {
 #endif
 
 #if !canImport(Combine)
-/// An object whose changes a screen follows (Combine's `ObservableObject`); nothing follows it here.
 protocol ObservableObject: AnyObject {}
 
 extension ObservableObject {
-    /// What the object announces before it changes (Combine's `objectWillChange`); no one hears it here.
     var objectWillChange: ObservableObjectPublisher { ObservableObjectPublisher() }
 }
 
-/// Combine's `ObservableObjectPublisher`, which sends to no one here.
 struct ObservableObjectPublisher {
     func send() {}
 }
 
-/// A property whose changes a screen follows (Combine's `Published`); here it only holds the value.
 @propertyWrapper
 struct Published<Value> {
     var wrappedValue: Value
@@ -66,15 +58,12 @@ struct Published<Value> {
 }
 #endif
 
-/// Foundation outside Apple's platforms has no autorelease pool; the work just runs.
 func autoreleasepool<Result>(invoking body: () throws -> Result) rethrows -> Result {
     try body()
 }
 
 #if !canImport(Darwin)
 extension URLSession {
-    /// A response's body as it arrives (Apple's `bytes(for:)`), through a session of the same configuration
-    /// whose delegate hands each part over. A redirect is refused, as the app's own sessions refuse it.
     func bytes(for request: URLRequest) async throws -> (AsyncThrowingStream<UInt8, Error>, URLResponse) {
         let receiver = StreamingReceiver()
         let session = URLSession(configuration: configuration, delegate: receiver, delegateQueue: nil)

@@ -29,7 +29,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(devices.map(\.state), [.off, .on, .booting, .off])
         XCTAssertEqual(devices[1].osName, "iOS 27.2")
         XCTAssertEqual(devices[1].identity, .iOSSimulator(udid: "27000000-0000-4000-8000-000000000001"))
-        // Those on first, then by runtime, newest first, each runtime's in simctl's order; then Android.
         let emulator = SimulatorDevice(identity: .androidEmulator(avd: "Test_AVD"), name: "Test AVD", state: .off,
                                        osName: "Android 16", osVersion: "16")
         XCTAssertEqual(SimulatorDeviceOrder.sorted([emulator, devices[3]] + devices.prefix(3)).map(\.name),
@@ -51,7 +50,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(SimctlList.launchdJobProcessID(job), 4321)
         XCTAssertNil(SimctlList.launchdJobProcessID(job.replacingOccurrences(of: "\t\"PID\" = 4321;\n", with: "")))
 
-        // The Command Line Tools have no simulators: the newest Xcode in the folder runs them.
         let applications = FileManager.default.temporaryDirectory
             .appending(path: "simulator-xcodes-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: applications) }
@@ -89,7 +87,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertTrue(attached.isClaimed)
         XCTAssertFalse(attached.startedNow)
 
-        // Another task's agent is refused, with the device that is on and free; a person may still view it.
         let refused = await center.attach(phoneA, to: second, by: .agent)
         XCTAssertEqual(refused, .refused(SimulatorRefusal(reason: .claimedByAnotherTask(first),
                                                           freeRunningDevices: [backend.device(phoneB)])))
@@ -99,21 +96,17 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertFalse(viewing.isClaimed)
         XCTAssertEqual(viewing.claimingTask, first)
         XCTAssertEqual(center.entries(for: second).first { $0.device.identity == a }?.claimingTask, first)
-        // Its tab's device menu offers to take the input, naming the task that has it; a device Yardlet did not
-        // start is not Yardlet's to shut down.
         let titles = [first: "Build the app"]
         XCTAssertEqual(SimulatorDeviceMenu.make(for: second, in: center, taskTitle: { titles[$0] }).items,
                        [.useInThisTask(heldBy: "Build the app"), .disconnect])
         XCTAssertEqual(SimulatorDeviceMenu.make(for: first, in: center, taskTitle: { titles[$0] }).items, [.disconnect])
 
-        // "Use in this task" moves the claim; choosing another device lets go of the first.
         XCTAssertEqual(center.claim(for: second), first)
         XCTAssertEqual(center.claims[a], second)
         _ = await center.attach(phoneB, to: second, by: .person)
         XCTAssertNil(center.claims[a])
         XCTAssertEqual(center.claims[.iOSSimulator(udid: phoneB)], second)
 
-        // The attachment is kept in the task's workspace and outlives a restart; its claim does not.
         workspaces.persistNow()
         XCTAssertEqual(repository.snapshots[first]?.simulators?[SimulatorCenter.testTab], a)
         let restartedWorkspaces = TaskWorkspaceStore(repository: repository)
@@ -131,7 +124,6 @@ final class SimulatorCenterTests: XCTestCase {
         center.detach(second)
         XCTAssertNil(center.attachment(of: second))
         XCTAssertNil(center.claims[.iOSSimulator(udid: phoneB)])
-        // Archiving or deleting the task removes its workspace, attachment and all.
         center.claim(for: first)
         workspaces.remove(for: first)
         center.taskRemoved(first)
@@ -139,9 +131,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(workspaces.simulatorAttachments(of: first), [:])
     }
 
-    /// A simulator another task uses is never shared: a second task, its agent or the person, gets a copy of it,
-    /// one for the task however many of its tabs ask, which no other task lists and which is deleted with the last
-    /// tab that attaches it, when Yardlet quits and, after a Yardlet that ended without deleting it, at the next start.
     func testASimulatorAnotherTaskUsesOpensAsTheTasksOwnCopy() async throws {
         let backend = FakeSimulatorBackend([(phoneA, .on), (phoneB, .off)])
         let repository = InMemoryTaskWorkspaceRepository()
@@ -166,26 +155,22 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(center.claims, [a: first, copy: second])
         XCTAssertEqual(backend.boots, [copy.value])
         XCTAssertEqual(record.loadCopies().map(\.device), [copy])
-        // The person picking the original in another tab of the same task gets the same copy.
         guard case let .attached(again) = await center.attach(a, to: second, tab: personTab, by: .person) else {
             return XCTFail("The person's tab got no copy")
         }
         XCTAssertEqual(again.device.identity, copy)
         XCTAssertEqual(backend.copiesMade.count, 1)
         XCTAssertEqual(center.tab(attaching: a, in: second, preferring: [personTab]), personTab)
-        // The copy is the second task's own: no other task lists it, and its name names the original.
         XCTAssertFalse(center.entries(for: third).contains { $0.device.identity == copy })
         XCTAssertEqual(center.entries(for: second).first { $0.device.identity == copy }?.copyOf, a)
         XCTAssertEqual(center.devices(named: "Phone A").map(\.identity), [a])
         XCTAssertEqual(SimulatorDeviceMenu.make(for: second, tab: personTab, in: center, taskTitle: { _ in nil }).items,
                        [.disconnect, .shutDown, .startedByYardletNote])
-        // A third task's agent gets a copy too, within the limit on what Yardlet starts for agents.
         guard case .attached = await center.attach(a, to: third, by: .agent) else { return XCTFail("No third copy") }
         let refused = await center.attach(a, to: UUID(), by: .agent)
         XCTAssertEqual(refused, .refused(SimulatorRefusal(reason: .startLimit(SimulatorCenter.agentStartLimit),
                                                           freeRunningDevices: [])))
 
-        // Closing one of its tabs keeps the copy; closing the last deletes it, stopped first.
         center.detach(second, tab: agentTab)
         XCTAssertTrue(backend.copiesDeleted.isEmpty)
         center.detach(second, tab: personTab)
@@ -195,7 +180,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertFalse(backend.listed.contains(copy.value))
         XCTAssertNil(center.startedByYardlet[copy])
 
-        // Quitting deletes the copies, and their tabs attach the originals again.
         guard case let .attached(second2) = await center.attach(a, to: second, tab: agentTab, by: .agent) else {
             return XCTFail("No new copy")
         }
@@ -206,8 +190,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(workspaces.simulatorAttachments(of: second), [agentTab: a])
         XCTAssertEqual(workspaces.simulatorAttachments(of: third)[SimulatorCenter.testTab], a)
 
-        // A Yardlet that ended without deleting its copy deletes it at its next start, its tab on the original, and
-        // keeps the record of the other device it started, which a task still attaches.
         let toolchain = SimulatorToolchain(directory: "/x")
         let orphan = try await backend.makeCopy(of: backend.device(phoneA), with: toolchain)
         _ = try await backend.boot(orphan, with: toolchain)
@@ -232,8 +214,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(earlier.loadCopies(), [])
     }
 
-    /// A task attaches a device in each of its Simulator tabs and claims each; a tab that closes lets go of its own
-    /// device only, and of the claim once no other tab of the task attaches it.
     func testATaskClaimsADeviceInEachSimulatorTabAndAClosedTabLetsGoOfItsOwn() async throws {
         let backend = FakeSimulatorBackend([(phoneA, .on), (phoneB, .on), (phoneC, .on)])
         let repository = InMemoryTaskWorkspaceRepository()
@@ -258,7 +238,6 @@ final class SimulatorCenterTests: XCTestCase {
             }
             XCTAssertTrue(attached.isClaimed)
         }
-        // The person shows the same device in a third tab: watching it twice claims nothing more.
         _ = await center.attach(a, to: task, tab: sameTab, by: .person)
         XCTAssertEqual(center.claims, [a: task, b: task])
         XCTAssertEqual(center.attachedDevices(of: task), [a, b])
@@ -266,12 +245,10 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(center.entries(for: task, tab: otherTab).filter(\.isAttachedHere).map(\.device.identity), [b])
         XCTAssertEqual(Set(center.entries(for: task).filter(\.isAttachedHere).map(\.device.identity)), [a, b])
 
-        // Shown is counted by tab: only the device of the tab on screen is shown.
         center.panelAppeared(for: task, tab: otherTab)
         XCTAssertEqual(center.entries(for: task).filter(\.isShown).map(\.device.identity), [b])
         center.panelDisappeared(for: task, tab: otherTab)
 
-        // Closing a tab whose device another tab of the task still shows keeps the claim; closing the last lets go.
         workspace.setPanels(TaskSurfaceNavigationProjection.closingTrailingTab(
             TaskSurfaceNavigationProjection.simulatorTabID(phoneTab), in: workspace.panels))
         XCTAssertEqual(center.claims, [a: task, b: task])
@@ -281,7 +258,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(center.claims, [b: task], "The other tab's device stays claimed")
         XCTAssertEqual(center.attachedDevices(of: task), [b])
 
-        // The attachments are saved by tab and outlive a restart.
         workspaces.persistNow()
         XCTAssertEqual(repository.snapshots[task]?.simulators, [otherTab: b])
         XCTAssertNil(repository.snapshots[task]?.simulator)
@@ -291,22 +267,17 @@ final class SimulatorCenterTests: XCTestCase {
         await restarted.setEnabled(true)
         XCTAssertEqual(restarted.attachments(of: task), [otherTab: b])
 
-        // Removing the task lets go of every device it attached.
         _ = await center.attach(a, to: task, tab: UUID(), by: .agent)
         center.taskRemoved(task)
         XCTAssertEqual(center.claims, [:])
     }
 
-    /// A workspace saved while a task had one Simulator tab keeps that tab, where it was, and the device attached in
-    /// it, under one key that every reading of the snapshot gives, so the simulator center reading the saved snapshot
-    /// and the window loading it agree.
     func testASnapshotWithOneSimulatorTabKeepsItsTabAndDevice() async throws {
         let a = SimulatorDeviceIdentity.iOSSimulator(udid: phoneA)
         let legacy = TaskWorkspaceSnapshot(
             panels: .init(trailingSurfaceID: "simulator", trailingTabs: ["diff", "simulator"],
                           recentTrailingTabs: ["simulator", "diff"]),
             panelsRevision: TaskWorkspaceSnapshot.browserTabsPanelsRevision, simulator: a)
-        // As an earlier Yardlet wrote it: no `simulators`.
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
         json["simulators"] = nil
         let decoded = try JSONDecoder().decode(TaskWorkspaceSnapshot.self,
@@ -332,8 +303,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertNil(repository.snapshots[task]?.simulator)
         XCTAssertEqual(repository.snapshots[task]?.panels.trailingTabs, ["diff", id])
 
-        // A device whose one Simulator tab was closed stayed attached then; closing a tab lets go of its device now,
-        // so it is let go rather than kept in a tab no strip shows.
         let closed = TaskWorkspaceSnapshot(panels: .init(trailingSurfaceID: "diff", trailingTabs: ["diff"],
                                                          recentTrailingTabs: ["diff"]),
                                            panelsRevision: TaskWorkspaceSnapshot.browserTabsPanelsRevision, simulator: a)
@@ -360,7 +329,6 @@ final class SimulatorCenterTests: XCTestCase {
         _ = await center.attach(phoneB, to: second, by: .agent)
         XCTAssertEqual(Set(record.load().map(\.device.value)), [phoneA, phoneB])
 
-        // A device that is already on is not a start; a third start is refused, offering the free one.
         let refused = await center.attach(phoneC, to: third, by: .agent)
         XCTAssertEqual(refused, .refused(SimulatorRefusal(reason: .startLimit(2),
                                                           freeRunningDevices: [backend.device(phoneD)])))
@@ -369,7 +337,6 @@ final class SimulatorCenterTests: XCTestCase {
         }
         XCTAssertEqual(record.load().count, 3)
         XCTAssertEqual(backend.boots, [phoneA, phoneB, phoneC])
-        // A device Yardlet started can be shut down from its tab, which says Yardlet shuts it down once unused.
         XCTAssertEqual(SimulatorDeviceMenu.make(for: third, in: center, taskTitle: { _ in nil }).items,
                        [.disconnect, .shutDown, .startedByYardletNote])
         XCTAssertEqual(SimulatorDeviceMenu.make(for: UUID(), in: center, taskTitle: { _ in nil }).items, [])
@@ -388,7 +355,6 @@ final class SimulatorCenterTests: XCTestCase {
         await center.setEnabled(true)
         let (working, leaving, watching, other) = (UUID(), UUID(), UUID(), UUID())
 
-        // While its task's turn runs, a device stays on; thirty minutes after the turn, it stops.
         running.insert(working)
         _ = await center.attach(phoneA, to: working, by: .agent)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.url.path(percentEncoded: false)))
@@ -397,7 +363,6 @@ final class SimulatorCenterTests: XCTestCase {
         running.remove(working)
         center.taskStatusChanged(working)
 
-        // Ten minutes after the last task lets it go; never while a panel shows it.
         _ = await center.attach(phoneB, to: leaving, by: .agent)
         center.detach(leaving)
         _ = await center.attach(phoneC, to: watching, by: .person)
@@ -414,7 +379,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(backend.shutDowns, [phoneB, phoneA])
         XCTAssertEqual(center.state(of: .iOSSimulator(udid: phoneA)), .off)
 
-        // A device started again elsewhere runs another boot, which is not Yardlet's to stop.
         _ = await center.attach(phoneD, to: other, by: .agent)
         backend.restartElsewhere(phoneD)
         center.detach(other)
@@ -455,17 +419,11 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(record.load().map(\.device.value), [phoneB])
         XCTAssertEqual(center.state(of: .iOSSimulator(udid: phoneC)), .on)
 
-        // Turning the feature off stops the rest, attached or not.
         await center.setEnabled(false)
         XCTAssertEqual(backend.shutDowns, [phoneA, phoneB])
         XCTAssertTrue(record.load().isEmpty)
     }
 
-    // MARK: - Agent tools
-
-    /// The agents' simulator tools (docs/SIMULATOR.md, "Agent tools") act only on the device their task attached, once
-    /// the person allowed it; positions are on the screen, in the units of the screenshots, and durations, counts and
-    /// text stay within their limits before anything reaches the device.
     func testTheAgentsToolsActOnlyOnTheAttachedDeviceThePersonAllowed() async throws {
         let backend = FakeSimulatorBackend([(phoneA, .on), (phoneB, .off)])
         let center = SimulatorCenter(backends: [backend])
@@ -473,7 +431,6 @@ final class SimulatorCenterTests: XCTestCase {
         let driver = RecordingSimulatorDriver(screen: SimulatorToolScreen(width: 402, height: 874))
         let tools = SimulatorAgentTools(center: { center }, approvals: SimulatorApprovals(), drivers: [.iOS: driver])
         tools.sleep = { _ in }
-        // Each task's one Simulator tab, which an attach takes while it is empty.
         tools.panelTabs = { _ in [SimulatorCenter.testTab] }
         var asked: [String] = []
         var allows = true
@@ -486,19 +443,16 @@ final class SimulatorCenterTests: XCTestCase {
             await tools.run(tool: tool, arguments: .object(arguments), task: task ?? first)
         }
 
-        // Without an attached device a tool names the devices and simulator_attach, and nothing reaches one.
         let unattached = await run(SimulatorToolCatalog.tap, ["x": .integer(10), "y": .integer(10)])
         XCTAssertEqual(unattached.failure?.kind, .notFound)
         XCTAssertTrue(unattached.text.contains("simulator_attach") && unattached.text.contains(phoneA), unattached.text)
 
-        // The person is asked once in each task for a simulator: the approval holds for its task only.
         let attached = await run(SimulatorToolCatalog.attach, ["device": .string("Phone A")])
         XCTAssertFalse(attached.isError, attached.text)
         XCTAssertTrue(attached.text.contains("Its id is \(phoneA)") && attached.text.contains("402×874 points"),
                       attached.text)
         XCTAssertTrue(attached.text.contains("started outside Yardlet"), attached.text)
         XCTAssertEqual(asked, ["Phone A"])
-        // Another task's agent gets a copy of its own, asked about again as the original.
         let copied = await run(SimulatorToolCatalog.attach, ["device": .string(phoneA)], in: second)
         XCTAssertFalse(copied.isError, copied.text)
         XCTAssertTrue(copied.text.contains("separate copy of it") && !copied.text.contains("Its id is \(phoneA)"),
@@ -511,7 +465,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertFalse(reused.isError, reused.text)
         XCTAssertEqual(asked, ["Phone A", "Phone A"], "Asked once in each task")
 
-        // Positions are points of the screenshot, sent as fractions of the screen; off the screen is refused.
         let shot = await run(SimulatorToolCatalog.screenshot, in: second)
         XCTAssertTrue(shot.text.contains("402×874 points"), shot.text)
         _ = await run(SimulatorToolCatalog.tap, ["x": .integer(201), "y": .number(437)], in: second)
@@ -538,7 +491,6 @@ final class SimulatorCenterTests: XCTestCase {
         }
         XCTAssertEqual(driver.events, [], "Nothing out of bounds reached the device")
 
-        // Text pastes by default, in any language; keys type ASCII on the hardware keyboard.
         _ = await run(SimulatorToolCatalog.type, ["text": .string("안녕하세요 Hello")], in: second)
         _ = await run(SimulatorToolCatalog.type, ["text": .string("Hello"), "method": .string("keys")], in: second)
         _ = await run(SimulatorToolCatalog.press, ["button": .string("home"), "count": .integer(2)], in: second)
@@ -546,14 +498,11 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(driver.events, [.paste("안녕하세요 Hello"), .keys("Hello"), .button(.home), .button(.home),
                                        .key(.selectAll)])
 
-        // A person's recent input on the device is said, and does not stop the agent's.
         tools.lastPersonInput = { _ in Date().addingTimeInterval(-3) }
         let mixed = await run(SimulatorToolCatalog.tap, ["x": .integer(1), "y": .integer(1)], in: second)
         XCTAssertTrue(mixed.text.contains("The person is using Phone A"), mixed.text)
         tools.lastPersonInput = { _ in nil }
 
-        // A snapshot reads the elements through what says nothing, scrubbed, with references for those on the screen;
-        // a tap by reference taps the element's middle.
         driver.tree = SimulatorUITree(elements: [SimulatorUIElement(
             role: "AXApplication", label: "Settings", frame: SimulatorUIRect(x: 0, y: 0, width: 402, height: 874),
             children: [SimulatorUIElement(role: "AXGroup", frame: SimulatorUIRect(x: 0, y: 0, width: 402, height: 874), children: [
@@ -576,8 +525,6 @@ final class SimulatorCenterTests: XCTestCase {
                              in: second)
         XCTAssertEqual(both.failure?.kind, .invalidArguments)
 
-        // A handoff waits for the person's answer in the tab's bar, as browser_handoff does: unanswered, the device
-        // stays handed over and a call waits again; a message from the person, or the turn's end, ends the wait.
         tools.handoffPollInterval = .milliseconds(5)
         driver.events = []
         var started: [String] = []
@@ -615,7 +562,6 @@ final class SimulatorCenterTests: XCTestCase {
         }
         XCTAssertEqual(driver.events, [], "A handoff sends the device nothing")
 
-        // The device menu takes the approval back; asked again, declined, nothing reaches the device.
         XCTAssertTrue(SimulatorDeviceMenu.make(for: second, in: center, taskTitle: { _ in nil }, approvals: tools.approvals)
             .items.contains(.revokeAgentAccess))
         tools.approvals.revoke(.iOSSimulator(udid: phoneA))
@@ -629,9 +575,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(driver.events, [])
     }
 
-    /// A task's agent attaches a device in a Simulator tab of its own without taking another's: into the tab that has
-    /// it, else an empty one, else a new one. A tool acts on the device its `device` names, or without one on the
-    /// task's only device or that of its Simulator tab used last.
     func testTheToolsActOnTheDeviceTheCallNamesAmongTheTasksDevices() async throws {
         let center = SimulatorCenter(backends: [FakeSimulatorBackend([(phoneA, .on), (phoneB, .on), (phoneC, .on)])])
         await center.setEnabled(true)
@@ -640,7 +583,6 @@ final class SimulatorCenterTests: XCTestCase {
                                                                                                              height: 874))])
         tools.sleep = { _ in }
         tools.askPerson = { _, _ in true }
-        // The task's Simulator tabs, the one used last first, as its panel keeps them.
         let empty = UUID()
         var tabs = [empty]
         tools.panelTabs = { _ in tabs }
@@ -665,7 +607,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(center.attachment(of: task, tab: empty), a, "Phone A keeps its tab")
         XCTAssertEqual(center.claims, [a: task, b: task])
 
-        // Without device: the device of the tab used last; with one, that device, by name or id.
         let latest = await run(SimulatorToolCatalog.tap, ["x": .integer(10), "y": .integer(10)])
         XCTAssertTrue(latest.text.contains("on Phone B"), latest.text)
         _ = await run(SimulatorToolCatalog.attach, ["device": .string(phoneA)])
@@ -683,7 +624,6 @@ final class SimulatorCenterTests: XCTestCase {
         let wrongType = await run(SimulatorToolCatalog.screenshot, ["device": .integer(3)])
         XCTAssertEqual(wrongType.failure?.kind, .invalidArguments)
 
-        // Detaching one keeps the other, which the tools then act on without device.
         let detached = await run(SimulatorToolCatalog.detach, ["device": .string("Phone A")])
         XCTAssertTrue(detached.text.contains("Let go of Phone A") && detached.text.contains("still has Phone B"),
                       detached.text)
@@ -692,7 +632,6 @@ final class SimulatorCenterTests: XCTestCase {
         let only = await run(SimulatorToolCatalog.tap, ["x": .integer(10), "y": .integer(10)])
         XCTAssertTrue(only.text.contains("on Phone B"), only.text)
 
-        // With two attached, a handoff hands over the device it names and waits on it alone.
         _ = await run(SimulatorToolCatalog.attach, ["device": .string(phoneA)])
         let handedOver = await run(SimulatorToolCatalog.handoff, ["reason": .string("Sign in"), "timeout": .integer(0),
                                                                    "device": .string("Phone B")])
@@ -700,8 +639,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(tools.handoffs.handoff(for: task)?.device, b)
     }
 
-    /// A name two attached devices share names neither; a start that fails in a tab no panel showed leaves nothing
-    /// attached or claimed.
     func testAnAmbiguousNameIsRefusedAndAFailedStartLeavesNoHiddenTab() async throws {
         let backend = FakeSimulatorBackend([(phoneA, .on), (phoneB, .on), (phoneC, .off)])
         backend.names = [phoneA: "iPhone 17", phoneB: "iPhone 17"]
@@ -731,9 +668,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertNil(center.claims[.iOSSimulator(udid: phoneC)])
     }
 
-    /// The tools drive a real Android device as they do an emulator, once the person allowed it in the task asking:
-    /// another task asks again, a task that runs without asking asks too, and a declined card leaves the device
-    /// untouched. Such a task uses a simulator without a card.
     func testTheToolsAskForARealDeviceInEachTask() async throws {
         let center = SimulatorCenter(backends: [ConnectedPhoneBackend(), FakeSimulatorBackend([(phoneA, .on)])])
         await center.setEnabled(true)
@@ -779,8 +713,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertEqual(driver.events.count, 2)
     }
 
-    /// Every approval holds for its task only and is never written down: removing the task, or turning the Simulator
-    /// switch off, takes it, and a launch removes the approvals earlier builds kept for every task.
     func testAnApprovalHoldsForItsTaskOnly() throws {
         let approvals = SimulatorApprovals()
         let (first, second) = (UUID(), UUID())
@@ -803,8 +735,6 @@ final class SimulatorCenterTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: SimulatorApprovals.retiredKey))
     }
 
-    /// A task lists the simulator tools when the Simulator switch was on as it started and a platform's devices can be
-    /// used; they are not in the list `yardlet-mcp` falls back to without the app.
     func testTheSimulatorToolsAreListedWhileTheSwitchAndAPlatformAllowThem() async throws {
         let broker = AgentToolBroker(
             environment: AgentToolBroker.Environment(
@@ -846,7 +776,6 @@ final class SimulatorCenterTests: XCTestCase {
     }
 }
 
-/// A phone over USB, on and never turned on or off.
 private struct ConnectedPhoneBackend: SimulatorBackend {
     static let phone = SimulatorDevice(identity: .androidDevice(serialNumber: "R3CT00TEST"), name: "Test Phone",
                                        state: .on, osName: "Android 14", osVersion: "34", adbSerial: "R3CT00TEST")
@@ -868,7 +797,6 @@ private struct ConnectedPhoneBackend: SimulatorBackend {
         -> SimulatorBootIdentity? { nil }
 }
 
-/// Simulators that start and stop at once, each boot with a process of its own.
 private final class FakeSimulatorBackend: SimulatorBackend, @unchecked Sendable {
     let platform = SimulatorPlatform.iOS
     private let lock = NSLock()
@@ -880,9 +808,7 @@ private final class FakeSimulatorBackend: SimulatorBackend, @unchecked Sendable 
     private var nextProcess: Int32 = 100
     private var startedUDIDs: [String] = []
     private var stoppedUDIDs: [String] = []
-    /// A start that fails, as `simctl boot` can.
     var failsBoot = false
-    /// Names other than "Phone" and the UDID's letter, by UDID.
     var names: [String: String] = [:]
 
     init(_ devices: [(String, SimulatorDeviceState)]) {
@@ -942,7 +868,6 @@ private final class FakeSimulatorBackend: SimulatorBackend, @unchecked Sendable 
         bootIdentity(device.value)
     }
 
-    /// A new simulator, off, named after the original.
     func makeCopy(of device: SimulatorDevice, with toolchain: SimulatorToolchain) async throws -> SimulatorDevice {
         let udid = UUID().uuidString
         lock.withLock {
@@ -965,14 +890,12 @@ private final class FakeSimulatorBackend: SimulatorBackend, @unchecked Sendable 
         }
     }
 
-    /// Called with the lock held, or from init.
     private func newBoot() -> SimulatorBootIdentity {
         defer { nextProcess += 1 }
         return SimulatorBootIdentity(processID: nextProcess, processStartMicroseconds: Int64(nextProcess) * 1_000)
     }
 }
 
-/// A clock moved by hand; its waits end only when cancelled.
 private final class ManualSimulatorClock: SimulatorClock, @unchecked Sendable {
     private let lock = NSLock()
     private var current = Date(timeIntervalSince1970: 1_800_000_000)
@@ -986,7 +909,6 @@ private final class ManualSimulatorClock: SimulatorClock, @unchecked Sendable {
     }
 }
 
-/// Records what the tools send a device, on a screen of a set size.
 @MainActor
 private final class RecordingSimulatorDriver: SimulatorDeviceDriving {
     enum Event: Equatable {
@@ -1000,7 +922,6 @@ private final class RecordingSimulatorDriver: SimulatorDeviceDriving {
     let buttons: [SimulatorToolButton] = [.home, .lock, .volumeUp, .volumeDown, .action]
     let screen: SimulatorToolScreen
     var events: [Event] = []
-    /// What `simulator_snapshot` reads.
     var tree = SimulatorUITree(elements: [])
 
     init(screen: SimulatorToolScreen) {
@@ -1047,7 +968,6 @@ private final class FakeSimulatorToolHandler: SimulatorToolHandling {
 
 }
 
-/// The tests written while a task had one Simulator tab: each task's one tab is `testTab`.
 extension SimulatorCenter {
     static let testTab = UUID(uuidString: "7E57AB00-0000-4000-8000-000000000001")!
 

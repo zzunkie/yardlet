@@ -9,52 +9,27 @@ struct ClaudeLaunchConfiguration: Equatable, Sendable {
     let providerSessionID: String
     let workspaceURL: URL
     let resumesExistingSession: Bool
-    /// A project's roots other than the cwd. Empty leaves the launch arguments unchanged.
     var additionalRoots: [URL] = []
-    /// Claude in Chrome, the CLI's own `--chrome` integration. False leaves the launch arguments
-    /// unchanged; the CLI owns whether the extension is present and may refuse the flag.
     var chromeIntegration = false
-    /// The task's own context limit, passed in the CLI's environment. Nil leaves the environment
-    /// as the account has it.
     var contextLimit: UInt64? = nil
-    /// The task's title, passed in the CLI's environment as the session's name. Nil leaves the CLI's
-    /// own name, made from the folder.
     var sessionName: String? = nil
-    /// The Yardlet MCP server's `--mcp-config` file. Nil leaves the launch arguments unchanged;
-    /// the servers the user configured for Claude Code load as they always do.
     var agentToolConfigPath: String? = nil
     var additionalClaudeAllowedToolNames: [String] = []
     var forkSource: HarnessSessionForkSource? = nil
-    /// The permission mode the task last chose, in the selector's own value. Nil launches in
-    /// Manual, as every task did before the mode was kept.
     var permissionMode: String? = nil
-    /// The model the task chose, passed as `--model`. Nil runs the account's own model.
     var model: String? = nil
     var clean = false
-    /// The CLI saves nothing of this session (`--no-session-persistence`, print mode only): no
-    /// conversation file for `--resume`, the Claude app or an import to find. For `run_agent` and a
-    /// side chat, whose fork (`forkSource`) the CLI takes with it.
     var keepsNoHistory = false
-    /// Yardlet instructions, passed as `--append-system-prompt`. Nil leaves the launch arguments unchanged.
     var appendSystemPrompt: String? = nil
-    /// A settings document for this process alone, passed as `--settings` (the harness's own servers
-    /// Yardlet's connectors stand in for). Nil leaves the launch arguments unchanged; nothing is
-    /// written to the account's settings.
     var settings: String? = nil
 }
 
-/// The permission modes the selector offers, in its own values. Only these are kept with a task
-/// or passed at launch. Bypass permissions skips every permission check; the selector asks before
-/// choosing it, as Codex asks before Full access (the user's decision, 2026-10-12).
 enum ClaudePermissionMode {
     static let manual = "manual"
     static let plan = "plan"
     static let bypassPermissions = "bypassPermissions"
     static let selectable: [String] = [manual, plan, "acceptEdits", "auto", "dontAsk", bypassPermissions]
 
-    /// The `--permission-mode` value for a saved selector value. Manual keeps the `default`
-    /// spelling launches always used, which every supported CLI accepts; anything outside the
-    /// selector's modes launches as Manual.
     static func launchArgument(for mode: String?) -> String {
         guard let mode, selectable.contains(mode), mode != manual else { return "default" }
         return mode
@@ -72,7 +47,6 @@ enum ClaudePermissionMode {
         }
     }
 
-    /// Whether the mode runs tools without asking at all, drawn like Codex's Full access.
     static func isElevated(_ mode: String?) -> Bool {
         mode == bypassPermissions
     }
@@ -80,9 +54,6 @@ enum ClaudePermissionMode {
     static let acceptEdits = "acceptEdits"
     static let auto = "auto"
 
-    /// How much the mode lets the CLI do without the person, least first: plan reads only; the default
-    /// asks and dontAsk refuses what is not allowed; acceptEdits takes file edits; auto lets its
-    /// classifier take the rest; bypassPermissions takes everything. No mode is the default.
     static func freedom(_ mode: String?) -> Int {
         switch mode {
         case plan: 0
@@ -94,22 +65,12 @@ enum ClaudePermissionMode {
     }
 }
 
-/// The Claude Code tools whose permission request is a question or a plan the user answers
-/// rather than a tool call to allow. Both are the CLI's own built-in tool names.
 enum ClaudeAnswerableTool {
     static let askUserQuestion = "AskUserQuestion"
     static let exitPlanMode = "ExitPlanMode"
     static let names: Set<String> = [askUserQuestion, exitPlanMode]
 }
 
-/// A thinking block that holds what the model wrote between tool calls, not its reasoning. Claude
-/// Opus 5.5, Sonnet 5.5 and Fable 5.1 send a note longer than a sentence or two that precedes a tool
-/// call as a progress-update thinking block, whatever the thinking display; under the display Claude
-/// Code asks for (`updates`, or `summarized`) its text is a summary of the note, and it can be empty.
-/// The block's signature names its kind: `narration`, read as Claude Code 2.1.299 (`Gve`, which
-/// fills `narration_block_indexes`) and the Claude app 3.1623.3 (its `narration_summary` items) read
-/// it, the string in field 8 of field 1 of field 2 of the decoded signature. Anything else, a
-/// signature that does not decode included, is reasoning.
 enum ClaudeProgressUpdate {
     static func isProgressUpdate(_ block: JSONValue) -> Bool {
         guard block["type"]?.stringValue == "thinking", let signature = block["signature"]?.stringValue,
@@ -121,7 +82,6 @@ enum ClaudeProgressUpdate {
         return String(decoding: kind, as: UTF8.self) == "narration"
     }
 
-    /// The first length-delimited field `number` of a protocol buffer message.
     private static func field(_ number: UInt64, in bytes: ArraySlice<UInt8>) -> ArraySlice<UInt8>? {
         var index = bytes.startIndex
         func varint() -> UInt64? {
@@ -158,21 +118,12 @@ enum ClaudeProgressUpdate {
     }
 }
 
-/// Claude Code's own "don't ask again" offer on a `can_use_tool` request. The CLI lists the
-/// permission updates that choice applies as `permission_suggestions` and applies them when the
-/// allow answer returns them as `updatedPermissions`. Yardlet returns the list exactly as the CLI
-/// sent it and never composes a rule of its own; it only reads where the updates would be kept so
-/// the card can say so.
 struct ClaudePermissionSuggestionOffer: Equatable, Sendable {
-    /// The card's choice for applying the suggestions, beside allow once and deny.
     let action: PermissionRequestAction
-    /// The CLI's `permission_suggestions`, untouched.
     let updates: [JSONValue]
 }
 
 enum ClaudePermissionSuggestions {
-    /// The ids the card's choices carry. Allow and deny keep the ids the YHP route already uses
-    /// for a plain answer, so both routes resolve them the same way.
     enum ActionID {
         static let allow = "allow"
         static let deny = "deny"
@@ -180,12 +131,8 @@ enum ClaudePermissionSuggestions {
         static let allowAlways = "allow_always"
     }
 
-    /// The CLI keeps these in memory for the running process only.
     private static let sessionDestinations: Set<String> = ["session", "cliArg"]
-    /// The CLI writes these to a settings file, narrowest first.
     private static let settingsDestinations = ["localSettings", "projectSettings", "userSettings"]
-    /// The modes the permission-mode selector already names. `bypassPermissions` is absent on
-    /// purpose: the selector asks before switching to it, which a suggestion's choice would skip.
     private static let modeNames: [String: String] = [
         "default": "Manual",
         "plan": "Plan",
@@ -194,9 +141,6 @@ enum ClaudePermissionSuggestions {
         "dontAsk": "Don't ask"
     ]
 
-    /// The request's choices when it carried suggestions Yardlet can name honestly: allow once,
-    /// the suggestions' own choice, and deny. Anything else returns no offer, and the card keeps
-    /// its plain allow and deny.
     static func actions(for offer: ClaudePermissionSuggestionOffer) -> [PermissionRequestAction] {
         [
             PermissionRequestAction(
@@ -215,9 +159,6 @@ enum ClaudePermissionSuggestions {
         ]
     }
 
-    /// The offer with each rule a settings file would keep kept for the session instead, so it reads "Allow for
-    /// session": for a tool that may be allowed for a while, never for good
-    /// (`AgentToolHarnessApproval.allowsOnlyForSession`).
     static func sessionOffer(from request: JSONValue) -> ClaudePermissionSuggestionOffer? {
         guard case var .object(fields) = request, let updates = request["permission_suggestions"]?.arrayValue else {
             return offer(from: request)
@@ -231,11 +172,6 @@ enum ClaudePermissionSuggestions {
         return offer(from: .object(fields))
     }
 
-    /// Reads the offer from the `can_use_tool` request. There is none when the request carried no
-    /// suggestion, when the CLI asked hosts to omit the persistent choice
-    /// (`suppress_always_allow_rule`), when a safety check requires manual approval
-    /// (`classifier_approvable: false`, where the native dialog narrows the list itself), or when
-    /// an update is one whose effect a single scope label would misstate.
     static func offer(from request: JSONValue) -> ClaudePermissionSuggestionOffer? {
         guard request["suppress_always_allow_rule"]?.boolValue != true,
               request["classifier_approvable"]?.boolValue != false,
@@ -250,20 +186,16 @@ enum ClaudePermissionSuggestions {
                     || settingsDestinations.contains(destination) else { return nil }
             switch update["type"]?.stringValue {
             case "addRules":
-                // Only an allow rule is what "allow" says; a deny or ask rule is not this choice.
                 guard update["behavior"]?.stringValue == "allow" else { return nil }
             case "addDirectories":
                 break
             case "setMode":
-                // A mode change is named for the session it lasts for. Written to a settings file
-                // it would change every later session's default, which this choice does not say.
                 guard sessionDestinations.contains(destination),
                       let mode = update["mode"]?.stringValue,
                       modeNames[mode] != nil,
                       sessionMode == nil || sessionMode == mode else { return nil }
                 sessionMode = mode
             default:
-                // Replacing or removing rules and directories is not an allow.
                 return nil
             }
             destinations.insert(destination)
@@ -281,11 +213,8 @@ enum ClaudePermissionSuggestions {
                 kind: ActionID.allowForSession
             )
         } else {
-            // A rule kept in a file and a mode switch kept for the session are two scopes one
-            // label cannot name; the native dialog never offers them as one row either.
             guard sessionMode == nil else { return nil }
             let places = settings.map(placeName)
-            // The places as one argument: each a key, or a file name as it is, joined in the reader's language.
             let joined = places.count == 1 ? places[0] : LocalizedText.verbatim(places.map(\.resolved).joined(separator: ", "))
             action = PermissionRequestAction(
                 id: ActionID.allowAlways,
@@ -298,8 +227,6 @@ enum ClaudePermissionSuggestions {
         return ClaudePermissionSuggestionOffer(action: action, updates: updates)
     }
 
-    /// Where each settings destination is kept, in the words the card shows. The project files are
-    /// relative to the task's project; user settings follow the account's Claude Code home.
     private static func placeName(_ destination: String) -> LocalizedText {
         switch destination {
         case "projectSettings": LocalizedText("shared .claude/settings.json")
@@ -318,18 +245,12 @@ enum ClaudeProtocol {
         controlRequest(id: id, request: .object(["subtype": .string("get_settings")]))
     }
 
-    /// The CLI's `/context` numbers. `summary` answers from the last response's usage and local
-    /// estimates, without the token-count requests the full breakdown makes.
     static func contextUsage(id: String) -> JSONValue {
         controlRequest(id: id, request: .object([
             "subtype": .string("get_context_usage"), "detail": .string("summary")
         ]))
     }
 
-    /// The `get_context_usage` answer as context-window usage: `totalTokens` of `rawMaxTokens`
-    /// (`maxTokens` from a CLI that sends no raw size), the numbers the CLI's `/context` and the
-    /// Claude app show, with the `/context` categories and the auto-compact threshold. The summary
-    /// answer carries the same fields, estimated locally.
     static func contextUsage(from response: JSONValue) -> HarnessProtocolUsage? {
         guard let used = ClaudeEventProjector.unsigned(response["totalTokens"]),
               let window = ClaudeEventProjector.unsigned(response["rawMaxTokens"])
@@ -367,10 +288,6 @@ enum ClaudeProtocol {
             "subtype": .string("rewind_files"), "user_message_id": .string(userMessageID), "dry_run": .bool(dryRun)
         ])])
     }
-    /// `promptSuggestions` asks this CLI process for a predicted next message after each turn, as the
-    /// Claude app asks when its "Prompt suggestions" is on. Without it the request is the one every
-    /// session always sent. The CLI still keeps the person's own `promptSuggestionEnabled: false`
-    /// and `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`; nothing is written to their settings.
     static func initialize(id: String, promptSuggestions: Bool = false) -> JSONValue {
         var request: [String: JSONValue] = [
             "subtype": .string("initialize"),
@@ -380,29 +297,18 @@ enum ClaudeProtocol {
         return controlRequest(id: id, request: .object(request))
     }
 
-    /// Pauses (true) or resumes a CLI's next-message suggestions while its task is off screen
-    /// (2.1.322). The CLI acknowledges with an empty success; one where the pause is not enabled yet
-    /// acknowledges and goes on suggesting, and an older one answers an unknown-subtype error. A new
-    /// process starts unpaused.
     static func setPromptSuggestionsPaused(id: String, paused: Bool) -> JSONValue {
         controlRequest(id: id, request: .object([
             "subtype": .string("set_prompt_suggestions_paused"), "paused": .bool(paused)
         ]))
     }
 
-    /// `{"type":"prompt_suggestion","suggestion":…,"uuid":…,"session_id":…}`: the CLI's predicted
-    /// next user message (2.1.295, 2.1.299), sent a moment after a turn's `result` when the session
-    /// was started with `promptSuggestions`. It comes from a forked request on the session's model
-    /// that reuses the conversation's prompt cache and writes nothing to the transcript.
     static func promptSuggestion(in value: JSONValue) -> String? {
         guard value["type"]?.stringValue == "prompt_suggestion",
               value["parent_tool_use_id"]?.stringValue?.isEmpty != false else { return nil }
         return NextMessageSuggestionText.normalized(value["suggestion"]?.stringValue)
     }
 
-    /// A follow-up sent while a turn runs carries a `uuid` and a `priority` (`next` or `now`).
-    /// The CLI queues it under that uuid, reports it with `command_lifecycle` frames and withdraws
-    /// it with `cancel_async_message`. Without them the frame is the shape every turn always used.
     static func userMessage(
         _ prompt: String,
         sessionID: String,
@@ -420,9 +326,6 @@ enum ClaudeProtocol {
         ]), text: prompt, uuid: uuid, priority: priority)
     }
 
-    /// The Claude app's message after a quit or a lost connection cut a turn off
-    /// (`RestartContinuation.claudeText(after:)`): the same `user` frame, stamped as one the host
-    /// sent on its own (`origin: {kind: "auto-continuation"}`) rather than typed.
     static func restartContinuation(sessionID: String, after cut: TurnCut = .quit) -> JSONValue {
         .object([
             "type": .string("user"),
@@ -436,9 +339,6 @@ enum ClaudeProtocol {
         ])
     }
 
-    /// A turn that carries attachments uses the content-block form of the same `user` frame.
-    /// With no image the frame stays byte-identical to the plain string content shape, so an
-    /// ordinary text turn is unaffected by attachment support existing.
     static func userMessage(
         text: String,
         images: [HarnessUserInput.EncodedImage],
@@ -474,14 +374,6 @@ enum ClaudeProtocol {
         ]), text: text, uuid: uuid, priority: priority)
     }
 
-    /// A follow-up says who wrote it. One the person typed is stamped `origin: {kind: "human"}`, as
-    /// the CLI asks of a host wrapping keyboard input: without it the CLI counts the message as
-    /// unattributed, and its Send now stops the running turn instead of moving a running command to
-    /// the background. Another task's message (`TaskMessage`) is relayed text, which the CLI asks a
-    /// host to mark `isSynthetic: true` and which then carries no origin: the CLI ignores a declared
-    /// origin on a synthetic message, files it as `{kind: "unclassified"}`, and frames it for the
-    /// model as a message from a non-user source (2.1.332). Unmarked, a mid-turn message counts as
-    /// the person's wherever the CLI has no feature flags, as with telemetry off.
     private static func followUp(
         _ message: JSONValue,
         text: String,
@@ -499,27 +391,20 @@ enum ClaudeProtocol {
         return .object(object)
     }
 
-    /// Withdraws a queued `user` message by its uuid. The CLI answers `{"cancelled": false}` when it
-    /// already took the message into a turn.
     static func cancelAsyncMessage(id: String, messageUUID: String) -> JSONValue {
         controlRequest(id: id, request: .object([
             "subtype": .string("cancel_async_message"), "message_uuid": .string(messageUUID)
         ]))
     }
 
-    /// The `system/init` capability that says the CLI reads `send_now` on an `interrupt`.
     static let sendNowCapability = "interrupt_send_now_v1"
 
-    /// Send now on a message the CLI holds: an `interrupt` that is not a Stop. The CLI moves what
-    /// the running turn waits on to the background so the turn reads the message, or stops the
-    /// turn when it cannot, and answers which in `send_now`. Nothing queued is cancelled.
     static func sendNow(id: String, messageUUID: String) -> JSONValue {
         controlRequest(id: id, request: .object([
             "subtype": .string("interrupt"), "send_now": .bool(true), "message_uuid": .string(messageUUID)
         ]))
     }
 
-    /// The members of a main-thread `system/init` frame's `capabilities`.
     static func initCapabilities(in value: JSONValue) -> Set<String>? {
         guard value["type"]?.stringValue == "system", value["subtype"]?.stringValue == "init",
               value["parent_tool_use_id"]?.stringValue?.isEmpty != false,
@@ -527,10 +412,6 @@ enum ClaudeProtocol {
         return Set(members.compactMap(\.stringValue))
     }
 
-    /// `{"type":"command_lifecycle","command_uuid":…,"state":…}`: what became of a message the
-    /// CLI queued under the uuid it was sent with. `queued` when it enters the queue, `started`
-    /// when a turn takes it in (the running one at its next step, or a new one), then one of
-    /// `completed`, `cancelled`, `discarded` or `refused`.
     static func commandLifecycle(in value: JSONValue) -> (messageID: String, state: String)? {
         guard value["type"]?.stringValue == "command_lifecycle",
               let messageID = value["command_uuid"]?.stringValue, !messageID.isEmpty,
@@ -538,9 +419,6 @@ enum ClaudeProtocol {
         return (messageID, state)
     }
 
-    /// The main conversation's model starting to answer: the first frame of every turn's response
-    /// (`message_start` with partial messages on, otherwise the `assistant` message). A subagent's
-    /// frames carry its `parent_tool_use_id` and are not the conversation's turn.
     static func startsMainResponse(_ value: JSONValue) -> Bool {
         guard value["parent_tool_use_id"]?.stringValue?.isEmpty != false else { return false }
         switch value["type"]?.stringValue {
@@ -563,17 +441,8 @@ enum ClaudeProtocol {
         )
     }
 
-    /// The `terminal_reason` values of a turn the CLI aborted: stopped while the model was
-    /// answering, or while its tool calls ran. The CLI's own screen draws neither as an error.
     static let abortedTerminalReasons: Set<String> = ["aborted_streaming", "aborted_tools"]
 
-    /// Whether a main `result` ends a turn the CLI aborted rather than one that failed. 2.1.295
-    /// ends an aborted turn whose last message is not the model's answer (the interruption marker,
-    /// or a tool call) as `subtype: "error_during_execution"`, `is_error: true`, no `result` text,
-    /// `errors` holding its own `[ede_diagnostic] …` line, and `terminal_reason` `aborted_streaming`
-    /// or `aborted_tools`. A turn that failed carries another reason, or none when it threw. A CLI
-    /// from before `terminal_reason` sends none for an aborted turn either, so `allowingUnstatedReason`
-    /// takes the subtype alone.
     static func endsAbortedTurn(_ value: JSONValue, allowingUnstatedReason: Bool) -> Bool {
         guard value["type"]?.stringValue == "result",
               value["parent_tool_use_id"]?.stringValue?.isEmpty != false,
@@ -583,11 +452,6 @@ enum ClaudeProtocol {
         return abortedTerminalReasons.contains(reason)
     }
 
-    /// A call the person's stop ended, from the result the CLI wrote for it. 2.1.322 answers each call
-    /// still queued or running then with a failed result addressed to the model ("The user doesn't want
-    /// to proceed with this tool use. … STOP what you are doing …"), or with the call's own result cut
-    /// short: the call reads as stopped, as the Claude app marks it, and that text is not its output.
-    /// A call that finished before the stop keeps its result.
     static func endedByStop(_ payload: HarnessEventPayload) -> HarnessEventPayload {
         guard case var .activityCompleted(activity) = payload, activity.outcome != nil else { return payload }
         activity.outcome = .stopped
@@ -596,21 +460,6 @@ enum ClaudeProtocol {
         return .activityCompleted(activity)
     }
 
-    /// What cut a turn the CLI ended on its own connection error, read from its main `result`: an API
-    /// error (`terminal_reason` "api_error", or none from an older CLI) that got no HTTP status (no
-    /// `api_error_status`: the request never had an answer), whose words are one of the CLI's connection
-    /// errors once its retries ran out. 2.1.299 words them in `xfe` ("Can't reach the API server —
-    /// check your internet or DNS (ENOTFOUND)", "Connection dropped (ECONNRESET)", "Unable to connect to
-    /// API. Check your internet connection", "Request timed out. …", "Connection lost while your computer
-    /// was asleep", …); the Claude app 3.1623.3 continues the same set by the same words (`TZe`). An SSL
-    /// certificate error is no lost connection. A stream cut once it began has its own words (2.1.322:
-    /// "Connection lost mid-response. …", "… before a response was produced. Try again."); only the
-    /// connection's are a lost connection, not a stalled, malformed or server-cut stream, as the Claude
-    /// app 5.1231 reads them. The Mac's sleep is `.sleep`: the result's `api_error` "computer_slept", sent
-    /// with the sleep words old and new ("Your computer went to sleep mid-response. …") and what the
-    /// Claude app 5.1231 continues by, or the older words alone from a CLI that sends no `api_error`.
-    /// `.connection` for another lost connection; nil for anything else: a stop, a plan limit, a sign-in
-    /// or server error, a failed tool.
     static func turnCut(ofResult value: JSONValue) -> TurnCut? {
         guard value["type"]?.stringValue == "result",
               value["parent_tool_use_id"]?.stringValue?.isEmpty != false,
@@ -625,14 +474,6 @@ enum ClaudeProtocol {
         return connectionWordings.contains { text.contains($0) } ? .connection : nil
     }
 
-    /// Whether a main `result` ends a turn on an error that the same request can get past later, read as
-    /// the Claude app 4.29 reads it before offering Try again (`Wt`): an API error with no HTTP status
-    /// (the request never had an answer), a rate limit (429) or a server error (5xx, 529 overloaded
-    /// among them). A sign-in, permission or bad request (any other 4xx) and the turn limit
-    /// (`error_max_turns`) are not; nor is a failure that was no API error. The status is the result's
-    /// `api_error_status`, or else the one its words name ("API Error: 401", as the app reads them). A
-    /// CLI from before `terminal_reason` names an API error without a status only by the connection
-    /// words `turnCut` reads.
     static func endsTurnOnTransientError(_ value: JSONValue) -> Bool {
         guard value["type"]?.stringValue == "result",
               value["parent_tool_use_id"]?.stringValue?.isEmpty != false,
@@ -647,9 +488,6 @@ enum ClaudeProtocol {
         return reason == "api_error"
     }
 
-    /// The CLI's words for a request that could not reach the API or lost it (2.1.299 `xfe` and its
-    /// fallback "Connection to the API was lost (CODE)"), and the error codes the Claude app's own
-    /// list names.
     static let connectionWordings = [
         "Can't reach the API server", "No internet route", "Connection dropped", "Connection refused",
         "Unable to connect to API", "Connection to the API was lost", "Connection lost",
@@ -657,8 +495,6 @@ enum ClaudeProtocol {
         "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH",
     ]
 
-    /// A rename from the application hosting the CLI: `source` `host` makes it the person's own, as an
-    /// IDE's, and the CLI refuses it for any session but its current one.
     static func renameSession(id: String, title: String, sessionID: String) -> JSONValue {
         controlRequest(
             id: id,
@@ -688,11 +524,6 @@ enum ClaudeProtocol {
         )
     }
 
-    /// Claude Code announces its permission mode as a `system` `status` message whenever the
-    /// mode changes, whatever changed it: `set_permission_mode`, a session `setMode` returned with
-    /// an approval, or the CLI itself. The message names Manual `default`, as the CLI's settings
-    /// do; the selector keeps Manual as `manual`, which the CLI takes as the same mode, so the
-    /// announced mode is returned in the selector's own value.
     static func announcedPermissionMode(in value: JSONValue) -> String? {
         guard value["type"]?.stringValue == "system",
               value["subtype"]?.stringValue == "status",
@@ -701,9 +532,6 @@ enum ClaudeProtocol {
         return selectorPermissionMode(mode)
     }
 
-    /// The mode Claude Code reports in its `initialize` answer. 2.1.281 sends it as
-    /// `current_permission_mode`, spelled as the announcement spells it; `permissionMode` is still
-    /// read for an answer that used that key.
     static func initialPermissionMode(in response: JSONValue) -> String? {
         guard let mode = response["current_permission_mode"]?.stringValue
                 ?? response["permissionMode"]?.stringValue,
@@ -711,9 +539,6 @@ enum ClaudeProtocol {
         return selectorPermissionMode(mode)
     }
 
-    /// The model Claude Code reports in its `initialize` answer. Its schema names the field
-    /// `current_model`, which 2.1.281 fills only for a Remote Control client, so a stream-json
-    /// answer usually carries no model at all; `model` is still read for an answer that used it.
     static func initialModel(in response: JSONValue) -> String? {
         guard let model = response["current_model"]?.stringValue
                 ?? response["model"]?.stringValue,
@@ -742,15 +567,11 @@ enum ClaudeProtocol {
                     ? originalInput
                     : answeredInput(originalInput, answers: answers)
             ]
-            // The CLI's own suggestions, returned as it sent them, are what makes the choice
-            // outlast this one call. A plain allow carries no such key at all.
             if let updatedPermissions {
                 allow["updatedPermissions"] = .array(updatedPermissions)
             }
             response = .object(allow)
         case .deny:
-            // The message is what the model is told. A reason the user wrote replaces the
-            // standing wording; a blank one leaves that wording exactly as it was.
             let reason = denialMessage?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             response = .object([
@@ -770,21 +591,11 @@ enum ClaudeProtocol {
         ])
     }
 
-    /// Claude Code takes an `AskUserQuestion` answer as the tool's own input with an `answers`
-    /// map added, keyed by the question text the request carried. A question the request marked
-    /// `multiSelect` takes the picked labels as an array, which only that kind of question
-    /// accepts; the CLI joins them itself and quotes any label that would otherwise be ambiguous.
-    /// Every other question takes its single label as a string. An answer in the person's own
-    /// words ("Other") goes where a label would: the string itself, or the array's last entry after
-    /// the labels (the CLI takes one more entry than the question has options). Every other key is
-    /// returned untouched, because the CLI rejects an answer that changes one.
     private static func answeredInput(
         _ originalInput: JSONValue,
         answers: [PermissionQuestionAnswer]
     ) -> JSONValue {
         var object = originalInput.objectValue ?? [:]
-        // Whether a question takes several answers is the provider's own declaration, read back
-        // from the request rather than restated by the card.
         let multiSelectQuestions = Set(
             (originalInput["questions"]?.arrayValue ?? []).compactMap { entry -> String? in
                 guard entry["multiSelect"]?.boolValue == true else { return nil }
@@ -803,8 +614,6 @@ enum ClaudeProtocol {
         return .object(object)
     }
 
-    /// The answerable content a `can_use_tool` request carries, read from the tool's own input.
-    /// Anything else stays a plain allow or deny.
     static func structure(toolName: String?, input: JSONValue) -> PermissionRequestStructure? {
         switch toolName {
         case ClaudeAnswerableTool.askUserQuestion:
@@ -819,10 +628,6 @@ enum ClaudeProtocol {
         }
     }
 
-    /// The change a `can_use_tool` request would make, read from the built-in tool's own input:
-    /// `Edit` and `MultiEdit` replace `old_string` with `new_string` (every occurrence with
-    /// `replace_all`), `Write` sets a file's `content`, and `Bash` runs `command`, which its
-    /// `description` explains. Other tools keep the request's own summary.
     static func preview(toolName: String?, input: JSONValue) -> PermissionRequestPreview? {
         switch toolName {
         case "Edit":
@@ -882,8 +687,6 @@ enum ClaudeProtocol {
                 }
             }
             guard !options.isEmpty else { return nil }
-            // Claude Code always takes the person's own answer besides the options ("Users will
-            // always be able to select Other"), and an answer that leaves a question out.
             return PermissionQuestion(
                 question: question,
                 header: entry["header"]?.stringValue,
@@ -894,14 +697,6 @@ enum ClaudeProtocol {
         }
     }
 
-    /// The questions an `AskUserQuestion` call asked and the answers its result recorded
-    /// (`tool_use_result`, saved as `toolUseResult`): `answers` maps a question's text to what it
-    /// was answered with, one string. A multiple-selection question's picks are joined with ", ",
-    /// a pick that holds ", " or a quote written as a JSON string (the CLI's own join), which is
-    /// read back the same way; a string the join cannot have written is one answer. A value that
-    /// names an option is that option; anything else is the person's own words. The CLI's
-    /// placeholders for a question with no pick are no answer. Nil when the result records no
-    /// answers.
     static func answeredQuestions(input: JSONValue, result: JSONValue?) -> HarnessAnsweredQuestions? {
         guard let recorded = result?["answers"]?.objectValue else { return nil }
         let questions = questions(from: input)
@@ -929,8 +724,6 @@ enum ClaudeProtocol {
         return HarnessAnsweredQuestions(questions: questions, answers: answers)
     }
 
-    /// The CLI's join of a multiple-selection answer read back: entries split on ", ", an entry
-    /// that starts with a quote read as a JSON string. Nil for a string the join cannot have written.
     static func splitJoinedAnswers(_ text: String) -> [String]? {
         var values: [String] = []
         var rest = Substring(text)
@@ -1008,17 +801,12 @@ struct ClaudeWireCodec: Sendable {
 }
 
 struct ClaudeEventProjector: Sendable {
-    /// The ID of the card a local command's output shows as (`local_command_output`), before its frame's uuid.
     static let commandOutputPrefix = "claude-command:"
 
-    /// `activities` carries the tool calls this session already started so a `tool_result`
-    /// message can complete the card the `tool_use` block opened.
     func payloads(
         from value: JSONValue,
         activities: [String: HarnessActivity] = [:]
     ) -> [HarnessEventPayload] {
-        // Nested assistant, user and partial frames belong to the Agent/Task call, never to the
-        // main answer or its thinking block. Its result and task lifecycle carry the parent card.
         guard value["parent_tool_use_id"]?.stringValue?.isEmpty != false else { return [] }
         switch value["type"]?.stringValue {
         case "system":
@@ -1059,8 +847,6 @@ struct ClaudeEventProjector: Sendable {
             if !reasoning.isEmpty {
                 payloads.append(.reasoningCompleted(reasoning))
             }
-            // What the model wrote between tool calls, which the API sent as thinking (an empty one
-            // is no more than the reasoning the API leaves out).
             let progress = thinking(isProgressUpdate: true)
             if !progress.isEmpty {
                 payloads.append(.progressUpdateCompleted(progress))
@@ -1075,8 +861,6 @@ struct ClaudeEventProjector: Sendable {
             return payloads
 
         case "user":
-            // Claude Code reports tool results as a `user` message. Without this the card the
-            // `tool_use` block opened never completes and the turn ends marking it stopped.
             return (value["message"]?["content"]?.arrayValue ?? []).compactMap { block in
                 guard block["type"]?.stringValue == "tool_result",
                       let toolUseID = block["tool_use_id"]?.stringValue else { return nil }
@@ -1107,9 +891,6 @@ struct ClaudeEventProjector: Sendable {
         }
     }
 
-    /// Claude reports the turn's token counts and its own cost on the `result` message. Only
-    /// what the provider sent is published; the context window comes from `modelUsage` when the
-    /// runtime included it and is otherwise left unknown.
     func usage(from value: JSONValue) -> HarnessProtocolUsage? {
         let usage = value["usage"]
         let inputTokens = unsigned(usage?["input_tokens"] ?? usage?["inputTokens"])
@@ -1147,10 +928,6 @@ struct ClaudeEventProjector: Sendable {
         return UInt64(number)
     }
 
-    /// `rate_limit_event.rate_limit_info` as 2.1.291 sends it: `status` (`allowed`,
-    /// `allowed_warning` or `rejected`), the limiting window's `rateLimitType`, `utilization` as a
-    /// fraction of it and `resetsAt` in epoch seconds, and `unifiedWindows`, every window the same
-    /// response measured.
     static func rateLimit(from info: JSONValue?) -> HarnessRateLimit? {
         let status: HarnessRateLimit.Status
         switch info?["status"]?.stringValue {
@@ -1181,11 +958,6 @@ struct ClaudeEventProjector: Sendable {
         )
     }
 
-    /// The limit and its reset as the CLI's own words for a refused request name them, which is all a
-    /// saved conversation keeps: 2.1.291 writes "You've hit your session limit · resets 3:50am
-    /// (Asia/Seoul)", and the day too when the reset is more than a day out, "… · resets Nov 5 at
-    /// 8am (Asia/Seoul)". A reset without a day is the next such time after `writtenAt`, and one
-    /// without a year is in that year; the zone is the one the words name, else this Mac's.
     static func rateLimit(inMessage message: String, writtenAt: Date) -> HarnessRateLimit? {
         guard let reset = message.firstMatch(
             of: /resets (?:([A-Z][a-z]{2}) (\d{1,2})(?:, (\d{4}))?(?: at|,) )?(\d{1,2})(?::(\d{2}))?([ap]m)(?: \(([^)]+)\))?/
@@ -1218,9 +990,6 @@ struct ClaudeEventProjector: Sendable {
             message: message)
     }
 
-    /// The CLI's names for its plan limits: `five_hour` is the session limit, `seven_day` the
-    /// weekly one, and each other weekly limit covers one model. The CLI itself calls
-    /// `seven_day_overage_included` its Fable limit.
     private static func rateLimitWindow(
         _ type: String?
     ) -> (window: HarnessRateLimit.Window, model: String?)? {
@@ -1245,9 +1014,6 @@ struct ClaudeEventProjector: Sendable {
         return number
     }
 
-    /// `system/api_retry`: the attempt about to be made, the retry budget, and why the request
-    /// failed — the CLI's error category, or else the HTTP status, which is null for a request
-    /// that never got a response.
     static func retry(from frame: JSONValue) -> HarnessProviderRetry? {
         guard let attempt = frame["attempt"]?.doubleValue, let budget = frame["max_retries"]?.doubleValue,
               attempt >= 1, budget >= 1, attempt <= 10_000, budget <= 10_000 else { return nil }
@@ -1268,8 +1034,6 @@ struct ClaudeEventProjector: Sendable {
         return HarnessProviderRetry(attempt: Int(attempt), maxRetries: Int(budget), cause: cause)
     }
 
-    /// `system/compact_boundary`: the context sizes before and after the summary, when the CLI
-    /// measured them.
     static func compactionBoundary(from frame: JSONValue) -> HarnessContextCompaction {
         HarnessContextCompaction(
             phase: .completed,
@@ -1292,9 +1056,6 @@ struct ClaudeEventProjector: Sendable {
         )
     }
 
-    /// The change an `Edit` or `Write` call makes, read from its own input: the text `Edit`
-    /// replaces and its replacement, or the contents `Write` gives the file. The call's result
-    /// later names where in the file the edit landed (`ClaudeSessionProjection`).
     static func fileChange(toolName: String, input: JSONValue?) -> HarnessActivityDiff? {
         guard let input, let path = input["file_path"]?.stringValue, !path.isEmpty else { return nil }
         switch toolName {
@@ -1311,9 +1072,6 @@ struct ClaudeEventProjector: Sendable {
         }
     }
 
-    /// Claude Code's built-in tools whose arguments have a known shape: the field the card leads
-    /// with, then the fields that follow it in reading order. Any other field comes after these.
-    /// `ClaudeToolArguments` reads the text back to word the call's line.
     static let toolInputFields: [String: [String]] = [
         "Bash": ["command", "description", "timeout", "run_in_background"],
         "Read": ["file_path", "offset", "limit", "pages"],
@@ -1327,13 +1085,9 @@ struct ClaudeEventProjector: Sendable {
         "WebSearch": ["query", "allowed_domains", "blocked_domains"],
         "Agent": ["prompt", "subagent_type", "description", "model"],
         "Task": ["prompt", "subagent_type", "description", "model"],
-        // Code Mode's script: the JavaScript that calls the tools.
         "REPL": ["code", "description", "timeout"]
     ]
 
-    /// The call's arguments, each shown once: the leading field as it is, then every other field
-    /// as `name: value`. A flag left off or an empty field adds nothing; a nested value keeps its
-    /// JSON so nothing is hidden. A tool without a known shape keeps the whole object as JSON.
     private func toolInputText(_ input: JSONValue?, tool: String) -> String? {
         guard let input else { return nil }
         guard let fields = Self.toolInputFields[tool], let object = input.objectValue,

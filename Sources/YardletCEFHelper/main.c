@@ -1,8 +1,3 @@
-// Chromium sub-process entry point (renderer, GPU, network, plugin, alerts, and the code-sign
-// clone cleanup). build-app.sh copies this one executable into each `Yardlet Helper (<kind>).app`.
-// Like the main process it opens the CEF framework at run time; the macOS sandbox is entered first.
-// In a renderer it also reports the page's focused password fields to the browser host (FocusedField.c).
-
 #include <dlfcn.h>
 #include <libgen.h>
 #include <limits.h>
@@ -32,12 +27,6 @@ static void *open_library(const char *directory, const char *relative_path) {
     return library;
 }
 
-// CEF gives the sub-processes it starts --framework-dir-path and --main-bundle-path. Chromium starts
-// one more itself as the browser exits, the code-sign clone cleanup, which outlives the browser to
-// delete its temporary clone of the bundle. Without the two switches CEF takes the outermost app in
-// this executable's path, Yardlet.app, for the main bundle, finds no framework there and stops on a
-// CHECK (SIGTRAP) before the cleanup runs. The browser host bundle holds the framework and helpers,
-// so a missing switch gets the path CEF would have given.
 static void add_path_switch(char *arguments[], int *count, const char *name, const char *directory,
                             const char *relative_path, char *storage, size_t capacity) {
     size_t length = strlen(name);

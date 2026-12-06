@@ -2,16 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Explicit opt-in: real Claude Code and Codex turns through the product model, for the features
-/// that were first checked only against fake transports (Claude follow-ups and bash mode, the
-/// context ring and the kept permission mode, Codex steer, queue pause, slash commands, the title
-/// turn, the stopped-turn wording and live command output).
-///
-/// `NHC_LIVE_PARITY=1 NHC_LIVE_PARITY_WORKSPACE=<throwaway project>` runs them. The CLIs run only in
-/// that folder, on the accounts they are already signed in to (`NHC_LIVE_CLAUDE_CONFIG_DIR` picks a
-/// Claude config folder; Codex uses its default home). Yardlet's index, drafts and preferences are a
-/// private temporary folder and suite; no credentials are read or copied. Every frame on the wire is
-/// written, with account fields removed, to `.build/live-parity/<test>.jsonl`.
 @MainActor
 final class RealModelParityLiveTests: XCTestCase {
     private var savedDirectory: String?
@@ -21,11 +11,6 @@ final class RealModelParityLiveTests: XCTestCase {
         try await super.tearDown()
     }
 
-    // MARK: Claude Code
-
-    /// A message sent while Claude runs a tool is written with `priority: "next"`; one withdrawn
-    /// before the CLI takes it is cancelled, the other is read after the tool result and its bubble
-    /// lands between the tool and the answer. A withdrawal after the CLI took it is refused.
     func testClaudeFollowUpFoldsInAfterTheToolResultAndWithdrawalRaces() async throws {
         let rig = try await LiveRig.make(for: .claudeCode, name: #function, test: self)
         let model = rig.model
@@ -36,7 +21,6 @@ final class RealModelParityLiveTests: XCTestCase {
             try await rig.waitForClaudeCommandToRun(in: session)
             try await Task.sleep(for: .seconds(1))
 
-            // A: withdrawn while the tool still runs.
             await model.send("Ignore this message, it is a test: WITHDRAWN_A", to: try rig.current(session))
             let first = try XCTUnwrap(model.followUps.queue(for: session.id).last, "The follow-up is queued, not a bubble")
             XCTAssertEqual(first.state, .sent)
@@ -44,14 +28,12 @@ final class RealModelParityLiveTests: XCTestCase {
             await model.removeQueued(first.id, for: try rig.current(session))
             XCTAssertFalse(model.followUps.queue(for: session.id).contains { $0.id == first.id })
 
-            // B: read at the turn's next step.
             await model.send("Also end your reply with the word FOLDED_B.", to: try rig.current(session))
             let second = try XCTUnwrap(model.followUps.queue(for: session.id).last)
             let secondID = try XCTUnwrap(second.providerMessageID)
             try await rig.waitUntil("B taken into the turn", timeout: 60) {
                 await rig.log.claudeLifecycle(secondID).contains("started")
             }
-            // Withdrawing it now goes straight to the CLI, which already has it.
             let late = try await rig.claudeTransport(for: session).rawRequest(
                 ClaudeProtocol.cancelAsyncMessage(id: "live-late-cancel", messageUUID: secondID), id: "live-late-cancel")
             try await rig.waitForClaudeTurnEnd(session, timeout: 120)
@@ -76,7 +58,6 @@ final class RealModelParityLiveTests: XCTestCase {
             XCTAssertEqual(late["cancelled"], .bool(false), "Refused once the CLI took it")
             XCTAssertTrue(secondLifecycle.contains("started"))
 
-            // The context ring reads the CLI's own numbers after the turn.
             try await rig.waitUntil("context usage", timeout: 20) {
                 model.providerUsageBySessionID[session.id]?.contextUsedTokens ?? 0 > 0
             }
@@ -89,12 +70,6 @@ final class RealModelParityLiveTests: XCTestCase {
         }
     }
 
-    /// Send now while a foreground Bash command runs, on a message Yardlet still held: Yardlet writes
-    /// it (`priority: "next"`, `origin: {kind: "human"}`), and once the CLI reports it queued asks
-    /// for it now with `interrupt{send_now: true, message_uuid}` (`interrupt_send_now_v1`). The CLI
-    /// moves the command to the background instead of stopping it, the running turn reads the
-    /// message within seconds, and the command's later completion reaches the same card. Records
-    /// the receipt, the lifecycle, the task frames and the turn results.
     func testClaudeSendNowMovesTheRunningCommandToTheBackground() async throws {
         let rig = try await LiveRig.make(for: .claudeCode, name: #function, test: self)
         let model = rig.model
@@ -126,8 +101,6 @@ final class RealModelParityLiveTests: XCTestCase {
             print("NHC_LIVE_TRANSCRIPT turnEnd \(LiveRig.lines(atTurnEnd))")
             let bashAtTurnEnd = try XCTUnwrap(LiveRig.activity(kind: "Bash", in: atTurnEnd))
 
-            // The command keeps running in the background and ends about 20 s after it started; the
-            // CLI then reports it and starts a turn of its own to tell the model.
             try await rig.waitUntil("the background command's end", timeout: 60) {
                 await rig.log.claudeFrames(type: "system").contains { $0["subtype"]?.stringValue == "task_notification" }
             }
@@ -174,9 +147,6 @@ final class RealModelParityLiveTests: XCTestCase {
         }
     }
 
-    /// Bash mode runs a command in the task's folder and sends it as one `<bash-input>` message,
-    /// which Claude answers. The kept permission mode and the context ring survive a restart, and
-    /// the reloaded history shows the command as one row.
     func testClaudeBashModeHistoryContextAndModeOnResume() async throws {
         let rig = try await LiveRig.make(for: .claudeCode, name: #function, test: self)
         var model = rig.model
@@ -199,7 +169,6 @@ final class RealModelParityLiveTests: XCTestCase {
                 if case let .assistant(text, _) = entry.content { text } else { nil }
             }.joined(separator: "\n")
             print("NHC_LIVE_FINDING bash.answer=\(LiveRig.json(.string(answer)))")
-            // Claude answers about the output in its own words (the recorded run read the `pwd` line).
             XCTAssertFalse(answer.isEmpty)
 
             try await rig.waitUntil("context usage", timeout: 20) {
@@ -210,7 +179,6 @@ final class RealModelParityLiveTests: XCTestCase {
             let providerID = try XCTUnwrap(try rig.current(session).providerSessionID)
             await model.shutdown()
 
-            // The history Claude Code wrote, read as the conversation reloads it.
             let reader = ClaudeSubagentTranscriptReader(configDirectory: ClaudeSubagentTranscriptReader.configDirectory(
                 connection: nil, workspaceURL: rig.workspace))
             let history = try XCTUnwrap(try reader.readConversation(sessionID: providerID)).entries
@@ -223,7 +191,6 @@ final class RealModelParityLiveTests: XCTestCase {
                 XCTAssertTrue(ClaudeBashMessage.parse(text)?.output.contains("yardlet-bash-42") == true)
             }
 
-            // A second launch of the app: resume reloads the history and restarts in the kept mode.
             model = try await rig.relaunch()
             let saved = try XCTUnwrap(model.store.sessions.first { $0.id == session.id })
             await model.resume(saved)
@@ -250,12 +217,6 @@ final class RealModelParityLiveTests: XCTestCase {
         }
     }
 
-    // MARK: Codex
-
-    /// A follow-up during a running turn steers it (`turn/steer`) and lands in the same turn; the
-    /// command's output streams in before it ends; the first request names the thread through the
-    /// side title turn. Then, with the queue setting, an interrupt holds the queued message until
-    /// Resume, and the stopped turn reads "You stopped after N seconds".
     func testCodexSteerTitleLiveOutputInterruptAndQueuePause() async throws {
         let rig = try await LiveRig.make(for: .codex, name: #function, test: self)
         let model = rig.model
@@ -263,7 +224,6 @@ final class RealModelParityLiveTests: XCTestCase {
             let session = try await rig.createCodexTask(runLocation: .readOnly, provisionalTitle: "Yardlet live parity")
             await model.send("Run this exact shell command once: `for i in 1 2 3 4 5; do echo tick$i; sleep 2; done`. When it has finished, reply with one short sentence.", to: session)
             try await rig.waitUntil("command running", timeout: 90) { rig.runningCommand(in: session) != nil }
-            // What the running command's card holds before the command ends.
             let observed = LiveObservation()
             let observer = Task { @MainActor in
                 while !Task.isCancelled {
@@ -286,12 +246,9 @@ final class RealModelParityLiveTests: XCTestCase {
             let deltas = await rig.log.codexNotificationCount("item/commandExecution/outputDelta")
             print("NHC_LIVE_FINDING outputDelta.count=\(deltas) items=\(turn.items.map(\.content.typeName))")
             XCTAssertGreaterThan(deltas, 0)
-            // The card grows while the command runs. codex-cli 0.157.1 itself drops the first line
-            // (`tick1`) of a `unifiedExecStartup` command, in its deltas and its aggregated output.
             XCTAssertGreaterThanOrEqual(liveOutputs.count, 2, "Output shows while the command runs")
             XCTAssertTrue(liveOutputs.last?.contains("tick") == true)
 
-            // The side turn that names the thread.
             try await rig.waitUntil("thread name", timeout: 60) {
                 !(model.codexPresentationBySessionID[session.id]?.thread?.name ?? "").isEmpty
             }
@@ -308,7 +265,6 @@ final class RealModelParityLiveTests: XCTestCase {
             }
             XCTAssertEqual(try rig.current(session).title, threadName)
 
-            // Queue, interrupt, pause, resume.
             rig.defaults.set(CodexFollowUpMode.queue.rawValue, forKey: CodexFollowUpMode.preferenceKey)
             await model.send("Run this exact shell command: `sleep 30`. Then reply DONE.", to: try rig.current(session))
             try await rig.waitUntil("second command running", timeout: 90) { rig.runningCommand(in: session) != nil }
@@ -328,7 +284,6 @@ final class RealModelParityLiveTests: XCTestCase {
                 if case let .commandExecution(command) = item.content { command.status } else { nil }
             }
             print("NHC_LIVE_FINDING interrupted.items=\(stopped.items.map(\.content.typeName)) commandStatus=\(stoppedCommands)")
-            // The real frame carries `durationMs`, so the line reads as the Codex app's stopped turn.
             XCTAssertEqual(wording, L10n.format("You stopped after %lld seconds", Int64((stopped.durationMilliseconds ?? 0) / 1_000)))
             try await Task.sleep(for: .seconds(4))
             XCTAssertEqual(model.followUps.queue(for: session.id).count, 1, "Held until Resume")
@@ -344,8 +299,6 @@ final class RealModelParityLiveTests: XCTestCase {
         }
     }
 
-    /// The Codex app's slash commands on a real thread: Plan mode reaches the next `turn/start`,
-    /// compact, rename, fork, init (its AGENTS.md is removed again), archive and unarchive.
     func testCodexSlashCommandsOnARealThread() async throws {
         let rig = try await LiveRig.make(for: .codex, name: #function, test: self)
         let model = rig.model
@@ -418,8 +371,6 @@ final class RealModelParityLiveTests: XCTestCase {
     }
 }
 
-// MARK: - Rig
-
 @MainActor
 private final class LiveRig {
     let workspace: URL
@@ -463,8 +414,6 @@ private final class LiveRig {
         guard FileManager.default.fileExists(atPath: workspace.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw XCTSkip("The live workspace does not exist")
         }
-        // Started from inside a Claude Code session, the test inherits that host's variables, as
-        // the app does at launch; they are dropped the same way.
         let configDirectory = environment["NHC_LIVE_CLAUDE_CONFIG_DIR"]
         HostSessionEnvironment.detachFromHostSession()
         if let configDirectory { setenv("CLAUDE_CONFIG_DIR", configDirectory, 1) }
@@ -473,7 +422,6 @@ private final class LiveRig {
         guard let binary = override.map({ URL(filePath: $0) }) ?? Self.which(binaryName) else {
             throw XCTSkip("No \(binaryName) on PATH")
         }
-        // The App Server inherits the working directory; keep every CLI in the live workspace.
         let rig = try LiveRig(harness: harness, name: name, workspace: workspace, binary: binary,
                               claudeConfigDirectory: configDirectory)
         test.setSavedDirectory(FileManager.default.currentDirectoryPath)
@@ -525,7 +473,6 @@ private final class LiveRig {
             restoresIndexOnLaunch: false)
     }
 
-    /// The app launched again over the same index and preferences.
     func relaunch() async throws -> AppModel {
         let saved = try await repository.loadSessions()
         storedModel = makeModel(store: SessionStore(sessions: saved, repository: repository))
@@ -535,8 +482,6 @@ private final class LiveRig {
     func current(_ session: SessionRecord) throws -> SessionRecord {
         try XCTUnwrap(model.store.sessions.first { $0.id == session.id }, "Task \(session.id) is gone")
     }
-
-    // MARK: Claude
 
     func createClaudeTask() async throws -> SessionRecord {
         let created = await model.createSession(harness: .claudeCode, workspaceURL: workspace,
@@ -557,8 +502,6 @@ private final class LiveRig {
         try XCTUnwrap(transports.claude(session.id).last)
     }
 
-    /// Waits for the turn's Bash command to start (`system/task_started`), allowing it if Claude
-    /// Code asks. The account's own settings may already allow it, as the developer account does.
     func waitForClaudeCommandToRun(in session: SessionRecord) async throws {
         let before = await log.claudeFrames(type: "system").filter { $0["subtype"]?.stringValue == "task_started" }.count
         try await waitUntil("the Bash command to start", timeout: 90) {
@@ -580,16 +523,12 @@ private final class LiveRig {
         }
     }
 
-    // MARK: Codex
-
     func createCodexTask(runLocation: CodexRunLocation, provisionalTitle: String?) async throws -> SessionRecord {
         let created = await model.createSession(harness: .codex, workspaceURL: workspace,
             runtimeExecutableURL: binary, title: provisionalTitle ?? "Yardlet live parity commands")
         let session = try XCTUnwrap(created, model.bootstrapError ?? "Codex task was not created")
         createdCodexSessions.append(session.id)
         if let provisionalTitle {
-            // A task created from the home composer starts with a provisional title, which the
-            // provider's name replaces.
             try await model.store.renameSession(id: session.id, title: provisionalTitle, titleOrigin: .provisional)
         }
         await model.loadCodexModels(for: try current(session))
@@ -660,8 +599,6 @@ private final class LiveRig {
         }.joined(separator: "\n")
     }
 
-    // MARK: Waiting and reporting
-
     func waitUntil(_ what: String, timeout: TimeInterval, _ condition: () async throws -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -672,8 +609,6 @@ private final class LiveRig {
         throw HarnessAdapterError.invalidProviderEvent("Timed out waiting for \(what)")
     }
 
-    /// Ends the test's provider work: archives the Codex threads it created when asked, closes the
-    /// runtimes and writes the wire log.
     func finish(_ session: SessionRecord?, archiveCodexThreads: Bool = false) async {
         if archiveCodexThreads {
             for id in createdCodexSessions {
@@ -709,7 +644,6 @@ private final class LiveRig {
         }
     }
 
-    /// The last card of a tool, with the state it shows.
     static func activity(kind: String, in entries: [TranscriptEntry]) -> (activity: HarnessActivity, state: TranscriptActivityState)? {
         entries.lazy.reversed().compactMap { entry -> (HarnessActivity, TranscriptActivityState)? in
             if case let .activity(activity, state) = entry.content, activity.kind == kind { (activity, state) } else { nil }
@@ -721,7 +655,6 @@ private final class LiveRig {
         return (try? encoder.encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "?"
     }
 
-    /// A Claude `result` frame without its text and token details.
     static func resultShape(_ frame: JSONValue) -> JSONValue {
         guard case var .object(object) = frame else { return frame }
         for key in ["result", "usage", "modelUsage", "permission_denials", "session_id", "uuid"] where object[key] != nil {
@@ -730,7 +663,6 @@ private final class LiveRig {
         return .object(object)
     }
 
-    /// A Codex `turn/completed` notification without its items.
     static func turnShape(_ params: JSONValue) -> JSONValue {
         guard case var .object(object) = params, case var .object(turn)? = object["turn"] else { return params }
         if let items = turn["items"]?.arrayValue { turn["items"] = .string("\(items.count) items") }
@@ -755,9 +687,6 @@ private final class LiveQuietNotificationCenter: SystemNotificationCenter {
     func post(title: String, body: String, identifier: String) async {}
 }
 
-// MARK: - Wire recording
-
-/// Every frame each runtime wrote and read, in order, with account fields removed.
 actor LiveWireLog {
     struct Line: Sendable {
         let at: TimeInterval
@@ -800,8 +729,6 @@ actor LiveWireLog {
         }
     }
 
-    // Claude
-
     func claudeLifecycle(_ messageID: String) -> [String] {
         lines.filter { $0.channel == "claude" && $0.direction == "in" && $0.value["type"]?.stringValue == "command_lifecycle"
             && $0.value["command_uuid"]?.stringValue == messageID }.compactMap { $0.value["state"]?.stringValue }
@@ -834,8 +761,6 @@ actor LiveWireLog {
         lines.filter { $0.channel == "claude" && $0.direction == "in" }
             .compactMap { ClaudeProtocol.announcedPermissionMode(in: $0.value) }
     }
-
-    // Codex
 
     func codexRequests(_ method: String) -> [JSONValue] {
         lines.filter { $0.channel == "codex" && $0.direction == "out" && $0.value["method"]?.stringValue == method }
@@ -889,7 +814,6 @@ final class LiveTransports: @unchecked Sendable {
     }
 }
 
-/// The product's Claude process transport, with each frame written to the log on its way.
 actor RecordingClaudeTransport: ClaudeTransport {
     private let inner: ClaudeProcessTransport
     private let log: LiveWireLog
@@ -919,7 +843,6 @@ actor RecordingClaudeTransport: ClaudeTransport {
         }
     }
 
-    /// A control request the adapter itself would not send.
     func rawRequest(_ value: JSONValue, id: String) async throws -> JSONValue {
         try await request(value, id: id)
     }
@@ -951,7 +874,6 @@ actor RecordingClaudeTransport: ClaudeTransport {
     }
 }
 
-/// The product's App Server transport, with each frame written to the log on its way.
 actor RecordingCodexTransport: CodexTransport {
     private let inner: CodexProcessTransport
     private let log: LiveWireLog

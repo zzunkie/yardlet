@@ -1,11 +1,7 @@
 import Foundation
 import YardletRemote
 
-/// Notifications, the Dock badge share, and menu bar items from other Macs whose windows are open
-/// (`RemoteHostDirectory`).
 extension AppModel {
-    /// Connects the open host windows (`RemoteHostDirectory`) to this Mac's notifications, Dock
-    /// badge and menu bar item.
     func followRemoteHosts(_ directory: RemoteHostDirectory) {
         remoteHosts = directory
         openRemoteTask = { [weak directory] hostID, taskID in
@@ -22,12 +18,10 @@ extension AppModel {
         }
     }
 
-    /// How many tasks in open host windows count toward this Mac's Dock badge.
     var remoteAttentionBadgeCount: Int {
         remoteHosts?.attentionBadgeCount ?? 0
     }
 
-    /// Open, connected host windows' tasks for the menu bar menu (`MenuBarMenuProjection`).
     func remoteMenuBarHostTasks() -> [MenuBarMenuProjection.RemoteHostTasks] {
         guard let remoteHosts else { return [] }
         return remoteHosts.connectedModels.compactMap { host in
@@ -43,7 +37,6 @@ extension AppModel {
         }
     }
 
-    /// Handles an `.attention` event from an open host window.
     func handleRemoteHostAttention(host: RemoteHostModel, event: RemoteEvent) {
         if RemoteAttentionNotice.withdrawn(hostID: host.id, event: event) != nil {
             if let taskID = event.taskId {
@@ -58,7 +51,6 @@ extension AppModel {
                 in: Self.remoteApprovalSessionID(hostID: host.id, taskID: taskID)
             )
         }
-        // The task shown in the window in front needs no banner, and clears any earlier one for it.
         if isRemoteTaskShownInFront(host: host, taskID: taskID) {
             withdrawRemoteTaskNotification(hostID: host.id, taskID: taskID, forgetApprovals: event.state != .waiting)
             return
@@ -93,8 +85,6 @@ extension AppModel {
         }
     }
 
-    /// Withdraws a remote task's notification once its wait is answered, its unread turn is read, or
-    /// the task leaves the host's list.
     func withdrawRemoteTaskNotification(hostID: String, taskID: String, forgetApprovals: Bool = true) {
         let key = Self.remoteNotificationKey(hostID: hostID, taskID: taskID)
         remoteNotificationWithdrawn.insert(key)

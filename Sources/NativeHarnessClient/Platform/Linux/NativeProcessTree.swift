@@ -1,20 +1,11 @@
 import Foundation
 import Glibc
 
-/// Ending a process Yardlet started together with what it started (docs/LINUX_HOST.md, "Processes"). Foundation's
-/// `Process` on Linux starts each child in a process group of its own (`POSIX_SPAWN_SETPGROUP`) and its `terminate()`
-/// signals the child alone, so the node and MCP servers a CLI started would stay behind. `terminate(process:)` reads
-/// the process table in `/proc`, ends the child's descendants while it is still their parent, then every process left
-/// in its group, which reaches those whose parent has already ended, and last the child, which Foundation reaps. A
-/// descendant that left the group and lost its parent first (a daemon that forked twice and called `setsid`) is not
-/// found; under the systemd service its unit's control group ends it when the service stops.
 enum NativeProcessTree {
-    /// `asAgent` matters on the Mac alone, where an agent asks for macOS's privacy permissions as Yardlet Agents.
     static func run(_ process: Process, asAgent: Bool = false) throws {
         try process.run()
     }
 
-    /// Stops a process the way Control-C would (SIGINT), for a CLI whose turn is the process itself.
     static func interrupt(process: Process) {
         process.interrupt()
     }
@@ -22,9 +13,7 @@ enum NativeProcessTree {
     @discardableResult
     static func terminate(process: Process) -> Int32 {
         guard process.isRunning else { return process.terminationStatus }
-        // While `isRunning` holds, Foundation has not reaped the child, so its process ID and group are still its own.
         LinuxProcessTable.end(root: process.processIdentifier)
-        // Foundation sees the end on its own thread; the caller's wait is bounded. -1 means unconfirmed.
         let deadline = ContinuousClock.now + .seconds(2)
         while process.isRunning, ContinuousClock.now < deadline {
             usleep(10_000)
@@ -33,7 +22,6 @@ enum NativeProcessTree {
     }
 }
 
-/// The processes `/proc` lists, with what ending a tree needs of each.
 enum LinuxProcessTable {
     struct Entry: Equatable {
         var pid: pid_t
@@ -42,10 +30,6 @@ enum LinuxProcessTable {
         var session: pid_t
     }
 
-    /// Ends `root`'s descendants and group, then `root`, with SIGKILL, as the Mac's layer ends a tree. The descendants
-    /// go first and are looked for again until two looks find none: ending a wrapper first could leave a child it had
-    /// just started under another parent before a look reached it. The group is signalled only when `root` leads a
-    /// group of its own, never this process's.
     static func end(root: pid_t) {
         guard root > 1, root != getpid() else { return }
         let ownGroup = getpgrp()
@@ -63,8 +47,6 @@ enum LinuxProcessTable {
         _ = kill(root, SIGKILL)
     }
 
-    /// `root`'s descendants by parent, deepest last, and the other processes of its group when it leads one; never
-    /// `root` itself or this process.
     static func members(of root: pid_t, leadsGroup: Bool, in entries: [Entry]) -> [pid_t] {
         var children: [pid_t: [pid_t]] = [:]
         for entry in entries { children[entry.parent, default: []].append(entry.pid) }
@@ -83,7 +65,6 @@ enum LinuxProcessTable {
         return found
     }
 
-    /// Every process `/proc` lists now. A process that ends while it is read is left out.
     static func snapshot() -> [Entry] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: "/proc") else { return [] }
         return names.compactMap { name in
@@ -102,8 +83,6 @@ enum LinuxProcessTable {
         return parse(String(decoding: bytes[..<count], as: UTF8.self))
     }
 
-    /// One `/proc/<pid>/stat` line: `pid (name) state ppid pgrp session …`. The name may hold spaces and
-    /// parentheses, so the fields are read after its last parenthesis.
     static func parse(_ line: String) -> Entry? {
         guard let open = line.firstIndex(of: "("), let close = line.lastIndex(of: ")"),
               let pid = pid_t(line[..<open].trimmingCharacters(in: .whitespaces)) else { return nil }

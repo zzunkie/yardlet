@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Two lines of a file's diff the person chose, by line ID: where the choice started and where it
-/// reaches (a click, then a Shift-click).
 struct DiffLineSelection: Equatable, Sendable {
     var anchor: Int
     var extent: Int
@@ -17,39 +15,24 @@ struct DiffLineSelection: Equatable, Sendable {
     }
 }
 
-/// A Markdown file's rendered view in the review (`MarkdownReviewDiff`): whether it is on, and how
-/// the change is read.
 struct DiffMarkdownPreview {
     var isOn: Binding<Bool>
-    /// Changes whenever what `load` reads does: the scope, the file and its diff.
     let loadID: String
-    /// The file's folder, which the document's relative links are read against.
     let documentFolder: URL?
     let load: @MainActor () async -> MarkdownReviewDiff.Outcome
 }
 
-/// One file of the review's diff, line by line, with its diff comments under their lines.
-///
-/// As in the Codex app's diff (`code-diff`, `use-diff-annotations`): pointing at a line shows a "+" in
-/// its gutter that opens a comment on it; clicking line numbers chooses a line and Shift-clicking
-/// another makes a range, which the "+" then comments on. The line's context menu has the same
-/// "Request changes" (`wham.diff.contextMenu.requestChanges`). A comment waits in the task's draft
-/// until the next message carries it.
 struct DiffFileContent: View {
     nonisolated static let lineTintOpacity = 0.075
     nonisolated static let selectionOpacity = 0.14
     let file: DiffFile
     let width: CGFloat
     let showsHeader: Bool
-    /// The folder the file's path is relative to; nil leaves the file without comments.
     let commentRoot: String?
     @Binding var comments: [DiffComment]
 
-    /// A Markdown file's rendered view; nil for any other file.
     let markdownPreview: DiffMarkdownPreview?
-    /// The tasks that edited or read the file, under its name in the header.
     let fileTasks: FileTasks
-    /// The file on this Mac, for its lines' Open in Files and Show in Finder; nil for a deleted or remote file.
     let fileURL: URL?
 
     @State private var newComment: DiffLineSelection?
@@ -119,7 +102,6 @@ struct DiffFileContent: View {
         }
     }
 
-    /// The file's diff line by line, with its comments under their lines.
     @ViewBuilder
     private var lines: some View {
         let maxLine = file.lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) }
@@ -151,7 +133,6 @@ struct DiffFileContent: View {
                 .defaultScrollAnchor(.topLeading, for: .alignment)
             }
         }
-        // ⌘C copies the chosen lines' code, once a click on their numbers chose them.
         .focusable()
         .focusEffectDisabled()
         .focused($linesFocused)
@@ -160,8 +141,6 @@ struct DiffFileContent: View {
             return [NSItemProvider(object: file.code(from: selection.anchor, to: selection.extent) as NSString)]
         }
     }
-
-    // MARK: - Lines
 
     private func row(_ line: DiffLine, gutterWidth: CGFloat) -> some View {
         let commentable = commentRoot != nil && line.commentAnchor != nil
@@ -208,8 +187,6 @@ struct DiffFileContent: View {
         .contextMenu { lineMenu(line, commentable: commentable) }
     }
 
-    /// A line's right-click menu: its code, or the chosen lines' when it is among them, its hunk and its place,
-    /// the file in the Files panel and in Finder, and a comment on it.
     @ViewBuilder
     private func lineMenu(_ line: DiffLine, commentable: Bool) -> some View {
         let chosen = selection.flatMap { isInSelection(line) && $0.anchor != $0.extent ? $0 : nil }
@@ -239,7 +216,6 @@ struct DiffFileContent: View {
         }
     }
 
-    /// The file's link at `line`, which the Files panel opens on that line.
     static func url(_ file: URL, line: Int?) -> URL {
         guard let line, var components = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return file }
         components.fragment = "L\(line)"
@@ -255,9 +231,6 @@ struct DiffFileContent: View {
             .background(ParityTheme.subtleFill)
     }
 
-    // MARK: - Comments
-
-    /// The file's comments, by the line each shows under.
     private var shownComments: [Int: [DiffComment]] {
         guard let commentRoot else { return [:] }
         var shown: [Int: [DiffComment]] = [:]
@@ -304,14 +277,12 @@ struct DiffFileContent: View {
         )
     }
 
-    /// A comment opens on the chosen lines when `line` is among them, otherwise on `line` alone.
     private func startComment(at line: DiffLine) {
         let lines = selection.flatMap { isInSelection(line) ? $0 : nil } ?? DiffLineSelection(line: line.id)
         newComment = lines
         selection = lines
     }
 
-    /// A click chooses a line; a Shift-click reaches from the chosen line to this one.
     private func choose(_ line: DiffLine, extending: Bool) {
         guard newComment == nil else { return }
         if extending, var current = selection {
@@ -327,12 +298,9 @@ struct DiffFileContent: View {
         return min(selection.anchor, selection.extent) <= line.id && line.id <= max(selection.anchor, selection.extent)
     }
 
-    /// The line a new comment shows under: the later of its two lines.
     private func endLineID(of lines: DiffLineSelection) -> Int {
         max(lines.anchor, lines.extent)
     }
-
-    // MARK: - Drawing
 
     static func summary(_ file: DiffFile) -> some View {
         HStack(spacing: 5) {
@@ -373,8 +341,6 @@ struct DiffFileContent: View {
 }
 
 extension DiffFile {
-    /// The code of the lines from line ID `first` to `last` (either order), without their diff markers; lines that
-    /// are not code (a hunk's header) are left out.
     func code(from first: Int, to last: Int) -> String {
         let range = min(first, last)...max(first, last)
         return lines.filter { range.contains($0.id) && $0.commentAnchor != nil }
@@ -382,7 +348,6 @@ extension DiffFile {
             .joined(separator: "\n")
     }
 
-    /// The hunk that holds line ID `lineID`, as diff: its `@@` header and its lines with their markers.
     func hunk(containing lineID: Int) -> String? {
         guard let index = lines.firstIndex(where: { $0.id == lineID }),
               let start = lines[...index].lastIndex(where: { $0.kind == .hunkHeader }) else { return nil }
@@ -390,6 +355,5 @@ extension DiffFile {
         return lines[start..<end].map(\.text).joined(separator: "\n") + "\n"
     }
 
-    /// The file's whole diff, as git prints it.
     var diffText: String { lines.map(\.text).joined(separator: "\n") + "\n" }
 }

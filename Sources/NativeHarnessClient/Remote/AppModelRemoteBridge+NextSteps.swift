@@ -1,7 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// Next-step buttons use the current host projection, never a plan or retry payload supplied by a client.
 extension AppModelRemoteBridge {
     func nextStep(taskID: String, turnID: String, action: RemoteNextStep, text: String?) async -> RemoteError? {
         guard let model, let session = session(taskID) else { return RemoteError(.notFound) }
@@ -13,8 +12,6 @@ extension AppModelRemoteBridge {
         }
         let presentation = presentation(of: session, in: model)
         guard let turn = presentation.turns.first(where: { $0.id == turnID }) else { return RemoteError(.notFound) }
-        // What waits for the task to be idle says so, as the Mac hides these buttons until then; a retry looks at the
-        // task's status only, as the Mac's does.
         func busy(_ codexTurnCounts: Bool = true) -> RemoteError? {
             if session.status == .running || session.status == .waitingForApproval
                 || (codexTurnCounts && Self.codexState(of: session, in: model)?.activeTurnID != nil) {
@@ -63,9 +60,6 @@ extension AppModelRemoteBridge {
     }
 }
 
-/// Carried with the memoized turn, so old questions and plans are not rebuilt for each event. Every subscription
-/// gets them, so a client that reads the conversation in its basic detail offers the same next steps; only the plan's
-/// words are cut there as its plan items' are.
 extension RemoteConversationProjection {
     static func addNextSteps(_ actions: ConversationTurnActions, to item: inout RemoteItem, isFull: Bool = true) {
         func question(_ source: CodexAsyncQuestion) -> RemoteNextQuestion {

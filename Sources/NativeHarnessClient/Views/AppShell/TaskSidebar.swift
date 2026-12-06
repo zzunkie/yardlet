@@ -17,8 +17,6 @@ private struct RenamingTaskIDsKey: EnvironmentKey {
     static let defaultValue: Set<UUID> = []
 }
 
-/// Opens a sidebar row's item in a new window tab (the row menu's "Open in New Tab"). The window
-/// hands down one action, so its redraws leave the rows that read it alone.
 struct WindowItemNewTabAction: Equatable {
     let open: @MainActor (WindowItem) -> Void
 
@@ -36,8 +34,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Opens a sidebar task row's task beside the focused pane (the row menu's "Open in Split View",
-/// the Claude app's "Open in split view"). One action from the window, as for new tabs.
 struct TaskSplitViewAction: Equatable {
     let open: @MainActor (UUID) -> Void
 
@@ -55,8 +51,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Opens a sidebar task row's conversation as a tab in the side panel of the task the window shows
-/// (the row menu's "Open in Side Panel"). One action from the window, as for split views.
 struct TaskSidePanelAction: Equatable {
     let open: @MainActor (UUID) -> Void
 
@@ -78,9 +72,6 @@ private struct PrefetchTaskConversationKey: EnvironmentKey {
     static let defaultValue = TaskConversationPrefetch()
 }
 
-/// Reads a task's saved conversation before it is opened (`AppModel.prefetchSavedConversation`).
-/// The same model's prefetch is one value, so a window redraw that hands it down again leaves
-/// every sidebar row that reads it alone.
 struct TaskConversationPrefetch: Equatable {
     private let owner: ObjectIdentifier?
     private let read: @MainActor (UUID) -> Void
@@ -101,53 +92,40 @@ struct TaskConversationPrefetch: Equatable {
 }
 
 extension EnvironmentValues {
-    /// Tasks running a bash-mode command, which the sidebar shows as running.
     var shellBusyTaskIDs: Set<UUID> {
         get { self[ShellBusyTaskIDsKey.self] }
         set { self[ShellBusyTaskIDsKey.self] = newValue }
     }
 
-    /// What each task's latest turn waits on and how it ended (`AppModel.taskAttentionDetails`).
     var taskAttentionDetails: [UUID: TaskAttentionDetail] {
         get { self[TaskAttentionDetailsKey.self] }
         set { self[TaskAttentionDetailsKey.self] = newValue }
     }
 
-    /// Tasks a schedule's run started, which the sidebar marks with a clock as the Claude app does.
     var scheduledTaskIDs: Set<UUID> {
         get { self[ScheduledTaskIDsKey.self] }
         set { self[ScheduledTaskIDsKey.self] = newValue }
     }
 
-    /// Tasks being renamed from their recent conversation (`AppModel.renamingFromConversationIDs`),
-    /// which their row shows at work and their menus offer no second time.
     var renamingTaskIDs: Set<UUID> {
         get { self[RenamingTaskIDsKey.self] }
         set { self[RenamingTaskIDsKey.self] = newValue }
     }
 
-    /// The pointer rests on a task's row: its saved conversation can be read before it is opened
-    /// (`AppModel.prefetchSavedConversation`).
     var prefetchTaskConversation: TaskConversationPrefetch {
         get { self[PrefetchTaskConversationKey.self] }
         set { self[PrefetchTaskConversationKey.self] = newValue }
     }
 }
 
-/// The sidebar's activity view (the Codex app's priority threads): one list of the tasks that are
-/// waiting, unread or working, across projects and chats, in place of the task list.
 struct SidebarActivity {
-    /// The listed tasks, in attention order (`TaskAttentionProjection.activityList`).
     var sessions: [SessionRecord]
-    /// The task the window shows (the focused pane's in a split view).
     var selectedSessionID: UUID?
-    /// The project or "Chats" line under each task's title.
     var subtitle: (SessionRecord) -> String = { _ in "" }
     var onMarkAllRead: () -> Void = {}
 
     var rows: [SidebarRow] { sessions.map { SidebarRow(content: .session($0)) } }
 
-    /// The rows arrow keys and Previous/Next task move through while the view is open.
     var layout: SidebarProjection.Layout { .list(rows) }
 
     var selection: WindowItem {
@@ -158,37 +136,21 @@ struct SidebarActivity {
     var canMarkAllRead: Bool { sessions.contains(where: \.hasUnreadUpdate) }
 }
 
-/// The sidebar's geometry. Rows are the Codex app's (ChatGPT.app `app.asar`, `.sidebar-navigation`):
-/// 30pt with 10pt corners and 1pt between them, the harness mark centred in a 32pt leading gutter,
-/// and 8pt under an expanded project. Since 2026-10-16 (the person asked for it) a project is a
-/// faint, small label over its tasks, and its tasks sit flush under it with the mark in the same
-/// gutter as in Pinned and Chats, as the Claude app's Code list groups sessions
-/// (`[data-sidebar-group-label]`: 12px muted text, `--df-row-indent: 0`).
 enum SidebarMetrics {
     static let rowHeight: CGFloat = 30
-    /// A row with its project under the title, as the activity view lists tasks.
     static let twoLineRowHeight: CGFloat = 42
     static let rowCornerRadius: CGFloat = 10
     static let rowSpacing: CGFloat = 1
     static let gutterWidth: CGFloat = 32
     static let rowTrailingPadding: CGFloat = 8
-    /// A task row's harness mark.
     static let nestedIconSize: CGFloat = 16
-    /// The space each row keeps from the sidebar's edges.
     static let rowInset: CGFloat = 4
-    /// A project's label: the Claude app's group label (`--df-group-font` 12px, a row's height,
-    /// 8px above it — here 4 above, as an expanded project already leaves 8 under its rows), its
-    /// text where the section titles start.
     static let projectHeaderHeight: CGFloat = 28
     static let projectHeaderTopSpacing: CGFloat = 4
     static let projectHeaderFontSize: CGFloat = 12
     static let projectHeaderLeading: CGFloat = 13
-    /// Space under an expanded project's rows (Codex `pb-2`).
     static let groupBottomSpacing: CGFloat = 8
-    /// The "No chats" and "Show more" lines (Codex `py-1` around a 20pt line).
     static let secondaryLineHeight: CGFloat = 28
-    /// How far a task started from another sits in from it (Claude `--df-row-indent`, 20 px), and
-    /// the guide joining them (Claude `.df-family:after`: 10 px across, 6 px corner).
     static let familyIndent: CGFloat = 20
     static let familyGuideLength: CGFloat = 10
     static let familyGuideRadius: CGFloat = 6
@@ -198,24 +160,17 @@ enum SidebarMetrics {
     }
 }
 
-/// Where the task list was read, kept by the window while another list takes its place (personal
-/// agents, scheduled tasks, archived tasks) so it comes back as it was left: scrolled to the same
-/// place, and not moved to the shown task or opening its project again unless another task is shown.
-/// Not observed: the list reads it when it appears and writes it as it scrolls.
 @MainActor final class SidebarListPlace {
     var offset: CGFloat?
     var selection: WindowItem?
 }
 
-/// Actions a split view's sidebar row offers, and the drops that create or grow one.
 struct SidebarSplitActions {
     var togglePinned: (SplitGroup) -> Void = { _ in }
     var rename: (SplitGroup) -> Void = { _ in }
     var dissolve: (SplitGroup) -> Void = { _ in }
     var archive: (SplitGroup) -> Void = { _ in }
-    /// A task dropped on another task's row: `(dropped, target)`. Nil where the window has no split views.
     var combine: ((UUID, UUID) -> Void)? = nil
-    /// A task dropped on a split view's row.
     var add: (UUID, SplitGroup) -> Void = { _, _ in }
 }
 
@@ -224,20 +179,13 @@ struct TaskSidebar: View {
     let layout: SidebarProjection.Layout
     let allGroups: [WorkspaceGroup]
     let isRestoring: Bool
-    /// The row the window shows. A task inside a split selects the split's row.
     let selection: WindowItem
     @Binding var searchText: String
-    /// How the list groups its rows, chosen in the menu beside the search field; nil leaves the menu
-    /// out. The layout above already groups them so.
     var grouping: Binding<SidebarGrouping>? = nil
     let onNewTask: () -> Void
-    /// Opens the scheduled tasks in the task list's place.
     var onShowSchedules: (() -> Void)? = nil
-    /// Which top-level section the window currently shows in its detail area.
     var section: ShellSection = .tasks
-    /// Whether Home is the active destination in the Tasks section.
     var isHomeSelected = false
-    /// Switches the detail surface to Mail, Calendar, or Personal agents; nil leaves those rows out.
     var onSelectSection: ((ShellSection) -> Void)? = nil
     let onActivate: (WindowItem) -> Void
     let onNewTaskInProject: (URL) -> Void
@@ -249,70 +197,40 @@ struct TaskSidebar: View {
     let onRemoveProject: (WorkspaceGroup) -> Void
     let onTogglePinned: (SessionRecord) -> Void
     let onArchive: (SessionRecord) -> Void
-    /// A row action the window cannot take (another Mac's window, for what its host does not take from it) is nil, and
-    /// its menu item shows dimmed.
     let onDelete: ((SessionRecord) -> Void)?
     let onRename: ((SessionRecord) -> Void)?
-    /// "Rename from Recent Conversation", for a task whose harness offers it; nil where the window
-    /// cannot take it, and the item is left out.
     var onRenameFromConversation: ((SessionRecord) -> Void)? = nil
     var onChooseAccount: ((SessionRecord) -> Void)? = nil
     let onMarkRead: ((SessionRecord) -> Void)?
     var onMarkUnread: ((SessionRecord) -> Void)? = { _ in }
-    /// Moves a task to a project, or back to Chats (nil), from its row's context menu.
     var onMoveToProject: ((SessionRecord, Project?) -> Void)? = { _, _ in }
-    /// Makes a chat a project of its own folder (`AppModel.makeProject(from:)`), from its row's
-    /// "Move to project" menu; nil where the window cannot, and the item is left out.
     var onMakeProject: ((SessionRecord) -> Void)? = nil
-    /// Moves a task in the sidebar's families, under another task or to the top level (nil), from
-    /// its row's menu or a drop on a row (`TaskNesting`).
     var onNest: ((UUID, UUID?) -> Void)? = { _, _ in }
-    /// Starts a new task nested under the chosen sidebar task, from its row's context menu.
     var onNewNestedTask: ((SessionRecord) -> Void)? = nil
-    /// Archiving the tasks nested under a task whose pull requests merged (`SidebarMergedNestedTasks`),
-    /// from its row's context menu; nil where the window cannot, and the item is left out.
     var mergedNestedArchive: SidebarMergedNestedArchive? = nil
-    /// The projects' own actions (pin, edit, Show in Finder, archive chats, remove) change this Mac's projects and
-    /// folders. Another Mac's window lists its host's, which only the host changes: they show dimmed there.
     var managesProjects = true
     var onRemoteProjectPin: ((WorkspaceGroup) -> Void)? = nil
     var canArchiveRemoteProject = false
     var remoteProjectMoveOptions: ((SessionRecord) -> TaskProjectMove.Options)? = nil
-    /// What the sidebar ends with in place of its footer: another Mac's window names its host there.
     var footer: AnyView? = nil
     var splitActions = SidebarSplitActions()
-    /// The footer's account button, Settings and Feedback, and the app-wide places the account menu opens.
     var accountMenu = SidebarAccountMenuContext()
-    /// Collapsed projects and "Show more"; the layout above already reflects it.
     var disclosure: SidebarDisclosureStore? = nil
-    /// The activity view, shown in place of the task list while it is on.
     var activity: SidebarActivity? = nil
-    /// The person's cloud tasks, listed under Cloud after the tasks (`SidebarCloudItem`).
     var cloudItems: [SidebarCloudItem] = []
-    /// Opens a cloud task: a Codex Cloud task's page, a dot's task in Personal agents; nil leaves the
-    /// Cloud section out.
     var onOpenCloudItem: ((SidebarCloudItem) -> Void)? = nil
-    /// Told when the list comes to its top or leaves it, where the shown task's place is held
-    /// (`SidebarOrderHold`).
     var onListAtTopChange: (Bool) -> Void = { _ in }
-    /// Told when the pointer comes onto the list or leaves it, where every row's place is held
-    /// (`SidebarOrderHold.holdAll`): a row stays where the person saw it until the click.
     var onPointerOverList: (Bool) -> Void = { _ in }
-    /// Where the list was left, if the window keeps it.
     var place: SidebarListPlace? = nil
     @FocusState private var isTaskListFocused: Bool
     @State private var position = ScrollPosition()
-    /// The row last picked in the list, which is in view: the list does not scroll to it.
     @State private var pickedInList: WindowItem?
-    /// The families as drawn, for the rows' menus and drops.
     @State private var nesting = SidebarNesting()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.sidebarHoverCard) private var hoverCard
     @Environment(\.sidebarChatDrag) private var chatDrag
-    /// Where the list's content is in the window, for the rows' hover cards.
     @State private var listOrigin = SidebarListOrigin()
 
-    /// The shown row and whether it is pinned, which moves it between the pinned rows and its project.
     private struct ShownRowPin: Equatable {
         let item: WindowItem
         let isPinned: Bool?
@@ -322,7 +240,6 @@ struct TaskSidebar: View {
         ShownRowPin(item: selection, isPinned: layout.rows.first { $0.id == selection }?.isPinned)
     }
 
-    /// The rows arrow keys move through and the row Return opens: the activity list's while it is on.
     private var navigationLayout: SidebarProjection.Layout { activity?.layout ?? layout }
     private var navigationSelection: WindowItem { activity?.selection ?? selection }
 
@@ -334,7 +251,6 @@ struct TaskSidebar: View {
             HStack(spacing: 4) {
                 SidebarSearchField(placeholder: L10n.string("Search tasks"), text: $searchText)
                 if let grouping {
-                    // The activity view lists its tasks in place of the grouped list.
                     SidebarGroupingMenu(grouping: grouping)
                         .disabled(activity != nil)
                 }
@@ -405,22 +321,18 @@ struct TaskSidebar: View {
                     }
                     .padding(.top, 16)
                     .padding(.bottom, 12)
-                    // The rows' frames are read in the content, which scrolling leaves as they are.
                     .coordinateSpace(.named(SidebarListOrigin.contentSpace))
                     .modifier(SidebarChatDragTracking(chatDrag: onMakeProject == nil ? nil : chatDrag,
                                                       takes: { taskToMakeProject($0) != nil }))
                 }
                 .scrollPosition($position)
                 .environment(\.sidebarListOrigin, listOrigin)
-                // Rows passing under a pointer at rest take it once the list rests.
                 .restsHoverWhileScrolling()
                 .onGeometryChange(for: CGPoint.self) {
                     $0.frame(in: .named(SidebarHoverCardMetrics.space)).origin
                 } action: { listOrigin.scrollView = $0 }
-                // A row's hover card closes as the list scrolls under it.
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { old, new in
                     listOrigin.offset = new
-                    // A list made again first reports where it starts, which is not where it was left.
                     guard old != new else { return }
                     hoverCard?.sidebarScrolled()
                     place?.offset = new
@@ -431,7 +343,6 @@ struct TaskSidebar: View {
                     onListAtTopChange(atTop)
                 }
                 .onHover { onPointerOverList($0) }
-                // A list hidden or replaced under the pointer hears no pointer leave it.
                 .onDisappear { onPointerOverList(false) }
                 .focusable()
                 .focusEffectDisabled()
@@ -449,14 +360,9 @@ struct TaskSidebar: View {
                     onActivate(navigationSelection)
                     return .handled
                 }
-                // The list follows a task shown from elsewhere (the keyboard, a notification, a tab). A row
-                // picked in the list is in view already, and scrolling to it moved the list under the
-                // pointer: the lazy list scrolls to its estimate of the row's place first.
                 .onChange(of: selection, initial: true) { old, item in
                     let picked = pickedInList
                     pickedInList = nil
-                    // Coming back to the task shown when the list was left: the list is where it was.
-                    // Made again for another task, the old place is no longer the list's.
                     if old == item, place?.selection == item, let offset = place?.offset {
                         position.scrollTo(y: offset)
                         return
@@ -464,10 +370,6 @@ struct TaskSidebar: View {
                     if old == item { place?.offset = nil }
                     if item != .home, item != picked { proxy.scrollTo(item) }
                 }
-                // Going to a task in a collapsed project opens the project, as the Codex app does
-                // when its sidebar sees a new current chat (also when the sidebar appears); a
-                // project collapsed around the shown task stays so until another task is shown.
-                // A state the list is grouped by opens the same way.
                 .onChange(of: selection, initial: true) { old, item in
                     defer { place?.selection = item }
                     guard old != item || place?.selection != item else { return }
@@ -476,8 +378,6 @@ struct TaskSidebar: View {
                           disclosure.isCollapsed(key) else { return }
                     disclosure.expand(key)
                 }
-                // Pinning or unpinning the shown row moves it: the list follows it there. Another row
-                // shown is the selection's to follow, or not.
                 .onChange(of: shownRowPin) { old, new in
                     guard new.item != .home, old.item == new.item, old.isPinned != nil, new.isPinned != nil else { return }
                     proxy.scrollTo(new.item)
@@ -487,7 +387,6 @@ struct TaskSidebar: View {
                     let target = ids.contains(navigationSelection) ? navigationSelection : ids.first
                     if let target { proxy.scrollTo(target) }
                 }
-                // The rows' menus and drops read the families as drawn when the person acts on a row.
                 .onChange(of: layout, initial: true) { _, layout in
                     nesting.layout = layout
                     nesting.nest = onNest ?? { _, _ in }
@@ -496,14 +395,11 @@ struct TaskSidebar: View {
 
             Rectangle().fill(ParityTheme.separator).frame(height: 1)
 
-            // A staged build ready to install, over the footer as the Claude app's update strip is.
             if let update = accountMenu.update() {
                 SidebarUpdateStrip(line: update) { accountMenu.onSelect(.installUpdate) }
                     .padding(.horizontal, 4)
                     .padding(.top, 6)
             }
-            // The person on this Mac, whose menu holds Settings, the accounts, archived tasks and the
-            // other app-wide places, then Settings and Feedback as icons.
             Group {
                 if let footer {
                     footer
@@ -519,8 +415,6 @@ struct TaskSidebar: View {
         .focusSection()
     }
 
-    /// A project's label and, while it is expanded, its task rows flush under it, the "No chats"
-    /// line when it has none, and "Show more" when it holds more than it lists.
     @ViewBuilder
     private func projectEntry(_ section: SidebarSection) -> some View {
         let group = section.group
@@ -566,7 +460,6 @@ struct TaskSidebar: View {
         }
     }
 
-    /// The listed task with `id` and the moves its row's "Move to project" menu offers, for a drop.
     private func listedTask(_ id: UUID) -> (session: SessionRecord, moves: TaskProjectMove.Options)? {
         for row in layout.rows {
             guard case let .session(session) = row.content, session.id == id else { continue }
@@ -576,19 +469,14 @@ struct TaskSidebar: View {
         return nil
     }
 
-    /// The listed task with `id`, when a drop on Projects can make it a project of its own folder
-    /// (`TaskProjectMove.Options.canMakeProject`).
     private func taskToMakeProject(_ id: UUID) -> SessionRecord? {
         listedTask(id).flatMap { $0.moves.canMakeProject ? $0.session : nil }
     }
 
-    /// The listed task with `id`, when a drop on `project`'s row can move it there.
     private func taskToMove(_ id: UUID, to project: Project) -> SessionRecord? {
         listedTask(id).flatMap { $0.moves.allows(project) ? $0.session : nil }
     }
 
-    /// The Chats section, above the projects as in the Codex app: its rows read and act like the
-    /// rows under a project, with "Show more" when it holds more than it lists.
     @ViewBuilder
     private func chatsEntry(_ chats: SidebarChats) -> some View {
         ParitySectionTitle(title: L10n.string("Chats"))
@@ -604,8 +492,6 @@ struct TaskSidebar: View {
         }
     }
 
-    /// The cloud tasks a search keeps, and the first few of them until "Show more" lists more, as
-    /// Chats lists its rows.
     private var cloudRows: (all: [SidebarCloudItem], shown: [SidebarCloudItem]) {
         guard onOpenCloudItem != nil else { return ([], []) }
         let all = SidebarCloudItem.matching(cloudItems, search: searchText)
@@ -613,8 +499,6 @@ struct TaskSidebar: View {
         return (all, limit.map { Array(all.prefix($0)) } ?? all)
     }
 
-    /// The Cloud section after the tasks, a group of its own as the Codex app's sidebar keeps its cloud
-    /// group: the person's Codex Cloud tasks and the Codex tasks their dots started.
     @ViewBuilder
     private func cloudEntry() -> some View {
         let rows = cloudRows
@@ -636,7 +520,6 @@ struct TaskSidebar: View {
         }
     }
 
-    /// The pinned rows under their title, above the projects or the states.
     @ViewBuilder
     private func pinnedEntry() -> some View {
         if !layout.pinned.isEmpty {
@@ -649,8 +532,6 @@ struct TaskSidebar: View {
         }
     }
 
-    /// A state's label and, while it is expanded, its rows, each with its project under its title,
-    /// and "Show more" when it holds more than it lists, as a project lists its rows.
     @ViewBuilder
     private func stateEntry(_ section: SidebarStateSection) -> some View {
         SidebarStateHeader(title: section.title, isCollapsed: section.isCollapsed,
@@ -678,10 +559,6 @@ struct TaskSidebar: View {
         }
     }
 
-    /// A row and the tasks nested under it (`SidebarRow.children`), as the Claude app lists a
-    /// family: each nested task a level in from the task it was started from
-    /// (`SidebarRow.familyPlace`), joined by a guide, and, while the family is collapsed, a line
-    /// counting the nested tasks it hides that opens it again.
     @ViewBuilder
     private func familyEntry(_ row: SidebarRow, under group: WorkspaceGroup?, inChats: Bool = false) -> some View {
         rowEntry(row, under: group, title: inChats ? SidebarProjection.chatRowTitle(for: row) : nil)
@@ -705,16 +582,12 @@ struct TaskSidebar: View {
         }
     }
 
-    /// "Hide nested sessions" or "Show nested sessions" on a row with tasks nested under it.
     private func familyToggle(for row: SidebarRow) -> SidebarFamilyToggle? {
         guard row.hasFamily, disclosure != nil, case let .session(session) = row.content else { return nil }
         let collapsed = disclosure?.isCollapsed(SidebarProjection.familyKey(for: session.id)) ?? false
         return SidebarFamilyToggle(isCollapsed: collapsed) { toggleFamily(of: session.id) }
     }
 
-    /// A task or split row; under a project when `group` is set, in Pinned, Chats or a state
-    /// otherwise. `title` replaces the row's own title where a section names it differently (Chats).
-    /// A row listed by state names its project or Chats under its title, a nested row by its family.
     @ViewBuilder
     private func rowEntry(_ row: SidebarRow, under group: WorkspaceGroup?, title: String? = nil) -> some View {
         let listed = listedProject(of: row)
@@ -747,7 +620,6 @@ struct TaskSidebar: View {
                     onMoveToProject: onMoveToProject.map { move in { move(session, $0) } },
                     onMakeProject: onMakeProject.map { make in { make(session) } },
                     onDropTask: splitActions.combine.map { combine in { dropped in combine(dropped, session.id) } },
-                    // A task moves among the families of its project's list, which the states mix.
                     nesting: onNest == nil || row.project != nil ? nil : nesting,
                     onNewNestedTask: onNewNestedTask,
                     mergedNestedArchive: mergedNestedArchive
@@ -769,8 +641,6 @@ struct TaskSidebar: View {
         .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 2)
     }
 
-    /// What a row listed by state shows of where it belongs: its title there, the project's name or
-    /// Chats under it, and the project's name for its hover card.
     private struct ListedProject {
         let title: String
         let subtitle: String
@@ -791,13 +661,10 @@ struct TaskSidebar: View {
         }
     }
 
-    /// The project a task listed outside its project's section belongs to (a pinned row, the activity
-    /// view); nil for a chat.
     private func projectName(of session: SessionRecord) -> String? {
         allGroups.first { $0.sessions.contains { $0.id == session.id } }?.project?.name
     }
 
-    /// Shows a row the person picked in the list.
     private func pick(_ item: WindowItem) {
         pickedInList = item
         onActivate(item)
@@ -810,8 +677,6 @@ struct TaskSidebar: View {
         onActivate(target)
     }
 
-    /// The activity view: the "Priority" heading with its options, then one row per task, each
-    /// with its project under the title, as the Codex app's priority list has them.
     @ViewBuilder
     private func activityEntry(_ activity: SidebarActivity) -> some View {
         SidebarActivityHeader(canMarkAllRead: activity.canMarkAllRead, onMarkAllRead: activity.onMarkAllRead)
@@ -857,8 +722,6 @@ struct TaskSidebar: View {
         }
     }
 
-    /// The title the task has in the task list: without its project's name, which the line under
-    /// it shows.
     private func activityTitle(for session: SessionRecord) -> String {
         if let group = allGroups.first(where: { $0.sessions.contains { $0.id == session.id } }) {
             return SidebarProjection.rowTitle(for: session, under: group)
@@ -867,8 +730,6 @@ struct TaskSidebar: View {
     }
 }
 
-/// The activity view's heading, the Codex app's "Priority" with its options menu, which here
-/// holds only "Mark all as read".
 private struct SidebarActivityHeader: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let canMarkAllRead: Bool
@@ -901,8 +762,6 @@ private struct SidebarActivityHeader: View {
     }
 }
 
-/// The task list's grouping beside its search field, the Claude app's "Group by" (in the filter button
-/// at the head of its Code list): by project, the list as it always was, or by state.
 private struct SidebarGroupingMenu: View {
     @Binding var grouping: SidebarGrouping
     @State private var isHovering = false
@@ -928,14 +787,12 @@ private struct SidebarGroupingMenu: View {
                 .background(isHovering && isEnabled ? ParityTheme.hoverFill : .clear, in: SidebarMetrics.rowShape())
                 .contentShape(Rectangle())
         }
-        // SwiftUI draws the label, so the whole slot beside the search field opens the menu.
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .parityPointer()
         .onHover { isHovering = $0 }
-        // Only the activity view turns it off (`TaskSidebar`), which lists its tasks ungrouped.
         .help(L10n.string(isEnabled ? "Group by" : "Turn off the activity view to group tasks"))
         .accessibilityLabel(L10n.string("Group by"))
         .accessibilityValue(Self.title(grouping))
@@ -949,12 +806,9 @@ private struct SidebarGroupingMenu: View {
     }
 }
 
-/// A state's label over its rows in a list grouped by state, drawn as a project's label is: faint and
-/// small, collapsing and expanding the rows under it, with a caret after it while collapsed or hovered.
 private struct SidebarStateHeader: View {
     let title: String
     let isCollapsed: Bool
-    /// Nothing is listed above it, so it leaves no space above.
     let isFirst: Bool
     let onToggle: () -> Void
     @State private var isHovering = false
@@ -989,19 +843,12 @@ private struct SidebarStateHeader: View {
     }
 }
 
-/// A project's label over its tasks, faint and small as the Claude app's Code list labels a group
-/// (2026-10-16, the person's request). Clicking it collapses or expands the tasks under it, as in
-/// the Codex app, and a caret after the name shows which; hovering brightens it and shows its
-/// summary and the options and New task actions. A collapsed project keeps its tasks' running and
-/// unread marks at its end.
 private struct ProjectTaskHeader: View {
     let group: WorkspaceGroup
     let completeGroup: WorkspaceGroup
-    /// The tasks nested under the project, shown or not.
     let nestedSessions: [SessionRecord]
     let isCollapsed: Bool
     @Bindable var projects: ProjectStore
-    /// The project's own actions change this Mac's projects and folders (`TaskSidebar.managesProjects`).
     let managesProject: Bool
     var remotePin: (() -> Void)? = nil
     var canArchiveRemoteProject = false
@@ -1011,13 +858,9 @@ private struct ProjectTaskHeader: View {
     let onArchiveChats: () -> Void
     var onArchiveMissingFolderTasks: (() -> Void)? = nil
     let onRemoveProject: () -> Void
-    /// The listed task with a dragged task's ID, when it can move to this project: a drop on the row
-    /// moves it here, as its "Move to project" menu does.
     var taskToMove: (UUID) -> SessionRecord? = { _ in nil }
-    /// Nil where the window cannot move a task, and the row takes no drop.
     var onMoveTask: ((SessionRecord) -> Void)? = nil
     @State private var isHovering = false
-    /// A task that can move to this project is dragged over its row.
     @State private var isDropTargeted = false
     @Environment(\.shellBusyTaskIDs) private var shellBusyTaskIDs
     @Environment(\.taskAttentionDetails) private var attentionDetails
@@ -1026,7 +869,6 @@ private struct ProjectTaskHeader: View {
 
     private var displayName: String { completeGroup.displayName }
 
-    /// A collapsed project keeps its busy tasks' CPU on its own row, as it keeps their state.
     private var collapsedCPUPercent: Int? {
         guard isCollapsed, let resources else { return nil }
         let ids = nestedSessions.map(\.id)
@@ -1065,14 +907,11 @@ private struct ProjectTaskHeader: View {
         L10n.format("%lld tasks · %lld active", completeGroup.sessions.count, activeTaskCount)
     }
 
-    /// The summary the Codex app shows in the project's hover card: name, counts, folders.
     private var summary: String {
         let roots = completeGroup.roots.map { ProjectSidebarPresentation.abbreviatedPath(for: $0) }
         return ([displayName, taskSummary] + roots).joined(separator: "\n")
     }
 
-    /// A collapsed project shows its most urgent task's state, as the Codex app's collapsed project
-    /// shows a running or unread mark for the chats under it.
     private var collapsedStatus: SidebarTaskStatus? {
         guard isCollapsed else { return nil }
         return SidebarTaskIndicatorProjection.summary(of: nestedSessions, details: attentionDetails,
@@ -1091,8 +930,6 @@ private struct ProjectTaskHeader: View {
                         .font(.system(size: SidebarMetrics.projectHeaderFontSize * interfaceScale, weight: .semibold))
                         .foregroundStyle(isHovering ? .primary : .secondary)
                         .lineLimit(1)
-                    // The Claude app's caret after the name: shown while collapsed, and on hover
-                    // turned down while open.
                     DisclosureCaret(isOpen: !isCollapsed, size: 8 * interfaceScale)
                         .foregroundStyle(.secondary)
                         .opacity(isCollapsed || isHovering ? 1 : 0)
@@ -1176,7 +1013,6 @@ private struct ProjectTaskHeader: View {
     }
 }
 
-/// A line under a project's label where its rows' titles start: "No chats".
 private struct SidebarNestedLine<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1193,8 +1029,6 @@ private struct SidebarNestedLine<Content: View>: View {
     }
 }
 
-/// "Show more" under a project that holds more rows than it lists (Codex draws it in tertiary at regular weight;
-/// Yardlet keeps it secondary so it reads before the pointer reaches it), where the rows' titles start. Each press lists ten more until the project is collapsed.
 private struct SidebarShowMoreButton: View {
     let action: () -> Void
     @State private var isHovering = false
@@ -1219,8 +1053,6 @@ private struct SidebarShowMoreButton: View {
     }
 }
 
-/// A row's tasks keep using a lot of CPU (Task Resource Usage): a CPU mark and their recent CPU,
-/// before the running and unread marks, as quiet as they are. Shown only while busy.
 struct SidebarCPUIndicatorView: View {
     let percent: Int
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1239,14 +1071,11 @@ struct SidebarCPUIndicatorView: View {
         .accessibilityLabel(L10n.format("CPU %lld%%", percent))
     }
 
-    /// The line a row's help adds while it shows the mark.
     static func help(_ percent: Int) -> String {
         L10n.format("Processes are using %lld%% CPU (10-second average)", percent)
     }
 }
 
-/// The marks at a row's end, drawn in the order `SidebarTaskIndicatorProjection.trailingItems`
-/// gives them.
 struct SidebarRowTrailingItemsView: View {
     let items: [SidebarRowTrailingItem]
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1267,7 +1096,6 @@ struct SidebarRowTrailingItemsView: View {
                     .frame(width: 14 * interfaceScale, height: 14 * interfaceScale)
                     .accessibilityHidden(true)
             case let .pullRequest(mark):
-                // The Claude app's 12 pt state glyph, without the number.
                 Image(systemName: mark.glyph.systemName)
                     .font(.system(size: 10 * interfaceScale, weight: .semibold))
                     .foregroundStyle(TaskPullRequestBadgeView.color(mark.tone))
@@ -1282,17 +1110,10 @@ struct SidebarRowTrailingItemsView: View {
     }
 }
 
-/// A task's state at a row's end, as the Claude app's Code session list marks it at the row's end:
-/// a 6 pt dot (`status-dot`) — green for an approval and amber for a question (the Claude app draws
-/// both waiting states amber; Yardlet keeps its green for an approval so the two stay apart), a
-/// gray dot that blinks while a turn runs (`dframe-dot-blink`, still with Reduce Motion), the blue
-/// unread dot — and, in place of a dot, the Claude app's red warning mark for a failed turn and its
-/// usage gauge for a plan limit. Every mark is the same 14 pt wide, so a title is never cut for it.
 struct SidebarTaskStatusView: View {
     let status: SidebarTaskStatus
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
-    /// The dot's diameter, the Claude app's `.status-dot` (6 px).
     static let dotSize: CGFloat = 6
 
     var body: some View {
@@ -1310,7 +1131,6 @@ struct SidebarTaskStatusView: View {
         case .needsInput:
             SidebarStatusDot(color: ParityTheme.statusWarning)
         case .waitingInBrowser:
-            // The browser's globe, in the color of a question waiting for the person.
             Image(systemName: "globe")
                 .font(.system(size: 10 * interfaceScale, weight: .semibold))
                 .foregroundStyle(ParityTheme.statusWarning)
@@ -1334,8 +1154,6 @@ struct SidebarTaskStatusView: View {
     }
 }
 
-/// The Claude app's status dot. A working dot fades to 30% and back every 1.2 s (`BlinkingDot`), and
-/// holds still with Reduce Motion.
 private struct SidebarStatusDot: View {
     let color: Color
     var blinks = false
@@ -1375,23 +1193,13 @@ private struct ProjectHoverActionButton: View {
     }
 }
 
-/// Equal when it would show the same row: its actions are bound to the same task and window, so a
-/// window redraw that changed nothing the row shows does not redraw it.
 struct SidebarTaskEntry: View, @MainActor Equatable {
     let session: SessionRecord
-    /// The title the row shows; under a project, without the project's name.
     let title: String
-    /// A second line under the title: the project, in the activity view.
     var subtitle: String? = nil
-    /// The project the task belongs to, for its hover card; nil for a chat. A value rather than a
-    /// lookup the window hands down, so a window update that changes no name draws no row again.
     var projectName: String? = nil
-    /// Where the row sits in the family it is nested in, when it is a task started from another.
     var familyPlace: SidebarFamilyPlace? = nil
-    /// Hiding or showing the tasks nested under this one, when it has any.
     var familyToggle: SidebarFamilyToggle? = nil
-    /// Every task nested under this one, shown or hidden, for its menu to offer archiving those whose
-    /// pull requests merged.
     var nestedTaskIDs: [UUID] = []
     let isSelected: Bool
     let onSelect: () -> Void
@@ -1403,22 +1211,14 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
     var onChooseAccount: ((SessionRecord) -> Void)? = nil
     let onMarkRead: ((SessionRecord) -> Void)?
     let onMarkUnread: ((SessionRecord) -> Void)?
-    /// The projects the task can move to and whether it can go back to Chats.
     let projectMove: TaskProjectMove.Options
     let onMoveToProject: ((Project?) -> Void)?
-    /// Makes the task a project of its own folder, from "Move to project"; nil leaves the item out.
     var onMakeProject: (() -> Void)? = nil
-    /// A task dropped on the row outside the families, which joins it in a split view; nil where there are none.
     let onDropTask: ((UUID) -> Void)?
-    /// The sidebar's families, for a row listed in them: its menu's moves, and a task dropped on it
-    /// going under or beside it (`TaskNesting`). Without it (the activity view) a task dropped on the
-    /// row joins it in a split view.
     var nesting: SidebarNesting? = nil
     var onNewNestedTask: ((SessionRecord) -> Void)? = nil
-    /// Archiving the nested tasks whose pull requests merged; nil leaves the item out.
     var mergedNestedArchive: SidebarMergedNestedArchive? = nil
     @State private var isDropTargeted = false
-    /// Where a task dragged over the row would go.
     @State private var nestDrop: TaskNesting.Drop?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(TaskPullRequestMonitor.self) private var pullRequests: TaskPullRequestMonitor?
@@ -1426,7 +1226,6 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
     @Environment(\.openTaskInSplitView) private var openInSplitView
     @Environment(\.openTaskInSidePanel) private var openInSidePanel
 
-    /// The pull request the row marks, whose number and link its menu offers.
     private var pullRequestMark: TaskPullRequestRowMark? {
         pullRequests?.pullRequest(for: session.id).flatMap(TaskPullRequestRowMark.init)
     }
@@ -1523,8 +1322,6 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
             menuContents
         }
         .contextMenu { menuContents }
-        // Dragged onto a task's row in the sidebar's families, a task goes under it or beside it;
-        // onto a split view's row or a pane, it joins the split view.
         .draggable(SidebarNesting.dragging(session.id)) {
             Label {
                 Text(title)
@@ -1542,9 +1339,6 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
         .modifier(SidebarTaskDropModifier(
             sessionID: session.id, rowHeight: SidebarMetrics.rowHeight * interfaceScale, nesting: nesting,
             nestDrop: $nestDrop, isDropTargeted: $isDropTargeted, onDropTask: onDropTask))
-        // AppKit can retain the previous context menu when a row moves between sections (pinning,
-        // or moving to another project or to Chats) or its family is hidden or shown. Refresh its
-        // host while the outer scroll target keeps the task's stable identity.
         .id("\(session.id):\(session.isPinned):"
             + "\(session.projectID?.uuidString ?? (session.isMovedToChats ? "chats" : "-")):"
             + "\(session.parentTaskID?.uuidString ?? "-"):\(chooseAccount != nil):"
@@ -1552,8 +1346,6 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
     }
 }
 
-/// "Rename from Recent Conversation" in a task's row menu and title menu: offered for a harness that
-/// can name a task (`RecentConversationTitle`), and dimmed while the task is being renamed.
 struct RenameFromConversationMenuItem: View {
     let session: SessionRecord
     var isDisabled = false
@@ -1568,18 +1360,11 @@ struct RenameFromConversationMenuItem: View {
     }
 }
 
-/// What a row menu needs to offer "Archive N tasks with merged pull requests…": whether something
-/// holds a nested task back from being archived now (`AppModel.isArchiveHeld(_:)`), and the window's
-/// confirmation, which archives the tasks the item names.
 struct SidebarMergedNestedArchive {
     let isHeld: (UUID) -> Bool
     let confirm: ([UUID]) -> Void
 }
 
-/// "Archive N tasks with merged pull requests…" in the row menu of a task with tasks nested under
-/// it (`SidebarMergedNestedTasks`), left out while none of them has a merged pull request and nothing
-/// holding it back. It reads the pull requests itself, so a nested task's answer from GitHub redraws
-/// the item, not the row.
 struct ArchiveMergedNestedTasksMenuItem: View {
     let nestedTaskIDs: [UUID]
     let archive: SidebarMergedNestedArchive
@@ -1594,11 +1379,7 @@ struct ArchiveMergedNestedTasksMenuItem: View {
     }
 }
 
-/// The leading part every task-like row shares, harness or not, wherever it is listed (Pinned,
-/// Chats, under a project, the activity view): the mark centred in the 32pt gutter, the title after
-/// it. A task started from another sits one family indent further in.
 struct SidebarRowLeading<Mark: View>: View {
-    /// A task started from another sits a family indent further in for each level it is nested.
     var nestingDepth = 0
     @ViewBuilder let mark: Mark
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1610,25 +1391,17 @@ struct SidebarRowLeading<Mark: View>: View {
             .padding(.leading, Self.indent(nestingDepth: nestingDepth))
     }
 
-    /// How far a row's gutter sits in from the row's start: a family indent per level nested.
     nonisolated static func indent(nestingDepth: Int) -> CGFloat {
         CGFloat(nestingDepth) * SidebarMetrics.familyIndent
     }
 
-    /// Where a row's title starts, from the row's start.
     static func titleLeading(nestingDepth: Int = 0) -> CGFloat {
         indent(nestingDepth: nestingDepth) + SidebarMetrics.gutterWidth
     }
 
-    /// Where the family guide's line for a level runs down: under the middle of the mark of the row
-    /// a level out (level 1 under the family's top task).
     nonisolated static func guideX(level: Int) -> CGFloat { indent(nestingDepth: level - 1) + SidebarMetrics.gutterWidth / 2 }
 }
 
-/// A row that acts above or below a list of tasks (Home, Scheduled tasks, Mail, Calendar, Personal
-/// agents, Back, Import): its symbol in the rows' gutter and its words where task titles start, in
-/// the rows' size, inset from the sidebar's edges as the rows are, so every row's symbol and words
-/// share one column.
 struct SidebarActionRow<Trailing: View>: View {
     let systemName: String
     let title: String
@@ -1700,17 +1473,11 @@ extension SidebarActionRow where Trailing == EmptyView {
     }
 }
 
-/// The top navigation of the sidebar: Home, Scheduled tasks, and—when enabled or offered—Mail,
-/// Calendar, and Personal agents as compact vertical rows. Projects and Chats stay visible below
-/// regardless of which place is active.
 struct SidebarPlacesHeader: View {
     let onHome: () -> Void
     var onShowSchedules: (() -> Void)?
-    /// Which section the detail surface currently shows.
     var section: ShellSection = .tasks
-    /// Whether Home itself is active in the Tasks section.
     var isHomeSelected = false
-    /// Switches the detail surface; nil leaves Mail, Calendar, and Personal agents out.
     var onSelectSection: ((ShellSection) -> Void)?
 
     @Environment(\.personalAgentWatch) private var personalAgentWatch
@@ -1724,8 +1491,6 @@ struct SidebarPlacesHeader: View {
 
     var body: some View {
         VStack(spacing: 1.5) {
-            // The new task's page is the home: its projects, the tasks that wait and the composer.
-            // ⌘N and the title bar's button keep the name New task.
             Button(action: onHome) {
                 SidebarActionRow(systemName: isHomeSelected ? "house.fill" : "house",
                                  title: L10n.string("Home"),
@@ -1799,7 +1564,6 @@ struct SidebarPlacesHeader: View {
     }
 }
 
-/// A list's search field, its magnifier in the rows' gutter and its text where task titles start.
 struct SidebarSearchField: View {
     let placeholder: String
     @Binding var text: String
@@ -1839,14 +1603,9 @@ struct SidebarSearchField: View {
     }
 }
 
-/// The lines joining a nested task to its family (Claude `.df-family:after`): at the task's level,
-/// down from the row above, then across toward the task's mark with a rounded corner, carried on
-/// down when more of that level follows; at each level further out whose line runs on to a later
-/// row, straight through (`SidebarFamilyPlace.continuingLevels`).
 struct SidebarFamilyGuide: Shape {
     let place: SidebarFamilyPlace
 
-    /// A stronger line than a separator, as the Claude app draws it (`--cds-border-strong`).
     static let color = Color.primary.opacity(0.22)
 
     func path(in rect: CGRect) -> Path {
@@ -1872,7 +1631,6 @@ struct SidebarFamilyGuide: Shape {
     }
 }
 
-/// The row menu item that hides or shows the tasks nested under a task, in the Claude app's words.
 struct SidebarFamilyToggle {
     let isCollapsed: Bool
     let action: () -> Void
@@ -1880,12 +1638,8 @@ struct SidebarFamilyToggle {
     var title: String { L10n.string(isCollapsed ? "Show nested sessions" : "Hide nested sessions") }
 }
 
-/// The line under a collapsed family, as the Claude app's `df-family-stub`: how many nested tasks
-/// it hides, and of those how many failed, have something new and are working, "more" when some
-/// stay listed (those waiting on the person and the one shown). Pressing it shows them again.
 struct SidebarFamilySummaryLine: View {
     let hidden: [SessionRecord]
-    /// Some nested tasks are still listed above the line.
     let showsMore: Bool
     let onExpand: () -> Void
     @State private var isHovering = false
@@ -1893,15 +1647,12 @@ struct SidebarFamilySummaryLine: View {
     @Environment(\.shellBusyTaskIDs) private var shellBusyTaskIDs
     @Environment(\.taskAttentionDetails) private var attentionDetails
 
-    /// One line of text, so it is cut once at its end: the count first, then the details, with the
-    /// unread dot before what is new.
     private func summaryText(counts: SidebarFamilySummary, details: (failed: String?, new: String?, working: String?))
         -> Text {
         var text = Text(SidebarFamilySummary.sessionsText(counts.sessions, more: showsMore))
         if let failed = details.failed { text = text + Text(verbatim: " · ") + Text(failed) }
         if let new = details.new {
             text = text + Text(verbatim: " · ")
-                // Raised onto the words' middle: a small glyph inline rests on the baseline.
                 + Text(Image(systemName: "circle.fill")).font(.system(size: 6 * interfaceScale))
                     .baselineOffset(2 * interfaceScale)
                     .foregroundStyle(ParityTheme.accent)
@@ -1929,8 +1680,6 @@ struct SidebarFamilySummaryLine: View {
             .font(.parity(.caption, scale: interfaceScale))
             .foregroundStyle(isHovering ? .primary : .secondary)
             .lineLimit(1)
-            // Clear of the guide's end at every interface scale: the words start where a nested
-            // row's icon does at 100%, and do not move onto the guide as a larger icon would.
             .padding(.leading, SidebarMetrics.familyIndent
                      + (SidebarMetrics.gutterWidth - SidebarMetrics.nestedIconSize) / 2)
             .padding(.trailing, SidebarMetrics.rowTrailingPadding)
@@ -1952,8 +1701,6 @@ struct SidebarFamilySummaryLine: View {
     }
 }
 
-/// A split view's row. It reads like a task row: the tasks' titles (or the name the user gave),
-/// the same running and unread marks, and the same pin and archive actions.
 private struct SidebarSplitEntry: View {
     let split: SplitGroup
     let members: [SessionRecord]
@@ -1998,7 +1745,6 @@ private struct SidebarSplitEntry: View {
         return parts.joined(separator: ", ")
     }
 
-    /// The split row shows its most urgent task's state, as a collapsed project does.
     private var trailingItems: [SidebarRowTrailingItem] {
         SidebarTaskIndicatorProjection.trailingItems(
             cpuPercent: cpuPercent,
@@ -2081,28 +1827,18 @@ private struct SidebarSplitEntry: View {
     }
 }
 
-/// One task's row, the same for every harness: the harness shows only as the small mark before
-/// the title. A task in a linked worktree adds the worktree mark the Codex app puts at the row's
-/// end; its name is in the row's help and accessibility value.
 private struct TaskRow<Options: View>: View {
     let session: SessionRecord
     let title: String
-    /// A second line under the title (the project, in the activity view).
     var subtitle: String? = nil
-    /// The project the task belongs to, for its hover card; nil for a chat.
     var projectName: String? = nil
-    /// Where the row sits in its family, when it is nested under the task it was started from.
     var familyPlace: SidebarFamilyPlace? = nil
-    /// Hiding or showing the tasks nested under this one, when it has any.
     var familyToggle: SidebarFamilyToggle? = nil
     let isSelected: Bool
     let onSelect: () -> Void
-    /// Starting a task nested under this one, where the row is listed in the sidebar's families.
     var onNewNestedTask: (() -> Void)? = nil
-    /// The row's menu, which its hover button opens as its context menu does.
     @ViewBuilder let options: () -> Options
     @State private var isPointerOver = false
-    /// Reads the task's saved conversation once the pointer has rested on the row a moment.
     @State private var prefetch: Task<Void, Never>?
     @Environment(\.prefetchTaskConversation) private var prefetchConversation
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -2116,10 +1852,8 @@ private struct TaskRow<Options: View>: View {
     @Environment(\.sidebarHoverCard) private var hoverCard
     @Environment(\.sidebarListOrigin) private var listOrigin
     @Environment(\.scrollHoverRest) private var listScroll
-    /// Where the row is in the list's content, which the list's scrolling leaves as it is.
     @State private var place = SidebarRowPlace()
 
-    /// While a script captures the showcase, the row shows no hover (`HoverRevealedActionsCapture`).
     private static var ignoresHover: Bool {
 #if DEBUG
         HoverRevealedActionsCapture.hidesActions
@@ -2129,8 +1863,6 @@ private struct TaskRow<Options: View>: View {
     }
 
     private var isScheduledRun: Bool { scheduledTaskIDs.contains(session.id) }
-    /// Renaming from the recent conversation: the row shows it at work in place of its marks and its
-    /// hover buttons, as an archived row being restored does.
     private var isRenaming: Bool { renamingTaskIDs.contains(session.id) }
     private var isHovering: Bool {
 #if DEBUG
@@ -2139,10 +1871,7 @@ private struct TaskRow<Options: View>: View {
         return isPointerOver
     }
     private var showsHoverActions: Bool { isHovering && !isRenaming }
-    /// The family caret after the title: while the nested tasks are hidden, and on hover.
     private var showsFamilyCaret: Bool { familyToggle?.isCollapsed == true || showsHoverActions }
-    /// Room the hover buttons take at the row's end: 21 pt each, 1 pt between, 4 pt from the edge,
-    /// and 6 pt before them.
     private var hoverActionsWidth: CGFloat {
         let count: CGFloat = onNewNestedTask == nil ? 1 : 2
         return count * 21 + (count - 1) + 4 + 6
@@ -2171,15 +1900,12 @@ private struct TaskRow<Options: View>: View {
         (subtitle == nil ? SidebarMetrics.rowHeight : SidebarMetrics.twoLineRowHeight) * interfaceScale
     }
 
-    /// What the row's hover card shows (`SidebarHoverCardView`), which the row's help showed before.
     private var hoverContent: SidebarHoverCardContent {
         SidebarHoverCardContent(session: session, projectName: projectName, status: status,
                                 isScheduledRun: isScheduledRun, cpuPercent: cpuPercent, pullRequest: pullRequestMark,
                                 accountAssignment: accountAssignments?.assignment(for: session.id))
     }
 
-    /// The row's state in the words its mark stands for, and "Unread" when a result is unread
-    /// whatever the mark shows.
     private var accessibilityStatus: String {
         var parts = [status.map(\.accessibilityName) ?? session.status.displayName]
         if isRenaming { parts.append(L10n.string("Renaming…")) }
@@ -2230,7 +1956,6 @@ private struct TaskRow<Options: View>: View {
                             .controlSize(.mini)
                             .frame(width: 14, height: 14)
                             .help(L10n.string("Renaming…"))
-                            // The row's value says it.
                             .accessibilityHidden(true)
                     } else if !isHovering {
                         SidebarRowTrailingItemsView(items: trailingItems)
@@ -2246,16 +1971,11 @@ private struct TaskRow<Options: View>: View {
                     }
                 }
             }
-            // Plain, not borderless: a borderless button keeps the press, and the row's drag
-            // (`SidebarTaskEntry`) never starts. A plain button's press gives way to the drag once it
-            // passes the system's threshold, and a click still selects the row. Under the window's tint
-            // both draw the same.
             .buttonStyle(.plain)
             .parityPointer()
             .accessibilityLabel("\(title), \(session.harness.displayName)")
             .accessibilityValue(accessibilityStatus)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            // The caret is drawn inside the row's button, which reads as one element.
             .accessibilityActions {
                 if let familyToggle {
                     Button(familyToggle.title, action: familyToggle.action)
@@ -2263,7 +1983,6 @@ private struct TaskRow<Options: View>: View {
             }
 
             if showsHoverActions {
-                // The project label's pair: its menu, and a new task under it.
                 HStack(spacing: 1) {
                     TaskRowMenuButton(options: options)
                     if let onNewNestedTask {
@@ -2297,13 +2016,10 @@ private struct TaskRow<Options: View>: View {
             place.frame = frame
             if isHovering { hoverCard?.rowMoved(session.id, to: frameInWindow) }
         }
-        // The Codex app's row: its hover card opens after a rest, or at once at the row's end, where
-        // its buttons are.
         .onContinuousHover(coordinateSpace: .local) { phase in
             guard let hoverCard, !Self.ignoresHover else { return }
             switch phase {
             case let .active(location):
-                // The list scrolling under the pointer opens no card (`SidebarHoverCardState.sidebarScrolled`).
                 guard listScroll?.isScrolling != true else { return }
                 let frame = frameInWindow
                 hoverCard.rowHovered(hoverContent, frame: frame,
@@ -2326,7 +2042,6 @@ private struct TaskRow<Options: View>: View {
                 read(id)
             }
         }
-        // A row in view counts as on screen for its pull request; a row scrolled away does not.
         .onAppear { pullRequests?.showRow(TaskPullRequestTarget(session: session)) }
         .onChange(of: TaskPullRequestTarget(session: session)) { _, target in pullRequests?.showRow(target) }
         .onDisappear { pullRequests?.hideRow(session.id) }
@@ -2336,9 +2051,6 @@ private struct TaskRow<Options: View>: View {
         SidebarWorktreeProjection.detail(for: session)
     }
 
-    /// The caret after the title, as the Claude app's session family and the project's label show it:
-    /// while the nested tasks are hidden, and on hover turned down while they are shown. It hides or
-    /// shows them and leaves the row's selection alone.
     private func familyCaret(_ toggle: SidebarFamilyToggle) -> some View {
         Button {
             hoverCard?.dismiss()
@@ -2355,26 +2067,17 @@ private struct TaskRow<Options: View>: View {
         .accessibilityHidden(true)
     }
 
-    /// The row's frame in the window (`SidebarHoverCardMetrics.space`), where its hover card goes.
     private var frameInWindow: CGRect {
         listOrigin?.inWindow(place.frame) ?? place.frame
     }
 }
 
-/// A row's frame in the list's content, which the row reads when the pointer comes onto it. A class,
-/// so a new layout updates it without drawing the row again.
 private final class SidebarRowPlace {
     var frame: CGRect = .zero
 }
 
-/// Where the list's content is in the window (`SidebarHoverCardMetrics.space`): its scroll view's
-/// origin there, less how far it has scrolled. A row keeps its frame in the content and works its
-/// frame in the window out from this when the pointer is on it. A row's frame in the window changed
-/// on every frame of a scroll, for every row in view; how far the list has scrolled is one number a
-/// frame. A class no view observes, so the list's scrolling draws nothing again.
 @MainActor
 final class SidebarListOrigin {
-    /// Names the list's content, inside its scroll view.
     nonisolated static let contentSpace = "SidebarListContent"
 
     var scrollView = CGPoint.zero
@@ -2390,14 +2093,12 @@ private struct SidebarListOriginKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The sidebar list a row is in (`SidebarListOrigin`).
     var sidebarListOrigin: SidebarListOrigin? {
         get { self[SidebarListOriginKey.self] }
         set { self[SidebarListOriginKey.self] = newValue }
     }
 }
 
-/// A task row's menu on hover, drawn as its other hover buttons are.
 private struct TaskRowMenuButton<Options: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @ViewBuilder let options: () -> Options
@@ -2418,8 +2119,6 @@ private struct TaskRowMenuButton<Options: View>: View {
                 )
                 .accessibilityElement(children: .ignore)
         }
-        // SwiftUI draws the label, in the size and tone of the row's other buttons; as an AppKit
-        // pop-up button it drew its own.
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -2459,8 +2158,6 @@ private struct TaskRowActionButton: View {
     }
 }
 
-/// What a task dropped on a task row does: in the sidebar's families it goes under the row's task or
-/// beside it (`SidebarRowDrop`); elsewhere (the activity view) it joins the row's task in a split view.
 private struct SidebarTaskDropModifier: ViewModifier {
     let sessionID: UUID
     let rowHeight: CGFloat
@@ -2485,23 +2182,14 @@ private struct SidebarTaskDropModifier: ViewModifier {
     }
 }
 
-/// The Projects title over the projects, which takes a chat dropped on it and makes it a project of its own
-/// folder. With no projects it is listed only while a chat that can become one is dragged (`SidebarChatDrag`),
-/// so the sidebar stays as it is until then. It keeps to itself whether a chat it can take is over it, as a
-/// project's row does, so a drag coming over it or leaving draws the title again and not the sidebar.
 private struct SidebarProjectsTitle: View {
-    /// Whether the title is listed whatever is dragged: there are projects, or nothing else is listed.
     let isListed: Bool
     let onAdd: () -> Void
     let addLabel: String
     let topPadding: CGFloat
-    /// The listed task with a dragged task's ID, when it can become a project of its own folder.
     let taskToMakeProject: (UUID) -> SessionRecord?
-    /// Nil where the window cannot make a project, and the title takes no drop.
     let onMakeProject: ((SessionRecord) -> Void)?
-    /// The drag that lists the title while it lasts; nil where the window makes no project.
     var chatDrag: SidebarChatDrag?
-    /// A chat that can become a project is dragged over the title.
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -2517,18 +2205,12 @@ private struct SidebarProjectsTitle: View {
     }
 }
 
-/// A chat that can become a project of its own folder, dragged in the window's sidebar: from the drag's
-/// start to its end, Projects is listed to take it even when there are no projects. SwiftUI tells a view
-/// when the drags it starts begin and end from macOS 26 (`SidebarChatDragTracking`); on macOS 15 nothing
-/// is told, so the title stays as the projects list it, and the chat's menu still offers New project.
 @MainActor
 @Observable
 final class SidebarChatDrag {
-    /// Whether such a chat is being dragged.
     private(set) var isDragging = false
 
     func setDragging(_ dragging: Bool) {
-        // Only a change draws the title again.
         if isDragging != dragging { isDragging = dragging }
     }
 }
@@ -2538,18 +2220,14 @@ private struct SidebarChatDragKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The window's drag of a chat that Projects can take (`SidebarChatDrag`); nil where there is none.
     var sidebarChatDrag: SidebarChatDrag? {
         get { self[SidebarChatDragKey.self] }
         set { self[SidebarChatDragKey.self] = newValue }
     }
 }
 
-/// Tells `chatDrag` whether a drag that starts in the list is of a chat Projects can take, and when the
-/// drag ends, from the drag's phases, which reach the list from macOS 26.
 private struct SidebarChatDragTracking: ViewModifier {
     let chatDrag: SidebarChatDrag?
-    /// Whether the listed task with a dragged task's ID can become a project of its own folder.
     let takes: (UUID) -> Bool
 
     func body(content: Content) -> some View {
@@ -2557,7 +2235,6 @@ private struct SidebarChatDragTracking: ViewModifier {
             if #available(macOS 26, *) {
                 content.onDragSessionUpdated { session in
                     switch session.phase {
-                    // Decided once, as the drag starts: its row has just named the task it drags.
                     case .initial: chatDrag.setDragging(SidebarNesting.draggedTaskID.map(takes) ?? false)
                     case .ended, .dataTransferCompleted: chatDrag.setDragging(false)
                     default: break
@@ -2572,13 +2249,7 @@ private struct SidebarChatDragTracking: ViewModifier {
     }
 }
 
-/// A task dragged over Projects or a project's row goes there when dropped, if `take` finds it listed and able
-/// to: on Projects a chat whose folder no listed project holds becomes a project of its own folder
-/// once the person confirms it (`NewProjectSheet`), and on a project's row a task moves to that project (`AppModel.moveTask`),
-/// as the task's "Move to project" menu offers. The title or row shows it can take the task while it can.
-/// Without `perform` (a window that cannot) nothing is taken.
 private struct SidebarProjectDropModifier: ViewModifier {
-    /// The listed task with a dragged task's ID, when it can go here.
     let take: (UUID) -> SessionRecord?
     let perform: ((SessionRecord) -> Void)?
     @Binding var isTargeted: Bool
@@ -2596,13 +2267,10 @@ private struct SidebarProjectDropModifier: ViewModifier {
 private struct SidebarProjectDrop: DropDelegate {
     let take: (UUID) -> SessionRecord?
     let perform: (SessionRecord) -> Void
-    /// Whether the dragged task can go here, decided once as it comes over: `take` looks through the
-    /// listed rows, which do not change while the task moves over the title or row.
     @Binding var isTargeted: Bool
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.yardletTaskReference]) }
 
-    /// The task coming over is the one whose drag started last.
     func dropEntered(info: DropInfo) { isTargeted = SidebarNesting.draggedTaskID.flatMap(take) != nil }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
@@ -2621,7 +2289,6 @@ private struct SidebarProjectDrop: DropDelegate {
                     continuation.resume(returning: try? result.get().sessionID)
                 }
             }
-            // The item dropped, which may have come from another window's sidebar.
             if let session = taskID.flatMap(take) { perform(session) }
         }
         return true

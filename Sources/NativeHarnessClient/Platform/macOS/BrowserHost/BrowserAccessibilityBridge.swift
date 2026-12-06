@@ -1,13 +1,5 @@
 import AppKit
 
-/// Gives VoiceOver and other macOS accessibility clients the page inside a browser panel. The
-/// host's windowless Chromium computes the page's accessibility tree only while this bridge asks
-/// for it; the bridge turns the tree into `NSAccessibilityElement`s under the panel view and
-/// performs their actions with the panel's own mouse input (press) or in the page itself (focus,
-/// value, options, scrolling).
-///
-/// The tree is on only when something reads it: VoiceOver is running, or an accessibility client
-/// asked for the view's children in the last `idleTimeout`. It goes off when the panel closes.
 @MainActor
 final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
     typealias Key = BrowserAccessibilityKey
@@ -22,7 +14,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
     private var idleTask: Task<Void, Never>?
     private var layoutNotificationTask: Task<Void, Never>?
     private var voiceOverObservation: NSKeyValueObservation?
-    /// Waiters for the next tree or location change (actions that scroll first wait for one).
     private var changeWaiters: [CheckedContinuation<Void, Never>] = []
     private(set) var statistics = Statistics()
 
@@ -36,14 +27,10 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         var disableCount = 0
     }
 
-    /// Why the tree last turned on: `voiceOver`, or the accessibility request that asked
-    /// (`children`, `hitTest`, `focusedElement`, `element`).
     private(set) var enableReason: String?
 
-    /// Called when the tree turns on or off (QA fixtures record it).
     var onEnabledChange: ((Bool) -> Void)?
 #if DEBUG
-    /// QA fixtures choose `<select>` options without the native menu.
     var optionsMenuOverride: (([String]) -> Int?)?
 #endif
 
@@ -60,7 +47,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         if NSWorkspace.shared.isVoiceOverEnabled { enable(reason: "voiceOver") }
     }
 
-    /// The panel closed or the tab went away.
     func stop(sendingDisable: Bool = true) {
         voiceOverObservation?.invalidate()
         voiceOverObservation = nil
@@ -98,7 +84,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         onEnabledChange?(false)
     }
 
-    /// An accessibility client read the page: keep the tree on (or turn it on).
     func noteAccessibilityQuery(_ reason: String = "element") {
         lastQuery = .now
         if !isEnabled { enable(reason: reason) }
@@ -120,8 +105,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
             }
         }
     }
-
-    // MARK: Events
 
     func handle(_ event: BrowserHostEvent) {
         guard isEnabled else { return }
@@ -172,7 +155,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         }
     }
 
-    /// One layout notification per burst of structural changes.
     private func scheduleLayoutNotification() {
         guard layoutNotificationTask == nil else { return }
         layoutNotificationTask = Task { @MainActor [weak self] in
@@ -199,8 +181,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         }
     }
 
-    // MARK: BrowserAccessibilitySource
-
     func accessibilityChildren(for view: BrowserHostView) -> [Any] {
         noteAccessibilityQuery("children")
         return tree.exposedChildren(of: nil).map { element(for: $0) }
@@ -226,8 +206,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         tree.title
     }
 
-    // MARK: Elements
-
     func element(for key: Key) -> BrowserAccessibilityElement {
         if let element = elements[key] { return element }
         let element = BrowserAccessibilityElement(key: key, bridge: self)
@@ -247,10 +225,8 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
 
     var window: NSWindow? { view?.window }
 
-    /// Engine page pixels per view point. Chromium reports bounds in device pixels.
     var pixelsPerPoint: Double { max(view?.viewport.scale ?? 1, 1) }
 
-    /// The node's bounds in the panel view (points, top-left origin), or nil without bounds.
     func viewRect(of key: Key) -> NSRect? {
         guard let bounds = tree.pageBounds(of: key) else { return nil }
         let scale = pixelsPerPoint
@@ -268,15 +244,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         return view.window?.firstResponder === view
     }
 
-    // MARK: Actions
-    //
-    // CEF's accessibility tree carries no DOM node ids, so actions find the page's element by
-    // position: the node is scrolled into view if needed, then the element at its center gets the
-    // action (the mouse for AXPress, one `Runtime.evaluate` for focus, value and `<select>`). Same-
-    // origin iframes are followed; in a cross-origin frame only AXPress works.
-
-    /// AXPress: a `<select>` opens a native menu of its options; anything else is clicked at its
-    /// center with the panel's mouse input.
     func press(_ key: Key) {
         guard let node = tree.node(key) else { return }
         if BrowserAccessibilityRoles.isSelect(node) {
@@ -302,14 +269,11 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         }
     }
 
-    /// Scrolls the page so the node's center is in view, then waits for the tree to report the
-    /// new scroll position. Scroll areas inside the page are not scrolled.
     func reveal(_ key: Key) async {
         guard let tab, let view, let rect = viewRect(of: key) else { return }
         guard !view.bounds.contains(NSPoint(x: rect.midX, y: rect.midY)) else { return }
         let dx = rect.midX < 0 || rect.midX > view.bounds.width ? rect.midX - view.bounds.width / 2 : 0
         let dy = rect.midY < 0 || rect.midY > view.bounds.height ? rect.midY - view.bounds.height / 2 : 0
-        // View points equal CSS pixels times the page zoom; the page divides by its zoom.
         let zoom = "(window.devicePixelRatio / \(pixelsPerPoint))"
         _ = try? await tab.devTools.send("Runtime.evaluate", [
             "expression": .string("window.scrollBy(\(Double(dx)) / \(zoom), \(Double(dy)) / \(zoom)); 'ok'"),
@@ -333,8 +297,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         }
     }
 
-    /// Replaces a text field's value the way typing would (its text selected, then the new text
-    /// inserted), so the page's input handlers run.
     func setValue(_ value: String, of key: Key) {
         Task { @MainActor in
             _ = await self.withElement(key, """
@@ -359,7 +321,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         }
     }
 
-    /// Chooses a `<select>` option the way the user's pick would (input and change events).
     func choose(optionAt index: Int, in select: Key) {
         Task { @MainActor in
             _ = await self.withElement(select, """
@@ -384,8 +345,6 @@ final class BrowserAccessibilityBridge: BrowserAccessibilitySource {
         return nil
     }
 
-    /// Runs `function(element, argument)` in the page on the element at the node's center
-    /// (following same-origin iframes) and returns its string result.
     @discardableResult
     func withElement(_ key: Key, _ function: String, argument: JSONValue = .null) async -> String? {
         guard let tab else { return nil }

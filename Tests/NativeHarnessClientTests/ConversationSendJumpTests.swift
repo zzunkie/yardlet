@@ -4,13 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Sending a message while reading earlier turns takes the conversation to its end without a blank
-/// frame. The conversation's turns are a lazy stack: far from its end it has only estimated the rows
-/// in between, and scrolling to its edge went to that estimate. The view landed past the last row and
-/// drew nothing (the window's white canvas), and in most runs stayed blank until the next update.
-///
-/// Every frame Core Animation commits after the send is read from the scroll view's layers, in a
-/// test window that is never shown; a frame lays out first, as a shown window's display cycle does.
 @MainActor
 final class ConversationSendJumpTests: XCTestCase {
     @Observable
@@ -37,17 +30,14 @@ final class ConversationSendJumpTests: XCTestCase {
     private static let size = NSSize(width: 1000, height: 650)
     private static let turnCount = 60
 
-    /// The reader went back to the first turns the window draws, then sends.
     func testSendingFromEarlierTurnsNeverDrawsABlankConversation() throws {
         try checkSend(readingTurn: Self.turnCount - ConversationTurnWindow.initialTurnCount + 1)
     }
 
-    /// The reader paused following just above the end, then sends.
     func testSendingAfterPausingNearTheEndNeverDrawsABlankConversation() throws {
         try checkSend(readingTurn: Self.turnCount - 3)
     }
 
-    /// The reader follows at the end, then sends.
     func testSendingWhileFollowingNeverDrawsABlankConversation() throws {
         try checkSend(readingTurn: nil)
     }
@@ -75,13 +65,11 @@ final class ConversationSendJumpTests: XCTestCase {
         }
         XCTAssertGreaterThan(Self.ink(scroll), 0.02, "the conversation draws before the send", file: file, line: line)
 
-        // Each frame Core Animation commits (its observer runs at 2,000,000).
         var frames: [Double] = []
         let probe = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_100_000) { _, _ in
             if frames.count < 200 { frames.append(Self.ink(scroll)) }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), probe, .commonModes)
-        // As the app sends: the message is published at once, the task's status a moment later.
         feed.entries.append(TranscriptEntry(content: .user(text: "Next request")))
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         feed.status = .running
@@ -96,10 +84,6 @@ final class ConversationSendJumpTests: XCTestCase {
         XCTAssertTrue(shown.contains { $0.contains("Next request") }, shown.joined(separator: "\n"), file: file, line: line)
     }
 
-    // MARK: - Fixture
-
-    /// Turns of very different heights, as a working conversation has, so the stack's estimates of
-    /// the rows it has not laid out are off.
     private static func conversation() -> ([TranscriptEntry], [String]) {
         var entries: [TranscriptEntry] = []
         var turnIDs: [String] = []
@@ -120,7 +104,6 @@ final class ConversationSendJumpTests: XCTestCase {
         return (entries, turnIDs)
     }
 
-    /// The conversation's scroll view: the largest one, as the composer has small ones of its own.
     private static func conversationScrollView(in view: NSView) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] {
             ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(all)
@@ -132,7 +115,6 @@ final class ConversationSendJumpTests: XCTestCase {
         (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.maxY
     }
 
-    /// The share of the scroll view's area its committed layers draw on: 0 when they draw nothing.
     private static func ink(_ scroll: NSScrollView) -> Double {
         guard let layer = scroll.layer else { return -1 }
         let width = Int(scroll.bounds.width), height = Int(scroll.bounds.height)
@@ -141,7 +123,6 @@ final class ConversationSendJumpTests: XCTestCase {
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let data = { () -> UnsafeMutablePointer<UInt8>? in
-                  // Nothing drawn reads as fully transparent.
                   context.clear(CGRect(x: 0, y: 0, width: width, height: height))
                   layer.render(in: context)
                   return context.data?.assumingMemoryBound(to: UInt8.self)
@@ -152,7 +133,6 @@ final class ConversationSendJumpTests: XCTestCase {
             for x in stride(from: 40, to: width - 40, by: 3) {
                 total += 1
                 let red = data[y * bytesPerRow + x * 4], alpha = data[y * bytesPerRow + x * 4 + 3]
-                // Drawn and not the canvas: text, bubbles and rows are darker than the light canvas.
                 if alpha > 0, red < 235 { drawn += 1 }
             }
         }

@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Builds the Linux host for release and packs it (docs/LINUX_HOST.md, "Installing"): `yardlet` with the Swift runtime
-# linked in (--static-swift-stdlib), so it needs only glibc, libcurl and SQLite from the system, and its resources,
-# version and built-in relay beside it, as yardlet-host-linux-ARCH.tar.gz with its SHA-256 in OUT_DIR, beside the
-# installer as a release carries it (yardlet-host-install.sh). Run it in the image linux-host.yml builds in, whose
-# glibc is the oldest the package runs on. The relay is YARDLET_RELAY_URL, else the first line of Packaging/RelayURL
-# (out of git), with YARDLET_RELAY_ALTERNATE_URL or Packaging/RelayAlternateURL; a package without one has no relay.
-# With --fixture it also builds yardlet-remote-fixture the same way, for the release checks; a release does not
-# carry it.
-#
-#   scripts/linux/package-host.sh OUT_DIR [--fixture]
 set -euo pipefail
 out=${1:?usage: package-host.sh OUT_DIR [--fixture]}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -28,7 +18,6 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/yardlet"
 cp "$bin/yardlet" "$stage/yardlet/yardlet"
 strip --strip-debug "$stage/yardlet/yardlet"
-# The resources the program reads through Bundle.module, which looks for them beside it.
 accessor=$(find .build -path '*yardlet*' -name resource_bundle_accessor.swift | head -n 1)
 echo "--- $accessor"
 cat "$accessor" || true

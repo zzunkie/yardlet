@@ -1,16 +1,9 @@
 import Foundation
 
-/// The items a client holds of one subscribed conversation (docs/REMOTE_PROTOCOL.md §5.3), kept in runs of
-/// one turn each, so that a change costs what it touches: replacing a streaming answer finds its run by the
-/// item's ID, and inserting reads only its run. The runs keep the host's order exactly; a change whose
-/// `after` names an item not held reports the conversation out of step, never guessing a place.
 public struct RemoteConversationItems {
-    /// One turn's items, in order. A class, so an item's run is found from its ID without an index that
-    /// every insertion would shift.
     public final class Run {
         public let turnID: String
         public internal(set) var items: [RemoteItem]
-        /// Bumped whenever the run changes, which tells its projection to draw it again.
         public var version = 0
 
         init(turnID: String, items: [RemoteItem]) {
@@ -24,7 +17,6 @@ public struct RemoteConversationItems {
 
     public var isEmpty: Bool { runs.isEmpty }
 
-    /// The run an item is in.
     public func run(containing itemID: String) -> Run? { runOf[itemID] }
     public var count: Int { runs.reduce(0) { $0 + $1.items.count } }
     public var items: [RemoteItem] { runs.flatMap(\.items) }
@@ -33,16 +25,12 @@ public struct RemoteConversationItems {
         replace(with: items)
     }
 
-    /// A fresh page (`subscribeTask`, `conversationReset`).
     public mutating func replace(with items: [RemoteItem]) {
         runs = Self.runs(of: items)
         runOf = [:]
         for run in runs { for item in run.items { runOf[item.id] = run } }
     }
 
-    /// The latest runs within a page's limits, counted as the host counts a page's turns
-    /// (`RemoteConversationWindow`), at least one; `isWhole` is false when earlier items were left out.
-    /// It reads only the runs it takes.
     public func latest(within limits: RemoteConversationWindow.Limits) -> (items: [RemoteItem], isWhole: Bool) {
         var start = runs.endIndex
         var items = 0
@@ -62,7 +50,6 @@ public struct RemoteConversationItems {
         return (runs[start...].flatMap(\.items), start == runs.startIndex)
     }
 
-    /// A `loadOlder` page, before everything held.
     public mutating func prepend(_ items: [RemoteItem]) {
         var added = Self.runs(of: items)
         guard !added.isEmpty else { return }
@@ -76,8 +63,6 @@ public struct RemoteConversationItems {
         runs.insert(contentsOf: added, at: 0)
     }
 
-    /// Applies a `conversation` event's changes in order. False when a change named an item not held: the
-    /// client is out of step and subscribes again (§5.3). A run it changed has a new `version`.
     public mutating func apply(_ changes: [RemoteChange]) -> Bool {
         var reshaped = false
         for change in changes {
@@ -99,7 +84,6 @@ public struct RemoteConversationItems {
                         run.version += 1
                         continue
                     }
-                    // In place, under another turn: taken out here and put back where it was.
                     let before = index > 0 ? run.items[index - 1].id : previousID(before: run)
                     run.items.remove(at: index)
                     run.version += 1
@@ -118,13 +102,11 @@ public struct RemoteConversationItems {
         return true
     }
 
-    /// The item before a run's first: the last item of the run before it.
     private func previousID(before run: Run) -> String? {
         guard let index = runs.firstIndex(where: { $0 === run }), index > 0 else { return nil }
         return runs[index - 1].items.last?.id
     }
 
-    /// Puts `item` right after `after` (at the very start when nil); false when `after` is not held.
     private mutating func insert(_ item: RemoteItem, after: String?) -> Bool {
         guard let after else {
             if let first = runs.first, first.turnID == item.turnId {
@@ -159,7 +141,6 @@ public struct RemoteConversationItems {
             runOf[item.id] = added
             return true
         }
-        // Inside another turn's run: the run splits around it.
         let tail = Run(turnID: run.turnID, items: Array(run.items[(position + 1)...]))
         run.items.removeSubrange((position + 1)...)
         run.version += 1
@@ -170,7 +151,6 @@ public struct RemoteConversationItems {
         return true
     }
 
-    /// Joins runs of one turn that a removal or a move left side by side.
     private mutating func mergeNeighbors() {
         var index = 1
         while index < runs.count {

@@ -2,9 +2,6 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class ClaudeProcessTransportTests: XCTestCase {
-    /// What the CLI writes just before it exits still reaches the task: the answer to the request
-    /// that was waiting, every frame after it, and only then the end of the stream. A CLI that ends
-    /// a turn and exits writes its result this way.
     func testWhatTheCLIWritesJustBeforeItExitsIsDelivered() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-claude-exit-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

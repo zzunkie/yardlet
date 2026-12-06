@@ -1,9 +1,5 @@
 import Foundation
 
-/// The stable Muse Session Protocol (MSP) v1 request surface used by Yardlet.
-///
-/// These shapes intentionally stay on the stable schema. In particular, command IDs are
-/// caller-minted UUIDv7 values and `initialized` is sent only after a successful handshake.
 enum MuseProtocol {
     static func initialize(id: Int64) -> JSONValue {
         return request(
@@ -11,8 +7,6 @@ enum MuseProtocol {
             method: "initialize",
             params: .object([
                 "clientInfo": .object([
-                    // MSP SS1.4.1 requires a lower-case machine identifier,
-                    // not the human-facing product display name.
                     "name": .string("yardlet"),
                     "version": .string("0.1.0")
                 ])
@@ -56,9 +50,6 @@ enum MuseProtocol {
         )
     }
 
-    /// `turn/start` input is an ordered part list. An image is its own `image` part carrying
-    /// base64 bytes and a media type; the host measures the pixel size itself, so the optional
-    /// width/height pair is left out. A text-only turn keeps its single text part unchanged.
     static func startTurn(
         id: Int64,
         commandID: String,
@@ -202,8 +193,6 @@ enum MuseProtocol {
         )
     }
 
-    /// `userInput/answer` answers every question of an open prompt. Like `approval/decide`, it is
-    /// an idempotent command; the server request that opened the prompt only asked for a receipt.
     static func answerUserInput(
         id: Int64,
         commandID: String,
@@ -223,7 +212,6 @@ enum MuseProtocol {
         )
     }
 
-    /// `userInput/cancel` declines an open prompt; the model receives a cancelled tool result.
     static func cancelUserInput(
         id: Int64,
         commandID: String,
@@ -243,8 +231,6 @@ enum MuseProtocol {
         )
     }
 
-    /// `usage/read` takes no params and reads the host's last-observed subscription usage without
-    /// a model call.
     static func readUsage(id: Int64) -> JSONValue {
         .object([
             "jsonrpc": .string("2.0"),
@@ -257,8 +243,6 @@ enum MuseProtocol {
         response(id: id, result: .object([:]))
     }
 
-    /// The error receipt MSP reads as "this connection could not present the request": the
-    /// prompt stays pending on the host, which re-issues it on the next subscribe or resume.
     static func cannotPresent(id: JSONValue) -> JSONValue {
         .object([
             "jsonrpc": .string("2.0"),
@@ -306,18 +290,13 @@ enum MuseProtocol {
     }
 }
 
-/// One streamed piece of a `reasoning` item: summary part `summaryPart`, or raw text when nil.
 struct MuseReasoningDelta: Equatable, Sendable {
-    /// Summary parts read as paragraphs in the thought block.
     static let partSeparator = "\n\n"
 
     let summaryPart: Int?
     let text: String
 }
 
-/// An open MSP user-input prompt in the shape the shared question card answers: every question
-/// is single or multiple choice over the provider's own option labels. MSP also accepts a
-/// free-text answer and a note; the card offers neither, so Yardlet never sends them.
 struct MuseUserInputPrompt: Equatable, Sendable {
     struct Question: Equatable, Sendable {
         let id: String
@@ -338,9 +317,6 @@ struct MuseUserInputPrompt: Equatable, Sendable {
         )
     }
 
-    /// The `userInput/answer` entries for the card's picks, in the prompt's question order, or nil
-    /// when a question has no usable pick: MSP rejects an answer that leaves a question out. A
-    /// single-selection question takes `selectedLabel`, a multiple-selection one `selectedLabels`.
     func wireAnswers(for answers: [PermissionQuestionAnswer]) -> [JSONValue]? {
         var result: [JSONValue] = []
         for entry in questions {
@@ -381,10 +357,6 @@ struct MuseEventProjector: Sendable {
         return item["text"]?.stringValue ?? ""
     }
 
-    /// MSP reports the model's own thinking as a `reasoning` item. Its summary streams part by
-    /// part on the `summary.<n>` field, and a new index starts the next part; raw `text` is
-    /// committed on completion where the provider exposes it. Only the summary belongs to no
-    /// other kind, so it is claimed even for an item whose start was not seen.
     func reasoningDelta(from params: JSONValue, itemKind: String?) -> MuseReasoningDelta? {
         guard let delta = params["delta"]?.stringValue else { return nil }
         let field = params["field"]?.stringValue ?? "text"
@@ -397,8 +369,6 @@ struct MuseEventProjector: Sendable {
         return MuseReasoningDelta(summaryPart: nil, text: delta)
     }
 
-    /// The completed item is authoritative. Its summary parts are what streamed, joined the
-    /// same way the stream separated them; raw text stands in only when there is no summary.
     func reasoningCompletion(from item: JSONValue) -> String? {
         guard item["kind"]?.stringValue == "reasoning" else { return nil }
         let summary = (item["summary"]?.arrayValue ?? [])
@@ -412,9 +382,6 @@ struct MuseEventProjector: Sendable {
 
     private static let summaryFieldPrefix = "summary."
 
-    /// `session/tokenUsage` reports one model call beside the session's running totals. MSP
-    /// counts prompt tokens once under the provider's cache convention and says clients sum
-    /// those, never the raw per-call counters, so only the totals are published.
     func usage(fromTokenUsage params: JSONValue) -> HarnessProtocolUsage? {
         let cumulative = params["cumulative"]
         let promptTokens = unsigned(cumulative?["promptTokens"])
@@ -432,8 +399,6 @@ struct MuseEventProjector: Sendable {
         )
     }
 
-    /// `session/contextUsage` replaces the session's occupancy. The window is absent when the
-    /// host's basis has no limit, and it stays unknown rather than borrowed from the catalog.
     func usage(fromContextUsage params: JSONValue) -> HarnessProtocolUsage? {
         guard let usedTokens = unsigned(params["usedTokens"]) else { return nil }
         return HarnessProtocolUsage(
@@ -462,9 +427,6 @@ struct MuseEventProjector: Sendable {
               kind != "userMessage",
               kind != "agentMessage",
               kind != "reasoning" else { return nil }
-        // MSP asks a client to show a kind it has no card for, such as `reminderChild`, by its
-        // kind name, status and the server's one-line `fallbackText`. The card already shows the
-        // kind and status, so an item that names no tool is titled by that summary.
         let summary = item["fallbackText"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         let cardTitle = item["tool"]?.stringValue.map(title(for:))
             ?? summary
@@ -482,7 +444,6 @@ struct MuseEventProjector: Sendable {
                 ?? item["args"]?.stringValue
                 ?? item["text"]?.stringValue
                 ?? fallback?.detail,
-            // MSP reports a failed item with `status`, not with a separate error event.
             outcome: item["status"]?.stringValue == "failed" ? .failed : nil,
             input: item["args"]?.readableText ?? fallback?.input,
             output: output ?? fallback?.output
@@ -538,11 +499,6 @@ struct MuseEventProjector: Sendable {
         )
     }
 
-    /// Reads `userInput/request`, whose params are the same as `userInput/requested`. Each question
-    /// needs its id, its text, a `single` or `multiple` selection mode and at least one labelled
-    /// option, and question texts must differ because the card returns answers keyed by text.
-    /// Anything else cannot be answered through the card, so it yields nil rather than a form
-    /// whose answer MSP would reject.
     func userInputPrompt(from params: JSONValue) -> MuseUserInputPrompt? {
         guard let userInputID = params["userInputId"]?.stringValue, !userInputID.isEmpty,
               let entries = params["questions"]?.arrayValue, !entries.isEmpty else { return nil }
@@ -569,7 +525,6 @@ struct MuseEventProjector: Sendable {
                     header: entry["header"]?.stringValue,
                     options: options,
                     allowsMultipleSelections: mode == "multiple",
-                    // MSP takes only the options it offered, for every question it asked.
                     requiresAnswer: true
                 )
             ))

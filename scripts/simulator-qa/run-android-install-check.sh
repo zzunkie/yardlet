@@ -1,30 +1,4 @@
 #!/bin/zsh
-# Installs the Android SDK for real through the Simulator tab's Install, into a QA home, and removes it again: builds a
-# debug bundle without the browser engine, copies it as a QA bundle (prepare-qa.sh) and launches it in the background
-# with a temporary home (qa-launch.sh: never active, its windows past every screen) and the DEBUG fixture
-# SimulatorPanelQA (`--ui-fixture-simulator-check`, `YARDLET_SIMULATOR_QA_ANDROID_INSTALL`). The fixture refuses to
-# start unless every SDK and AVD folder the install could use is in the QA folder. It takes the offer from Google's
-# lists, downloads and unpacks it as the tab does, with its progress, checks the licenses' acceptance against the
-# hashes sdkmanager writes, lists the AVD it made, starts it without a window or sound and shows it live. This script
-# then reads the new SDK with the command-line tools, when they are installed, in a sandbox that lets them write nowhere
-# in the home folder: the Android CLI that sdkmanager now hands to (`android sdk list`, without its usage data) must know
-# each package's revision, and avdmanager must load the AVD. Last, the fixture turns the switch off, answers the removal question
-# with Remove, and checks that the emulator had stopped by then and that only what Yardlet installed is gone.
-#
-# It downloads about 2.3 GB and needs YARDLET_ANDROID_INSTALL_QA_MIN_FREE_GB free (20 by default), checked once it holds
-# the shared heavy-build lock. The app talks to an adb server of its own, on another port, which this script starts
-# with the adb on this Mac in a sandbox: no USB and no device access (IOKit), no network beyond this Mac, no look for
-# emulators (`ADB_EMU=0`; the QA emulator announces itself) and no connection to another emulator's ports, so no phone
-# and no other emulator is asked anything, and the adb server already running is left alone. It makes its key in the
-# QA home, where the emulator finds it as it would in a real home. The new SDK's adb must be the same build as this
-# Mac's, which the check compares first: another build would restart the server it finds. However the run ends, the
-# app, the QA adb server and anything else running from the QA folder are ended by their process IDs, and the QA
-# folder goes to the Trash. Captures, result.json, install.json and the tools' output go to
-# .build/simulator-qa/android-install-<time>/.
-#
-#   ANDROID_HOME   the SDK whose adb and command-line tools are compared and used (~/Library/Android/sdk by default)
-#
-# usage: scripts/simulator-qa/run-android-install-check.sh
 set -euo pipefail
 ROOT=${0:A:h:h:h}
 cd "$ROOT"
@@ -54,7 +28,6 @@ cleanup() {
         kill "$pid" 2>/dev/null || true
         for _ in {1..50}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
     done
-    # The app's helpers, and an emulator, its crash handler or netsimd started from the SDK in the QA home.
     /bin/ps -axo pid=,command= | while read -r pid command; do
         [[ "$command" == "$qa_root/"* || "$command" == "/private$qa_root/"* ]] && kill "$pid" 2>/dev/null || true
     done
@@ -64,7 +37,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Google's current platform-tools must be the build of the adb that runs the server.
 /usr/bin/python3 -I - "$qa_root/platform-tools-check" "$output/platform-tools.txt" <<'EOF'
 import hashlib, re, sys, urllib.request, zipfile, os
 folder, report = sys.argv[1], sys.argv[2]
@@ -97,7 +69,6 @@ rm -rf "${qa_root:?}/platform-tools-check"
 YARDLET_WITHOUT_CEF=1 "$ROOT/scripts/build-app.sh" debug
 "$ROOT/scripts/browser-host-qa/prepare-qa.sh" "$ROOT/.build/Yardlet.app" "$qa_app" com.zzunkie.yardletqa.androidinstall
 
-# The QA adb server: its own port and key, in a sandbox that keeps it from devices, the network and other emulators.
 adb_port=$(/usr/bin/python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 deny=""
 /bin/ps -axo pid=,command= | while read -r pid command; do
@@ -119,14 +90,12 @@ for _ in {1..50}; do [[ -s "$qa_home/.android/adbkey.pub" ]] && break; sleep 0.1
 print "QA adb server $adb_pid on port $adb_port, other emulators' ports: $(/usr/bin/tr '\n' ' ' < "$qa_root/other-emulator-ports")"
 
 started=$SECONDS
-# Empty values keep any Android variable the session has from pointing the install outside the QA home.
 app_pid=$("$ROOT/scripts/browser-host-qa/qa-launch.sh" "$qa_app" "$qa_home" "$output/app.log" \
     "YARDLET_SIMULATOR_QA_ANDROID_INSTALL=$qa_root" "ANDROID_HOME=" "ANDROID_SDK_ROOT=" "ANDROID_AVD_HOME=" \
     "ANDROID_USER_HOME=" "ANDROID_EMULATOR_HOME=" "ANDROID_SDK_HOME=" "${adb_settings[@]}" -- \
     --ui-fixture=conversation --ui-fixture-browser-ignore-occlusion --ui-fixture-simulator-check="$output")
 print "QA app $app_pid"
 
-# While the SDK is there: Google's command-line tools read it, writing nowhere in the home folder.
 deadline=$(( SECONDS + 5400 ))
 while [[ ! -e "$output/sdk-ready" && ! -e "$output/finished" ]] && kill -0 "$app_pid" 2>/dev/null \
     && (( SECONDS < deadline )); do sleep 2; done
@@ -145,10 +114,8 @@ if [[ -e "$output/sdk-ready" ]]; then
         }
         before=$(/bin/ls -A "$new_sdk")
         run_tool "$tools/android" --no-metrics --sdk="$new_sdk" sdk list > "$output/android-sdk-list.txt"
-        # avdmanager reads the SDK it is installed in unless its tools folder is said to be in another.
         mkdir -p "$new_sdk/cmdline-tools/latest"
         run_tool "$tools/avdmanager" list avd > "$output/avdmanager-list.txt"
-        # What the tools wrote in the SDK is theirs, not Yardlet's: it goes, so the removal is Yardlet's alone.
         after=$(/bin/ls -A "$new_sdk")
         print -r -- "${after}" | /usr/bin/grep -vxF -f <(print -r -- "${before}") > "$output/tools-wrote.txt" || true
         while read -r written; do [[ -n "$written" ]] && rm -rf "${new_sdk:?}/${written:?}"; done < "$output/tools-wrote.txt"

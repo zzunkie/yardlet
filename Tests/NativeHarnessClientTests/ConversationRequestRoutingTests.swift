@@ -2,14 +2,8 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Every request kind × every answer the one request card offers → the exact response the provider
-/// receives (plan B4, M12a). The Codex answers are the ones the Codex request cards sent; the shared
-/// transcript's are the ones its permission card sent. Each answer goes through the card's own route
-/// (`ConversationRequest.route(for:input:)`, `ConversationActions.respond(_:_:)`), and the end-to-end
-/// cases carry it on to a provider adapter with a fake transport and read the frame it wrote.
 @MainActor
 final class ConversationRequestRoutingTests: XCTestCase {
-    // MARK: - Codex, per kind
 
     func testEveryCodexKindsAnswersSendWhatTheCodexCardsSent() throws {
         let requested: JSONValue = .object(["fileSystem": .object(["write": .array([.string("/tmp/out")])])])
@@ -42,7 +36,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
                 (L10n.string("Allow for session"), .secondary, .object(["decision": .string("approved_for_session")])),
                 (L10n.string("Allow"), .primary, .object(["decision": .string("approved")]))
              ]),
-            // A form without fields submits `{}`; one without a schema is never accepted empty.
             (.mcpElicitation, "mcpServer/elicitation/request", .object([
                 "message": .string("Sign in?"),
                 "requestedSchema": .object(["type": .string("object"), "properties": .object([:])])]), [
@@ -74,7 +67,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
                 XCTAssertEqual(sent.result(for: method), answer.2, "\(kind) \(response.title)")
             }
         }
-        // The command a request would run reads as Codex sent it, an older review's argument list joined.
         XCTAssertEqual(CodexRequestResponseProjection.request(serverRequest(
             .commandExecutionApproval, method: "item/commandExecution/requestApproval",
             params: .object(["command": .string("swift test")])
@@ -99,7 +91,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
         let send = try XCTUnwrap(request.responses.first)
         XCTAssertEqual(request.responses.map(\.title), [L10n.string("Send answer")])
         XCTAssertEqual(send.role, .primary)
-        // Nothing goes back until every question has an answer.
         XCTAssertNil(request.route(for: send, input: ConversationRequestFormInput()))
         XCTAssertNil(request.route(for: send, input: ConversationRequestFormInput(text: ["branch": "main", "why": "  "])))
         guard case let .codex(answer)? = request.route(
@@ -110,7 +101,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
             "why": .object(["answers": .array([.string("release")])])
         ])]))
 
-        // A question without text reads as Codex asking; a request without questions is one answer.
         XCTAssertEqual(CodexRequestResponseProjection.questions(.object(["questions": .array([.object(["id": .string("q")])])])),
                        [ConversationRequestQuestion(id: "q", text: L10n.string("Codex requests an answer"))])
         let bare = CodexRequestResponseProjection.request(serverRequest(.toolUserInput, method: method, params: nil))
@@ -158,13 +148,10 @@ final class ConversationRequestRoutingTests: XCTestCase {
         XCTAssertEqual(CodexRequestResponseProjection.state(.rejected(code: CodexPendingServerRequest.expiredRuntimeCode, message: "Gone")),
                        .expired(message: "Gone"))
         XCTAssertEqual(CodexRequestResponseProjection.state(.rejected(code: -1, message: "No")), .rejected(message: "No"))
-        // An answered request offers nothing more.
         var answered = serverRequest(.commandExecutionApproval, method: "item/commandExecution/requestApproval", params: nil)
         answered.resolution = .resolved(.object(["decision": .string("accept")]))
         XCTAssertTrue(CodexRequestResponseProjection.request(answered).responses.isEmpty)
     }
-
-    // MARK: - The shared transcript's answers
 
     func testTranscriptRequestsOfferWhatTheHostCanCarryBack() throws {
         let options = [
@@ -176,13 +163,11 @@ final class ConversationRequestRoutingTests: XCTestCase {
             id: "options", title: "Run", detail: nil, command: "swift test", actions: options
         ))
         XCTAssertEqual(withOptions.command, "swift test")
-        // The denial first and the narrowest allow last, as both apps end the row with "Allow once".
         XCTAssertEqual(withOptions.responses.map(\.title), ["Reject", "Always allow", "Allow once"])
         XCTAssertEqual(withOptions.responses.map(\.role), [.destructive, .secondary, .primary])
         XCTAssertEqual(withOptions.responses.map(\.route), [
             .providerAction(options[2]), .providerAction(options[1]), .providerAction(options[0])
         ])
-        // A host that cannot forward the provider's own option offers plain deny and allow.
         XCTAssertEqual(withOptions.offeredResponses(canChooseOption: false, canAnswer: true).map(\.route),
                        [.decision(.deny), .decision(.allow)])
 
@@ -197,10 +182,8 @@ final class ConversationRequestRoutingTests: XCTestCase {
         let submit = try XCTUnwrap(questions.responses.first)
         XCTAssertEqual(questions.responses.map(\.title), [L10n.string("Submit answers")])
         XCTAssertNil(questions.route(for: submit, input: ConversationRequestFormInput()))
-        // Picked options go back in the provider's own option order.
         XCTAssertEqual(questions.route(for: submit, input: ConversationRequestFormInput(selections: ["Which tests?": ["All", "Only calc"]])),
                        .answer(.questions([PermissionQuestionAnswer(question: "Which tests?", selectedLabels: ["Only calc", "All"])])))
-        // A host that cannot return the answer keeps plain approval controls rather than dropping it.
         XCTAssertEqual(questions.offeredResponses(canChooseOption: false, canAnswer: false).map(\.route),
                        [.decision(.deny), .decision(.allow)])
 
@@ -227,14 +210,11 @@ final class ConversationRequestRoutingTests: XCTestCase {
         XCTAssertEqual(recorder.calls, [
             .decision("a", .deny), .option("b", option), .answer("c", .denial(reason: "No")), .codex("d", .command(.accept))
         ])
-        // Without the provider's option route the option is not guessed at.
         var plain = recorder.actions()
         plain.chooseOption = nil
         plain.respond("f", .providerAction(option))
         XCTAssertEqual(recorder.calls.count, 4)
     }
-
-    // MARK: - End to end: Codex
 
     func testCodexCardAnswersReachTheRuntimeAsTheCodexCardsDid() async throws {
         let transport = FakeCodexTransport(responses: [
@@ -249,7 +229,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
             .object(["threadId": .string("thread-routing"), "turnId": .string("turn-1"), "itemId": .string("item-1")]
                 .merging(extra) { _, new in new })
         }
-        // Every answer of a command approval, each on its own request.
         let commandMethod = "item/commandExecution/requestApproval"
         for (index, title) in [L10n.string("Deny"), L10n.string("Allow for session"), L10n.string("Allow")].enumerated() {
             let id = "command-\(index)"
@@ -264,7 +243,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
             let expected = ["decline", "acceptForSession", "accept"][index]
             XCTAssertEqual(sent?.result, .object(["decision": .string(expected)]), title)
         }
-        // A free-text question.
         await transport.emitServerRequest(id: .string("input-1"), method: "item/tool/requestUserInput", params: params([
             "questions": .array([.object(["id": .string("q1"), "question": .string("Which branch?")])])
         ]))
@@ -276,8 +254,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
         let answered = await transport.sentResponses.last
         XCTAssertEqual(answered?.id, .string("input-1"))
         XCTAssertEqual(answered?.result, .object(["answers": .object(["q1": .object(["answers": .array([.string("main")])])])]))
-        // An approval answered through the permission control (a thread's approval without a server
-        // request card) sends the same decision.
         await transport.emitServerRequest(id: .string("decision-1"), method: commandMethod, params: params([:]))
         _ = try await codexRequest("s:decision-1", in: adapter, handle: handle)
         try await send(.decision(.allow), for: "s:decision-1", codex: adapter, handle: handle)
@@ -285,8 +261,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
         XCTAssertEqual(decided?.result, .object(["decision": .string("accept")]))
         await adapter.close(handle)
     }
-
-    // MARK: - End to end: Claude Code
 
     func testClaudeCardAnswersReachTheCLIAsPermissionCardDid() async throws {
         let transport = FakeClaudeTransport()
@@ -309,7 +283,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
         ])
         let bash: JSONValue = .object(["command": .string("npm run test:unit")])
 
-        // The provider's own options: deny, allow once, and the lasting choice it suggested.
         let expectations: [(String, String, JSONValue?)] = [
             ("deny", "deny", nil), ("allow", "allow", nil), ("allow_always", "allow", .array([rule]))
         ]
@@ -329,7 +302,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
             if behavior == "allow" { XCTAssertEqual(sent["updatedInput"], bash) }
         }
 
-        // A question form returns the picked options beside the provider's own input.
         let questionInput: JSONValue = .object(["questions": .array([.object([
             "question": .string("Which library?"), "header": .string("Library"), "multiSelect": .bool(false),
             "options": .array([.object(["label": .string("date-fns")]), .object(["label": .string("Luxon")])])
@@ -345,7 +317,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
         XCTAssertEqual(answered["behavior"]?.stringValue, "allow")
         XCTAssertEqual(answered["updatedInput"]?["answers"]?["Which library?"], .string("Luxon"))
 
-        // A plan review: keep planning with the reason, keep planning without one, approve.
         let planInput: JSONValue = .object(["plan": .string("## Steps\n1. Fix it")])
         let plans: [(String, String, String?, JSONValue?)] = [
             ("plan-1", "Split step 1", "Split step 1", nil),
@@ -366,14 +337,11 @@ final class ConversationRequestRoutingTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    // MARK: - Helpers
-
     private func serverRequest(_ kind: CodexServerRequestKind, method: String, params: JSONValue?) -> CodexServerRequestState {
         CodexServerRequestState(id: "request-1", method: method, kind: kind, threadID: "thread", turnID: "turn-1",
                                 itemID: "item-1", params: params, resolution: .pending)
     }
 
-    /// `request` as a waiting entry of a shared transcript, projected.
     private func transcriptRequest(_ request: PermissionRequest) throws -> ConversationRequest {
         let presentation = TranscriptConversationProjection.presentation(
             from: [TranscriptEntry(content: .user(text: "Go")), TranscriptEntry(content: .permission(request, state: .pending))],
@@ -394,8 +362,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
         throw HarnessAdapterError.invalidProviderEvent("no request")
     }
 
-    /// The answer through the conversation's actions, then on to the adapter as the window's actions
-    /// carry each one (`MainWindow.conversationActions` → `AppModel.respond…`).
     private func send(_ route: ConversationRequestRoute, for id: String, codex adapter: CodexAdapter,
                       handle: HarnessSessionHandle) async throws {
         let recorder = RouteRecorder()
@@ -426,7 +392,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
         }
     }
 
-    /// The permission answer the CLI was last sent.
     private func lastClaudeResponse(_ transport: FakeClaudeTransport) async throws -> JSONValue {
         let values = await transport.sentValues
         return try XCTUnwrap(values.last?["response"]?["response"])
@@ -442,7 +407,6 @@ final class ConversationRequestRoutingTests: XCTestCase {
     }
 }
 
-/// Which of the conversation's actions an answer reached.
 @MainActor
 final class RouteRecorder {
     enum Call: Equatable {

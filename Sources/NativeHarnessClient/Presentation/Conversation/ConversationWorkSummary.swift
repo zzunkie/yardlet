@@ -1,13 +1,5 @@
 import Foundation
 
-/// What a run of calls reads as folded, in its provider's words:
-/// - Codex as the Codex app's activity summary (`localConversation.agentActivity.summary.*`): no
-///   counts, in its fixed order — "Edited a file, read files, ran commands" — and, while a command
-///   in it runs, that command's line ("Reading Parser.swift", "Running swift test");
-/// - Claude Code as its turn summary (`TurnStatus`): counted, most first — "Ran 2 commands, read a
-///   file" — and past three kinds, "…, and 3 more tools";
-/// - any other harness in Yardlet's words: commands run, files read, files edited, searches and
-///   other tools, in the order they first appear.
 enum ConversationWorkSummary {
     typealias Localize = ConversationLineWording.Localize
 
@@ -15,7 +7,6 @@ enum ConversationWorkSummary {
         case command, read, edit, search, other
     }
 
-    /// The kind of call an item is, for folding calls together; nil for anything that is not a call.
     static func category(of item: ConversationItem) -> Category? {
         switch item.kind {
         case .command: .command
@@ -37,7 +28,6 @@ enum ConversationWorkSummary {
             : items.contains { $0.phase == .stopped } ? .stopped : .completed
     }
 
-    /// The group's line: Codex's running command while one runs, else the summary.
     static func header(
         for items: [ConversationItem], harness: HarnessKind, localize: Localize = { L10n.string($0) }
     ) -> ConversationLineWords {
@@ -55,10 +45,6 @@ enum ConversationWorkSummary {
         }
     }
 
-    // MARK: Codex
-
-    /// The Codex app's group header while its latest running call is a command, a file change or a
-    /// web search (`localConversation.agentActivity.running*`, the active tool activity label).
     static func codexActiveLine(_ items: [ConversationItem], localize: Localize) -> ConversationLineWords? {
         guard let running = items.last(where: { $0.phase == .running }) else { return nil }
         switch running.kind {
@@ -73,9 +59,6 @@ enum ConversationWorkSummary {
         }
     }
 
-    /// `localConversation.agentActivity.summary`: tools called, files edited, files explored (read,
-    /// searched or listed), commands run, the web searched — in that order, the first in its leading
-    /// form, joined as a list. Nothing it names reads "Worked".
     static func codexTitle(_ items: [ConversationItem], localize: Localize) -> String {
         var calledTools = 0, editedFiles = 0, commands = 0
         var explored = false, searchedWeb = false
@@ -108,9 +91,6 @@ enum ConversationWorkSummary {
             .joined(separator: ", ")
     }
 
-    // MARK: Claude Code
-
-    /// Claude Code's kinds of call (`JI` in its summary): what a tool's name reads as.
     static func claudeKind(of toolName: String) -> String? {
         var name = toolName
         if let mcp = mcpToolPart(toolName) { name = mcp }
@@ -128,7 +108,6 @@ enum ConversationWorkSummary {
             "exit_plan_mode": "exit_plan_mode", "tool_search": "tool_search"
         ]
         guard let kind = kinds[snake] else { return nil }
-        // Its own tools only: an MCP server's `skill` or `tool_search` is just a tool.
         if toolName.hasPrefix("mcp__"), ["tool_search", "skill"].contains(snake) { return nil }
         return kind
     }
@@ -144,9 +123,6 @@ enum ConversationWorkSummary {
         return tool.isEmpty ? nil : String(tool)
     }
 
-    /// Claude Code's turn summary: each kind of call counted — files by their distinct paths — most
-    /// first, ties in the order they came, calls of no known kind last as "Used a tool". Past three
-    /// kinds it names two and counts the rest as tools.
     static func claudeTitle(_ items: [ConversationItem], localize: Localize) -> String {
         struct Group {
             let kind: String
@@ -156,8 +132,6 @@ enum ConversationWorkSummary {
             var count: Int { Self.fileKinds.contains(kind) ? paths.count + pathless : calls }
             static let fileKinds: Set<String> = ["read", "write", "edit", "delete_file", "notebook_edit"]
         }
-        /// The calls counted so far: a group for each known kind, in the order the kinds came, and the
-        /// calls of no known kind.
         struct Tally {
             var groups: [Group] = []
             var unknown = 0
@@ -204,7 +178,6 @@ enum ConversationWorkSummary {
             phrases.append((unknown == 1 ? localize("Used a tool")
                             : String(format: localize("Used %lld tools"), Int64(unknown)), unknown))
         }
-        // A stable sort: most first, ties as they came.
         phrases = phrases.enumerated().sorted { lhs, rhs in
             lhs.element.count != rhs.element.count ? lhs.element.count > rhs.element.count : lhs.offset < rhs.offset
         }.map(\.element)
@@ -242,10 +215,6 @@ enum ConversationWorkSummary {
         }
     }
 
-    // MARK: Other harnesses
-
-    /// Commands run, files read, files edited, searches and other tools, in the order they first
-    /// appear: "Ran 2 commands, edited a file".
     static func plainTitle(_ items: [ConversationItem], localize: Localize) -> String {
         var order: [Category] = []
         var counts: [Category: Int] = [:]
@@ -272,7 +241,6 @@ enum ConversationWorkSummary {
         }
     }
 
-    /// A later phrase continues the sentence: "Ran 2 commands, edited a file".
     private static func lowercasingFirst(_ phrase: String) -> String {
         guard let first = phrase.first, first.isUppercase, first.isASCII else { return phrase }
         return first.lowercased() + phrase.dropFirst()

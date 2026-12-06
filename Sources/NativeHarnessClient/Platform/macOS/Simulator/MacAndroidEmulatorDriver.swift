@@ -1,16 +1,9 @@
 import Foundation
 import YardletSimulatorHostProtocol
 
-/// Android emulators and real devices for the agent's simulator tools, through the scrcpy stream the Simulator tabs use
-/// (`AndroidScreenClient`): screenshots and coordinates in dp, touches and keys as scrcpy control messages, and the
-/// clipboard through scrcpy's own clipboard messages, which `simulator_type` pastes from (docs/SIMULATOR.md, "Agent
-/// tools").
 @MainActor
 final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
-    /// How long the clipboard keeps the pasted text before its earlier text goes back: the device acknowledges the
-    /// clipboard once it has sent the paste key, which the focused app handles a moment later.
     static let pasteSettle = 0.5
-    /// A key's way through the stream and the device's input before the next tool looks at the screen.
     static let strokeTime = 0.03
 
     let buttons: [SimulatorToolButton] = [.back, .home, .recents, .power, .volumeUp, .volumeDown]
@@ -29,7 +22,6 @@ final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
         let screen = try await screens.attachForTools(MacSimulatorScreens.Target(device: device.identity,
                                                                                  adbSerial: serial,
                                                                                  toolchain: toolchain))
-        // The screen in dp, as `AndroidDisplayMetrics.dpSize` gives the screenshots.
         return SimulatorToolScreen(width: max(1, screen.pointWidth), height: max(1, screen.pointHeight))
     }
 
@@ -84,7 +76,6 @@ final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
         case .left: usage = SimulatorKeyboard.leftArrow
         case .right: usage = SimulatorKeyboard.rightArrow
         case .selectAll:
-            // Control-A, which Android's text fields take as Select All.
             client.key(SimulatorKeyboard.leftControl, .down, on: target)
             client.key(SimulatorKeyboard.letterA, .press, on: target)
             client.key(SimulatorKeyboard.leftControl, .up, on: target)
@@ -95,9 +86,6 @@ final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
         await Self.wait(Self.strokeTime)
     }
 
-    /// Puts the text on the device's clipboard and has the device paste it (scrcpy's set-clipboard message with its
-    /// paste flag), then puts back the text the clipboard held, or empty text when it held none: the device reads it
-    /// as a paste of its own, in any language, whatever its keyboard.
     func paste(_ text: String, on device: SimulatorDevice, with toolchain: SimulatorToolchain) async throws {
         let (client, target) = try attached(device)
         do {
@@ -110,7 +98,6 @@ final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
         }
     }
 
-    /// ASCII text as key events the device makes from it with its own key map (scrcpy's text injection).
     func typeKeys(_ text: String, on device: SimulatorDevice) async throws {
         let (client, target) = try attached(device)
         guard SimulatorKeyboardText(text) != nil else {
@@ -124,7 +111,6 @@ final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
         await Self.wait(Self.strokeTime + Double(text.utf8.count) * 0.005)
     }
 
-    /// The screen's elements from UI Automator (`uiautomator dump`), in dp.
     func snapshot(of device: SimulatorDevice) async throws -> SimulatorUITree {
         let (client, target) = try attached(device)
         let screen: SimulatorScreen
@@ -137,7 +123,6 @@ final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
                                                arguments: ["-s", target.serial] + AndroidUITree.dumpArguments,
                                                timeout: .seconds(20)))
         guard dump.succeeded, let tree = AndroidUITree.parse(dump.stdout, pixelsPerDp: screen.scale) else {
-            // UI Automator waits for the screen to settle, and gives up while something on it keeps moving.
             let said = (dump.stdout + " " + dump.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
             throw SimulatorDriveError(message: "UI Automator did not read the screen"
                 + (said.isEmpty ? "" : ": \(said.prefix(300))") + ". An animation that keeps running stops it; a "
@@ -150,12 +135,9 @@ final class MacAndroidEmulatorDriver: SimulatorDeviceDriving {
         screens.releaseForTools(device.identity)
     }
 
-    // MARK: - Private
-
-    /// `android.view.KeyEvent` codes of the buttons without a navigation key of their own.
-    private static let power: UInt32 = 26 // KEYCODE_POWER
-    private static let volumeUp: UInt32 = 24 // KEYCODE_VOLUME_UP
-    private static let volumeDown: UInt32 = 25 // KEYCODE_VOLUME_DOWN
+    private static let power: UInt32 = 26
+    private static let volumeUp: UInt32 = 24
+    private static let volumeDown: UInt32 = 25
 
     private func attached(_ device: SimulatorDevice) throws -> (AndroidScreenClient, AndroidScreenTarget) {
         try Self.checkAndroid(device)

@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Both YHP wrappers hand their launch settings to the adapter they wrap through the one
-/// `WrappedAdapterLaunchFacets`, and skip a facet the wrapped adapter lacks.
 final class WrappedAdapterLaunchFacetsTests: XCTestCase {
     func testBothWrappersHandTheLaunchSettingsToTheWrappedAdapter() async throws {
         let claude = LaunchRecordingAdapter(kind: .claudeCode)

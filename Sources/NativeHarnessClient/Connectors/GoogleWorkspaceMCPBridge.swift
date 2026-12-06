@@ -4,8 +4,6 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// Adapt the remote schema, arguments and result at the edge. Callers prepare arguments once,
-/// before the first request, and retain those values through permission prompts.
 enum GoogleWorkspaceMCPBridge {
     private static let attachmentTools: Set<String> = ["create_draft", "update_draft", "send_message", "reply", "forward"]
     static let rawLimit = 18 * 1024 * 1024
@@ -72,8 +70,6 @@ enum GoogleWorkspaceMCPBridge {
         return .object(args)
     }
 
-    /// The resolved destination has already passed Gmail's root check. Check the input spelling
-    /// too, before a symlink or ".." can hide a dot-prefixed name below the task folder.
     private static func isVisibleInput(_ path: String, under roots: [URL]) -> Bool {
         let rules = PathRules.current
         let expanded = (path.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
@@ -101,8 +97,6 @@ enum GoogleWorkspaceMCPBridge {
     }
 
     private static func readFile(at url: URL, roots: [URL], remaining: Int) throws -> Data {
-        // resolve() checked the canonical destination. Open its components without following
-        // links again, and read at most one byte beyond the budget if the file grows.
         #if os(Windows)
         let candidates = roots.map { $0.resolvingSymlinksInPath() }
         #else
@@ -179,8 +173,6 @@ enum GoogleWorkspaceMCPBridge {
         return data
     }
 
-    /// The session calls the delegate on its serial delegate queue. Reject oversized responses
-    /// both at the headers and while streaming a body without an accurate Content-Length.
     final class ThumbnailDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let completion: AsyncThrowingStream<Data, Error>.Continuation
         private var data = Data()

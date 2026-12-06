@@ -2,11 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Install in the Simulator tab: nothing downloads before the person accepts what the tab showed, progress shows as
-/// it comes, what was installed is written down, and turning the switch off removes only what is still as Yardlet
-/// left it. The iOS runtime installer runs a fake `xcodebuild` in a fake Xcode with Apple's list from a fixture; the
-/// Android SDK installer unpacks fixture archives, checked against their SHA-1, into a temporary home. Nothing here
-/// downloads or installs anything on the Mac.
 @MainActor
 final class SimulatorInstallTests: XCTestCase {
     func testInstallWaitsForThePersonShowsProgressAndRemovesOnlyWhatIsStillThere() async throws {
@@ -20,17 +15,14 @@ final class SimulatorInstallTests: XCTestCase {
         XCTAssertTrue(installs.offersInstall(for: .iOS, check: check))
         XCTAssertFalse(installs.offersInstall(for: .iOS, check: SimulatorPlatformCheck(availability: .xcodeNotSetUp)))
 
-        // Install reads the offer; nothing installs until Download.
         installs.prepare(.iOS, check: check, openURL: { _ in XCTFail("no store page for a runtime") })
         try await waitUntil { installs.state(of: .iOS) == .offered(FakeInstaller.offer) }
         XCTAssertEqual(installer.installs, 0)
 
-        // Cancel leaves the offer without installing.
         installs.cancel(.iOS)
         XCTAssertEqual(installs.state(of: .iOS), .idle)
         XCTAssertEqual(installer.installs, 0)
 
-        // Download: progress shows, the item is written down, and the center checks again.
         installs.prepare(.iOS, check: check, openURL: { _ in })
         try await waitUntil { installs.state(of: .iOS) == .offered(FakeInstaller.offer) }
         installs.confirm(.iOS, check: check)
@@ -42,7 +34,6 @@ final class SimulatorInstallTests: XCTestCase {
         try await waitUntil { installs.state(of: .iOS) == .idle && installed == [.iOS] }
         XCTAssertEqual(record.load(), [FakeInstaller.runtime])
 
-        // A failure says why and offers to try again.
         installer.failsNext = true
         installs.prepare(.iOS, check: check, openURL: { _ in })
         try await waitUntil { installs.state(of: .iOS) == .offered(FakeInstaller.offer) }
@@ -50,7 +41,6 @@ final class SimulatorInstallTests: XCTestCase {
         installer.finish()
         try await waitUntil { installs.state(of: .iOS) == .failed("The download stopped.") }
 
-        // Turned off: only what is still as Yardlet left it is offered for removal; what is gone is forgotten.
         record.save([FakeInstaller.runtime, FakeInstaller.gone])
         let removable = await installs.removableItems()
         XCTAssertEqual(removable, [FakeInstaller.runtime])
@@ -60,7 +50,6 @@ final class SimulatorInstallTests: XCTestCase {
         XCTAssertEqual(installer.removed, [FakeInstaller.runtime])
         XCTAssertEqual(record.load(), [])
 
-        // Without Xcode, Install opens Xcode's App Store page and installs nothing.
         var opened: [URL] = []
         installs.prepare(.iOS, check: SimulatorPlatformCheck(availability: .xcodeMissing), openURL: { opened.append($0) })
         try await waitUntil { opened == [MacIOSRuntimeInstaller.appStoreURL] }
@@ -75,7 +64,6 @@ final class SimulatorInstallTests: XCTestCase {
         try FileManager.default.createDirectory(at: sdk, withIntermediateDirectories: true)
         try PropertyListSerialization.data(fromPropertyList: ["ProductBuildVersion": "24B8118", "ProductVersion": "27.2"],
                                            format: .xml, options: 0).write(to: sdk.appending(path: "SystemVersion.plist"))
-        // A fake xcodebuild: prints progress as the real one rewrites its line, and writes down how it was run.
         let bin = developer.appending(path: "usr/bin", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let arguments = folder.appending(path: "arguments")
@@ -95,7 +83,6 @@ final class SimulatorInstallTests: XCTestCase {
                                                currentToolchain: { toolchain }, architecture: "arm64")
         let check = SimulatorPlatformCheck(availability: .runtimeMissing, toolchain: toolchain)
 
-        // The size is the runtime Apple lists for this SDK build, preferred first, for Apple silicon.
         let offer = try await installer.offer(for: check)
         XCTAssertEqual(offer, .download(name: "iOS 27.2 Simulator Runtime", bytes: 8_321_588_736, licenses: []))
         let missingXcode = try await installer.offer(for: SimulatorPlatformCheck(availability: .xcodeMissing))
@@ -107,7 +94,6 @@ final class SimulatorInstallTests: XCTestCase {
                        "-downloadPlatform iOS -architectureVariant arm64")
         XCTAssertEqual(seen.all.compactMap(\.fraction), [0.125, 0.5, 1.0])
         XCTAssertEqual(seen.all.last?.stage, .installing)
-        // What it installed is the runtime simctl did not list before.
         XCTAssertEqual(items, [.iOSRuntime(identifier: SimctlRuntimes.installed, name: "iOS 27.2 Simulator Runtime",
                                            bytes: 8_321_588_736)])
         let stillThere = await installer.isStillInstalled(items[0])
@@ -115,7 +101,6 @@ final class SimulatorInstallTests: XCTestCase {
         try await installer.remove(items[0])
         XCTAssertEqual(runner.deleted, [SimctlRuntimes.installed])
 
-        // A download that fails says what xcodebuild said last.
         try """
         #!/bin/sh
         echo "Finding content..."
@@ -148,13 +133,11 @@ final class SimulatorInstallTests: XCTestCase {
         }
         let check = SimulatorPlatformCheck(availability: .sdkMissing)
 
-        // The offer: the three packages, their size, and the licenses to accept, from Google's lists.
         let offer = try await installer.offer(for: check)
         guard case let .download(name, bytes, licenses)? = offer else { return XCTFail("\(String(describing: offer))") }
         XCTAssertEqual(name, L10n.string("Android SDK and emulator"))
         XCTAssertEqual(bytes, archives.totalSize)
         XCTAssertEqual(licenses.map(\.id), ["android-sdk-license", "android-sdk-arm-dbt-license"])
-        // The text as an XML parser hands it on: references replaced, line ends as `\n`.
         XCTAssertTrue(licenses[0].text.hasPrefix("Terms & Conditions\n\nThis is"), licenses[0].text)
         XCTAssertEqual(downloaded.all, [], "nothing downloads before the person accepts")
 
@@ -166,8 +149,6 @@ final class SimulatorInstallTests: XCTestCase {
         XCTAssertTrue(files.fileExists(
             atPath: sdk.appending(path: "system-images/android-36/google_apis_playstore/arm64-v8a/source.properties").path))
         XCTAssertFalse(files.fileExists(atPath: sdk.appending(path: ".temp").path))
-        // Each package's `package.xml` as sdkmanager writes it: the stable package from the list, as a local one, with
-        // its license, under a root that declares the list's namespaces and the repository's.
         let tools = try String(contentsOf: sdk.appending(path: "platform-tools/package.xml"), encoding: .utf8)
         XCTAssertTrue(tools.contains(#"<common:repository xmlns:sdk="http://schemas.android.com/sdk/android/repo/repository2/03" xmlns:common="http://schemas.android.com/repository/android/common/02">"#), tools)
         XCTAssertTrue(tools.contains(#"<localPackage path="platform-tools" obsolete="false"><revision><major>37</major><minor>0</minor><micro>1</micro>"#), tools)
@@ -178,15 +159,11 @@ final class SimulatorInstallTests: XCTestCase {
         XCTAssertTrue(image.contains(#"<common:repository xmlns:sys-img="http://schemas.android.com/sdk/android/repo/sys-img2/03" xmlns:common="http://schemas.android.com/repository/android/common/02">"#), image)
         XCTAssertTrue(image.contains("<api-level>36</api-level>") && image.contains(#"<license id="android-sdk-arm-dbt-license""#), image)
         for xml in [tools, image] { XCTAssertTrue(XMLParser(data: Data(xml.utf8)).parse(), xml) }
-        // The acceptance sdkmanager reads: the SHA-1 of the license's text as its `TrimStringAdapter` reads it, here
-        // "Terms & Conditions\n\nThis is the Android Software Development Kit License Agreement". Android Studio's
-        // own files hold the same for Google's lists ("24333f8a…" for android-sdk-license).
         let accepted = try String(contentsOf: sdk.appending(path: "licenses/android-sdk-license"), encoding: .utf8)
         XCTAssertTrue(accepted.contains("de540f8d0752e87e0d65cd4b16675d49c027640e"), accepted)
         XCTAssertEqual(AndroidSDKLicenses.sdkmanagerText(
             "  1. Introduction\n\n  1.1 The Android SDK is licensed\n      to you   subject\tto the terms.\n\n\nJanuary 16, 2019\n"),
             "1. Introduction\n\n1.1 The Android SDK is licensed to you subject\tto the terms.\n\n\nJanuary 16, 2019")
-        // The AVD, as Android Studio describes one, on the image just unpacked.
         let avds = home.appending(path: ".android/avd", directoryHint: .isDirectory)
         let config = try String(contentsOf: avds.appending(path: "Yardlet_Phone.avd/config.ini"), encoding: .utf8)
         XCTAssertTrue(config.contains("image.sysdir.1=system-images/android-36/google_apis_playstore/arm64-v8a/"), config)
@@ -197,11 +174,9 @@ final class SimulatorInstallTests: XCTestCase {
         XCTAssertEqual(items.first, .androidSDKFolder(path: sdk.nativePath))
         XCTAssertTrue(items.contains(.androidAVD(home: avds.nativePath, name: "Yardlet_Phone")))
 
-        // With everything there, nothing is offered.
         let again = try await installer.offer(for: check)
         XCTAssertNil(again)
 
-        // Turned off, everything goes, the AVD and packages before the folder; a package someone updated stays.
         let record = InMemorySimulatorInstallRecord(items)
         let installs = SimulatorInstalls(installers: [installer], record: record)
         try "Pkg.Revision=37.9.9\n".write(to: sdk.appending(path: "emulator/source.properties"), atomically: true,
@@ -210,14 +185,12 @@ final class SimulatorInstallTests: XCTestCase {
         XCTAssertEqual(removable.count, 4)
         XCTAssertFalse(removable.contains { if case .androidPackage(_, "emulator", _, _, _) = $0 { true } else { false } })
         let failures = await installs.remove(removable)
-        // The folder still holds the emulator someone updated, so it stays.
         XCTAssertEqual(failures.map(\.0), [.androidSDKFolder(path: sdk.nativePath)])
         XCTAssertTrue(files.fileExists(atPath: sdk.appending(path: "emulator/emulator").path))
         XCTAssertFalse(files.fileExists(atPath: sdk.appending(path: "platform-tools").path))
         XCTAssertFalse(files.fileExists(atPath: sdk.appending(path: "system-images").path))
         XCTAssertFalse(files.fileExists(atPath: avds.appending(path: "Yardlet_Phone.ini").path))
 
-        // A damaged download stops the install and leaves nothing it made.
         let clean = folder.appending(path: "clean", directoryHint: .isDirectory)
         installer.home = clean
         installer.download = { url, destination, _ in
@@ -232,8 +205,6 @@ final class SimulatorInstallTests: XCTestCase {
         XCTAssertFalse(files.fileExists(atPath: clean.appending(path: "Library/Android/sdk").path))
     }
 
-    // MARK: - Fixtures
-
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-install-\(UUID().uuidString)",
                                                                        directoryHint: .isDirectory)
@@ -242,7 +213,6 @@ final class SimulatorInstallTests: XCTestCase {
         return folder
     }
 
-    /// Apple's list, cut to the mappings and runtimes of Xcode 27.2's SDK.
     nonisolated private static var runtimeIndex: Data {
         let runtime = { (build: String, architectures: [String], size: Int64, name: String) -> [String: Any] in
             ["platform": "com.apple.platform.iphoneos", "simulatorVersion": ["buildUpdate": build, "version": "27.2"],
@@ -264,7 +234,6 @@ final class SimulatorInstallTests: XCTestCase {
     }
 }
 
-/// An installer whose install waits for the test, reporting half way first.
 private final class FakeInstaller: SimulatorInstaller, @unchecked Sendable {
     static let offer = SimulatorInstallOffer.download(name: "iOS 27.2 Simulator Runtime", bytes: 8_321_588_736, licenses: [])
     static let runtime = SimulatorInstalledItem.iOSRuntime(identifier: "C27103BD", name: "iOS 27.2 Simulator Runtime",
@@ -317,7 +286,6 @@ private final class FakeInstaller: SimulatorInstaller, @unchecked Sendable {
     func remove(_ item: SimulatorInstalledItem) async throws { lock.withLock { removed.append(item) } }
 }
 
-/// `simctl runtime list` before and after a download, and `simctl runtime delete`.
 private final class SimctlRuntimes: CLICommandRunning, @unchecked Sendable {
     static let installed = "C27103BD-9D2E-4905-9358-4759D023D9A1"
     private let lock = NSLock()
@@ -354,7 +322,6 @@ private final class Downloads: @unchecked Sendable {
     var all: [URL] { lock.withLock { urls } }
 }
 
-/// Small archives laid out as Google's are, one folder each with its `source.properties`, and lists naming them.
 private struct AndroidFixtureArchives: Sendable {
     let folder: URL
     let repository: Data

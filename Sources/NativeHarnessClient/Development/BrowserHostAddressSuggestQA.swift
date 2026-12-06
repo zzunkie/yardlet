@@ -2,12 +2,6 @@
 import AppKit
 import Foundation
 
-/// QA for the address field's suggestions (docs/BROWSER_HOST.md, section 3, "Address suggestions") in the real panel,
-/// run by `run-check.sh … --ui-fixture-browser-check-only=address-suggest`. Google's suggest service is a fake here
-/// (`FakeGoogleSuggest`), so no request leaves the Mac. The person types the QA host twice and another page once, then
-/// types into the field's editor as the keyboard does: the first row completes the host inline, ↓ and Escape move and
-/// come back, ⇧fn⌫ removes a row from the history, the dropdown lies over the page and takes the click, Return opens
-/// the first row, and turned off nothing is asked of Google. Captures `address-suggest-*-{light,dark}.png`.
 @MainActor
 final class BrowserHostAddressSuggestQA {
     private let output: URL
@@ -34,7 +28,6 @@ final class BrowserHostAddressSuggestQA {
         window.setFrame(frame, display: true)
         try? await Task.sleep(for: .seconds(1))
 
-        // The person's history: the responsive page typed once, the QA host typed twice, the second page by a link.
         for page in [base + "responsive", base, base + "second", base] {
             if page.hasSuffix("second"), let tab = controller.tab {
                 tab.send(.navigate(tab: tab.id, url: page))
@@ -51,8 +44,6 @@ final class BrowserHostAddressSuggestQA {
                 && history.pages[base + "second"].map { $0.typedCount == 0 && $0.visitCount == 1 } == true,
               history.pages.values.map { "\($0.url) \($0.visitCount)/\($0.typedCount) \($0.title)" }.sorted().joined(separator: "; "))
 
-        // Typing the host's start: the first row completes it inline, selected after the caret, from the first
-        // character typed over the page's address.
         await type("1", into: field, controller)
         let first = (field.currentEditor() as? NSTextView).map { ($0.string, $0.selectedRange()) }
         check("typing: the first character over the page's address completes the host",
@@ -76,7 +67,6 @@ final class BrowserHostAddressSuggestQA {
               hit.map { !($0 === view || $0.isDescendant(of: view)) } ?? false, "hit \(hit.map { String(describing: Swift.type(of: $0)) } ?? "nil")")
         await capture(window, "inline")
 
-        // ↓ moves and the field shows the row; Escape comes back to the first row and its completion.
         press(window, String(UnicodeScalar(NSDownArrowFunctionKey)!), keyCode: 0x7D)
         press(window, String(UnicodeScalar(NSDownArrowFunctionKey)!), keyCode: 0x7D)
         let moved = controller.autocomplete.selected
@@ -89,7 +79,6 @@ final class BrowserHostAddressSuggestQA {
                 && editor?.selectedRange() == NSRange(location: 2, length: (completion as NSString).length),
               "field \(editor?.string ?? "nil") selection \(editor.map { NSStringFromRange($0.selectedRange()) } ?? "nil")")
 
-        // ⇧fn⌫ on the responsive page's row removes it from the history.
         await type("res", into: field, controller)
         _ = await waitUntil(.seconds(3)) {
             controller.autocomplete.rows.contains { $0.destination == self.base + "responsive" }
@@ -103,7 +92,6 @@ final class BrowserHostAddressSuggestQA {
               history.pages[base + "responsive"] == nil && !controller.autocomplete.rows.contains { $0.destination == base + "responsive" },
               rows(controller))
 
-        // Return opens the first row, as typed: the page the tab shows, typed again.
         await type("12", into: field, controller)
         press(window, "\r", keyCode: 0x24)
         _ = await waitUntil(.seconds(10)) { history.pages[self.base]?.typedCount == 3 && !controller.isLoading }
@@ -111,9 +99,6 @@ final class BrowserHostAddressSuggestQA {
               controller.tab?.currentURL == base && history.pages[base]?.typedCount == 3 && !controller.autocomplete.isOpen,
               "page \(controller.tab?.currentURL ?? "nil"), typed \(history.pages[base]?.typedCount ?? -1)")
 
-        // A row opens when pressed. The QA app never becomes active, so its window is no key window and takes no
-        // first click; the row is pressed through accessibility there, and the hit test above shows a click lands on
-        // the dropdown.
         await type("sec", into: field, controller)
         _ = await waitUntil(.seconds(3)) {
             controller.autocomplete.rows.contains { $0.destination == self.base + "second" }
@@ -135,7 +120,6 @@ final class BrowserHostAddressSuggestQA {
               controller.tab?.currentURL == base + "second" && !controller.autocomplete.isOpen,
               "page \(controller.tab?.currentURL ?? "nil"); \(windowState); " + rows(controller))
 
-        // Turned off, nothing is asked of Google and the history still suggests.
         UserDefaults.yardlet.set(false, forKey: SearchSuggestionPreference.key)
         let asked = FakeGoogleSuggest.queries
         await type("12", into: field, controller)
@@ -151,9 +135,6 @@ final class BrowserHostAddressSuggestQA {
         await finish()
     }
 
-    // MARK: Typing
-
-    /// Text the keyboard types into the address field's editor, after the person clicks into it (all selected).
     private func type(_ text: String, into field: NSTextField, _ controller: BrowserHostPaneController, appending: Bool = false) async {
         if field.currentEditor() == nil || !controller.isEditingAddress {
             field.window?.makeFirstResponder(field)
@@ -168,7 +149,6 @@ final class BrowserHostAddressSuggestQA {
         try? await Task.sleep(for: .milliseconds(200))
     }
 
-    /// A key as the keyboard sends it to the window, which passes it to the field's editor.
     private func press(_ window: NSWindow, _ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
@@ -180,8 +160,6 @@ final class BrowserHostAddressSuggestQA {
         RunLoop.main.run(until: Date().addingTimeInterval(0.25))
     }
 
-    /// A click as the mouse sends it to the window, which is the app's key window as while the person types in it
-    /// (the QA app itself stays inactive).
     private func click(_ window: NSWindow, at point: NSPoint) async {
         if !window.isKeyWindow { window.makeKey() }
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -195,8 +173,6 @@ final class BrowserHostAddressSuggestQA {
         try? await Task.sleep(for: .milliseconds(200))
     }
 
-    /// Presses the first button under `root` whose accessibility label holds `text`, with the app's accessibility on
-    /// (`AXEnhancedUserInterface`, which SwiftUI builds its elements for), as VoiceOver would.
     private func pressButton(in root: NSView?, labelContaining text: String) -> Bool {
         let attribute = "AXEnhancedUserInterface" as NSString
         let app = NSApplication.shared
@@ -229,8 +205,6 @@ final class BrowserHostAddressSuggestQA {
         controller.autocomplete.rows.map { $0.kind == .page ? "page" : "search" }.joined(separator: " ")
     }
 
-    // MARK: Panel and record
-
     private func openPanel() async -> BrowserHostPaneController? {
         let previous = BrowserHostPaneController.current
         NotificationCenter.default.post(name: BrowserHostQAFixture.openBrowserPanel, object: nil)
@@ -244,8 +218,6 @@ final class BrowserHostAddressSuggestQA {
         return controller
     }
 
-    /// The window in light and dark, as AppKit draws it (the QA app's own appearance; the window's follows Yardlet's
-    /// appearance setting).
     private func capture(_ window: NSWindow, _ name: String) async {
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             NSApp.appearance = NSAppearance(named: appearance)
@@ -289,7 +261,6 @@ final class BrowserHostAddressSuggestQA {
     }
 }
 
-/// Google's suggest service for the QA: two suggestions for whatever was asked, and the questions it got.
 final class FakeGoogleSuggest: URLProtocol {
     nonisolated(unsafe) static var queries: [String] = []
 

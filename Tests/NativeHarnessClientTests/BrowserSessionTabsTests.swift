@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// A task keeps several browser tabs in strip order with one fronted, as the Claude app's Browser
-/// pane and the Codex app's in-app browser do.
 @MainActor
 final class BrowserSessionTabsTests: XCTestCase {
     private final class FakeConnection: BrowserHostConnection {
@@ -22,10 +20,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         connection.sent.compactMap { if case .open(_, let url, _, _) = $0 { url } else { nil } }
     }
 
-    /// Every tab of a task opens in that task's profile, a tab of no task in the default one, and a task that takes a
-    /// profile of its own opens its tabs again in their places, at their pages, in it: a tab's profile is fixed once it
-    /// opens, so a tab left behind would sign the agent in where the person's sign-ins are
-    /// (docs/BROWSER_SESSION_ISOLATION.md 3).
     func testATasksTabsOpenInItsProfileAndOpenAgainInPlaceWhenItTakesOne() throws {
         let client = makeClient()
         let task = UUID()
@@ -75,7 +69,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         let second = try client.newTab(forSession: session, url: "https://b.test", viewport: .offscreenDefault, select: true)
         let third = try client.newTab(forSession: session, url: "https://c.test", viewport: .offscreenDefault, select: false)
         connection.eventHandler?(.address(tab: second.id, url: "https://b.test/page"))
-        // A page whose address or title carries a value the vault filled is not one the tab remembers.
         client.carriesFilledValue = { $0.contains("hunter22") }
         connection.eventHandler?(.address(tab: second.id, url: "https://b.test/login?password=hunter22"))
         connection.eventHandler?(.title(tab: second.id, title: "Signed in as hunter22"))
@@ -141,7 +134,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         XCTAssertEqual(opened(), ["https://c.test/", "https://a.test/"], "the other loads as the agent uses it")
         XCTAssertNil(waiting.pendingAddress)
 
-        // The address field's history: each page a tab commits once, typed only from the address field.
         for (tab, url) in zip(client.tabs(forSession: session), ["https://a.test/", "https://c.test/"]) {
             connection.eventHandler?(.address(tab: tab.id, url: url))
         }
@@ -241,8 +233,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         XCTAssertEqual(visibility(shown), [false], "the panel's tab stays shown")
     }
 
-    // MARK: New windows
-
     func testANewWindowRequestOpensAnotherTabOfTheTask() throws {
         let client = makeClient()
         let session = UUID()
@@ -269,7 +259,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         XCTAssertEqual(client.tabs(forSession: session).count, 3, "no tab without a user gesture, as Chrome blocks those pop-ups")
         XCTAssertFalse(connection.sent.contains(.navigate(tab: opener.id, url: "https://ad.test/")))
 
-        // The host made the new window itself, so it keeps window.opener: Yardlet shows that tab.
         let sent = connection.sent.count
         connection.eventHandler?(.popupOpened(tab: 1 << 30, opener: opener.id, url: "https://issuer.test/", background: false))
         let popup = try XCTUnwrap(client.tab(forSession: session))
@@ -331,9 +320,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         second.notePersonInput()
         XCTAssertFalse(second.isDrivenByAgent, "the person's own input takes over the popup")
 
-        // The host hears who drives each tab, where a site's saved camera or microphone allow is not used for the
-        // agent: as soon as it changes, before the input that changed it goes, and for a pop-up the host opened (which
-        // started as its opener) at once.
         func told(_ tab: BrowserTab) -> [Bool] {
             connection.sent.compactMap { if case .drivenByAgent(tab.id, let driven) = $0 { driven } else { nil } }
         }
@@ -358,7 +344,6 @@ final class BrowserSessionTabsTests: XCTestCase {
             opener.notePersonInput()
             let url = "https://issuer.test/"
             if legacy {
-                // The URL-only fallback must keep the original restriction even after local input.
                 opener.notePersonInput(remote: true)
                 opener.noteAgentActivity()
                 connection.eventHandler?(.newWindow(tab: opener.id, url: url, background: false, userGesture: false))
@@ -472,7 +457,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         XCTAssertEqual(connection.sent.last, .navigate(tab: opener.id, url: "https://c.test/"))
         XCTAssertEqual(opened, [nil], "the page goes there itself and the agent is told")
 
-        // A new window the host made has nowhere to go either: it closes and the page goes there itself.
         connection.eventHandler?(.popupOpened(tab: 1 << 30, opener: opener.id, url: "https://d.test/", background: false))
         XCTAssertEqual(Array(connection.sent.suffix(2)), [.close(tab: 1 << 30), .navigate(tab: opener.id, url: "https://d.test/")])
         XCTAssertEqual(client.tabs(forSession: session).count, BrowserHostClient.maxTabsPerSession)
@@ -499,7 +483,6 @@ final class BrowserSessionTabsTests: XCTestCase {
         let fronted = try XCTUnwrap(client.restoreTabs(forSession: session, viewport: .offscreenDefault))
         XCTAssertEqual(opened(), ["https://b.test/"])
         XCTAssertTrue(client.tabs(forSession: session).last === fronted)
-        // The other waits in the strip as it was, a page not loaded, until it is shown or used.
         let waiting = try XCTUnwrap(client.tabs(forSession: session).first)
         XCTAssertEqual([waiting.lastPageURL, waiting.title], ["https://a.test/", "A"])
         XCTAssertTrue(waiting.isDiscarded)

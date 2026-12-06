@@ -14,11 +14,9 @@ final class AppearanceThemeDraft {
         draft = initial
     }
 
-    /// Preserve fields being edited when another window or the agent changes a different field.
     func refresh() {
         let latest = MacColorTheme.current(in: defaults)
         guard latest != saved else { return }
-        // Picking another preset replaces the whole pair, including concurrent color overrides.
         if draft.preset == saved.preset {
             draft.preset = latest.preset
             for mode in ThemeMode.allCases {
@@ -140,7 +138,6 @@ struct AppearanceThemeEditor: View {
                 }
                 Divider()
             }
-            // The group's own end, as its buttons act on every row above them.
             VStack(alignment: .leading, spacing: ParitySpace.s8) {
                 if !model.failures.isEmpty {
                     VStack(alignment: .leading, spacing: ParitySpace.s4) {

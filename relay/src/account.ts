@@ -11,7 +11,6 @@ const GRANT_TTL_MS = 60_000;
 const MAX_NAME = 64;
 const encoder = new TextEncoder();
 
-/** An answer the Worker turns into an HTTP response. */
 export interface ApiResult {
   status: number;
   body?: unknown;
@@ -27,7 +26,6 @@ const unauthorized: ApiResult = { status: 401, body: { error: "unauthorized" } }
 const badRequest: ApiResult = { status: 400, body: { error: "badRequest" } };
 const invalidSignature: ApiResult = { status: 403, body: { error: "invalidSignature" } };
 
-/** One account: its Macs, sign-in tokens (hashes only) and pending one-time codes. */
 export class Account extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -50,7 +48,6 @@ export class Account extends DurableObject<Env> {
     `);
   }
 
-  /** Keeps a one-time code from the provider callback for 2 minutes. */
   async createCode(code: { hash: string; challenge: string; accountId: string; provider: Provider; name: string }): Promise<void> {
     const now = Date.now();
     this.ctx.storage.sql.exec("DELETE FROM codes WHERE expires_at <= ?", now);
@@ -65,7 +62,6 @@ export class Account extends DurableObject<Env> {
     );
   }
 
-  /** Spends a one-time code; with the right PKCE challenge it becomes a token. `created` when the account is new. */
   async redeemCode(input: {
     hash: string;
     challenge: string;
@@ -158,7 +154,6 @@ export class Account extends DurableObject<Env> {
     return { status: 200, body: { ok: true } };
   }
 
-  /** A grant enrolls one Noise key on one registered host of this account. Only its hash is kept. */
   async issueLinkGrant(tokenHash: string, room: string, clientKey: string, grantHash: string): Promise<ApiResult> {
     if (!this.authorize(tokenHash)) return unauthorized;
     const sql = this.ctx.storage.sql;
@@ -171,7 +166,6 @@ export class Account extends DurableObject<Env> {
     return { status: 200 };
   }
 
-  /** The host supplies its own room and the peer key authenticated by Noise. Consume atomically. */
   async redeemLinkGrant(tokenHash: string, room: string, clientKey: string, grantHash: string): Promise<ApiResult> {
     if (!this.authorize(tokenHash)) return unauthorized;
     const now = Date.now();
@@ -220,7 +214,6 @@ export class Account extends DurableObject<Env> {
     await this.env.ROOM.get(this.env.ROOM.idFromName(roomObjectName(room))).setMetricsExcluded(true);
   }
 
-  /** The account when `tokenHash` names a token used within 90 days; marks it used. */
   private authorize(tokenHash: string): AccountSummary | null {
     const sql = this.ctx.storage.sql;
     const token = sql.exec<{ last_used_at: number }>("SELECT last_used_at FROM tokens WHERE hash = ?", tokenHash).toArray()[0];

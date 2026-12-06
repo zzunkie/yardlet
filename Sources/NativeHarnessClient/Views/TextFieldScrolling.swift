@@ -2,16 +2,6 @@ import AppKit
 import SwiftUI
 
 extension View {
-    /// A growing text field (a vertical `TextField` with no upper line limit) that grows to `lines`
-    /// lines and then scrolls inside, as the Codex and Claude apps' composers do: a scroller, the
-    /// wheel, and the caret kept in view as it moves. A vertical `TextField` given an upper line limit
-    /// instead stops growing there and keeps the rest out of reach: its field editor has no scroller,
-    /// the wheel does not move it, and only the caret brings the other lines into view.
-    ///
-    /// The field's font and style must reach it from outside this modifier, as environment values
-    /// (`.font`, `.textFieldStyle` applied after it): the height of `lines` lines is the height a
-    /// field in that font and style takes for them. Its least lines (`leastLines`) come from here
-    /// too, not from a `lineLimit` of its own, so that it can take more while an input method composes.
     func scrollsPastLines(_ lines: Int, atLeast leastLines: Int = 1) -> some View {
         modifier(TextFieldScrolling(lines: lines, leastLines: leastLines))
     }
@@ -20,16 +10,10 @@ extension View {
 private struct TextFieldScrolling: ViewModifier {
     let lines: Int
     let leastLines: Int
-    /// The field takes the height of the most lines, so it may scroll: only then can its scroller show.
     @State private var isFull = false
     @State private var heights = Heights()
-    /// The lines the field's editor shows while an input method composes: the field sizes itself to
-    /// its committed text, and composed text that runs onto another line would otherwise scroll its
-    /// first line out of view inside the field until the commit grows it.
     @State private var composedLines: Int?
 
-    /// The scroll view's height and the most lines' height, read by the geometry actions without
-    /// redrawing the field.
     private final class Heights {
         var shown: CGFloat = 0
         var most: CGFloat = .infinity
@@ -48,10 +32,6 @@ private struct TextFieldScrolling: ViewModifier {
                     }
             }
             .scrollBounceBehavior(.basedOnSize)
-            // A growing field lays out its taller text a moment before the scroll view takes the new
-            // height. A scroller that shows for that moment and takes width (as scrollers do with a
-            // mouse connected) narrows the text, which wraps again, and the field jumps to another
-            // height and back. Below the most lines there is nothing to scroll, so no scroller.
             .scrollIndicators(isFull ? .automatic : .never)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                 heights.shown = $0
@@ -75,8 +55,6 @@ private struct TextFieldScrolling: ViewModifier {
     }
 }
 
-/// The scrolling field (first) as tall as its content, up to the height the hidden field (second)
-/// takes for the most lines.
 private struct TextFieldScrollingLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard subviews.count == 2 else { return .zero }
@@ -92,11 +70,6 @@ private struct TextFieldScrollingLayout: Layout {
     }
 }
 
-/// Keeps the caret of the field being edited in view of the scroll view around the field. The field
-/// editor scrolls only the clip view inside the field, which now shows all of it, so the caret
-/// leaving the scroll view (typing on past its bottom, arrows, a click near its edge, the field
-/// growing under it) has to move the scroll view from here. It sits behind the field, as tall.
-/// It also tells how many lines the editor shows while an input method composes (`composedLines`).
 private struct TextFieldCaretFollower: NSViewRepresentable {
     let onComposedLines: (Int?) -> Void
 
@@ -120,12 +93,9 @@ private struct TextFieldCaretFollower: NSViewRepresentable {
         @objc private func selectionChanged(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView, edits(editor) else { return }
             noteComposition(in: editor)
-            // Once the field has taken its new height.
             DispatchQueue.main.async { [weak self] in self?.revealCaret() }
         }
 
-        /// Composed text is in the editor but not yet in the field's text, which sizes the field: the
-        /// field takes the editor's lines until the composition is committed or cancelled.
         private func noteComposition(in editor: NSTextView) {
             guard editor.hasMarkedText() else {
                 guard isComposing else { return }
@@ -146,7 +116,6 @@ private struct TextFieldCaretFollower: NSViewRepresentable {
             if resized { revealCaret() }
         }
 
-        /// The field editor works in a field this scroll view holds.
         private func edits(_ editor: NSTextView) -> Bool {
             guard editor.window === window, window?.firstResponder === editor,
                   let document = enclosingScrollView?.documentView else { return false }
@@ -160,7 +129,6 @@ private struct TextFieldCaretFollower: NSViewRepresentable {
             document.scrollToVisible(document.convert(caret, from: editor))
         }
 
-        /// The selection's end, or the caret, in the editor's coordinates.
         private static func caretRect(in editor: NSTextView) -> NSRect? {
             guard let layout = editor.textLayoutManager, let content = layout.textContentManager,
                   let location = content.location(content.documentRange.location,

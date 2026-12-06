@@ -6,13 +6,6 @@ import SwiftUI
 import YardletAgentTools
 import YardletRemote
 
-/// QA for the pictures a remote device gets of a task's tabs (docs/REMOTE_PROTOCOL.md §15.25), against the real browser
-/// host, run by `run-check.sh … --ui-fixture-browser-check-only=remote-frames --ui-fixture-browser-agent-visible=3`. The
-/// page is dark, as a person's own may be, with text, a 2D canvas, a WebGL canvas and a video, in an agent's tab no panel
-/// ever showed. Each picture must show the page itself, in its colors at their places, not only come back: hidden and
-/// then watched, at the sizes a side panel or a phone asks for, while other tasks' tabs hid after it and memory is
-/// critical, in the window another Mac opens for this one over loopback, in light and dark, and after a handoff in a
-/// task the host's window does not show.
 @MainActor
 final class BrowserHostRemoteFramesQA {
     private let output: URL
@@ -26,7 +19,6 @@ final class BrowserHostRemoteFramesQA {
     private var bridge: RemoteTabBridge?
     private var frames: URL { output.appending(path: "frames") }
 
-    /// Where `/remote-frames` draws what must show, in fractions of its 1280 by 800 page, and the color there.
     private static let marks: [(name: String, x: Double, y: Double, isColor: (Int, Int, Int) -> Bool)] = [
         ("the 2D canvas", 200 / 1_280, 260 / 800, { red, green, blue in red > 180 && green < 110 && blue < 110 }),
         ("the WebGL canvas", 560 / 1_280, 260 / 800, { red, green, blue in green > 150 && red < 110 && blue < 130 })
@@ -60,7 +52,6 @@ final class BrowserHostRemoteFramesQA {
             return await finish()
         }
 
-        // Past the agent's window the tab hides, as a task's tab does while nobody looks at it.
         try? await Task.sleep(for: client.agentVisibleWindow + .seconds(2))
         check("the tab is hidden", !tab.isShown, "")
         watch(tab)
@@ -75,7 +66,6 @@ final class BrowserHostRemoteFramesQA {
         await picture(tab, named: "reloaded")
         bridge?.setWatched([])
 
-        // Chromium lets a hidden tab's drawing go when other tabs hide after it and when memory is short.
         var others: [BrowserTab] = []
         for index in 0..<12 {
             if let other = try? client.openTab(forSession: UUID(), url: base + "tall?other=\(index)",
@@ -93,8 +83,6 @@ final class BrowserHostRemoteFramesQA {
         await finish()
     }
 
-    /// The agent hands a tab over in a task the host's window does not show: the task's kept views make the panel out of
-    /// the window, where it has no size. The tab keeps its own, so a remote device still gets the page, not one point of it.
     private func handedOverOutOfTheWindow(_ tab: BrowserTab) async {
         guard let other = BrowserHostQAFixture.model?.store.sessions.first(where: { $0.id != session }) else {
             return check("another task to show", false, "")
@@ -110,7 +98,6 @@ final class BrowserHostRemoteFramesQA {
         bridge?.setWatched([])
     }
 
-    /// Waits for the video's first frame.
     private static let videoReady = """
         async () => { const clip = document.getElementById('clip'); \
         for (let i = 0; i < 100 && clip.readyState < 2; i++) await new Promise(r => setTimeout(r, 50)); \
@@ -121,7 +108,6 @@ final class BrowserHostRemoteFramesQA {
         bridge?.setWatched([RemoteTabWatch(taskID: session.uuidString, tabID: tab.key.uuidString)])
     }
 
-    /// One picture as a remote device gets it: it must show the page.
     private func picture(_ tab: BrowserTab, named name: String, width: Int = 1_400, height: Int = 1_800) async {
         guard let bridge else { return }
         switch await bridge.capture(taskID: session.uuidString, tabID: tab.key.uuidString, maxWidth: width, maxHeight: height) {
@@ -135,7 +121,6 @@ final class BrowserHostRemoteFramesQA {
         }
     }
 
-    /// What the picture does not show of what the page draws.
     private static func missing(in image: Data) -> [String] {
         guard let source = CGImageSourceCreateWithData(image as CFData, nil),
               let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return ["any picture"] }
@@ -148,7 +133,6 @@ final class BrowserHostRemoteFramesQA {
         }.map(\.name)
     }
 
-    /// This Mac as a host on loopback, and another Mac's window following it, which must draw the page in its panel.
     private func anotherMac(showing tab: BrowserTab, appearance: NSAppearance.Name) async {
         guard let model = BrowserHostQAFixture.model else { return }
         let hostClient = client
@@ -225,7 +209,6 @@ final class BrowserHostRemoteFramesQA {
         }
     }
 
-    /// The window's right part holds a red and a green stretch of the page's canvases, as drawn at the panel's scale.
     private static func showsMarks(_ bitmap: NSBitmapImageRep) -> Bool {
         var found = marks.map { _ in false }
         for x in stride(from: bitmap.pixelsWide * 2 / 3, to: bitmap.pixelsWide, by: 8) {
@@ -250,8 +233,6 @@ final class BrowserHostRemoteFramesQA {
     private func call(_ tool: String, _ arguments: [String: ToolJSON] = [:]) async -> AgentToolResult {
         await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: tool, arguments: .object(arguments)))
     }
-
-    // MARK: Record
 
     private func check(_ name: String, _ ok: Bool, _ detail: String) {
         checks.append(.object(["check": .string(name), "ok": .bool(ok), "detail": .string(String(detail.prefix(800)))]))

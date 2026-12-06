@@ -5,13 +5,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// What a fragment of a streaming Codex answer costs the conversation in a turn of many calls, and beside a
-/// list that scrolls. The layers under the hosting view stand in for SwiftUI's display list, which every
-/// update walks. What a fragment costs the whole window under a long conversation is
-/// `ConversationBlankFrameTests.testBenchmarkStreamingInTheWholeWindow`, and the app's own streaming
-/// scenes are the performance bench's (docs/PERFORMANCE_BENCH.md).
-///
-/// Run with `NHC_PERF_BENCH=1`; it prints the numbers and checks nothing else.
 @MainActor
 final class ConversationStreamingCostTests: XCTestCase {
     struct Cost {
@@ -19,7 +12,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         let perFragment: Double
         let layoutPerFragment: Double
         let layers: Int
-        /// Turns drawn again in their own hosting views while the fragments streamed.
         let turnsDrawn: Int
     }
 
@@ -38,9 +30,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         }
     }
 
-    /// A Codex answer streaming at the end of a turn of 3 and of 72 calls, under four finished turns
-    /// (129 items in all with 72): what a fragment costs the main thread, and how many turns it drew
-    /// whole.
     func testBenchmarkACodexFragmentInATurnOfManyCalls() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the streaming cost benchmark")
@@ -67,7 +56,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         let running = LongConversationFixture.runningCodexTurn(4, request: "Write up what changed", calls: calls, paragraphs: 1)
         var state = LongConversationFixture.codex(threadID: "thread-cost", turns: finished + [running])
         let turn = state.thread!.turns.count - 1, item = state.thread!.turns[turn].items.count - 1
-        // The answer is being written, as the App Server's first delta leaves it.
         state.thread!.turns[turn].items[item].lifecycle = .inProgress
         let feed = CodexFeed(state)
         let host = WindowlessRender.Host(CodexHost(feed: feed), size: NSSize(width: 900, height: 700), appearance: .light)
@@ -127,11 +115,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         }
     }
 
-    /// The condition of the report this benchmark answers: a Codex answer, a list, streams at the
-    /// end of a turn of 72 calls under four finished turns (125 items in all) while the list beside
-    /// the conversation scrolls. Each step streams one fragment, scrolls the list, lays the window out
-    /// and draws it, and turns the run loop for 2 ms. `NHC_PERF_STEPS` sets the steps (120), and
-    /// `NHC_PERF_ANSWERS` which answers stream (`short,long`).
     func testBenchmarkACodexFragmentBesideAScrollingList() throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["NHC_PERF_BENCH"] == "1" else {
@@ -154,7 +137,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         var state = LongConversationFixture.codex(threadID: "thread-183", turns: finished + [running])
         let turn = state.thread!.turns.count - 1, item = state.thread!.turns[turn].items.count - 1
         state.thread!.turns[turn].items[item].lifecycle = .inProgress
-        // A short list grows from nothing to about 1,000 characters, a long one from about 2,000 to 3,000.
         let earlier = answer == "long"
             ? (0..<24).map { "- Item \($0): the parser returned early on an empty input, so the lexer never saw it." }
                 .joined(separator: "\n") + "\n"
@@ -166,8 +148,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         state.thread!.turns[turn].items[item].content = .agentMessage(message)
         let feed = CodexFeed(state)
         func publish(_ fragment: Int) {
-            // A run longer than the default starts the answer again every 130 fragments, so it stays
-            // as long as the default's.
             if fragment.isMultiple(of: 130) { text = opening }
             text += fragment.isMultiple(of: 12) ? "\n- Item \(fragment / 12) " : " word\(fragment)"
             guard case var .agentMessage(message) = feed.state.thread!.turns[turn].items[item].content else { return }
@@ -218,18 +198,6 @@ final class ConversationStreamingCostTests: XCTestCase {
                       renderState.projection.counts.projected - projected, text.count)
     }
 
-    // MARK: - A card added
-
-    /// What a new card costs a streaming Codex turn at the end of a long conversation (20 finished
-    /// turns, the window's 10 drawn), alone and beside a list that scrolls. The cards come as the
-    /// bench's fake Codex streams them (scripts/perf-bench/fake-codex.py), through the App Server's
-    /// notifications and at its lengths: thinking of 40 fragments, a command of 160 lines of output, a
-    /// message of 120 fragments, a command of 80 lines and a message of 60, over and over. Where one
-    /// card settles and the next starts is one step, as the two arrive together. The turn is new (its
-    /// request and reasoning), or long: 30 commands and messages already, drawn in parts
-    /// (`ConversationTurnRows`). For each step, the main thread's time and the rows drawn again, laid
-    /// out anew and made; and the steps over 50 ms. `NHC_PERF_CYCLES` sets how many times the five
-    /// cards come (2).
     func testBenchmarkACodexCardAddedToAStreamingTurn() throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["NHC_PERF_BENCH"] == "1" else {
@@ -257,9 +225,7 @@ final class ConversationStreamingCostTests: XCTestCase {
 
     struct CardStep {
         enum Kind: Hashable {
-            /// A fragment of a card's text or output.
             case fragment(String)
-            /// A card settled and the next started, by their kinds.
             case added(after: String, card: String)
 
             var addsCard: Bool { if case .added = self { true } else { false } }
@@ -271,7 +237,6 @@ final class ConversationStreamingCostTests: XCTestCase {
             }
         }
         let kind: Kind
-        /// The main thread's time and the step's whole time.
         let cpu: Double
         let wall: Double
         let rowsDrawn: Int
@@ -296,7 +261,6 @@ final class ConversationStreamingCostTests: XCTestCase {
                 reducer.applyNotification(method: notification.method, params: .object(params), sequence: sequence, to: &state)
             }
         }
-        // A card of the fake's: what it starts as, each fragment, and what it settles as.
         func item(_ kind: String, _ id: String, _ written: String?) -> JSONValue {
             switch kind {
             case "reasoning":
@@ -333,7 +297,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         }
         let pattern = [("reasoning", 40), ("commandExecution", 160), ("agentMessage", 120), ("commandExecution", 80),
                        ("agentMessage", 60)]
-        // The earlier cards of a long turn, short ones.
         for index in 0..<earlierCards {
             let earlier = card(index.isMultiple(of: 2) ? "commandExecution" : "agentMessage", "earlier-\(index)", fragments: 3)
             apply([earlier.start] + earlier.fragments + [earlier.end], to: &state)
@@ -373,7 +336,6 @@ final class ConversationStreamingCostTests: XCTestCase {
         }
         ViewBodyCensus.isEnabled = true
         defer { ViewBodyCensus.isEnabled = false }
-        // The first cycle settles what drawing the first of anything costs.
         var previous: (kind: String, end: Notification)?
         for cycle in 0...cycles {
             for (slot, (kind, fragments)) in pattern.enumerated() {

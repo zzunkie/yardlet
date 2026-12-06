@@ -29,9 +29,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertTrue(environment["PATH"]?.hasPrefix("/opt/homebrew/bin:") ?? false)
     }
 
-    /// On Windows a variable's name is the same in any case: the search path is one `Path`, split and joined at
-    /// `;` with each folder once in any case, the home folder is `USERPROFILE`, npm's global folder is
-    /// preferred, and an isolated account's credentials go whatever case they are written in.
     func testWindowsRulesKeepOnePathAndReadNamesInAnyCase() {
         let windows = ExecutableLookup.windows(pathExtensions: ".COM;.EXE;.BAT;.CMD;.VBS;.JS")
         let environment = RuntimeProcessEnvironment.values(
@@ -52,9 +49,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertEqual(windows.extensions, [".com", ".exe", ".bat", ".cmd"])
     }
 
-    /// A bare name is the program it names with PATHEXT's extensions, a real program before a batch file, and
-    /// never a script Windows does not start. npm's shim starts Node.js, beside it or in `Path`, on the script it
-    /// names with the same arguments; any other batch file is refused.
     func testWindowsLookupPrefersProgramsAndStartsNpmShimsThroughNode() throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "WindowsLookup-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -66,7 +60,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         for directory in [npm, both, nodejs, script.deletingLastPathComponent()] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        // What npm's cmd-shim writes for a package's `#!/usr/bin/env node` script.
         let shim = #"""
         @ECHO off
         GOTO start
@@ -113,7 +106,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertNil(try NPMCommandShim.launch(both.appending(path: "kimi.exe"), arguments: [], searchPath: "", lookup: windows))
         XCTAssertNil(try NPMCommandShim.launch(npm.appending(path: "kimi.cmd"), arguments: [], searchPath: "", lookup: .posix))
 
-        // Older cmd-shims, a script's `#!` arguments, and the shims Yardlet does not start.
         XCTAssertEqual(NPMCommandShim.parse(#"""
             @IF EXIST "%~dp0\node.exe" (
               "%~dp0\node.exe"  "%~dp0\node_modules\npm\bin\npm-cli.js" %*
@@ -133,8 +125,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertNil(NPMCommandShim.parse(shim.replacingOccurrences(of: #"SET "_prog=node""#, with: #"SET "_prog=sh""#)))
     }
 
-    /// The login shell's `PATH` leads, the app's folders it lacks follow, and nothing else changes;
-    /// before a read, the app's environment stays as it is.
     func testLoginShellPathLeadsTheAppsOwn() {
         let base = ["HOME": "/Users/test", "PATH": "/usr/bin:/bin:/app/only"]
         XCTAssertEqual(RuntimeProcessEnvironment.withLoginShellPath("/opt/homebrew/bin:/usr/bin:/bin", base: base),
@@ -142,9 +132,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertEqual(RuntimeProcessEnvironment.withLoginShellPath(nil, base: base), base)
     }
 
-    /// The read starts the shell as a terminal window does, so both the login profile and the
-    /// interactive rc file count, and a shell that hangs is given up on at the time limit. zsh runs
-    /// with a temporary `ZDOTDIR` and `HOME`, so none of the person's files are read.
     func testTheLoginShellReadTakesTheProfilesAndRcFilesPathAndGivesUpOnAHang() async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "LoginShellPath-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -161,7 +148,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertTrue(folders.contains("/from/profile"), path ?? "nil")
         XCTAssertTrue(folders.contains("/usr/bin"), path ?? "nil")
 
-        // A sign-in only the shell has is named, never read: the value stays in the shell.
         try "export PATH=/from/rc:$PATH\nexport ANTHROPIC_API_KEY=value-of-the-key\n"
             .write(to: folder.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
         let reading = await LoginShellPath.reading(shell: URL(filePath: "/bin/zsh"), environment: environment)
@@ -176,8 +162,6 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
     }
 
-    /// A Windows command line reads back into the same arguments by the C runtime's rules, a folder with a space,
-    /// a quote and a trailing backslash included.
     func testAWindowsCommandLineQuotesWhatTheCRuntimeWouldSplitOrUnescape() {
         XCTAssertEqual(WindowsCommandLine.joined(["auth", "login"]), "auth login")
         XCTAssertEqual(WindowsCommandLine.quoted(#"C:\Users\First Last\AppData\Roaming\npm\claude.js"#),

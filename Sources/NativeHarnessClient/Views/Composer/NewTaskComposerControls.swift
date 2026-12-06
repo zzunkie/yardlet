@@ -18,14 +18,10 @@ struct NewTaskHarnessControl<Items: View>: View {
             }
             .font(.system(size: 13 * interfaceScale, weight: .medium))
             .padding(.horizontal, 7)
-            // The other composer controls' height (`ParityComposerControl`).
             .frame(height: 24 * interfaceScale)
             .contentShape(Rectangle())
-            // One control for VoiceOver, named below, not one for each of its symbols and words.
             .accessibilityElement(children: .ignore)
         }
-        // SwiftUI draws the label, so the control keeps the height above and its accessibility name: as an
-        // AppKit pop-up button it took its symbol's description ("hdr") for a name.
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -38,10 +34,6 @@ struct NewTaskHarnessControl<Items: View>: View {
     }
 }
 
-/// The same wrapping control row for a local or remote new task, laid out as the task composer's
-/// (`ControlRowLayout`): what does not fit beside the rest moves to a row of its own, down to a split
-/// pane's width, with the model and Start at the trailing edge of the last one. No control is replaced
-/// as the row wraps, so an open menu or popover stays where it is.
 struct NewTaskComposerControlRow<Primary: View, Secondary: View, Trailing: View>: View {
     @ViewBuilder let primary: () -> Primary
     @ViewBuilder let secondary: () -> Secondary

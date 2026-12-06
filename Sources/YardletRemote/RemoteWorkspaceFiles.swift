@@ -9,8 +9,6 @@ public struct RemoteWorkspaceFileIndex: Sendable {
 }
 
 extension RemoteFileReader {
-    /// Names only in the task's primary folder. Descriptor-relative traversal never follows links,
-    /// including when a folder is replaced during enumeration. Files are still read through `readFile`.
     public static func index(in scope: RemoteFileScope, home: String = NSHomeDirectory()) -> Result<RemoteWorkspaceFileIndex, RemoteError> {
         #if canImport(Darwin)
         guard let root = realPath(scope.folder.path(percentEncoded: false)),
@@ -43,7 +41,6 @@ extension RemoteFileReader {
                     let child = openat(descriptor, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     if child >= 0 { walk(child, path + "/", depth: depth + 1); close(child) }
                 } else if info.st_mode & S_IFMT == S_IFREG {
-                    // Leave headroom for JSON escaping and the encrypted frame's envelope.
                     guard paths.count < 20_000, bytes + path.utf8.count <= 128 * 1024 else { limited = true; break }
                     paths.append(path)
                     bytes += path.utf8.count

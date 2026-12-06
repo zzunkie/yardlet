@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Narrows the archived list the way the sidebar search narrows tasks, by title (a name the person
-/// replaced too), project, and harness. Archived tasks keep no local transcript, so there is no
-/// conversation text to match.
 enum ArchivedTaskFilter {
     static func matches(
         _ archived: [ArchivedSessionRecord],
@@ -19,13 +16,8 @@ enum ArchivedTaskFilter {
     }
 }
 
-/// The sidebar's archived-tasks view. It takes the task list's place, as the Codex app's archive
-/// does, lists archived tasks with the most recently archived first, opens one's conversation
-/// read-only beside it (`ArchivedTaskConversation`), and restores one with Unarchive. Back returns
-/// to the task list.
 struct ArchivedTaskList: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
-    /// nil until the index has been read.
     let archived: [ArchivedSessionRecord]?
     let errorMessage: String?
     let restoringIDs: Set<UUID>
@@ -34,7 +26,6 @@ struct ArchivedTaskList: View {
     let onBack: () -> Void
     let onUnarchive: (ArchivedSessionRecord) -> Void
     var showsWorkspace = true
-    /// The task whose conversation the window shows, and opening one; nil where rows only restore.
     var shownID: UUID? = nil
     var onOpen: ((ArchivedSessionRecord) -> Void)? = nil
 
@@ -116,14 +107,11 @@ struct ArchivedTaskRow: View {
     let isRestoring: Bool
     let onUnarchive: () -> Void
     let showsWorkspace: Bool
-    /// The window shows this task's conversation.
     let isShown: Bool
-    /// Shows the task's conversation read-only; nil where the row only restores.
     let onOpen: (() -> Void)?
     @State private var isHovering: Bool
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
-    /// `isHovering` lets a window-less render show the hover action.
     init(
         record: ArchivedSessionRecord,
         projectName: String,
@@ -200,8 +188,6 @@ struct ArchivedTaskRow: View {
     }
 }
 
-/// The line under the window that says what archiving or unarchiving did with a task's worktree
-/// when it did not simply tidy it away. It stays until it is closed or the next archive.
 struct WorktreeNoticeBar: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let message: String

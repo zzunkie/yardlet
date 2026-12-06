@@ -2,15 +2,10 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in: asks the person's real `gh` about one pull request, read-only (`gh pr view --json`), and
-/// prints only its state fields. Set `YARDLET_LIVE_GH_PR` to a pull request's URL, or to a repository
-/// folder whose branch has one. Nothing is created, commented, merged or closed, and `gh`'s sign-in
-/// and configuration are not touched.
 final class TaskPullRequestLiveTests: XCTestCase {
     func testGhSaysAPullRequestsState() async throws {
         var value = ProcessInfo.processInfo.environment["YARDLET_LIVE_GH_PR"] ?? ""
         try XCTSkipIf(value.isEmpty, "Set YARDLET_LIVE_GH_PR to a pull request URL or a repository folder")
-        // A file holding the URL, so the URL need not appear in a command line or a log.
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: value, isDirectory: &isDirectory), !isDirectory.boolValue {
             value = try String(contentsOfFile: value, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,9 +25,6 @@ final class TaskPullRequestLiveTests: XCTestCase {
         printAnswer(answer)
     }
 
-    /// Opt-in: scans every transcript under a Claude config folder's `projects`
-    /// (`YARDLET_LIVE_CLAUDE_CONFIG`, e.g. `~/.claude`) the way a task's is scanned, read-only, and
-    /// prints only counts: transcripts, those with a `pr-link`, and the bytes the first scans read.
     func testScanningRealTranscriptsReadsLittle() throws {
         let value = ProcessInfo.processInfo.environment["YARDLET_LIVE_CLAUDE_CONFIG"] ?? ""
         try XCTSkipIf(value.isEmpty, "Set YARDLET_LIVE_CLAUDE_CONFIG to a Claude config folder")

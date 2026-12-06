@@ -5,14 +5,8 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// A running task learns of changed connector tools: the Yardlet MCP server announces
-/// `listChanged`, asks the app to wait for a change (`tools/watch`), and tells its client
-/// `notifications/tools/list_changed`; the app answers only between the task's turns. Claude Code
-/// lists again when told (2.1.304, checked against a fake model endpoint: the next request has the
-/// new tools); Codex 0.163 only logs it, so its tasks follow when they are next opened.
 @MainActor
 final class ConnectorLiveToolsTests: XCTestCase {
-    // MARK: - The MCP server, with a fake client
 
     func testTheServerTellsItsClientWhenTheAppSaysTheListChangedAndOnceUntilTheClientListsAgain() async throws {
         let app = FakeApp()
@@ -26,7 +20,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
 
         let first = await client.list()
         XCTAssertEqual(first, ["tool_1"])
-        // The app's hold runs out a few times with nothing to tell; the server asks again each time.
         try await waitUntil { await app.askedAbout.count >= 2 }
         let asked = await app.askedAbout
         XCTAssertGreaterThanOrEqual(asked.count, 2, "\(asked)")
@@ -37,7 +30,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         await app.change()
         let told = await eventually { await client.listChangedCount == 1 }
         XCTAssertTrue(told)
-        // The client has not listed again (Codex only logs the notification): it is told once.
         await app.change()
         try await Task.sleep(for: .milliseconds(400))
         let toldOnce = await client.listChangedCount
@@ -81,10 +73,8 @@ final class ConnectorLiveToolsTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(250))
         let told = await client.listChangedCount
         XCTAssertEqual(told, 0)
-        await client.close()  // Returns: the watch, waiting to ask again, does not hold the server.
+        await client.close()
     }
-
-    // MARK: - The broker, over the socket
 
     func testAWatchCrossesTheSocketAndTheBrokerAnswersBetweenTurnsOnly() async throws {
         let rig = try BrokerRig()
@@ -98,7 +88,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         let stale = await invoker.waitForToolListChange(from: "stale")
         XCTAssertEqual(stale, .changed, "A client with another list is told at once")
 
-        // In a turn, a change waits for the turn's end.
         rig.turns.running.insert(task)
         let watching = Task { await invoker.waitForToolListChange(from: first.fingerprint) }
         let held = await eventually { rig.broker.heldToolListWatchCount(for: task) == 1 }
@@ -111,7 +100,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         let afterTurn = await watching.value
         XCTAssertEqual(afterTurn, .changed)
 
-        // The same tools read again (same names and descriptions) are no change.
         let second = try XCTUnwrapAsync(await invoker.listTools())
         XCTAssertNotEqual(second.fingerprint, first.fingerprint)
         let unchanged = Task { await invoker.waitForToolListChange(from: second.fingerprint) }
@@ -120,14 +108,10 @@ final class ConnectorLiveToolsTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(rig.broker.heldToolListWatchCount(for: task), 1, "An identical list is not a change")
 
-        // A hold that runs out is an unchanged answer; the server asks again.
         rig.broker.toolListWatchHold = .milliseconds(100)
         let expired = await invoker.waitForToolListChange(from: second.fingerprint)
         XCTAssertEqual(expired, .unchanged)
 
-        // An archived task's watches end with `.released` so its lingering `yardlet-mcp` process
-        // exits cleanly even if its harness keeps stdin open, while tool calls stay refused and an
-        // unrecognized token from another run still returns `.unavailable`.
         rig.broker.releaseAgentTools(for: task)
         let released = await unchanged.value
         XCTAssertEqual(released, .released)
@@ -173,7 +157,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         }
         XCTAssertTrue(bothHeld)
 
-        // Turned off in the first task: only that task's list changed.
         center.setConnector(record.id, on: false, inTask: first)
         let firstTold = try await firstWatch.value
         XCTAssertEqual(firstTold?.changed, true)
@@ -182,7 +165,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         let withoutExample = try XCTUnwrapAsync(await broker.list(try call(first, AgentToolCall.listMethod)))
         XCTAssertFalse(withoutExample.tools.contains { $0["name"]?.stringValue?.hasPrefix("example_") == true })
 
-        // Disconnected: the second task's tools go too.
         center.disconnect(record.id)
         let secondTold = try await secondWatch.value
         XCTAssertEqual(secondTold?.changed, true)
@@ -190,10 +172,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         broker.releaseAgentTools(for: second)
     }
 
-    // MARK: - Harnesses, end to end
-
-    /// A client that lists again when told stands for Claude Code (2.1.304 lists again within a few
-    /// milliseconds and its next request carries the new tools); one that does not, for Codex 0.163.
     func testAClaudeCodeLikeClientHasANewConnectorFromItsNextTurnAndACodexLikeOneWhenReopened() async throws {
         let rig = try BrokerRig()
         defer { rig.tearDown() }
@@ -210,7 +188,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         let builtIn = await claude.tools
         XCTAssertFalse(builtIn.contains("notion_search"))
 
-        // Both are in a turn when the person connects Notion.
         rig.turns.running = [claudeTask, codexTask]
         try await Task.sleep(for: .milliseconds(100))
         rig.connectors.set([Self.tool("notion_search", "Search pages")])
@@ -230,7 +207,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         let codexTools = await codex.tools
         XCTAssertFalse(codexTools.contains("notion_search"), "Codex keeps the list it read at the start")
 
-        // Codex reads it when the task is opened again: a new server for the same task.
         await codex.close()
         let reopened = FakeMCPClient(relists: false)
         await reopened.connect(MCPServer(version: "1", invoker: try rig.invoker(for: codexTask)))
@@ -238,7 +214,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         let afterReopening = await reopened.list()
         XCTAssertTrue(afterReopening.contains("notion_search"))
 
-        // A tool whose connector was turned off stops at once, in both, before any new list.
         rig.connectors.turnOff(in: codexTask)
         let refused = await reopened.request("tools/call", .object(["name": .string("notion_search"), "arguments": .object([:])]))
         XCTAssertEqual(refused["result"]?["isError"], .bool(true))
@@ -247,8 +222,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         await claude.close()
         await reopened.close()
     }
-
-    // MARK: - The app
 
     func testTheAppSaysWhenATasksTurnEnds() async throws {
         let adapter = StreamingAdapter()
@@ -277,10 +250,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - What the composer and Settings say
-
-    /// Only Claude Code tasks say their tool list follows from the next turn; Codex and the ACP
-    /// harnesses read it when the task starts or resumes.
     func testTheComposerSaysWhenEachHarnessesToolListFollows() throws {
         for harness in HarnessCatalog.builtIns.map(\.id) {
             let options = ComposerSessionOptionsProjection.make(harness: harness, session: nil, providerCapabilities: nil,
@@ -313,7 +282,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         }
     }
 
-    /// A task's list with Notion turned off here, as the composer makes it for the harness.
     private static func list(for harness: HarnessKind) throws -> ComposerConnectorList {
         let options = ComposerSessionOptionsProjection.make(harness: harness, session: nil, providerCapabilities: nil,
                                                             providerUsage: nil, isAttached: true)
@@ -322,8 +290,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
         return try XCTUnwrap(ComposerConnectorList.make(slot, connectors: ConnectorsRenderingTests.records,
                                                         taskState: { $0.name == "Notion" ? .off : .on }))
     }
-
-    // MARK: - Helpers
 
     nonisolated static func tool(_ name: String, _ description: String) -> ToolJSON {
         .object(["name": .string(name), "description": .string(description), "inputSchema": .object(["type": .string("object")])])
@@ -339,8 +305,6 @@ final class ConnectorLiveToolsTests: XCTestCase {
     }
 }
 
-/// The app as the server sees it: a list that grows when the test says, and a watch that answers
-/// at once when the client's list is not the app's, or else waits up to its hold.
 private actor FakeApp: AgentToolInvoking {
     private var version = 1
     private var waiters: [UUID: CheckedContinuation<AgentToolListWatch, Never>] = [:]
@@ -353,8 +317,6 @@ private actor FakeApp: AgentToolInvoking {
 
     static func fingerprint(_ version: Int) -> String { AgentToolListWatching.fingerprint(of: tools(version)) }
 
-    /// The calls to `slow` that started. Each holds until `releaseSlowCall()`, so a test can change the list while
-    /// one is surely running.
     private(set) var slowCalls = 0
     private var slowCallsReleased = false
     private var heldSlowCalls: [CheckedContinuation<Void, Never>] = []
@@ -404,13 +366,10 @@ private actor FakeApp: AgentToolInvoking {
     }
 }
 
-/// A server Yardlet did not start: no app to list, call or watch.
 private struct NoApp: AgentToolInvoking {
     func call(tool: String, arguments: ToolJSON) async -> AgentToolResult { .error("no app") }
 }
 
-/// A harness's MCP client over the server's stdio loop: initialize, list, call, and on
-/// `notifications/tools/list_changed` list again if it is one that does.
 private actor FakeMCPClient {
     let relists: Bool
     private let lines: AsyncStream<String>
@@ -428,7 +387,6 @@ private actor FakeMCPClient {
 
     func connect(_ server: MCPServer) {
         let lines = lines
-        // Holds the client until its input ends (`close`).
         serving = Task {
             await MCPStdioLoop.serve(server, lines: lines, watchFirstDelay: .milliseconds(20)) { data in
                 await self.receive(data)
@@ -478,7 +436,6 @@ private actor FakeMCPClient {
     }
 }
 
-/// Connectors whose tools the test changes, telling the broker as `ConnectorCenter` does.
 @MainActor
 private final class ChangingConnectors: ConnectorToolProviding {
     private var shared: [ToolJSON] = []
@@ -512,7 +469,6 @@ private final class TurnState {
     var running: Set<UUID> = []
 }
 
-/// A broker behind a real socket, with connectors the test changes.
 @MainActor
 private struct BrokerRig {
     let broker: AgentToolBroker
@@ -534,7 +490,6 @@ private struct BrokerRig {
         let broker = Self.makeBroker()
         self.broker = broker
         broker.connectors = connectors
-        // Every task has the task suggestion tools, so the broker injects its server.
         broker.suggestions = AlwaysSuggestions.shared
         broker.toolListWatchHold = .seconds(5)
         broker.toolListSettleDelay = .milliseconds(20)
@@ -546,7 +501,6 @@ private struct BrokerRig {
         listener = try UnixSocketListener(path: path) { body, peer in await broker.respond(to: body, peer: peer) }
     }
 
-    /// The server's side of one task, as `yardlet-mcp` reads it from its environment.
     func invoker(for task: UUID) throws -> UnixSocketToolInvoker {
         var environment = try XCTUnwrap(broker.agentToolServer(for: task, workspaceRoots: [])).environment
         environment[AgentToolEnvironment.endpoint] = path
@@ -559,7 +513,6 @@ private struct BrokerRig {
     }
 }
 
-/// Task suggestions answered by nobody, so the broker has a reason to inject its server.
 @MainActor
 private final class AlwaysSuggestions: TaskSuggestionToolHandling {
     static let shared = AlwaysSuggestions()
@@ -580,7 +533,6 @@ private final class TurnRecordingLaunches: AgentToolLaunchProviding {
     func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) { turnsEnded.append(localSessionID) }
 }
 
-/// A harness whose events the test sends.
 private actor StreamingAdapter: HarnessAdapter, HarnessAgentToolConfiguring {
     nonisolated let kind = HarnessKind.claudeCode
     private var continuations: [UUID: AsyncStream<HarnessEventEnvelope>.Continuation] = [:]

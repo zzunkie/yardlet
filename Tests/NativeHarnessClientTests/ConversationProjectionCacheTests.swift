@@ -2,11 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A long Codex thread projected through `ConversationProjectionCache`, as the renderer projects
-/// each update: an update projects again only the turns whose input it changed
-/// (plan A3.4). The counts are exact and every kept projection equals a fresh one, so these run with
-/// the quick tests; the time bound is generous so a loaded machine passes. The streaming benchmark is
-/// `LongCodexThreadPerformanceTests` (route `projection`).
 final class ConversationProjectionCacheTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
     private let workspace = URL(filePath: "/tmp/yardlet-projection-performance", directoryHint: .isDirectory)
@@ -24,7 +19,6 @@ final class ConversationProjectionCacheTests: XCTestCase {
         _ = project(state, with: cache)
         XCTAssertEqual(cache.counts, .init(reused: 300, projected: 300), "An unchanged update projects nothing")
 
-        // An answer in the middle of the thread grows.
         state.thread?.turns[150].items[9] = decoder.item(
             from: message("history-150-item-9", "A longer answer.", phase: "final_answer"),
             fallbackID: "history-150-item-9", lifecycle: .completed
@@ -55,14 +49,12 @@ final class ConversationProjectionCacheTests: XCTestCase {
             counts = cache.counts
         }
 
-        // A new turn starts: it, and the turn that stops being the one to edit.
         state.thread?.turns.append(decoder.turn(from: .object([
             "id": .string("live"), "status": .string("inProgress"),
             "items": .array([user("live-user", "Keep going")])
         ]), fallbackID: "live")!)
         expectProjected(2, "turn starts")
 
-        // Its command streams.
         state.thread?.turns[300].items.append(decoder.item(from: command("live-command", output: "Compiling\n"),
                                                            fallbackID: "live-command", lifecycle: .inProgress))
         expectProjected(1, "command starts")
@@ -74,11 +66,9 @@ final class ConversationProjectionCacheTests: XCTestCase {
             state.thread?.turns[300].items[1].content = .commandExecution(running)
             let items = cache.codexItems.projected
             expectProjected(1, "output \(line)")
-            // In that turn, only the command is projected again; the request is kept.
             XCTAssertEqual(cache.codexItems.projected - items, 1, "output \(line)")
         }
 
-        // An approval arrives for an earlier turn, then is answered.
         state.approvalsByID["late"] = CodexApprovalState(
             id: "late", method: "item/commandExecution/requestApproval", threadID: "long",
             turnID: "history-100", itemID: nil, resolution: .pending, raw: nil
@@ -87,11 +77,9 @@ final class ConversationProjectionCacheTests: XCTestCase {
         state.approvalsByID["late"]?.resolution = .resolved(nil)
         expectProjected(1, "approval answered")
 
-        // The turn finishes and becomes the one to edit.
         state.thread?.turns[300].status = .completed
         expectProjected(1, "turn finishes")
 
-        // Opening a history result marks items in any turn, so every turn is read again.
         let presentation = cache.codex(
             state, workspaceURL: workspace, historySelection: CodexHistorySearchSelection(query: "history-42", snippet: nil)
         )
@@ -99,9 +87,6 @@ final class ConversationProjectionCacheTests: XCTestCase {
         XCTAssertEqual(presentation.turns[42].prompt.first?.isHistoryMatch, true)
     }
 
-    /// A long shared transcript (300 Claude turns, 1,500 entries) through the same cache (M5): a
-    /// turn is projected again only when its own entries, the approvals its cards name, or what only
-    /// the last turn reads (its status, whether it is complete) change.
     func testATranscriptUpdateProjectsOnlyTheTurnsItTouches() {
         var entries = (0..<300).flatMap { index -> [TranscriptEntry] in
             [
@@ -139,26 +124,21 @@ final class ConversationProjectionCacheTests: XCTestCase {
         XCTAssertTrue(presentation.turns.allSatisfy(\.foldsWork))
         expectProjected(0, "unchanged")
 
-        // An answer in the middle grows.
         entries[754].content = .assistant(text: "Done 150, with more.", isStreaming: false)
         let update = expectProjected(1, "answer grows")
 
-        // The task starts a new turn: it, and the turn that stops being the last.
         status = .running
         entries.append(TranscriptEntry(content: .user(text: "Keep going")))
         expectProjected(2, "turn starts")
         entries.append(TranscriptEntry(content: .activity(HarnessActivity(id: "live", kind: "Bash", title: "Build"),
                                                           state: .running)))
         expectProjected(1, "its tool starts")
-        // Its request is allowed: only the turn whose card it names is read again.
         entries.append(TranscriptEntry(content: .permission(PermissionRequest(id: "live-request", title: "Build",
             detail: nil, command: nil, toolCallID: "live"), state: .allowed)))
         expectProjected(1, "its request is allowed")
         XCTAssertEqual(presentation.turns.last?.work.count, 1, "The allowed request folds into the tool")
         status = .ready
         expectProjected(1, "the task stops")
-        // A later turn allows a call an earlier turn shows: approval is decided across turns, so the
-        // earlier turn is read again with the turn that changed, and no other.
         entries.append(TranscriptEntry(content: .activity(HarnessActivity(id: "late", kind: "Bash", title: "Deploy"),
                                                           state: .completed)))
         expectProjected(1, "a call nothing allowed yet")
@@ -173,11 +153,6 @@ final class ConversationProjectionCacheTests: XCTestCase {
         XCTAssertLessThan(update, .seconds(1), "An update to one turn of a long transcript stays cheap")
     }
 
-    /// An answer streaming at the end of a long transcript, as a task publishes it: the builder at its
-    /// limit drops its oldest entries as new ones come, and says what changed (`TranscriptChange`). The
-    /// turns it left as they were are kept without being compared, so only the turn that changed (and
-    /// the oldest one, which lost entries) is split again and projected again; a change in an earlier
-    /// turn splits the turns from there and keeps those that came out the same.
     func testATranscriptPublishedFromItsBuilderSplitsAndProjectsOnlyTheTurnsItChanged() throws {
         var builder = TranscriptBuilder(entries: (0..<150).flatMap { index -> [TranscriptEntry] in
             [
@@ -194,8 +169,6 @@ final class ConversationProjectionCacheTests: XCTestCase {
         _ = cache.transcript(transcript, harness: .claudeCode, status: .running, latestTurnIsComplete: false)
         var counts = cache.counts
 
-        /// Publishes what the builder holds, and checks that the turns are the turns of a fresh split,
-        /// that `kept` of the earlier turns were kept as they were, and that `projected` were projected.
         func publish(keeping kept: Int, projecting projected: Int, _ step: String,
                      file: StaticString = #filePath, line: UInt = #line) {
             let earlier = transcript.turns
@@ -214,34 +187,23 @@ final class ConversationProjectionCacheTests: XCTestCase {
             counts = cache.counts
         }
 
-        // 100 turns of 4 entries. A request opens a turn and pushes out the oldest entry: the oldest
-        // turn is the rest of it, and the turn before the new one stops being the last.
         builder.appendUser("Write it up.")
         publish(keeping: 99, projecting: 3, "request")
-        // The answer's entry pushes out another.
         builder.apply(.assistantDelta("Working "))
         publish(keeping: 99, projecting: 2, "the answer starts")
-        // Fragments into the entry that streams change only its turn.
         for fragment in 0..<5 {
             builder.apply(.assistantDelta("word\(fragment) "))
             publish(keeping: 100, projecting: 1, "fragment \(fragment)")
         }
-        // A call between fragments ends the answer's entry; the next fragment starts another, and the
-        // oldest turn goes whole.
         builder.apply(.activityStarted(HarnessActivity(id: "live", kind: "Bash", title: "Build")))
         publish(keeping: 99, projecting: 2, "a call")
         builder.apply(.assistantDelta("more "))
         publish(keeping: 99, projecting: 1, "the answer goes on")
-        // The completed message takes the first entry and the other goes.
         builder.apply(.assistantMessageCompleted("Working word0 word1 word2 word3 word4 more "))
         publish(keeping: 99, projecting: 1, "the answer completes")
-        // A call in an earlier turn reports again, as a background task does: its turn is split and
-        // projected again, and the turns after it are split again and come out the same.
         builder.apply(.activityCompleted(HarnessActivity(id: "call-120", kind: "Bash", title: "Run 120",
                                                          input: "swift test", output: "ok, again")))
         publish(keeping: 99, projecting: 1, "an earlier call")
-        // Earlier history read in before them moves every turn: each keeps its turn, told by its entries
-        // once, and only the turns read in are projected.
         let oldest = try XCTUnwrap(builder.entries.first)
         let earlierHistory = (0..<3).flatMap { index -> [TranscriptEntry] in
             [TranscriptEntry(content: .user(text: "Earlier \(index)")),
@@ -252,8 +214,6 @@ final class ConversationProjectionCacheTests: XCTestCase {
         publish(keeping: 100, projecting: 3, "earlier history")
     }
 
-    // MARK: - Fixtures
-
     private func project(_ state: CodexTaskState, with cache: ConversationProjectionCache) -> ConversationPresentation {
         cache.codex(state, workspaceURL: workspace, historySelection: nil)
     }
@@ -262,8 +222,6 @@ final class ConversationProjectionCacheTests: XCTestCase {
         CodexConversationProjection.presentation(state, workspaceURL: workspace, historySelection: nil)
     }
 
-    /// Finished turns as `LongCodexThreadPerformanceTests` streams them: a request, reasoning,
-    /// commands with output, commentary, a file change and an answer.
     private func longThread(turns: Int) -> CodexTaskState {
         var thread = decoder.thread(from: .object(["id": .string("long")]))!
         thread.turns = (0..<turns).map { index in

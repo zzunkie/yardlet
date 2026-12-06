@@ -2,12 +2,8 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude Code's plan-limit, retry, compaction and context-usage frames, in the shapes 2.1.291
-/// sends them, through the projection, the transcript, the adapter and the protocol bridge.
 final class ClaudeProviderStatusTests: XCTestCase {
     private let sessionID = "8d0c6b8e-3c9f-4d5e-9a63-0f3b8f1f2a10"
-
-    // MARK: - Plan limits
 
     func testRateLimitEventKeepsTheLimitingWindowAndEveryMeasuredWindow() throws {
         let frame = try json(rejectedSessionLimit)
@@ -57,15 +53,10 @@ final class ClaudeProviderStatusTests: XCTestCase {
         XCTAssertEqual(ProviderNoticeText.limitHeadline(limit), L10n.string("Session limit reached"))
     }
 
-    /// A saved conversation keeps the CLI's words for a refused request but not its limit report, so
-    /// the card read back from it, after a relaunch or for a task whose CLI is not running, takes the
-    /// limit and reset from those words, as of when the record was written. Without them it had no
-    /// reset, and nothing to continue with once the reset passed.
     func testACardReadBackFromASavedConversationNamesItsResetFromTheCLIsWords() throws {
         let cases: [(written: String, words: String, window: HarnessRateLimit.Window?, model: String?, resetsAt: String?)] = [
             ("2026-11-02T18:41:24.456Z", "You've hit your session limit · resets 3:50am (Asia/Seoul)",
              .session, nil, "2026-11-02T18:50:00Z"),
-            // A time already past that day is the next day's.
             ("2026-11-01T14:24:37.120Z", "You've hit your session limit · resets 1:50am (Asia/Seoul)",
              .session, nil, "2026-11-01T16:50:00Z"),
             ("2026-10-29T08:07:38.000Z", "You've hit your session limit · resets 5:40pm (Asia/Tokyo)",
@@ -122,7 +113,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         })
         XCTAssertFalse(payloads.contains { if case .error = $0 { true } else { false } })
 
-        // The next turn starts clean: an unrelated failure is a plain error again.
         let next = projection.payloads(from: try json(#"{"type":"result","is_error":true,"result":"Not logged in"}"#))
         XCTAssertTrue(next.contains(.error(message: "Not logged in", recoverable: true)))
     }
@@ -184,8 +174,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         XCTAssertNil(store.snapshots["new"], "An account never checked stays unchecked")
     }
 
-    // MARK: - Retries and compaction
-
     func testRetryFramesNameTheCauseAndTheAttempt() throws {
         var projection = ClaudeSessionProjection()
         let overloaded = projection.payloads(from: try json(#"""
@@ -227,7 +215,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         XCTAssertEqual(ProviderNoticeText.compaction(try XCTUnwrap(markers.first)),
             L10n.format("Compacted session · saved %@ tokens", "126K"))
 
-        // The status may also arrive before the boundary.
         var reversed = ClaudeSessionProjection()
         var other = TranscriptBuilder()
         for frame in [compacting, compactSucceeded, compactBoundary] {
@@ -250,7 +237,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         XCTAssertEqual(builder.entries.last?.content, .compaction(HarnessContextCompaction(
             phase: .failed, message: "Conversation too long to summarize")))
 
-        // A local /compact can fail even when its enclosing SDK turn returns success.
         let reason = "You've hit your 5-hour limit · resets 5pm"
         let output = try json(#"""
         {"type":"assistant","uuid":"c10","parent_tool_use_id":null,
@@ -279,8 +265,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         XCTAssertTrue(restored.entries.isEmpty, "A restored transcript cannot know how a running compaction ended")
     }
 
-    // MARK: - Adapter
-
     func testTheAdapterReadsContextUsageAfterEachResultAndKeepsAnnouncedModes() async throws {
         let transport = FakeClaudeTransport()
         await transport.setContextUsageResponse(try json(#"""
@@ -308,7 +292,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         let request = await transport.requestedValues.last { $0["request"]?["subtype"]?.stringValue == "get_context_usage" }
         XCTAssertEqual(request?["request"]?["detail"]?.stringValue, "summary")
 
-        // The status frame that reported the compaction also announced the mode.
         let payloads = await recorder.payloads
         XCTAssertTrue(payloads.contains(.contextCompaction(HarnessContextCompaction(phase: .started))))
         let state = try await adapter.providerCapabilities(for: handle)
@@ -316,8 +299,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// Idle compaction decides as Claude Code 2.1.322 does (`Ukr`), from what the stream reported of the
-    /// last main request and what the CLI answers about its own settings when the timer fires.
     func testAnIdleTaskCompactsOnlyWhenClaudeCodeWouldBeforeItsCacheExpires() async throws {
         let transport = FakeClaudeTransport()
         func contextUsage(autoCompact: Bool) throws -> JSONValue {
@@ -337,7 +318,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         }
 
         try await adapter.send("hello", to: handle)
-        // A subagent's request is its own, not the conversation's.
         var subagent = try responseStart(oneHour: 9)
         subagent = .object((subagent.objectValue ?? [:]).merging(["parent_tool_use_id": .string("toolu_1")]) { _, new in new })
         await transport.emit(subagent)
@@ -362,7 +342,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         XCTAssertEqual(IdleCompaction.skip(armed: armed, due: due, now: due + 61, facts: facts), .lapsed,
                        "A timer the Mac slept through does not compact")
 
-        // The person's own Claude Code settings turn it off whatever Yardlet's switch says.
         await transport.setSettings(effective: ["idleCompaction": .bool(false)], applied: [:])
         facts = await adapter.idleCompactionFacts(for: id)
         XCTAssertEqual(IdleCompaction.skip(armed: armed, due: due, now: due, facts: facts), .idleCompactionOff)
@@ -389,7 +368,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         facts = await adapter.idleCompactionFacts(for: id)
         XCTAssertEqual(IdleCompaction.skip(armed: armed, due: due, now: due, facts: facts), .newerRequest)
 
-        // A request that writes nothing keeps the lifetime of the one before; one written for five minutes arms nothing.
         await transport.emit(try responseStart(oneHour: 0))
         await transport.emit(try responseStart(oneHour: 0, fiveMinutes: 700))
         try await waitUntil { await adapter.promptCache(for: id)?.lifetime == .fiveMinutes }
@@ -398,7 +376,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         facts = await adapter.idleCompactionFacts(for: id)
         XCTAssertEqual(IdleCompaction.skip(armed: armed, due: due, now: due, facts: facts), .notOneHour)
 
-        // Another model since the request: its cache is not the next request's.
         await transport.emit(try responseStart(oneHour: 800))
         try await waitUntil { await adapter.promptCache(for: id)?.lifetime == .oneHour }
         let latest = await adapter.promptCache(for: id)
@@ -412,7 +389,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         facts = await adapter.idleCompactionFacts(for: id)
         XCTAssertEqual(IdleCompaction.skip(armed: rearmed, due: rearmedDue, now: rearmedDue, facts: facts), .prefixChanged)
 
-        // A compaction leaves nothing cached of what came before it.
         await transport.emit(try json(compactBoundary))
         try await waitUntil { await adapter.promptCache(for: id) == nil }
         await adapter.close(handle)
@@ -435,16 +411,13 @@ final class ClaudeProviderStatusTests: XCTestCase {
             let arguments = ClaudeProcessTransport.arguments(for: configuration)
             let index = try XCTUnwrap(arguments.firstIndex(of: "--permission-mode"))
             XCTAssertEqual(arguments[index + 1], launched, saved)
-            // Every launch lets the session switch to the bypass later, without turning it on.
             XCTAssertEqual(arguments.filter { $0 == "--allow-dangerously-skip-permissions" }.count, 1, saved)
             XCTAssertFalse(arguments.contains("--dangerously-skip-permissions"), saved)
 
-            // Restoring the saved option asks the CLI for nothing it already launched with.
             _ = try await adapter.setProviderOption(id: "permissionMode", value: saved, in: handle)
             let subtypes = await transport.requestSubtypes
             XCTAssertFalse(subtypes.contains("set_permission_mode"), saved)
 
-            // Switching to the bypass in the running session is the CLI's own mode change.
             if saved != ClaudePermissionMode.bypassPermissions {
                 let state = try await adapter.setProviderOption(id: "permissionMode", value: "bypassPermissions",
                                                                 in: handle)
@@ -491,7 +464,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
             Task { for await event in await routed.events(for: routedHandle) { await routedLog.append(event.payload) } }
         ]
         defer { collectors.forEach { $0.cancel() } }
-        // A resumed conversation reads its context usage once before any turn.
         for log in [directLog, routedLog] {
             try await waitForContextUsageCount(1, in: log)
         }
@@ -517,8 +489,6 @@ final class ClaudeProviderStatusTests: XCTestCase {
         await direct.close(directHandle)
         await routed.close(routedHandle)
     }
-
-    // MARK: - Fixtures
 
     private var rejectedSessionLimit: String {
         #"""

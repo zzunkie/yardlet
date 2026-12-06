@@ -6,16 +6,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// What a Claude Code task streaming tool calls costs the window around its conversation, counted
-/// as body evaluations of the window, its sidebar rows and the composer (`ViewBodyCensus`) in the
-/// real window drawn in an unshown window. The fake CLI speaks Claude Code's stream-json as it
-/// streams a turn that calls tools: each API call's partial-message events, the finished blocks, the
-/// plan-limit report after each call, the tool results, and a background agent's progress. No model
-/// is asked anything.
-///
-/// Before (2026-10-22, 12 tasks, 12 tool calls): every sidebar row was drawn again whenever the
-/// window was (24), the composer once per published fragment (52), and each resource sample drew
-/// every row (120 for 10 samples).
 @MainActor
 final class StreamingWindowRedrawTests: XCTestCase {
     func testAStreamingTaskRedrawsItsConversationAndNotTheWindowAroundIt() async throws {
@@ -24,25 +14,21 @@ final class StreamingWindowRedrawTests: XCTestCase {
         let model = window.model, shown = window.tasks[0], other = window.tasks[5]
         let transport = try XCTUnwrap(window.fixture.transport(shown.id))
 
-        // Streaming: the shown task calls twelve tools, one of them a background agent.
         let streaming = await window.measure("12 tool calls") {
             await ClaudeToolCallStream(emit: { await transport.emit($0) },
                                        pause: { window.host.settle(passes: 1, interval: 0.004) }).run(calls: 12)
         }
         XCTAssertGreaterThan(model.transcriptBySessionID[shown.id]?.count ?? 0, 12, "The fixture streamed the shown task")
-        // The task's own status reports may redraw the window; its fragments may not.
         XCTAssertLessThanOrEqual(streaming[.mainWindow], 2, "Streaming redrew the window")
         XCTAssertLessThanOrEqual(streaming[.sidebarRow], 2, "Streaming redrew sidebar rows that show nothing new")
         XCTAssertLessThanOrEqual(streaming[.composer], 4, "The composer was drawn again for streamed fragments")
 
-        // Another task changes: the window lists it anew, and only its row is drawn again.
         let unread = await window.measure("another task marked unread") {
             await model.store.markUnread(id: other.id)
         }
         XCTAssertGreaterThanOrEqual(unread[.mainWindow], 1, "The window lists the change")
         XCTAssertLessThanOrEqual(unread[.sidebarRow], 2, "Rows that did not change were drawn again")
 
-        // The resource monitor's samples: the streaming task's CPU changes, the others stay idle.
         let samples = await window.measure("10 resource samples") {
             for sample in 0..<10 {
                 model.resourceMonitor.apply([TaskResourceUsage(
@@ -54,9 +40,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         XCTAssertLessThanOrEqual(samples[.sidebarRow], 11, "A sample redrew rows whose CPU did not change")
         XCTAssertEqual(samples[.mainWindow], 0)
 
-        // UserDefaults writes of state the window does not show, as saving app state makes them. A view that
-        // reads a key with a dot in it with `@AppStorage` was evaluated again on each (`PreferenceKeyCarryOver`).
-        // The views that name no store read the standard one, which is `.yardlet` in the app and not in a test.
         let writes = await window.measure("10 unrelated UserDefaults writes") {
             for index in 0..<10 {
                 for store in [UserDefaults.yardlet, .standard] { store.set(index, forKey: "StreamingWindowRedraw.unrelated") }
@@ -70,10 +53,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         XCTAssertEqual(writes[.sessionRail], 0)
         XCTAssertEqual(writes[.composer], 0)
 
-        // The scene's body runs again, as the app's does whenever something it reads changes. After the first
-        // such run, which draws the window once more as a new value, the window is handed the same app-wide
-        // actions and is not drawn again. An action made anew each time was a new environment value, and at
-        // launch the window published its menu commands twice in one frame.
         window.scene.runs += 1
         let scene = await window.measure("the scene's body run again 5 times") {
             for _ in 0..<5 {
@@ -83,11 +62,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         }
         XCTAssertEqual(scene[.mainWindow], 0)
 
-        // A search open in the sidebar while the shown task streams at the end of a long conversation, beside
-        // tasks with long conversations of their own. The window lists the tasks the search finds, which the
-        // stream leaves as they were, and is not drawn again for it (`ConversationSearchMemo`). Before, searching
-        // the conversations made the window observe every task's, so each publication drew the window again and
-        // searched the streaming task's whole conversation once more.
         model.mutateTranscript(for: shown.id, publishImmediately: true) {
             $0 = TranscriptBuilder(entries: LongConversationFixture.claude(turns: 1_000, seed: "shown"))
         }
@@ -103,7 +77,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
                                        pause: { window.host.settle(passes: 1, interval: 0.004) }).run(calls: 12)
         }
         XCTAssertLessThanOrEqual(searching[.mainWindow], 2, "Streaming redrew the window while the sidebar searches")
-        // The shown task's conversation comes to hold the search: the window lists it.
         let found = try await window.measure("the shown task's answer comes to hold the search") {
             model.mutateTranscript(for: shown.id, publishImmediately: true) { $0.apply(.assistantDelta(" The ledger")) }
             try await waitUntil { window.lists(shown) }
@@ -112,11 +85,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         XCTAssertTrue(window.lists(shown), "The search finds what streamed")
     }
 
-    /// A task the window showed keeps its views out of the window while another task shows
-    /// (`TaskSurfaceHost`). SwiftUI updates views out of a window when what they read changes, so
-    /// before, an answer streaming into such a task projected its conversation and its rail on every
-    /// publication, as if it were shown. It now draws nothing until it is shown again, and then shows
-    /// everything that streamed.
     func testATaskStreamingOutOfTheWindowIsDrawnOnlyWhenItIsShownAgain() async throws {
         let window = try await makeWindow(tasks: 3)
         defer { window.close() }
@@ -145,12 +113,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         XCTAssertTrue(Self.draws("word39", in: window.host.hosting), "Shown again, the task shows what streamed")
     }
 
-    /// A Codex task's turn publishes its thread's state a few times a second. Each state updates the
-    /// conversation, which draws it, and not the task's views around it (`TaskDetail`): the composer
-    /// and the rail read the state in views of their own. Before, every state drew the task's views
-    /// again, and with them every view of the task the window handed new values. The rail reads only
-    /// its part of the state (`CodexRailStates`), which commands and an answer streaming leave as it
-    /// was, so its cards are not drawn again either.
     func testACodexTaskStreamingRedrawsItsConversationAndNotTheTaskAroundIt() throws {
         let window = try ConversationBlankFrameTests.makeWindow([.codex("Codex", turns: 60)], for: self)
         defer { window.close() }
@@ -162,8 +124,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
             return LongConversationFixture.codex(threadID: "thread-0", turns: turns)
         }
         window.emitCodex(0, streamed(calls: 0, paragraphs: 0))
-        // The send attaches the task, whose model list then arrives and changes the views around the
-        // conversation. Both are done before counting: a slow runner can take longer than any fixed wait.
         var sent = false
         Task {
             await window.model.send(HarnessUserInput(text: request), to: window.tasks[0])
@@ -195,8 +155,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         (view as? NSTextView)?.string.contains(text) == true || view.subviews.contains { draws(text, in: $0) }
     }
 
-    /// A sidebar of forty tasks with nothing running: a task's CPU sample or unread mark redraws its
-    /// own row, not every row on screen.
     func testASidebarRowIsDrawnAgainOnlyForItsOwnChange() async throws {
         let fixture = try await makeFixture(tasks: 40)
         let model = fixture.model
@@ -222,8 +180,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         XCTAssertLessThanOrEqual(unread[.sidebarRow], 12)
     }
 
-    /// The desk shown while a task streams in the background: what the task streams does not draw the
-    /// desk again, and another task's new state draws the desk and its own line, not every line.
     func testTheDeskIsDrawnAgainOnlyForWhatChanged() async throws {
         NewTaskHomeView.choose(nil)
         let fixture = try await makeFixture(tasks: 12)
@@ -244,8 +200,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
             await ClaudeToolCallStream(emit: { await transport.emit($0) },
                                        pause: { window.host.settle(passes: 1, interval: 0.004) }).run(calls: 12)
         }
-        // The task's own status reports may redraw the desk; its fragments and plan-limit reports may not.
-        // Before, the home read the accounts' limits as it was made, and each report drew it again (13).
         XCTAssertLessThanOrEqual(streamed[.desk], 2, "Streaming redrew the desk")
         XCTAssertLessThanOrEqual(streamed[.deskRow], 2, "Streaming redrew the desk's lines")
 
@@ -256,9 +210,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         XCTAssertLessThanOrEqual(unread[.deskRow], 1, "Lines that did not change were drawn again")
     }
 
-    /// The composer, its bash-mode actions and its connectors are made afresh each time the task's
-    /// conversation publishes; made again for the same task they are equal, and a change in what
-    /// they show makes them unequal.
     func testWhatTheTaskSurfaceMakesAgainForTheSameTaskIsEqual() {
         let draft = TaskComposerDraft()
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/equal"),
@@ -293,13 +244,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
     }
 
 
-    /// A long answer streamed for two seconds, as a model writes one: the conversation is published
-    /// on the publication cadence (`AppModel.scheduleTranscriptPublication`), not once per fragment.
-    /// Each publication lays the whole window out again, in the window's display cycle.
-    ///
-    /// The cadence is a time, so the publications are counted against the time the fragments took:
-    /// on a Mac 200 fragments take two to four seconds, on CI, where each pause lays the window out
-    /// again, over ten.
     func testALongAnswerIsPublishedOnTheCadenceNotPerFragment() async throws {
         let window = try await makeWindow(tasks: 12)
         defer { window.close() }
@@ -307,7 +251,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         let transport = try XCTUnwrap(window.fixture.transport(shown.id))
         let fragments = 200
         let clock = ContinuousClock()
-        /// At most one publication per interval of `elapsed`, and `extra` besides.
         func cadence(over elapsed: Duration, extra: Int) -> Int {
             Int((elapsed / AppModel.transcriptPublicationInterval).rounded(.up)) + extra
         }
@@ -321,8 +264,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         let streamTime = clock.now - streamStart
         let publications = model.publicationCounts.transcripts - published
         print("[redraw] \(fragments) answer fragments in \(streamTime): \(publications) publications")
-        // The whole answer is published once the last interval comes due, which can be after the stream
-        // ended: the test holds the main actor while it settles, so it awaits the publication here.
         await window.host.settle(until: {
             (model.transcriptBySessionID[shown.id] ?? []).contains { entry in
                 if case let .assistant(answer, _) = entry.content { return answer == text }
@@ -330,13 +271,10 @@ final class StreamingWindowRedrawTests: XCTestCase {
             }
         })
         XCTAssertLessThanOrEqual(streaming[.mainWindow], 2, "Streaming redrew the window")
-        // Ten publications a second for the fragments, and the finished message's frames. The bound tells
-        // the cadence from a publication per fragment only while it is under one per fragment.
         let fragmentBound = cadence(over: streamTime, extra: 8)
         XCTAssertLessThan(fragmentBound, fragments, "The fragments came too slowly to tell")
         XCTAssertLessThanOrEqual(publications, fragmentBound, "Fragments were published faster than the cadence")
 
-        // A background agent reports its progress as often, and is published at the same cadence.
         let reports = 200
         let beforeReports = model.publicationCounts.transcripts
         let reportStart = clock.now
@@ -359,8 +297,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         XCTAssertLessThanOrEqual(reportPublications, reportBound, "Progress was published faster than the cadence")
     }
 
-    // MARK: - Window
-
     @MainActor
     private final class Window {
         let fixture: Fixture
@@ -376,7 +312,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
             ViewBodyCensus.isEnabled = true
         }
 
-        /// The body evaluations `work` caused, and the main thread's time for it, printed.
         func measure(_ name: String, _ work: () async throws -> Void) async rethrows -> Counts {
             host.settle(passes: 6, interval: 0.01)
             ViewBodyCensus.reset()
@@ -390,7 +325,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
             return counts
         }
 
-        /// Types `text` into the sidebar's search field, as the person does.
         func search(_ text: String) {
             guard let field = Self.textFields(in: host.hosting)
                 .first(where: { $0.placeholderString == L10n.string("Search tasks") }) else {
@@ -402,7 +336,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
             host.settle(passes: 10)
         }
 
-        /// Whether the sidebar lists `task`: its row is labelled with its title and harness.
         func lists(_ task: SessionRecord) -> Bool {
             let row = "\(task.title), \(task.harness.displayName)"
             return host.accessibilityElements().contains { $0.label == row }
@@ -436,8 +369,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         return window
     }
 
-    // MARK: - Fixture
-
     struct Fixture {
         let model: AppModel
         let tasks: [SessionRecord]
@@ -467,7 +398,6 @@ final class StreamingWindowRedrawTests: XCTestCase {
         let suite = testDefaultsSuite("StreamingWindowRedraw")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let book = TransportBook()
-        // The signed-in Claude account the app has read, whose plan usage each plan-limit report updates.
         let connections = ProviderConnectionStore()
         connections.publishDefaults([HarnessAccountSnapshot(
             id: "claude:qa", harness: .claudeCode, providerID: "anthropic", state: .signedIn, accountLabel: "qa@example.test",
@@ -505,12 +435,8 @@ final class StreamingWindowRedrawTests: XCTestCase {
     }
 }
 
-/// The main window as `NativeHarnessClientApp`'s window group shows it: the appearance and size
-/// preferences read from UserDefaults around it, and the app-wide update actions it hands down.
 private struct SceneRoot: View {
-    /// Made once, as the window's content is; the scene's body hands it its values again each time it runs.
     let window: MainWindow
-    /// Read by the body, so a test runs it again as the app's runs again whenever what it reads changes.
     let runs: SceneRuns
     @AppStorage(YardletPreferenceKeys.appearance) private var appearanceRawValue =
         YardletAppearancePreference.system.rawValue
@@ -532,13 +458,11 @@ private struct SceneRoot: View {
     }
 }
 
-/// How many times a test ran the scene's body again (`SceneRoot`).
 @MainActor @Observable
 private final class SceneRuns {
     var runs = 0
 }
 
-/// The main thread's CPU time.
 private enum MainThreadClock {
     static func now() -> Int64 {
         var info = thread_basic_info()
@@ -556,15 +480,9 @@ private enum MainThreadClock {
     static func since(_ start: Int64) -> Duration { .microseconds(now() - start) }
 }
 
-/// Claude Code's stream-json for a turn that calls tools, as `--include-partial-messages` streams
-/// it: for each API call, `message_start`, a text block and a tool-use block with their deltas, the
-/// finished blocks as `assistant` frames, `message_delta`/`message_stop`, the plan-limit report,
-/// then the tool's result. The third call starts a background agent whose progress and nested
-/// frames arrive while the main turn goes on.
 @MainActor
 struct ClaudeToolCallStream {
     let emit: @Sendable (JSONValue) async -> Void
-    /// Between fragments, as the CLI streams them a few milliseconds apart.
     var pause: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(4)) }
 
     func run(calls: Int) async {
@@ -619,7 +537,6 @@ struct ClaudeToolCallStream {
                     ["type": "tool_result", "tool_use_id": toolID, "content": "Sources/A.swift:\(call): thing"]]]]))
             }
             if call > 2 {
-                // The background agent works while the main turn goes on.
                 await emit(json(["type": "assistant", "parent_tool_use_id": "toolu_2", "session_id": "s",
                                  "message": ["role": "assistant", "content": [
                                     ["type": "tool_use", "id": "child-\(call)", "name": "Read",
@@ -643,14 +560,11 @@ struct ClaudeToolCallStream {
     }
 }
 
-/// Claude Code's stream-json for a turn that answers in text alone: `message_start`, the text block
-/// and its deltas, the finished block as an `assistant` frame, `message_delta`/`message_stop`.
 @MainActor
 struct ClaudeAnswerStream {
     let emit: @Sendable (JSONValue) async -> Void
     var pause: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(10)) }
 
-    /// Streams `fragments` words and returns the whole answer.
     func run(fragments: Int) async -> String {
         await emit(event(["type": "message_start", "message": [
             "id": "msg_answer", "type": "message", "role": "assistant", "model": "claude-fable-5",

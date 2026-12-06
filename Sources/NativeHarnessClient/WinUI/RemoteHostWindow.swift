@@ -5,16 +5,6 @@ import WinAppSDK
 import WindowsFoundation
 import WinUI
 
-/// Another computer's Yardlet in a window of its own (docs/REMOTE_PROTOCOL.md §18), as the Mac's host window
-/// (`RemoteHostWindow`): its title the host's name, with how the host is reached beside it (`RemoteConnectionText`); the
-/// main window's sidebar (`TaskSidebar`) listing the host's tasks as the host lists them (`RemoteSidebarMirror`), with
-/// Home, New task on the host, while the host can start one, row and project menus that act through the host, and the
-/// host at its foot (`RemoteHostFooter`); and beside it the chosen task's header (`TaskHeader`), a line while the host
-/// cannot be reached (`RemoteConnectionBanner`), and the task (`RemoteTaskPane`), New task on the host
-/// (`RemoteNewTaskPane`), or while neither is chosen, that the window is connecting or what to choose. A host this
-/// computer no longer pairs with leaves the window saying so. The window follows its `RemoteHostModel` through
-/// Observation; closing it ends the connection. The Mac's schedules, archived tasks, activity view, tabs, splits and
-/// host Settings there are the Mac's alone for now.
 @MainActor
 final class RemoteHostWindow {
     private let model: RemoteHostModel
@@ -22,11 +12,8 @@ final class RemoteHostWindow {
     private let log: QAEventLog
     private let window = Window()
     private let root = Grid()
-    /// Beside the sidebar, as the main window's.
     private let content = Border()
-    /// How the host is reached, after the window's title.
     private let connectionLine = TextBlock()
-    /// The task's header, the connection's banner, and the task or the placeholder.
     private let detail = Grid()
     private let body = Border()
     private let banner: RemoteConnectionBanner
@@ -35,18 +22,14 @@ final class RemoteHostWindow {
     private let footer: RemoteHostFooter
     private var sidebar: TaskSidebar?
     private var header: TaskHeader?
-    /// Each task's unsent words and the message it edits, kept in the host's cache folder.
     private let drafts = RemoteComposerDrafts()
     private let placeholder = StackPanel()
     private let placeholderText = TextBlock()
     private let placeholderRefusal = TextBlock()
-    /// New task, under the placeholder's words while the host can start one, as the Mac's.
     private var placeholderNewTask = Button()
     private let unpaired = StackPanel()
-    /// What the detail shows now.
     private var showing: Showing?
     private enum Showing { case task, newTask, placeholder, unpaired }
-    /// How many tasks the sidebar lists, as last logged.
     private var loggedTaskCount: Int?
     var onClose: (() -> Void)?
 
@@ -101,7 +84,6 @@ final class RemoteHostWindow {
         try? Grid.setColumn(content, 1)
         root.children.append(content)
         WindowChrome.frame(window, title: model.name, subtitle: connectionLine, content: root)
-        // The working dots follow Windows' animation effects setting, read again as the window comes to the front.
         window.activated.addHandler { _, _ in SidebarBlink.shared.refresh() }
         try? window.activate()
 
@@ -115,12 +97,10 @@ final class RemoteHostWindow {
         try? window.activate()
     }
 
-    /// Closes the window, as its close button does.
     func close() {
         try? window.close()
     }
 
-    /// How the host is reached, beside the window's title as the Mac's window subtitle says it.
     private func followConnection() {
         let connection = withObservationTracking {
             model.connection
@@ -132,7 +112,6 @@ final class RemoteHostWindow {
         log.write("remote connection: \(line)")
     }
 
-    /// How many tasks the host lists, logged as it changes once the host's list has come.
     private func followTasks() {
         let count = withObservationTracking {
             model.hasSnapshot ? model.sidebar.sessions.count : nil
@@ -144,7 +123,6 @@ final class RemoteHostWindow {
         log.write("remote tasks: \(count)")
     }
 
-    /// Shows what the sidebar chose: New task on the host, or a host's task, by the host's ID for it.
     private func show(_ place: SidebarPlace) {
         switch place {
         case .home:
@@ -158,7 +136,6 @@ final class RemoteHostWindow {
         }
     }
 
-    /// New task in a project, from its menu: New task on the host with the project chosen, as the Mac's.
     private func showNewTask(in folder: URL) {
         guard model.newTask != nil else { return }
         drafts.newTaskProjectID = model.sidebar.projectIDs[folder.standardizedFileURL]
@@ -170,7 +147,6 @@ final class RemoteHostWindow {
         }
     }
 
-    /// The sidebar's chosen row is what the detail shows: Home for New task, else the task's row.
     private func markSelection() {
         let place: SidebarPlace? = switch model.selection {
         case .newTask: .home
@@ -184,7 +160,6 @@ final class RemoteHostWindow {
         if case let .task(id) = model.selection { id } else { nil }
     }
 
-    /// The shown task's header: its title, which opens its menu, its harness, and its state.
     private func followHeader() {
         let session = withObservationTracking { () -> SessionRecord? in
             guard directory.host(model.id) != nil, let taskID = selectedTaskID, model.conversations[taskID] != nil
@@ -197,10 +172,6 @@ final class RemoteHostWindow {
         header?.show(session)
     }
 
-    // MARK: Detail
-
-    /// The chosen task, or with none, that the window connects or what to choose there, as the Mac's detail shows it;
-    /// once the host is no longer paired, only that.
     private func followDetail() {
         let (taskID, isNewTask, isPaired, hasSnapshot, startsTasks, refusal) = withObservationTracking {
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
@@ -229,7 +200,6 @@ final class RemoteHostWindow {
             }
             pane.show(taskID)
         } else if isNewTask {
-            // The new task draws what the host refused under its own composer.
             pane.show(nil)
             if showing != .newTask {
                 showing = .newTask
@@ -251,8 +221,6 @@ final class RemoteHostWindow {
         }
     }
 
-    /// The detail with no task chosen, a monitor over what the window waits for, and the window once the host is no
-    /// longer paired, as the Mac's draw them.
     private func makePlaceholders() {
         placeholder.spacing = 10
         placeholder.horizontalAlignment = .center

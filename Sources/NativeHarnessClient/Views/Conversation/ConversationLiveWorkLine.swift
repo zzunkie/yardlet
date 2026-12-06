@@ -1,19 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The one live line under a running turn (`ConversationLiveWork`): what the provider is doing now,
-/// then the turn's step count and how long the turn has run, for every harness: the turn header reads
-/// no time while the turn runs. Each state reads apart at a glance: thinking has its own mark, a
-/// running call the spinner every running line has, both shimmering while the provider works as the
-/// Codex app's activity header and the Claude app's working line do; waiting on the person is orange
-/// with a raised hand and still. While a call runs or the thinking streams, a click opens what the
-/// line stands for, as a summary line would; it starts folded
-/// (`ConversationWorkDisclosure.liveLineStartsOpen`).
 struct ConversationLiveWorkLine<Cell: View>: View {
     let live: ConversationLiveWork
-    /// When the turn began, for its elapsed time; nil counts from when the line was first drawn.
     let startedAt: Date?
-    /// The person opened or folded the line.
     let onToggle: (Bool) -> Void
     let cell: (ConversationItem) -> Cell
 
@@ -63,7 +53,6 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                     .buttonStyle(.plain)
                     .parityPointer()
                     .accessibilityValue(L10n.string(isOpen ? "Expanded" : "Collapsed"))
-                    // Folded, the line shows its calls' images, as a summary line does.
                     if !isOpen {
                         ConversationToolImageThumbnails(images: live.items.flatMap(\.toolPreviewImages))
                     }
@@ -103,8 +92,6 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                 mark
                     .frame(width: 14 * interfaceScale, height: 14 * interfaceScale)
                 ShimmeringText(text: live.activity.text, isShimmering: live.activity.isProviderWorking)
-                    // Waiting on the person, the words read in primary text beside the orange hand: orange
-                    // text on the light canvas is 2.25:1, under the 4.5:1 that words need.
                     .foregroundStyle(live.activity.isWaitingOnPerson ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -121,7 +108,6 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                 }
                 Spacer(minLength: 0)
             }
-            // The size of the status lines it stands for and becomes.
             .font(.system(size: ConversationStatusLineFont.size * interfaceScale))
             .frame(minHeight: 24 * interfaceScale)
             .contentShape(Rectangle())
@@ -130,7 +116,6 @@ struct ConversationLiveWorkLine<Cell: View>: View {
         }
     }
 
-    /// The mark before the words, one for each kind of state.
     @ViewBuilder
     private var mark: some View {
         switch live.activity.mark {
@@ -157,9 +142,6 @@ struct ConversationLiveWorkLine<Cell: View>: View {
     }
 }
 
-/// Compact muted preview of the active streaming thought under the folded live line. Reads
-/// `ConversationStreamedText` directly so streaming thought chunks update only this excerpt
-/// without redrawing the rest of the turn.
 private struct LiveThinkingPreview: View {
     let preview: ConversationLiveWork.ThinkingPreview
 
@@ -193,11 +175,6 @@ private struct LiveThinkingPreview: View {
     }
 }
 
-/// Content drawn again once a second, by a task of its own while the line is shown: the turn's
-/// elapsed time. A `TimelineView` in its place, in the running turn's hosting view
-/// (`ConversationTurnHost`), had the conversation around the turn laid out again with the turn's
-/// updates: each publication of a streaming message laid it out about six times instead of four in
-/// a shown window, and a dozen times or more in one that is not on screen.
 private struct EverySecond<Content: View>: View {
     @ViewBuilder let content: (Date) -> Content
     @State private var now = Date()
@@ -213,9 +190,6 @@ private struct EverySecond<Content: View>: View {
     }
 }
 
-/// Text with a light band sweeping across it while `isShimmering`, the treatment both apps give a
-/// line that is still working (the Codex app's `loading-shimmer`, 2 s per sweep; the Claude app's
-/// `cds-shimmer-text-band`). Still where the person asked for less motion.
 struct ShimmeringText: View {
     let text: String
     let isShimmering: Bool
@@ -235,9 +209,6 @@ struct ShimmeringText: View {
     }
 }
 
-/// The band `ShimmeringText` sweeps, which Core Animation moves. Moved by SwiftUI, every frame of
-/// the sweep updated the running turn's view graph and laid out and drew the turn again, for as
-/// long as the provider worked.
 private struct ShimmerBand: NSViewRepresentable {
     let color: Color
 
@@ -250,12 +221,9 @@ private struct ShimmerBand: NSViewRepresentable {
     }
 }
 
-/// A gradient 45% of the text's width, fading out to both sides, that moves from one text width
-/// before the words to 1.2 widths after their start every 2 s at a steady pace.
 private final class ShimmerBandView: NSView {
     private static let sweepKey = "Yardlet.sweep"
     private let band = CAGradientLayer()
-    /// When the sweep began and the width it crosses: a new width keeps the band where it was.
     private var sweepStart: CFTimeInterval?
     private var sweptWidth: CGFloat?
 
@@ -287,7 +255,6 @@ private final class ShimmerBandView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // The ends fade to the band's own color, not to clear black, as SwiftUI's gradient does.
         band.colors = color.map { [$0.copy(alpha: 0) ?? $0, $0, $0.copy(alpha: 0) ?? $0] }
         band.frame = CGRect(x: 0, y: 0, width: bounds.width * 0.45, height: bounds.height)
         CATransaction.commit()

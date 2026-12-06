@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Chrome's permission bubble, as a bar above the page: Block, Allow, or close it unanswered. The Mac's browser panel
-/// and a window following another Mac's tasks (docs/REMOTE_PROTOCOL.md §15.25) show the same bar.
 struct BrowserPermissionBar: View {
     let text: String
     let answer: (BrowserPermissionResult) -> Void
@@ -9,7 +7,6 @@ struct BrowserPermissionBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "hand.raised").foregroundStyle(.secondary)
-            // Whole, however narrow the panel: what Allow gives is never cut off.
             Text(text)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
@@ -28,8 +25,6 @@ struct BrowserPermissionBar: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// The bar's sentence, in Chrome's words: who asks, and for what. With `host`, the Mac whose camera, microphone,
-    /// location and the rest the page asks for, named for a window that shows another Mac's tab.
     static func text(_ prompt: BrowserPermissionPrompt, host: String? = nil) -> String {
         var names: [String: String] = [
             "notifications": "Show notifications", "geolocation": "Know your location",
@@ -44,7 +39,6 @@ struct BrowserPermissionBar: View {
             "midiSysex": "Control and reprogram your MIDI devices", "idleDetection": "Know when you're using this Mac"
         ]
         if host != nil {
-            // "This Mac" is the one the window is on: the sentence names the host instead, and these say "it".
             names.merge([
                 "localFonts": "Use its fonts", "loopbackNetwork": "Connect to apps running on it",
                 "fileSystemAccess": "Edit its files", "idleDetection": "Know when it is in use"

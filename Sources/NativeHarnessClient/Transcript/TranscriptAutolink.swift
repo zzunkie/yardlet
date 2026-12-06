@@ -1,22 +1,5 @@
 import Foundation
 
-/// GitHub-flavored Markdown's extended autolinks (GFM spec 6.9): a bare `https://…`, `http://…`,
-/// `ftp://…` or `www.…` address and a bare email address read as links, as the Codex app's renderer
-/// reads them (`gfmAutolinkLiteral`). swift-markdown attaches only GFM's table, strikethrough and task
-/// list extensions to cmark, so its text keeps them as plain text; this marks them afterwards, on the
-/// rendered text, so an address cmark split into several text nodes (at `_` or `*`) is still one link.
-/// Text already in a link or in code stays as it is.
-///
-/// GFM runs an address on to the next space, which Korean, Japanese and Chinese text do not put after
-/// it: GitHub and the Codex app link `(https://…/pull/403)을` through `)을`. Here an address ends where
-/// the address ends, and otherwise follows GFM:
-/// - a `)` that closes a `(` written before the address belongs to the sentence (GFM drops such a `)`
-///   only at the very end), so `(https://…/pull/403)을` and `(see https://…_(language))를` link the
-///   address alone, while `www.google.com/search?q=(business))+ok`, with no `(` before it, stays whole;
-/// - after the domain an address goes on only with a port, path, query or fragment, so in
-///   `https://example.com(설명)` the parenthesis is the sentence's;
-/// - CJK punctuation such as `（`, `）`, `：` and `。` separates words as a space does.
-/// Korean, Japanese and Chinese letters in a path stay in it (`https://example.com/법령/도로교통법/제96조`).
 enum TranscriptAutolink {
     static func apply(to text: AttributedString) -> AttributedString {
         let characters = Array(text.characters)
@@ -24,7 +7,6 @@ enum TranscriptAutolink {
         let indices = Array(text.characters.indices) + [text.endIndex]
         var result = text
         var position = 0
-        // `(` outside addresses so far that no `)` has closed.
         var openParentheses = 0
         while position < characters.count {
             guard let found = address(in: characters, at: position, insideParentheses: openParentheses > 0) else {
@@ -61,8 +43,6 @@ enum TranscriptAutolink {
         return emailAddress(in: characters, at: start)
     }
 
-    /// GFM: an autolink starts at the beginning of a line, after whitespace, or after `*`, `_`, `~` or `(`;
-    /// and here after CJK punctuation, as GitHub and the Codex app also link `（https://…`.
     private static func startsAfterBoundary(_ characters: [Character], _ start: Int) -> Bool {
         guard start > 0 else { return true }
         let previous = characters[start - 1]
@@ -97,7 +77,6 @@ enum TranscriptAutolink {
     }
 
     private static func emailAddress(in characters: [Character], at start: Int) -> Found? {
-        // The local part is the whole run of allowed characters before `@`, so start only at its first.
         guard isEmailLocalCharacter(characters[start]),
               start == 0 || !isEmailLocalCharacter(characters[start - 1]) else { return nil }
         var at = start
@@ -127,8 +106,6 @@ enum TranscriptAutolink {
         character.isASCII && (character.isLetter || character.isNumber || ".-_+".contains(character))
     }
 
-    /// Segments of letters, digits, `_` and `-` between periods, no `_` in the last two; a `www.` address
-    /// needs a period after `www.` (cmark-gfm lets an `http://` address be a single name, `localhost`).
     private static func validDomain(_ domain: String, needsPeriod: Bool) -> Bool {
         let trimmed = domain.hasSuffix(".") ? String(domain.dropLast()) : domain
         let segments = trimmed.split(separator: ".", omittingEmptySubsequences: false)
@@ -137,8 +114,6 @@ enum TranscriptAutolink {
         return !segments.suffix(2).contains { $0.contains("_") }
     }
 
-    /// Where the port, path, query and fragment after the domain stop, before GFM's trailing rules: at
-    /// whitespace, `<` or CJK punctuation, or at a `)` that closes a `(` before the address.
     private static func pathEnd(_ characters: [Character], domainEnd: Int, insideParentheses: Bool) -> Int {
         guard domainEnd < characters.count, ":/?#".contains(characters[domainEnd]) else { return domainEnd }
         var end = domainEnd
@@ -160,16 +135,11 @@ enum TranscriptAutolink {
         return end
     }
 
-    /// Punctuation in CJK Symbols and Punctuation and in the full-width and half-width forms (`（`, `）`,
-    /// `：`, `、`, `。`, `「`), which Korean, Japanese and Chinese text puts where English puts ASCII
-    /// punctuation and spaces.
     private static func isCJKPunctuation(_ character: Character) -> Bool {
         guard !character.isLetter, !character.isNumber, let scalar = character.unicodeScalars.first else { return false }
         return (0x3000...0x303F).contains(scalar.value) || (0xFF00...0xFFEF).contains(scalar.value)
     }
 
-    /// GFM's trailing rules: `?`, `!`, `.`, `,`, `:`, `*`, `_`, `~` and quotes are not part of the link,
-    /// nor an unmatched closing parenthesis, nor an entity-like `&name;` at the end.
     private static func trimmedEnd(_ characters: [Character], start: Int, end: Int) -> Int {
         var end = end
         while end > start {
@@ -195,7 +165,6 @@ enum TranscriptAutolink {
         return end
     }
 
-    /// Foundation's URL takes non-ASCII and spaces only escaped; escape what is missing, keeping `%xx`.
     private static func encoded(_ destination: String) -> String {
         let escaped = destination.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%")

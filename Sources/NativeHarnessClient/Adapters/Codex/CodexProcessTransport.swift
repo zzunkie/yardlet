@@ -17,7 +17,6 @@ protocol CodexTransport: Actor {
 actor CodexProcessTransport: CodexTransport {
     private struct PendingRequest {
         let method: String
-        /// The App Server the request was written to, by `launches`; its exit ends the request.
         let launch: Int
         let continuation: CheckedContinuation<CodexRPCIncomingMessage, Error>
         let timeoutTask: Task<Void, Never>
@@ -32,12 +31,10 @@ actor CodexProcessTransport: CodexTransport {
     private let notificationContinuation: AsyncStream<CodexRawFrame>.Continuation
 
     private var channel: LineDelimitedProcessChannel?
-    /// How many App Servers this transport has started; `channel` is the last of them.
     private var launches = 0
     private var readerTask: Task<Void, Never>?
     private var pending: [Int64: PendingRequest] = [:]
     private var stopped = false
-    /// The App Server row its process tree counts toward in Task Resource Usage, when it serves tasks.
     private let resourceOwner: TaskResourceOwner?
     private let processRegistry: TaskProcessRegistry
 
@@ -65,9 +62,7 @@ actor CodexProcessTransport: CodexTransport {
         if let channel, channel.isRunning { return }
         try requireNotStopped()
 
-        // Without a manager the App Server starts with Yardlet's own environment.
         let environment = try await environmentManager?.processEnvironment(scope: environmentScope).values
-        // Another request may have started it, or `stop()` ended the transport, while this one waited.
         if let channel, channel.isRunning { return }
         try requireNotStopped()
         let channel = try LineDelimitedProcessChannel(
@@ -186,9 +181,6 @@ actor CodexProcessTransport: CodexTransport {
                 )
             }
         case let .exited(code, stderr):
-            // The exit is reported once the App Server's output has been read, so a request may already
-            // have started the next one: only what was sent to this one ends. The notifications end
-            // either way, as when the exit comes first, since the connection they belong to has ended.
             failPending(HarnessAdapterError.processExited(code: code, message: stderr), sentTo: launch)
             notificationContinuation.finish()
         }
@@ -211,8 +203,6 @@ actor CodexProcessTransport: CodexTransport {
         notificationContinuation.yield(CodexRawFrame(message: message, data: rawData))
     }
 
-    /// A request the App Server never answers ends with the request it was, so the task can say
-    /// what did not happen rather than only that something timed out.
     private func timeoutRequest(_ id: Int64) {
         guard let pendingRequest = pending.removeValue(forKey: id) else { return }
         pendingRequest.continuation.resume(
@@ -223,7 +213,6 @@ actor CodexProcessTransport: CodexTransport {
         )
     }
 
-    /// Ends the requests that wait on the App Server `launch` started, or on any App Server.
     private func failPending(_ error: Error, sentTo launch: Int? = nil) {
         let ended = pending.filter { launch == nil || $0.value.launch == launch }
         for id in ended.keys { pending.removeValue(forKey: id) }

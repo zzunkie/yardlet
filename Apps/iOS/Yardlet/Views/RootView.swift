@@ -6,7 +6,6 @@ struct RootView: View {
     @Environment(PhoneModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
 
-    /// App Lock covers the app while it is locked, and whenever it is not in front with the lock on (the app switcher).
     private var isCovered: Bool { model.lock.isLocked || (model.lock.isEnabled && scenePhase != .active) }
 
     var body: some View {
@@ -24,7 +23,6 @@ struct RootView: View {
         .onChange(of: isCovered, initial: true) { _, covered in
             LockCover.shared.show(covered, lock: model.lock)
         }
-        // A link opened while the app is locked is asked about once it is unlocked, not over the lock.
         .alert("Connect to this Mac?", isPresented: Binding(get: { model.linkToConfirm != nil && !isCovered },
                                                             set: { if !$0 && !isCovered { model.linkToConfirm = nil } }),
                presenting: model.linkToConfirm) { link in
@@ -39,8 +37,6 @@ struct RootView: View {
         } message: {
             Text(model.pairingError ?? "")
         }
-        // Another device asks the Mac to let it in from the account they share (§12.1, §15.11); any of the Mac's
-        // devices may answer, and the first answer wins.
         .alert("A new device wants to connect", isPresented: Binding(get: { linkRequest != nil && !isCovered },
                                                                      set: { _ in }),
                presenting: linkRequest) { request in
@@ -56,7 +52,6 @@ struct RootView: View {
     private var linkRequest: HostSession.LinkRequest? { model.session?.linkRequests.first }
 }
 
-/// What a locked app shows until the owner unlocks it.
 struct LockView: View {
     let lock: AppLock
 
@@ -79,17 +74,11 @@ struct LockView: View {
     }
 }
 
-/// App Lock's cover, in a window of its own above the app's, so a sheet or an alert open when the app locked stays
-/// under it too.
-/// It takes the keyboard's focus with it: whatever was being typed into loses it, so keys pressed while the app is locked
-/// go nowhere behind the cover.
 @MainActor
 final class LockCover {
     static let shared = LockCover()
     private var window: UIWindow?
     private weak var coveredKeyWindow: UIWindow?
-    /// What was last asked for, kept for a scene that connects or activates after it: a cover asked for before the
-    /// app has a window scene goes up as soon as one is there.
     private var wanted: (covered: Bool, lock: AppLock)?
     private var sceneObservers: [NSObjectProtocol] = []
 
@@ -118,14 +107,12 @@ final class LockCover {
         window.makeKeyAndVisible()
     }
 
-    /// The app's window scene, the one in front first.
     private static var scene: UIWindowScene? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.first { $0.activationState == .foregroundActive }
             ?? scenes.first { $0.activationState == .foregroundInactive } ?? scenes.first
     }
 
-    /// The app's own window under the cover, for the keyboard's focus once the cover goes when none was key before.
     private func appWindow(in scene: UIWindowScene?) -> UIWindow? {
         scene?.windows.first { $0 !== window && !$0.isHidden && $0.windowLevel == .normal }
     }

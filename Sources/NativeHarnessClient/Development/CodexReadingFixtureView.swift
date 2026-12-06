@@ -1,7 +1,6 @@
 #if DEBUG
 import SwiftUI
 
-/// Large typed history with deterministic prepend and stream mutations. No runtime is created.
 struct CodexReadingFixtureView: View {
     @State private var state = Self.makeState()
     @State private var selection: CodexHistorySearchSelection?
@@ -35,7 +34,6 @@ struct CodexReadingFixtureView: View {
             .buttonStyle(.borderless)
             .padding(12)
             Divider()
-            // A Codex task's conversation, as a task draws it.
             TaskConversationView(
                 harness: .codex, workspaceURL: URL(filePath: "/tmp/codex-reading-fixture"), entries: [],
                 codexTaskState: state, codexHistorySelection: selection,

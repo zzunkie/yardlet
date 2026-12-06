@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// The engine's accessibility tree on hand-made Chromium updates: delta rules, flattening, focus
-/// and geometry. Recorded CEF output is covered by BrowserAccessibilityRecordingTests.
 final class BrowserAccessibilityTreeTests: XCTestCase {
     typealias Node = BrowserAccessibilityNode
     typealias Key = BrowserAccessibilityKey
@@ -28,7 +26,6 @@ final class BrowserAccessibilityTreeTests: XCTestCase {
         ])
     }
 
-    /// root → [generic div → [heading → text, paragraph → [text, link → text]], button]
     private func page() -> BrowserAccessibilityTree {
         let tree = BrowserAccessibilityTree()
         tree.apply(change(root: 1, focus: 1, title: "Page", [
@@ -136,14 +133,11 @@ final class BrowserAccessibilityTreeTests: XCTestCase {
             node(2, "button", name: "Framed", bounds: (20, 30, 120, 50))
         ]))
 
-        // Inside the scroller: its origin (100, 600) minus the page scroll (0, 400), minus its own scroll (50, 0).
         XCTAssertEqual(tree.pageBounds(of: key(3)), BrowserRect(x: 60, y: 220, width: 100, height: 40))
-        // The iframe's document continues from the iframe's own position (0, 1000 − 400).
         XCTAssertEqual(tree.pageBounds(of: key(2, "frame")), BrowserRect(x: 20, y: 630, width: 120, height: 50))
         XCTAssertEqual(tree.exposedChildren(of: nil), [key(3), key(2, "frame")], "frames are lifted into the page")
         XCTAssertEqual(tree.exposedNode(at: (30, 640)), key(2, "frame"))
 
-        // A location change moves one node without a tree update.
         tree.apply([BrowserAccessibilityLocation(tree: "main", id: 3, container: 2,
                                                  bounds: BrowserRect(x: 10, y: 120, width: 100, height: 40))])
         XCTAssertEqual(tree.pageBounds(of: key(3))?.y, 320)
@@ -155,7 +149,6 @@ final class BrowserAccessibilityTreeTests: XCTestCase {
         root.scrollY = 400
         tree.apply(change(root: 1, [root, node(2, "button", name: "Go", bounds: (0, 1000, 100, 40))]))
         XCTAssertEqual(tree.pageBounds(of: key(2))?.y, 600)
-        // Chromium does not re-send the root for plain scrolling; the host's scroll offset wins.
         tree.setMainScroll(x: 0, y: 900)
         XCTAssertEqual(tree.pageBounds(of: key(2))?.y, 100)
         root.scrollY = 200

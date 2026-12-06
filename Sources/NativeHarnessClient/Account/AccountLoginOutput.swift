@@ -1,7 +1,5 @@
 import Foundation
 
-/// Reading a sign-in command's terminal output, the same on every platform: the device code it
-/// shows, whether it waits for a choice, and its text without terminal escapes.
 extension AccountLoginController {
     nonisolated private static let deviceCode = try! NSRegularExpression(
         pattern: #"(?i:\bcode\b|코드)[^\r\nA-Za-z0-9]{0,12}([0-9]{3} [0-9]{3}|[A-Z0-9]{4,}(?:-[A-Z0-9]{4,})?)(?![\w-])"#
@@ -26,7 +24,6 @@ extension AccountLoginController {
         let navigationHint = #"^(?:use\s+)?(?:[↑↓/ ]+|arrow keys|up/down)(?:\s+to)?\s+(?:navigate|move|select)\b"#
         var normalized = stripANSI(value).lowercased()
         if let automaticPrompt, let prompt = normalized.range(of: automaticPrompt.lowercased(), options: .backwards) {
-            // The CLI may keep the answered prompt and its choices in scrollback.
             let afterPrompt = normalized[prompt.upperBound...].split(separator: "\n")
             normalized = afterPrompt.drop(while: { line in
                 let choice = line.trimmingCharacters(in: rail)
@@ -34,8 +31,6 @@ extension AccountLoginController {
             }).joined(separator: "\n")
         }
 
-        // A menu may end in choices, a navigation hint and a frame edge. Look back through
-        // them for its question, stopping at any newer status or completed prompt.
         var hasRadioChoice = false
         for line in normalized.split(separator: "\n").reversed() {
             let text = line.trimmingCharacters(in: rail)

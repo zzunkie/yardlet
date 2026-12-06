@@ -1,7 +1,5 @@
 import Foundation
 
-/// The adapter side's projection of the native Codex presentation onto the typed `yardlet.codex`
-/// wire shape. `YHPCodexCompatibilityAdapter` projects it back.
 enum CodexPresentationWire {
     static func snapshot(
         _ state: CodexTaskState,
@@ -46,7 +44,6 @@ enum CodexPresentationWire {
         )
     }
 
-    /// `includingTurns: false` gives the thread's own fields with an empty `turns`.
     static func thread(
         _ thread: CodexThreadState,
         includingTurns: Bool = true
@@ -83,7 +80,6 @@ enum CodexPresentationWire {
         )
     }
 
-    /// `includingItems: false` gives the turn's own fields with an empty `items`.
     static func turn(
         _ turn: CodexTurnState,
         includingItems: Bool = true
@@ -131,8 +127,6 @@ enum CodexPresentationWire {
     }
 
     static func item(_ item: CodexItemState) -> HarnessProtocolCodexItem {
-        // YHP reconstructs typed items from this payload. The original item/started frame
-        // does not contain subsequent deltas, so serialize the current streamed text.
         let raw = item.renderedPayload
         return HarnessProtocolCodexItem(
             id: item.id,
@@ -217,21 +211,13 @@ enum CodexPresentationWire {
     }
 }
 
-/// What changed between two native Codex presentations of one session, as a wire patch.
-///
-/// Successive states from the reducer share the storage of everything they did not touch, so
-/// comparing an untouched turn or item is a pointer check; the work grows with what changed,
-/// not with the thread.
 enum CodexPresentationDiff {
     enum Outcome: Equatable, Sendable {
-        /// Nothing a host projects changed.
         case unchanged
         case patch(HarnessProtocolCodexPresentationPatch)
-        /// The change cannot be named by IDs; send the complete snapshot.
         case needsSnapshot
     }
 
-    /// `base` must be a presentation whose turn and item IDs are unique (`hasUniqueIDs`).
     static func outcome(
         from base: CodexTaskState,
         baseAnswerableServerRequestIDs: [String],
@@ -280,7 +266,6 @@ enum CodexPresentationDiff {
         ))
     }
 
-    /// Whether every turn ID in the thread, and every item ID in each turn, is unique.
     static func hasUniqueIDs(_ state: CodexTaskState) -> Bool {
         guard let turns = state.thread?.turns else { return true }
         return isUnique(turns.map(\.id)) && turns.allSatisfy { isUnique($0.items.map(\.id)) }
@@ -317,7 +302,6 @@ enum CodexPresentationDiff {
                 }
             }
         } else {
-            // Untouched turns share their storage, so this is a pointer check for each of them.
             let changed = old.turns.withUnsafeBufferPointer { oldTurns in
                 new.turns.withUnsafeBufferPointer { newTurns in
                     newTurns.indices.filter { oldTurns[$0] != newTurns[$0] }

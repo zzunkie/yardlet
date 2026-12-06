@@ -3,9 +3,6 @@ import IOSurface
 import Metal
 import YardletSurfacePort
 
-/// Host-owned IOSurfaces handed to Yardlet. CEF's own paint surfaces come from a pool and are only
-/// valid during the paint callback, so every frame is copied into one of these. A surface still on
-/// screen in Yardlet (`IOSurfaceIsInUse`) is never overwritten.
 @MainActor
 final class SurfaceExchange {
     private let remotePort: mach_port_t
@@ -24,7 +21,6 @@ final class SurfaceExchange {
         self.token = token
     }
 
-    /// Copies a CPU paint (BGRA, top-left origin) and returns the surface Yardlet should show.
     func surface(copyingBuffer buffer: UnsafeRawPointer, width: Int, height: Int, key: String) -> IOSurfaceRef? {
         let start = DispatchTime.now().uptimeNanoseconds
         guard let target = ring(for: key, width: width, height: height, pixelFormat: SurfaceRing.bgra).next() else { return nil }
@@ -40,8 +36,6 @@ final class SurfaceExchange {
         return deliver(target, in: rings[key])
     }
 
-    /// Copies a GPU paint with a Metal blit and waits for it, because CEF reuses the source as
-    /// soon as the paint callback returns.
     func surface(copyingSurface source: IOSurfaceRef, format: Int32, key: String) -> IOSurfaceRef? {
         let start = DispatchTime.now().uptimeNanoseconds
         let width = IOSurfaceGetWidth(source)
@@ -68,9 +62,6 @@ final class SurfaceExchange {
         return deliver(target, in: rings[key])
     }
 
-    /// Drops a layer's ring. Its surfaces live on only while Yardlet still shows one; an IOSurface
-    /// ID freed this way can come back on a new surface, which is then sent again because the new
-    /// ring has not sent it.
     func forget(key: String) {
         rings.removeValue(forKey: key)
     }
@@ -84,7 +75,6 @@ final class SurfaceExchange {
         return ring
     }
 
-    /// Sends the surface's port to Yardlet the first time this ring delivers it.
     private func deliver(_ surface: IOSurfaceRef, in ring: SurfaceRing?) -> IOSurfaceRef? {
         guard let ring else { return nil }
         if !ring.wasSent(surface) {
@@ -111,11 +101,10 @@ final class SurfaceExchange {
     }
 }
 
-/// Up to four same-sized surfaces used in turn, skipping any the window server still shows.
 @MainActor
 final class SurfaceRing {
-    static let bgra: OSType = 0x4247_5241  // 'BGRA'
-    static let rgba: OSType = 0x5247_4241  // 'RGBA'
+    static let bgra: OSType = 0x4247_5241
+    static let rgba: OSType = 0x5247_4241
     static let capacity = 4
 
     let width: Int
@@ -133,7 +122,6 @@ final class SurfaceRing {
     func next() -> IOSurfaceRef? {
         counter += 1
         let byAge = surfaces.indices.sorted { surfaces[$0].lastUsed < surfaces[$1].lastUsed }
-        // Never the most recent one: Yardlet may not have shown it yet.
         if let index = byAge.dropLast().first(where: { !IOSurfaceIsInUse(surfaces[$0].surface) })
             ?? (surfaces.count >= Self.capacity ? byAge.first : nil) {
             surfaces[index].lastUsed = counter

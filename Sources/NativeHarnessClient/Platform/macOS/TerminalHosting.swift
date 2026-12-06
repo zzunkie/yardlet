@@ -1,10 +1,6 @@
 import Foundation
 @preconcurrency import SwiftTerm
 
-/// A shell's exit status as SwiftTerm should have read it. SwiftTerm asks once, without waiting, as soon as the kernel
-/// says the shell is exiting. A shell that leads its terminal's session is not finished then: it first waits for its
-/// output to be read. SwiftTerm then reports 0 and leaves the process unreaped, so a 0 is checked here. Never wait for
-/// this on the queue that reads the terminal, which the exit is waiting on.
 enum TerminalExitStatus: Equatable {
     case notReady
     case known(Int32?)
@@ -15,13 +11,11 @@ enum TerminalExitStatus: Equatable {
         switch waitpid(processID, &status, WNOHANG) {
         case 0: return .notReady
         case processID: return .known(status)
-        // SwiftTerm did reap it: 0 is the status.
         default: return .known(reported)
         }
     }
 }
 
-/// A terminal's byte stream and lifetime, independent of its renderer.
 @MainActor
 protocol TerminalHosting: AnyObject {
     var onOutput: ((ArraySlice<UInt8>) -> Void)? { get set }
@@ -40,7 +34,6 @@ protocol TerminalHosting: AnyObject {
     func stop()
 }
 
-/// Owns a PTY even while no terminal view exists.
 @MainActor
 final class LocalTerminalHosting: TerminalHosting, @MainActor LocalProcessDelegate {
     var onOutput: ((ArraySlice<UInt8>) -> Void)?
@@ -103,7 +96,6 @@ final class LocalTerminalHosting: TerminalHosting, @MainActor LocalProcessDelega
         process.startProcess(executable: start.executable, args: start.arguments,
                              environment: start.environment, execName: start.processName,
                              currentDirectory: start.currentDirectory)
-        // The pinned SwiftTerm forkpty backend calls setsid; its session survives a fast-exiting leader.
         if process.shellPid > 1 { ownedSessionID = process.shellPid }
         if process.running { onReady?() }
     }
@@ -127,8 +119,6 @@ final class LocalTerminalHosting: TerminalHosting, @MainActor LocalProcessDelega
         flowDelegate = nil
         flowID = UUID()
         if let process, let ownedSessionID {
-            // Do not signal a stale leader PID after SwiftTerm reaped it. Dropping the process closes
-            // its descriptor without signaling; the delegate's stop also ends any post-exit drain wait.
             if process.shellPid > 1, getsid(process.shellPid) == ownedSessionID {
                 process.terminate()
                 if getsid(process.shellPid) == ownedSessionID {

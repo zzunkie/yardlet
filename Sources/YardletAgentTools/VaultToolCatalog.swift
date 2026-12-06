@@ -1,8 +1,5 @@
 import Foundation
 
-/// The vault tool (docs/BROWSER_VAULT_DESIGN.md §5.1): fills a sign-in the person saved in Yardlet into
-/// the page. The model names the item; the values go from Yardlet into the page and never back.
-/// A task has it while the vault is on and holds an item, next to the browser tools.
 package enum VaultToolCatalog {
     package static let fillCredential = "browser_fill_credential"
 

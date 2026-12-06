@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Account-specific agent authorization and the separate sign-in for Yardlet's Calendar.
 struct GoogleSetupPage: View {
     let center: ConnectorCenter
     let openMail: () -> Void
@@ -152,7 +151,6 @@ struct GoogleClientFields: View {
 struct GooglePersonalModeLink: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            // A bordered button, not a bare link: in the themed Settings a bare link reads as a heading.
             Link(destination: GoogleOAuth.personalModeURL) {
                 Label(L10n.string("Create a Personal Mode client"), systemImage: "arrow.up.right")
             }
@@ -166,7 +164,6 @@ struct GooglePersonalModeLink: View {
 }
 
 extension LocalConnectorService {
-    /// "Gmail", "Calendar", "Drive", "Outlook", "OneDrive", "Teams", where the provider is said already.
     var shortName: String {
         switch self {
         case .gmail: "Gmail"
@@ -182,7 +179,6 @@ extension LocalConnectorService {
 }
 
 extension ConnectorSettingsState {
-    /// A service chip's word, shorter than the row's: nothing when connected.
     var chipWord: String {
         switch self {
         case .connected: ""

@@ -3,8 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 import YardletRemote
 
-/// The one account list in each of its modes: which accounts it shows, in what order, which row is
-/// marked, what choosing or connecting a row does, and what it checks.
 @MainActor final class AccountListTests: XCTestCase {
     private var roots: [URL] = []
 
@@ -13,8 +11,6 @@ import YardletRemote
         roots = []
         super.tearDown()
     }
-
-    // MARK: New task
 
     func testTheNewTaskListOffersTheHarnessesDefaultAndSavedAccountsAndSignInWhereNeeded() throws {
         let fixture = try makeFixture()
@@ -53,8 +49,6 @@ import YardletRemote
         XCTAssertTrue(AccountListProjection.isSelected(codex[0], mode: .newTask(.codex), store: store))
     }
 
-    // MARK: Moving a task
-
     func testATasksListOffersOnlyAccountsSharingItsHistoryWithTheMostLimitLeftFirst() throws {
         let fixture = try makeFixture()
         let store = fixture.store
@@ -77,7 +71,6 @@ import YardletRemote
             XCTAssertNil(AccountListProjection.emptyText(mode, choices: choices))
             XCTAssertEqual(mode.session, fixture.task)
         }
-        // The limit card offers the same accounts, without the task's own.
         XCTAssertEqual(fixture.model.usageLimitAccounts(for: fixture.task), [fixture.b, fixture.c, fixture.signedOut])
         let options = fixture.model.usageLimitAccountOptions(for: fixture.task)
         XCTAssertEqual(options.others, [fixture.b, fixture.c, fixture.signedOut])
@@ -103,8 +96,6 @@ import YardletRemote
         XCTAssertEqual(current.map(\.id), [AccountChoice.nativeID(for: .claudeCode)])
         XCTAssertFalse(AccountListProjection.canChoose(try XCTUnwrap(current.first), mode: mode))
     }
-
-    // MARK: Settings
 
     func testSettingsListsEveryFilteredHarnessGroupedByAccountAndSearchable() throws {
         let fixture = try makeFixture()
@@ -140,8 +131,6 @@ import YardletRemote
         XCTAssertEqual(scope.defaults, harnesses)
         XCTAssertEqual(scope.saved, harnesses)
 
-        // A default login signs out, or out and in with another account, where the Harnesses page
-        // signs it out; saved accounts leave through their own items, and only Settings offers either.
         let codex = store.choice(for: .codex, connection: nil)
         XCTAssertEqual(AccountListProjection.defaultLoginActions(codex, mode: .manage),
                        [.signInWithAnotherAccount, .signOut])
@@ -150,8 +139,6 @@ import YardletRemote
             .allSatisfy { AccountListProjection.defaultLoginActions($0, mode: .manage).isEmpty })
         XCTAssertEqual(AccountListProjection.defaultLoginActions(store.choice(for: .claudeCode, connection: nil),
             mode: .manage), [], "A signed-out default login offers its sign-in instead")
-        // A login the harness keeps in one place, with no address to show, still signs out; a
-        // harness that connects model providers disconnects one, since adding another needs no sign-out.
         store.publishDefaults([
             HarnessAccountSnapshot(id: "antigravity-cli", harness: .antigravityCLI, providerID: nil, state: .signedIn,
                 accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: false,
@@ -175,8 +162,6 @@ import YardletRemote
         XCTAssertEqual(AccountListProjection.defaultLoginActions(store.choice(for: .openCode, connection: nil),
             mode: .manage), [.signOut])
     }
-
-    // MARK: One row
 
     func testEveryModeDescribesAnAccountTheSameWay() throws {
         let fixture = try makeFixture()
@@ -212,7 +197,6 @@ import YardletRemote
             try store.save(connection)
             return connection
         }
-        // Names earlier versions gave, in English and in Korean, the harness's name new accounts get, and the person's.
         let numbered = try save("numbered", "Claude Code account 6")
         let korean = try save("korean", "Claude Code 계정 5")
         let fresh = try save("fresh", harness.displayName)
@@ -222,7 +206,6 @@ import YardletRemote
         XCTAssertFalse(ProviderConnection(id: "x", name: "Claude Code account 6b", harness: harness, providerID: nil,
             homePath: nil, credentialSelector: nil).hasAutomaticName)
 
-        // Before it says which account it is, a row reads as the harness and its folder, never a number.
         let unread = store.choice(for: harness, connection: numbered)
         XCTAssertEqual(unread.title, harness.displayName)
         XCTAssertEqual(AccountListProjection.accountLine(unread), "Claude Code · " + L10n.format("Folder %@", "numbered"))
@@ -249,7 +232,6 @@ import YardletRemote
             "owner@example.test (\(L10n.string("Personal"))) · " + L10n.format("Folder %@", "numbered"),
             "Two folders of one account that read the same add their folder")
 
-        // Signed out, a saved account's folder still reads as its account; the store has stored no new name.
         store.publish(HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: .signedOut,
             accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
             canLogout: false), for: numbered)
@@ -257,7 +239,6 @@ import YardletRemote
         XCTAssertEqual(ProviderConnectionStore(fileURL: root.appending(path: "connections.json"), snapshotCacheURL: cacheURL)
             .choice(for: harness, connection: numbered).title, "owner@example.test", "And after the next launch")
         XCTAssertEqual(store.connections(for: harness).first { $0.id == "numbered" }?.name, "Claude Code account 6")
-        // One address's two organizations still read apart signed out, and each signs in to its own address again.
         store.publish(HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: .signedOut,
             accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
             canLogout: false), for: korean)
@@ -266,7 +247,6 @@ import YardletRemote
         XCTAssertEqual(store.choice(for: harness, connection: korean).fullTitle, "owner@example.test (Example Team)")
         XCTAssertEqual(store.choice(for: harness, connection: korean).signInEmail, "owner@example.test")
 
-        // The default login, signed out or expired, names the account it last signed in to as well.
         store.publishDefaults([reading("default@example.test", organization: "Example Team")])
         store.publishDefaults([HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil,
             state: .signedOut, accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [],
@@ -277,15 +257,12 @@ import YardletRemote
         XCTAssertEqual(native.signInEmail, "default@example.test")
         XCTAssertEqual(native.status, L10n.string("Not signed in"))
 
-        // A folder found by its login is saved under its address, and reads with its organization as well.
         let found = try save("found", "owner@example.test")
         store.publish(reading("owner@example.test", organization: "Example Team"), for: found)
         XCTAssertTrue(store.displayName(of: found).hasPrefix("owner@example.test (Example Team)"))
-        // A task's account no longer on the list keeps no number either.
         XCTAssertEqual(store.displayName(of: ProviderConnection(id: "gone", name: "Claude Code 계정 3", harness: harness,
             providerID: nil, homePath: nil, credentialSelector: nil)), harness.displayName)
 
-        // Folders Yardlet makes (`<UUID>/<harness>`) read apart by their UUID, not by the harness's folder name.
         store.accountsRoot = root.appending(path: "made")
         let made = try (0..<2).map { _ in
             try store.add(name: HarnessKind.codex.displayName, harness: .codex, home: try store.makeAccountHome(for: .codex))
@@ -383,7 +360,6 @@ import YardletRemote
             "A window already reset is left out, and a lone one needs no name")
         XCTAssertNil(MenuBarMenuProjection.windowResetSummary([metric("session", "5 hour limit", nil)], now: now))
 
-        // Limits in model groups give one window a group, the one with the least left, after the group's name.
         func grouped(_ id: String, _ group: String, _ window: String, used: Double) -> AccountUsageMetric {
             AccountUsageMetric(id: id, label: "\(group) · \(window)", usedFraction: used, detail: "", resetsAt: later,
                                evidence: .exactQuota, modelGroup: group)
@@ -396,8 +372,6 @@ import YardletRemote
                        ["Gemini \(weekly) " + L10n.format("%lld%% left", Int64(64)),
                         "Claude and GPT \(weekly) " + L10n.format("%lld%% left", Int64(0))])
 
-        // Codex's general limit beside a limit for one model keeps the general limit's "5h · Weekly", unprefixed:
-        // the shape `account/rateLimits/read` sends a Pro account (the general bucket has no `limitName`).
         func window(_ used: Double, _ minutes: Double) -> JSONValue {
             .object(["usedPercent": .number(used), "windowDurationMins": .number(minutes)])
         }
@@ -414,7 +388,6 @@ import YardletRemote
         XCTAssertEqual(MenuBarMenuProjection.windowSummary(codex).map(\.text),
                        ["\(MenuBarMenuProjection.LimitWindowKind.fiveHour.title) " + L10n.format("%lld%% left", Int64(64)),
                         "\(weekly) " + L10n.format("%lld%% left", Int64(92))])
-        // A nearly spent window says its group, but not the general pool's name.
         func choice(_ harness: HarnessKind, _ usage: [AccountUsageMetric]) -> AccountChoice {
             AccountChoice(harness: harness, connection: nil, snapshot: HarnessAccountSnapshot(id: harness.rawValue,
                 harness: harness, providerID: nil, state: .signedIn, accountLabel: "a@example.test", detail: "",
@@ -441,8 +414,6 @@ import YardletRemote
         XCTAssertEqual(sorted.map(\.id), ["high", "first-tie", "second-tie", "low", "unchecked"])
     }
 
-    // MARK: Fixture
-
     private struct Fixture {
         let root: URL
         let store: ProviderConnectionStore
@@ -451,8 +422,6 @@ import YardletRemote
         let task: SessionRecord
     }
 
-    /// Claude accounts a, b, c and a signed-out one share one history folder; `other` keeps its
-    /// own. Codex's default login is signed in; Claude's is signed out. A Claude task runs under a.
     private func makeFixture() throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "account-list-\(UUID().uuidString)")
         let projects = root.appending(path: "shared/projects")

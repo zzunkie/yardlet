@@ -1,7 +1,5 @@
 import Foundation
 
-/// The original provider identity and its saved storage/account binding, retained together
-/// when editing maps a new native conversation onto the same Yardlet chat.
 struct NativeConversationOrigin: Codable, Hashable, Sendable {
     let harness: HarnessKind
     let providerSessionID: String

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Cursor Agent's print mode: one `cursor-agent --print --output-format stream-json` per turn.
 actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     nonisolated let kind: HarnessKind
 
@@ -21,12 +20,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     private var activitiesBySessionID: [UUID: [String: HarnessActivity]] = [:]
     private var optionsByLocalSessionID: [UUID: StructuredHeadlessSessionOptions] = [:]
     private var modelChoicesByLocalSessionID: [UUID: [ProviderCapabilityChoice]] = [:]
-    /// Each session's last prompt, run again once the person trusts the folder.
     private var promptsBySessionID: [UUID: String] = [:]
-    /// The trust question each session waits on (`workspaceTrustRequest`).
     private var trustRequestsBySessionID: [UUID: String] = [:]
-    /// Sessions whose current run printed a stream-json line, and those whose current run carries `--trust`.
-    /// Cursor asks for trust before a run starts, so neither run's failure is its question.
     private var streamedSessionIDs: Set<UUID> = []
     private var trustedRunSessionIDs: Set<UUID> = []
 
@@ -67,7 +62,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             capabilities: HarnessCapabilities(
                 canResume: true,
                 canInterrupt: true,
-                // Its one request is Cursor's own folder trust question.
                 hasStructuredPermissions: true,
                 hasStructuredActivities: true,
                 hasPlans: false,
@@ -116,7 +110,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     }
 
     func send(_ prompt: String, to session: HarnessSessionHandle) async throws {
-        // A new message stands in for the one waiting on the trust question; it asks again if it must.
         if let request = trustRequestsBySessionID.removeValue(forKey: session.localSessionID) {
             emit(.permissionExpired(request), for: session.localSessionID)
         }
@@ -130,8 +123,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
                 L10n.string("Headless session is not attached")
             )
         }
-        // A turn reports its result before its process exits. A prompt sent in between, such as a
-        // queued follow-up released by that result, waits briefly for the exit instead of failing.
         if let finishing = processes[session.localSessionID], terminalSessionIDs.contains(session.localSessionID) {
             for _ in 0..<100 where processes[session.localSessionID] === finishing {
                 try await Task.sleep(for: .milliseconds(20))
@@ -217,12 +208,9 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         }
         guard let process = processes[session.localSessionID], process.isRunning else { return }
         interruptedSessionIDs.insert(session.localSessionID)
-        // A print-mode turn is the process itself and has no cancel request of its own.
         NativeProcessTree.interrupt(process: process)
     }
 
-    /// Answers Cursor's folder trust question: trusted, the same message runs again with `--trust` (Cursor then
-    /// records the folder, as its own app does when the person trusts it there); not trusted, it does not run.
     func respond(
         to permissionRequestID: String,
         decision: PermissionDecision,
@@ -231,7 +219,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         if trustRequestsBySessionID[session.localSessionID] == permissionRequestID {
             trustRequestsBySessionID.removeValue(forKey: session.localSessionID)
             guard decision == .allow, let prompt = promptsBySessionID[session.localSessionID] else {
-                // As when the person quits Cursor's own question: the message does not run, and the card says why.
                 emit(.sessionStatusChanged(.ready), for: session.localSessionID)
                 return
             }
@@ -341,8 +328,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     }
 
     func close(_ session: HarnessSessionHandle) async {
-        // Foundation owns the turn process and reports its exit to `terminationHandler`, so
-        // close stops the tree without reaping the root itself.
         if let process = processes.removeValue(forKey: session.localSessionID), process.isRunning {
             NativeProcessTree.terminate(process: process)
         }
@@ -382,8 +367,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             handles[localSessionID] = newHandle
             emit(.sessionStarted(newHandle), for: localSessionID, rawData: data)
         }
-        // A stopped run still reports a result, as an error ("interrupted"), before it exits. The
-        // person asked for the stop, so it is not a failure: the exit returns the task to ready.
         let stoppedByRequest = projection.isTerminal && interruptedSessionIDs.contains(localSessionID)
         for payload in projection.payloads {
             if stoppedByRequest {
@@ -448,8 +431,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             return
         }
         let reachedResult = terminalSessionIDs.remove(localSessionID) != nil
-        // Only a run that never started stands for Cursor's question; any other one failed, whatever its stderr says,
-        // and one that already carried `--trust` does not ask again.
         if !reachedResult, !streamedSessionIDs.contains(localSessionID), !trustedRunSessionIDs.contains(localSessionID),
            Self.asksForWorkspaceTrust(detail), let folder = handles[localSessionID]?.workspaceURL {
             let request = "cursor-workspace-trust-\(UUID().uuidString.lowercased())"
@@ -470,14 +451,10 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         emit(.sessionStatusChanged(.failed), for: localSessionID)
     }
 
-    /// Cursor's print mode refuses a folder the person has not trusted, before any model request, with the
-    /// question its interactive mode would ask ("Workspace Trust Required", 2026.11.13).
     nonisolated static func asksForWorkspaceTrust(_ stderr: String) -> Bool {
         stderr.contains("Workspace Trust Required")
     }
 
-    /// Cursor's own question on Yardlet's card. Cursor's terminal offers "Trust this workspace" and "Quit";
-    /// trusting here is the same answer, and Cursor keeps it for the folder.
     nonisolated static func workspaceTrustRequest(id: String, folder: URL) -> PermissionRequest {
         PermissionRequest(
             id: id,
@@ -525,9 +502,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         case timedOut
     }
 
-    /// `create-chat` prints the new chat's ID and exits. The ID can arrive late or across
-    /// several writes, so the whole output is read until the process closes it and exits.
-    /// The wait is bounded so a stalled runtime cannot hold session creation open.
     private func createCursorChat(in workspaceURL: URL) async throws -> String {
         await LoginShellPath.ready()
         let process = Process()
@@ -702,7 +676,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         let stderr: String
     }
 
-    /// One listing command run off the actor, so several can run side by side.
     nonisolated static func runCatalogCommand(
         _ executableURL: URL, _ arguments: [String], workspaceURL: URL, environment: [String: String] = [:]
     ) async -> Result<CatalogOutput, any Error> {
@@ -722,7 +695,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         process.arguments = arguments
         process.standardOutput = outputPipe
         process.standardError = errorPipe
-        // A listing command left holding an inherited input waits on it (CLI 1.1.23).
         process.standardInput = FileHandle.childNullDevice()
         process.environment = RuntimeProcessEnvironment.values(executableURL: executableURL, overrides: environment)
         let exit = try ProcessExit(running: process, asAgent: true)
@@ -744,7 +716,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         return CatalogOutput(stdout: output, stderr: error)
     }
 
-    /// `id<TAB>name` lines, or space-separated ones, without the progress and heading lines.
     nonisolated static func catalogChoices(in output: String) -> [ProviderCapabilityChoice] {
         var seen: Set<String> = []
         return output.split(whereSeparator: \.isNewline).compactMap { rawLine in
@@ -758,7 +729,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             guard !line.isEmpty else { return nil }
             let columns = line.split(whereSeparator: { $0 == "\t" }).map(String.init)
             let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
-            // A line without a tab is `id name…`, split at the first space.
             guard let value = columns.count > 1 ? columns.first : words.first,
                   value != "Fetching", value != "Available", value.lowercased() != "model",
                   seen.insert(value).inserted else { return nil }

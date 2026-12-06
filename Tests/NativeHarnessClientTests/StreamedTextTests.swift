@@ -3,11 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A fragment that changes only the words of the message a running turn writes, a transcript's or a
-/// Codex thread's, goes to that message alone (`ConversationTurn.streamedTextChange(from:)`,
-/// `ConversationStreamedText`): the message reads its latest words, what the person opened in the
-/// turn stays open, and anything else that changes with it, or the message finishing, draws the turn
-/// whole again. In the message, a fragment lays out again only the paragraph it changed.
 @MainActor
 final class StreamedTextTests: XCTestCase {
     private let user = TranscriptEntry(content: .user(text: "Fix the failing tests"))
@@ -20,7 +15,6 @@ final class StreamedTextTests: XCTestCase {
         input: #"{"command":"swift test","description":"Run the tests"}"#, output: "Executed 3 tests"
     ), state: .completed))
     private let words = TranscriptEntry(content: .assistant(text: "Checking", isStreaming: true))
-    /// What Claude said before its calls, after which the calls stay in view while the turn runs.
     private let intro = TranscriptEntry(content: .assistant(text: "Building, then testing.", isStreaming: false))
 
     private func writing(_ text: String, isStreaming: Bool = true) -> TranscriptEntry {
@@ -33,8 +27,6 @@ final class StreamedTextTests: XCTestCase {
         ).turns.last)
     }
 
-    // MARK: - The rule
-
     func testOnlyTheWordsOfAMessageBeingWrittenAreAStreamedFragment() throws {
         let before = try turn([user, build, test, writing("Checking")])
         let itemID = try XCTUnwrap(before.answers.last?.id)
@@ -43,11 +35,9 @@ final class StreamedTextTests: XCTestCase {
         XCTAssertEqual(grown.streamedTextChange(from: before)?.itemID, itemID)
         XCTAssertEqual(grown.streamedTextChange(from: before)?.message.text, "Checking the build")
 
-        // Words to none or none to words decide whether the provider began to answer, and so the fold.
         let blank = try turn([user, build, test, writing("  \n")])
         XCTAssertNil(blank.streamedTextChange(from: before))
         XCTAssertNil(before.streamedTextChange(from: blank))
-        // The message finishing, a call after it, and a call changing with it each draw the turn whole.
         XCTAssertNil(try turn([user, build, test, writing("Checking the build", isStreaming: false)])
             .streamedTextChange(from: before))
         let next = TranscriptEntry(content: .activity(HarnessActivity(
@@ -59,20 +49,16 @@ final class StreamedTextTests: XCTestCase {
             outcome: .failed, input: #"{"command":"swift test","description":"Run the tests"}"#, output: "1 failure"
         ), state: .failed))
         XCTAssertNil(try turn([user, build, failed, writing("Checking the build")]).streamedTextChange(from: before))
-        // The same turn is no change at all.
         XCTAssertNil(before.streamedTextChange(from: before))
 
-        // A Codex message the same way, with what its details copy.
         let codexBefore = try codexTurn("Checking")
         let change = try XCTUnwrap(try codexTurn("Checking the build").streamedTextChange(from: codexBefore))
         XCTAssertEqual(change.message.text, "Checking the build")
         XCTAssertEqual(change.message.copyDetails?.contains("Checking the build"), true, "Its details copy its latest words")
-        // Working notes becoming the answer, and the message finishing, draw the turn whole.
         XCTAssertNil(try codexTurn("Checking the build", phase: .commentary).streamedTextChange(from: codexBefore))
         XCTAssertNil(try codexTurn("Checking the build", lifecycle: .completed).streamedTextChange(from: codexBefore))
     }
 
-    /// A running Codex turn of three commands and the message it writes after them.
     private func codexTurn(_ text: String, phase: CodexMessagePhase = .finalAnswer,
                            lifecycle: CodexItemLifecycle = .inProgress) throws -> ConversationTurn {
         var state = LongConversationFixture.codex(threadID: "thread-words", turns: [
@@ -90,8 +76,6 @@ final class StreamedTextTests: XCTestCase {
             state, workspaceURL: LongConversationFixture.workspace, historySelection: nil
         ).turns.last)
     }
-
-    // MARK: - Drawn
 
     private func view(_ entries: [TranscriptEntry], scheme: ColorScheme = .light) -> some View {
         ConversationTimeline(source: .transcript(entries: entries, harness: .claudeCode, status: .running,
@@ -121,7 +105,6 @@ final class StreamedTextTests: XCTestCase {
         host.settle()
         XCTAssertEqual(summaryValue(), L10n.string("Expanded"))
 
-        // Fragments: the message alone takes them.
         ViewBodyCensus.reset()
         var text = "Checking"
         for fragment in 0..<12 {
@@ -137,14 +120,12 @@ final class StreamedTextTests: XCTestCase {
         XCTAssertEqual(message.string, text)
         XCTAssertEqual(Self.copy(message), text, "A copy of the message gives its latest words")
 
-        // How the conversation looks changing draws the turn whole, with its latest words.
         host.hosting.rootView = view([user, intro, build, test, writing(text)], scheme: .dark)
         host.settle()
         XCTAssertEqual(ViewBodyCensus[.conversationTurn], 1)
         XCTAssertEqual(TranscriptProseRenderingTests.proseTextViews(in: host.hosting)
             .first { $0.string.hasPrefix("Checking") }?.string, text)
 
-        // A call after the message draws the turn whole; the message keeps its words.
         let next = TranscriptEntry(content: .activity(HarnessActivity(
             id: "run", kind: "Bash", title: "Bash", detail: "swift run",
             input: #"{"command":"swift run","description":"Run the app"}"#
@@ -154,8 +135,6 @@ final class StreamedTextTests: XCTestCase {
         XCTAssertEqual(ViewBodyCensus[.conversationTurn], 2)
         XCTAssertEqual(summaryValue(), L10n.string("Expanded"))
 
-        // The message finished: drawn whole, its final words, and the calls before it, done with, fold on
-        // the line between the two messages, which reads them.
         let final = text + " Done."
         host.hosting.rootView = view([user, intro, build, test, writing(final, isStreaming: false), next], scheme: .dark)
         host.settle()
@@ -165,14 +144,9 @@ final class StreamedTextTests: XCTestCase {
         XCTAssertEqual(summaryValue(), L10n.string("Collapsed"))
     }
 
-    /// A message's text is laid out at the width it shows at, and only there: the window measures its
-    /// smallest size with less room than the conversation has, and a new turn's view could be laid out at
-    /// no size before it was placed. Each other width laid the whole message out, then again at its own,
-    /// as the conversation opened and for every fragment of an answer being written.
     func testAMessageIsLaidOutOnlyAtTheWidthItShowsAt() throws {
         let long = (0..<20).map { "Paragraph \($0) of an answer long enough to wrap across several lines of the conversation." }
             .joined(separator: "\n\n")
-        // Beside a sidebar, in a window whose smallest size leaves the conversation less room than it has.
         func window(_ entries: [TranscriptEntry]) -> some View {
             HStack(spacing: 0) {
                 Color.clear.frame(width: 280)
@@ -203,10 +177,6 @@ final class StreamedTextTests: XCTestCase {
         XCTAssertEqual(try answer().newWidthLayouts, 1, "A fragment laid the answer out whole at another width")
     }
 
-    /// Words streamed into a list's last item read, build, lay out and draw again only that item: the
-    /// list is one block, and the items before it keep the blocks they were read into and their layout.
-    /// The text still reads as the message read and built afresh does, after an item is added and when
-    /// an earlier item changes.
     func testAStreamedListItemLaysOutAgainOnlyItself() throws {
         let readings = TranscriptMarkdownReadings()
         func blocks(_ source: String, afresh: Bool = false) -> [TranscriptProseBlock] {
@@ -237,7 +207,6 @@ final class StreamedTextTests: XCTestCase {
         source += " More words"
         let streamed = blocks(source)
         XCTAssertEqual(streamed.first, earlier.first)
-        // The blocks and items before the one being written are the ones read before, not equal copies.
         XCTAssertTrue(items(streamed).dropLast().elementsEqual(items(earlier).dropLast()) {
             $0.blocks.sharesStorage(with: $1.blocks)
         }, "An item before the one being written was read again")
@@ -263,7 +232,6 @@ final class StreamedTextTests: XCTestCase {
         }
     }
 
-    /// What copying all of `text` gives, on a pasteboard of the test's own.
     private static func copy(_ text: TranscriptProseTextView) -> String? {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("yardlet-streamed-text-\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }

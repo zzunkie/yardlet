@@ -40,7 +40,7 @@ final class BrowserPreviewTests: XCTestCase {
         firstHost.unmount()
         XCTAssertTrue(model.isLoading)
         let secondHost = BrowserWebViewHost(webView: model.acquireWebView())
-        firstHost.unmount() // Old representable teardown can arrive after the next mount.
+        firstHost.unmount()
         XCTAssertTrue(view.superview === secondHost)
         XCTAssertEqual(view.requests.count, 1)
         XCTAssertEqual(view.stopCount, 0)

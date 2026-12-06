@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// An archived task's conversation, read-only, in the window's task area while the sidebar lists
-/// archived tasks: the conversation as its task draws it (`TaskConversationView`), earlier turns read
-/// as it scrolls up, and in the composer's place what the Codex app and the Claude app show under an
-/// archived chat, with the way to unarchive it. Nothing here sends, edits, forks or answers.
 struct ArchivedTaskConversation: View {
     let reading: ArchivedTaskReading
     let isUnarchiving: Bool
@@ -20,7 +16,6 @@ struct ArchivedTaskConversation: View {
                     harness: session.harness,
                     workspaceURL: session.workspaceURL,
                     transcript: reading.transcript,
-                    // No runtime holds an archived task, whatever it was doing when it was archived.
                     sessionStatus: .ready,
                     latestTurnIsComplete: session.completionState == .completed,
                     latestTurnWasCutOff: session.completionState == .interrupted,
@@ -43,11 +38,9 @@ struct ArchivedTaskConversation: View {
             }
             ArchivedTaskNote(isUnarchiving: isUnarchiving, onUnarchive: onUnarchive)
         }
-        // Another archived task starts its conversation's view anew.
         .id(session.id)
     }
 
-    /// Only reading further back: the conversation's controls that act on the task stay unavailable.
     private var actions: ConversationActions {
         ConversationActions(loadMoreCodexTurns: onReadEarlier,
                             readEarlierHistory: reading.hasEarlierHistory ? onReadEarlier : nil)
@@ -61,10 +54,6 @@ struct ArchivedTaskConversation: View {
     }
 }
 
-/// What stands in for an archived task's composer: that the task is archived, and Unarchive, as the
-/// Claude app says it under an archived session ("This session is archived. Unarchive it to keep
-/// working in this session.") and the Codex app under an archived chat. Drawn in the composer's shape
-/// and column, so the conversation ends where it would above the composer.
 struct ArchivedTaskNote: View {
     let isUnarchiving: Bool
     let onUnarchive: () -> Void

@@ -12,10 +12,6 @@ enum JSONValue: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
 
-        // JSON decoding converts no JSON type into another, so this order only decides how
-        // many attempts fail, each building an error, before one succeeds. Strings and objects,
-        // most of every provider frame, go first; a boolean is still tried before an integer
-        // and an integer before a floating-point number.
         if container.decodeNil() {
             self = .null
         } else if let value = try? container.decode(String.self) {
@@ -123,8 +119,6 @@ struct CodexRPCIncomingMessage: Codable, Equatable, Sendable {
 }
 
 extension CodexRPCIncomingMessage {
-    /// The envelope fields are read strictly; `emittedAtMs` is only a diagnostic timestamp, so a
-    /// runtime that sends it as a fraction or a string still has its frame read rather than lost.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(CodexRPCID.self, forKey: .id)
@@ -151,36 +145,23 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
             ?? L10n.format("%@ could not complete the request", "Codex")
     }
 
-    /// Codex lets one App Server write a thread at a time (`$CODEX_HOME/thread-writer-locks`).
-    /// While another one has the thread open, such as the Codex app's, `thread/resume` answers
-    /// `-32600 "thread <id> already has an active writer"` (0.157.1 and 0.163.0 alike).
     var isThreadWriterConflict: Bool {
         payload["message"]?.stringValue?.contains("already has an active writer") == true
     }
 
-    /// `turn/interrupt` reached the App Server after the turn ended: `-32600 "no active turn to
-    /// interrupt"` (0.169.0). A turn ID that names another running turn is answered differently
-    /// ("expected active turn id … but found …") and stays a failure.
     var isNoActiveTurn: Bool {
         payload["message"]?.stringValue?.hasPrefix("no active turn") == true
     }
 
-    /// `thread/archive` found no open thread by that ID: `-32600 "no rollout found for thread id
-    /// <id>"`, for a thread already archived and for one that is gone alike (0.172.0).
     var isNoOpenThread: Bool {
         payload["message"]?.stringValue?.hasPrefix("no rollout found for thread id") == true
     }
 
-    /// `thread/unarchive` found no archived thread by that ID: `-32600 "no archived rollout found for
-    /// thread id <id>"`, for a thread that is open and for one that is gone alike (0.172.0).
     var isNoArchivedThread: Bool {
         payload["message"]?.stringValue?.hasPrefix("no archived rollout found for thread id") == true
     }
 }
 
-/// A Codex thread that another App Server is writing, such as the one the ChatGPT app runs, cannot
-/// be continued here until that one lets it go; quitting that app always does. The notice is the
-/// first line and the provider's own words follow it in the details.
 struct CodexThreadHeldElsewhere: LocalizedError, Equatable, Sendable {
     let providerMessage: String
 

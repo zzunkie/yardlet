@@ -4,8 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Following measured on the native scroll view SwiftUI lays out, with the transcript mounted in
-/// a test window that is never shown on screen.
 @MainActor
 final class TranscriptAutoFollowTests: XCTestCase {
     @Observable
@@ -23,8 +21,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
     fileprivate static let size = NSSize(width: 620, height: 420)
     fileprivate static let pinned: CGFloat = 48
 
-    // MARK: - The Codex timeline
-
     func checkTheCodexTimelineCountsOnlyItsShownPendingRequests() {
         var state = codexState(paragraphs: 1)
         state.approvalsByID["waiting"] = approval("waiting", turnID: "turn-1")
@@ -37,7 +33,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
             id: "question", method: "item/tool/requestUserInput", kind: .unknown("item/tool/requestUserInput"),
             threadID: "thread-1", turnID: "turn-1", itemID: nil, params: nil, resolution: .pending
         )
-        // What the conversation hands following.
         let pending = CodexConversationProjection.presentation(
             state, workspaceURL: URL(filePath: "/tmp/qa"), historySelection: nil
         ).pendingRequestIDs
@@ -59,8 +54,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
         XCTAssertLessThanOrEqual(distance(scroll), Self.pinned)
     }
 
-    /// A turn shorter than the window that grows past it, whether the whole state is replaced (a
-    /// presentation snapshot) or its items arrive one by one, keeps the bottom in view.
     func checkACodexTurnGrowingPastTheWindowKeepsTheBottomFollowed() throws {
         let feed = CodexFeed(codexState(paragraphs: 1))
         let (hosting, window) = mount(CodexHost(feed: feed))
@@ -80,8 +73,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
         }
         try snapshot(hosting, to: "codex-short-turn-grown.png")
     }
-
-    // MARK: - A Claude task's transcript
 
     func checkAFailedToolCardOpeningItselfKeepsTheTurnFollowed() throws {
         let feed = Feed([
@@ -115,8 +106,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
             entries.append(TranscriptEntry(content: .assistant(
                 text: String(repeating: "Earlier reasoning \(index). ", count: 20), isStreaming: false)))
         }
-        // A call whose card folds its details (a Claude Bash call is the command card, which shows its
-        // command whole).
         let read = HarnessActivity(id: "toolu_1", kind: "Read", title: "Read",
                                    input: (1...30).map { "line \($0)" }.joined(separator: "\n"))
         entries.append(TranscriptEntry(content: .activity(read, state: .completed)))
@@ -127,14 +116,11 @@ final class TranscriptAutoFollowTests: XCTestCase {
         let collapsed = scroll.documentView?.frame.height ?? 0
         XCTAssertLessThanOrEqual(distance(scroll), Self.pinned)
 
-        // Clicks reach SwiftUI only in an ordered window; this one is transparent and off screen.
         window.alphaValue = 0
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         window.orderFrontRegardless()
         hosting.display()
         pump(hosting)
-        // The last card's disclosure chevron: inset 24 + card padding, 50pt above the bottom, above
-        // the running turn's live line (24pt, and the turn's item spacing; `ConversationLiveWorkLine`).
         click(window, at: NSPoint(x: 38, y: 50 + 24 + ConversationLayout.itemSpacing))
         pump(hosting)
         XCTAssertGreaterThan(scroll.documentView?.frame.height ?? 0, collapsed + 100, "the card did not open")
@@ -161,7 +147,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
 
         userScroll(scroll, up: 600, in: hosting)
         XCTAssertGreaterThan(distance(scroll), Self.pinned)
-        // Ordinary growth leaves a reader who scrolled away where they are.
         let edit = HarnessActivity(id: "toolu_edit", kind: "Edit", title: "Edit")
         feed.entries.append(TranscriptEntry(content: .activity(edit, state: .running)))
         pump(hosting)
@@ -179,11 +164,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
         try snapshot(hosting, to: "pending-approval-in-view.png")
     }
 
-    /// The keyboard scrolls the conversation as the reader's scroll does, from a message's text that has
-    /// it: Page Up moves a page and lets go of following, though an answer arrives as the page starts to
-    /// move, growth then leaves the reader where they are, Home goes to the top and End back to the end,
-    /// which follows again. The row list's: in the stack a page key moves the conversation without
-    /// letting go of following, and Home and End do not move it.
     func checkTheKeyboardScrollsAsTheReaderDoes() throws {
         try XCTSkipUnless(ConversationRowListSwitch.isOn, "the row list's keyboard scrolling")
         try requireAwakeDisplay()
@@ -197,14 +177,12 @@ final class TranscriptAutoFollowTests: XCTestCase {
         defer { window.close() }
         let scroll = try XCTUnwrap(scrollView(in: hosting))
         XCTAssertLessThanOrEqual(distance(scroll), Self.pinned)
-        // As the key bindings hand a key's action to the text that has the keyboard: one in view.
         func press(_ action: Selector) throws {
             let text = try XCTUnwrap(TranscriptProseRenderingTests.proseTextViews(in: hosting).last { $0.window != nil })
             text.doCommand(by: action)
         }
 
         try press(#selector(NSResponder.scrollPageUp(_:)))
-        // The page eases up from the end, still followed for its first steps (`ConversationRowListScrollView`).
         feed.entries.append(TranscriptEntry(content: .assistant(
             text: String(repeating: "Streamed reasoning. ", count: 30), isStreaming: false)))
         pump(hosting)
@@ -226,12 +204,9 @@ final class TranscriptAutoFollowTests: XCTestCase {
         XCTAssertLessThanOrEqual(distance(scroll), Self.pinned, "following again")
     }
 
-    // MARK: - Fixtures
-
     fileprivate struct Host: View {
         let feed: Feed
         var body: some View {
-            // A Claude task's conversation, as a task draws it.
             TaskConversationView(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/qa"), entries: feed.entries,
                                  sessionStatus: .running)
                 .frame(width: TranscriptAutoFollowTests.size.width, height: TranscriptAutoFollowTests.size.height)
@@ -287,7 +262,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
         }
     }
 
-    /// A trackpad scroll with its phases (`trackpadScroll`), then the conversation's next updates.
     fileprivate func userScroll(_ scroll: NSScrollView, up points: Int32, in hosting: NSView) {
         trackpadScroll(scroll, up: points)
         pump(hosting)
@@ -308,8 +282,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
         try WindowlessRender.writePNG(bitmap, to: WindowlessRender.directory("follow-qa").appending(path: name))
     }
 
-    /// The conversation's scroll view: the composer has small scroll views of its own, so take
-    /// the tallest one rather than whichever comes first in the view tree.
     fileprivate func scrollView(in view: NSView) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(all)
@@ -323,7 +295,6 @@ final class TranscriptAutoFollowTests: XCTestCase {
 }
 
 extension TranscriptAutoFollowTests {
-    // MARK: - State
 
     func testTranscriptScrollFollowingDefersThePinAndDropsItWhenReadingChanges() async throws {
         let scroll = TranscriptScrollBookkeeping()
@@ -382,7 +353,6 @@ extension TranscriptAutoFollowTests {
         XCTAssertTrue(state.isFollowing)
 
         state.observe(distance: 600, userDriven: true)
-        // Answering a request, or the same request redrawn, is not a new one.
         XCTAssertFalse(state.pendingRequestsChanged(from: ["permission-1"], to: []))
         XCTAssertFalse(state.pendingRequestsChanged(from: ["permission-1"], to: ["permission-1"]))
         XCTAssertFalse(state.isFollowing)
@@ -392,8 +362,6 @@ extension TranscriptAutoFollowTests {
     func testTheCodexTimelineCountsOnlyItsShownPendingRequests() {
         checkTheCodexTimelineCountsOnlyItsShownPendingRequests()
     }
-
-    // MARK: - The common transcript
 
     func testAFailedToolCardOpeningItselfKeepsTheTurnFollowed() throws {
         try checkAFailedToolCardOpeningItselfKeepsTheTurnFollowed()
@@ -411,13 +379,10 @@ extension TranscriptAutoFollowTests {
         try checkTheKeyboardScrollsAsTheReaderDoes()
     }
 
-    // MARK: - The Codex timeline
-
     func testTheCodexTimelineBringsANewPendingApprovalIntoView() throws {
         try checkTheCodexTimelineBringsANewPendingApprovalIntoView()
     }
 
-    /// A Codex turn growing past the window keeps the bottom followed (M12e).
     func testACodexTurnGrowingPastTheWindowKeepsTheBottomFollowed() throws {
         try checkACodexTurnGrowingPastTheWindowKeepsTheBottomFollowed()
     }

@@ -1,15 +1,5 @@
 import SwiftUI
 
-/// The sidebar's scheduled tasks. Like archived tasks, it takes the task list's place and Back
-/// returns to it. The schedules that will run come first, soonest first (`ScheduleListSections`), under
-/// the day they run next (Today, Tomorrow, Next 7 days, Later), as a run history groups its runs by the
-/// day they ran; each row names the schedule with the time it runs on the right, and under it how it
-/// repeats and the task its runs continue, as the Codex app's heartbeat rows name their thread. The
-/// detail beside it holds the rest. Under them, while any Claude Code task's CLI holds one, "Session
-/// schedules": each such job with its time and task, which a click opens. Yardlet's own addition, so it
-/// is not there at all without one. Last come two folded groups, the schedules that are off and the
-/// one-offs that ran, as the Claude app's routines list hides completed ones until asked; choosing a
-/// schedule in a folded group opens it.
 struct ScheduledTaskList: View {
     let schedules: [ScheduledTask]
     var sessionJobs: [ScheduledSessionJob] = []
@@ -17,9 +7,7 @@ struct ScheduledTaskList: View {
     let startingIDs: Set<UUID>
     let now: Date
     let nextRun: (ScheduledTask) -> Date?
-    /// The title of a task a schedule continues, while it is in Yardlet.
     var taskTitle: (UUID) -> String? = { _ in nil }
-    /// The folded groups that are open.
     @Binding var expandedSections: Set<ScheduleListSections.Section>
     let onBack: () -> Void
     let actions: ScheduledTaskActions
@@ -97,7 +85,6 @@ struct ScheduledTaskList: View {
         .onMacShortcutExit(perform: onBack)
         .focusSection()
         .onChange(of: selection, initial: true) { _, id in
-            // A schedule chosen from elsewhere, as a conversation's Open does, shows even in a folded group.
             guard let id, let schedule = schedules.first(where: { $0.id == id }) else { return }
             let section = ScheduleListSections.section(of: schedule)
             if section != .upcoming, !expandedSections.contains(section) { expandedSections.insert(section) }
@@ -111,7 +98,6 @@ struct ScheduledTaskList: View {
             .padding(.horizontal, 13)
     }
 
-    /// A day's or the session jobs' header, as a project's name heads its tasks in the sidebar.
     private func groupHeader(_ title: String, isFirst: Bool) -> some View {
         Text(title)
             .font(.system(size: SidebarMetrics.projectHeaderFontSize * interfaceScale))
@@ -146,7 +132,6 @@ struct ScheduledTaskList: View {
             let isExpanded = expandedSections.contains(section)
             ScheduleSectionHeader(
                 section: section, count: entries.count, isExpanded: isExpanded,
-                // A schedule that turned itself off without doing its work wants the person, folded or not.
                 warns: section == .off && entries.contains { $0.schedule.hasStoppedItself },
                 onToggle: {
                     if isExpanded { expandedSections.remove(section) } else { expandedSections.insert(section) }
@@ -159,8 +144,6 @@ struct ScheduledTaskList: View {
     }
 }
 
-/// The header of a folded group: its name, how many it holds, and the caret; for the one-offs that
-/// ran, "Delete All…" in its menu, as a project's options sit in its header's.
 struct ScheduleSectionHeader: View {
     let section: ScheduleListSections.Section
     let count: Int
@@ -243,17 +226,11 @@ struct ScheduleSectionHeader: View {
     }
 }
 
-/// One schedule: its harness and name with the time it runs next on the right, and under them how it
-/// repeats, or why it does not, and the task each run continues, as the Codex app's heartbeat rows name
-/// their thread.
 struct ScheduledTaskRow: View {
     let schedule: ScheduledTask
-    /// `ScheduleText.row`, the next run with its day, which the hover text and assistive apps read.
     let status: String
-    /// What the row shows of it (`ScheduleText.listRow`): the time on the right, and the line under the name.
     var time: String? = nil
     var line: String? = nil
-    /// The title of the task each run continues, while it is in Yardlet.
     var continuedTask: String? = nil
     let isSelected: Bool
     let isStarting: Bool
@@ -325,8 +302,6 @@ struct ScheduledTaskRow: View {
     }
 }
 
-/// The task a schedule's runs or a session job continue, after how it repeats: an arrow and the task's
-/// title, which gives way first where the row is narrow. The arrow alone where the task is gone.
 struct ContinuedTaskLabel: View {
     let title: String?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -343,8 +318,6 @@ struct ContinuedTaskLabel: View {
     }
 }
 
-/// The mark before a schedule's status where it is off: a pause for one the person paused, a warning for
-/// one that turned itself off after its runs kept failing to start.
 struct ScheduleStateMark: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let schedule: ScheduledTask
@@ -362,9 +335,6 @@ struct ScheduleStateMark: View {
     }
 }
 
-/// A session job in the scheduled tasks list, in a schedule's shape: what it asks with the time it runs
-/// next on the right, then how it repeats and its task. A click opens the task; the job itself is the
-/// CLI's, which takes no request to change it.
 struct ScheduledSessionJobRow: View {
     let item: ScheduledSessionJob
     let now: Date
@@ -426,7 +396,6 @@ struct ScheduledSessionJobRow: View {
     }
 }
 
-/// Run now, Pause or Resume, Edit and Delete, as a row's menu and the detail's "…" menu list them.
 struct ScheduledTaskMenuItems: View {
     let schedule: ScheduledTask
     let isStarting: Bool

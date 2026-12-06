@@ -1,10 +1,7 @@
 import Crypto
 import Foundation
 
-/// A connection to a TCP port on this computer's loopback address, which an adb forward tunnel carries to a socket
-/// on the device. Each platform's layer opens one (`Platform/macOS`); tests give scripted ones.
 protocol LoopbackSocket: AnyObject, Sendable {
-    /// The next bytes, waiting for some; empty once the other end closed.
     func read() async throws -> Data
     func write(_ data: Data) async throws
     func close()
@@ -14,24 +11,14 @@ protocol LoopbackSocketOpening: Sendable {
     func open(port: Int) async throws -> any LoopbackSocket
 }
 
-/// The scrcpy server's `adb shell`, which runs as long as the server does.
 protocol ScrcpyServerProcess: AnyObject, Sendable {
     var isRunning: Bool { get }
-    /// The last of what the server printed, for a failure's message.
     var output: String { get }
     func terminate()
 }
 
-/// Starts the server's `adb shell`: adb, then its arguments.
 typealias ScrcpyServerStarter = @Sendable (URL, [String]) throws -> any ScrcpyServerProcess
 
-/// One device's screen and input through the scrcpy server (`ScrcpyServer`): the server pushed to the device and
-/// started over `adb shell`, a forward tunnel to its socket, the video socket's H.264 packets handed to `video`, and
-/// control messages sent on the control socket. Nothing touches the main thread: the packets go to the platform's
-/// decoder from this actor.
-///
-/// The server removes its file from the device as it starts, and ends when its sockets close; `stop()` closes
-/// them, ends the `adb shell` that started it and removes the tunnel.
 actor ScrcpySession {
     let serial: String
     private let adb: URL
@@ -51,9 +38,7 @@ actor ScrcpySession {
     private var ended = false
     private var endHandler: (@Sendable (String?) -> Void)?
 
-    /// The device's name, from the server.
     private(set) var deviceName: String?
-    /// The size of the frames the stream sends now, in the pixels positions are given in.
     private(set) var frameSize: (width: Int, height: Int)?
 
     init(adb: URL, serial: String, serverFile: URL, video: ScrcpyVideoOptions = ScrcpyVideoOptions(),
@@ -71,7 +56,6 @@ actor ScrcpySession {
         self.checkServerFile = checkServerFile
     }
 
-    /// The server file is the pinned release's, byte for byte.
     static func verify(serverFile: URL) throws {
         let data = try Data(contentsOf: serverFile)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -80,9 +64,6 @@ actor ScrcpySession {
         }
     }
 
-    /// Starts the server and connects; returns once the stream's first bytes can be read. `video` gets the stream,
-    /// `deviceMessage` what the device sends back, and `ended` once, when the session ends other than by `stop()`,
-    /// with what went wrong.
     func start(video: @escaping @Sendable (ScrcpyVideoEvent) -> Void,
                deviceMessage: @escaping @Sendable (ScrcpyDeviceMessage) -> Void = { _ in },
                ended: @escaping @Sendable (String?) -> Void = { _ in }) async throws {
@@ -90,7 +71,6 @@ actor ScrcpySession {
         endHandler = ended
         do {
             try await adbCommand(["push", serverFile.nativePath, ScrcpyServer.devicePath(scid: scid)], timeout: .seconds(60))
-            // `tcp:0` lets adb choose a free port, which it prints.
             let forward = try await adbCommand(["forward", "tcp:0", "localabstract:" + ScrcpyServer.socketName(scid: scid)],
                                                timeout: .seconds(15))
             guard let port = Int(forward.trimmingCharacters(in: .whitespacesAndNewlines)) else {
@@ -110,7 +90,6 @@ actor ScrcpySession {
             }
             deviceName = String(decoding: head.prefix(ScrcpyServer.deviceNameLength).prefix { $0 != 0 }, as: UTF8.self)
             let first = try reader.read(Data(head.dropFirst(ScrcpyServer.deviceNameLength)))
-            // Connected: the tunnel is not needed any more.
             await removeTunnel()
             first.forEach { handle($0, video) }
             readers = [
@@ -128,13 +107,10 @@ actor ScrcpySession {
         try await controlSocket.write(message.encoded)
     }
 
-    /// Ends the session and everything it started; `ended` is not called.
     func stop() async {
         endHandler = nil
         await finish()
     }
-
-    // MARK: - Private
 
     private func handle(_ event: ScrcpyVideoEvent, _ video: @Sendable (ScrcpyVideoEvent) -> Void) {
         if case let .session(width, height) = event { frameSize = (width, height) }
@@ -200,15 +176,12 @@ actor ScrcpySession {
         _ = try? await adbCommand(["forward", "--remove", "tcp:\(port)"], timeout: .seconds(10))
     }
 
-    /// The first socket of a forward tunnel connects as soon as adb listens, before the server does; the server's
-    /// one byte says it is there.
     private func connectFirstSocket(port: Int) async throws -> any LoopbackSocket {
         for _ in 0..<100 {
             if let server, !server.isRunning {
                 throw ScrcpyProtocolError("The server ended: \(serverOutput)")
             }
             if let socket = try? await sockets.open(port: port) {
-                // adb may hold a connection open with nothing behind it: a read that waits too long is closed.
                 let timer = Task {
                     try await Task.sleep(for: .seconds(2))
                     socket.close()
@@ -216,7 +189,6 @@ actor ScrcpySession {
                 let byte = try? await socket.read()
                 timer.cancel()
                 if let byte, !byte.isEmpty {
-                    // The dummy byte, and whatever followed it.
                     if byte.count > 1 { return PrefixedLoopbackSocket(socket, prefix: byte.dropFirst()) }
                     return socket
                 }
@@ -237,7 +209,6 @@ actor ScrcpySession {
     private var serverOutput: String { server?.output ?? "" }
 }
 
-/// The server's `adb shell` as a child process, its output kept in part.
 final class AdbShellServer: ScrcpyServerProcess, @unchecked Sendable {
     private let process = Process()
     private let lock = NSLock()
@@ -274,7 +245,6 @@ final class AdbShellServer: ScrcpyServerProcess, @unchecked Sendable {
     func terminate() { NativeProcessTree.terminate(process: process) }
 }
 
-/// A socket whose first read returns bytes already read from it.
 private final class PrefixedLoopbackSocket: LoopbackSocket, @unchecked Sendable {
     private let socket: any LoopbackSocket
     private let lock = NSLock()

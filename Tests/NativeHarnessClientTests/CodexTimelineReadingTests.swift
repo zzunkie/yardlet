@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Reading a long Codex thread: the follow state, and the per-turn lookups the conversation model
-/// holds.
 final class CodexTimelineReadingTests: XCTestCase {
     func testScrollingWithinSameRegionDoesNotInvalidateTimelineFollowState() {
         var state = TranscriptScrollFollowState()
@@ -42,7 +40,6 @@ final class CodexTimelineReadingTests: XCTestCase {
         let indexedTime = Date().timeIntervalSince(start)
         let oldStart = Date()
         for turn in thread.turns {
-            // Equivalence with the previous per-turn lookups, including exact paths and item IDs.
             XCTAssertEqual(indexed.changesByTurn[turn.id],
                            CodexWorkSurfaceProjection.changes(from: state, workspaceURL: workspace)
                             .filter { $0.turnID == turn.id })
@@ -93,7 +90,6 @@ final class CodexTimelineReadingTests: XCTestCase {
         XCTAssertNil(projection.requestsByTurn["a"])
     }
 
-    /// A thread's per-turn lookups as the conversation model holds them.
     private struct Lookups {
         var changesByTurn: [String: [CodexChangeHandoff]] = [:]
         var historyItemsByTurn: [String: Set<String>] = [:]

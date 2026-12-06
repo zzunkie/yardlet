@@ -62,8 +62,6 @@ final class DotsServiceTests: XCTestCase {
         await service.stop()
     }
 
-    /// An input request's answer is posted once with its fingerprint. An expired login after it left is
-    /// an uncertain outcome, not a reason to renew and post again; a changed account stops it before.
     func testInputRequestAnswersArePostedOnceAndNeverRetried() async throws {
         let result = DotsInputResult(action: .cancel, content: .null,
                                      meta: .object(["codex_approval_cancellation_reason": .string("user")]))
@@ -101,9 +99,6 @@ final class DotsServiceTests: XCTestCase {
         await changed.stop()
     }
 
-    /// An ordinary reply names only the message it answers; an option answer also names its choice;
-    /// any other mix, half an option answer included, sends nothing. A thread's pages read on their
-    /// own cursor, which ends where the provider names none or repeats one.
     func testOrdinaryRepliesAndOptionAnswersAreSeparateAndThreadPagesEndOnTheirOwnCursor() async throws {
         let fixture = DotsHTTPRecorder(postStatuses: [200, 200])
         let service = makeService(fixture, broker: DotsTestBroker())
@@ -136,7 +131,6 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertEqual(fixture.requests.filter { $0.httpMethod == "POST" }.count, 2, "A mixed request is never posted")
         await service.stop()
 
-        // A room only shared with the person takes no reply, as it takes no file; nothing is posted.
         let shared = DotsHTTPRecorder(room: #"{"id":"room","aeon_id":"dot","type":"DM","app_source":"chatgpt:messaging","dm_lifecycle_state":"share_only","members":[]}"#)
         let gated = makeService(shared, broker: DotsTestBroker())
         do { _ = try await gated.send(reply, to: agent); XCTFail("Expected the room to refuse a reply") }
@@ -145,8 +139,6 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertEqual(shared.requests.filter { $0.httpMethod == "POST" }.count, 1)
         await gated.stop()
 
-        // The latest page names its parent and its thread apart; the earlier page names no cursor, which
-        // ends the thread rather than falling back to its oldest message.
         let item = { (id: String, extra: String) in
             #"{"id":"\#(id)","account_user_id":"person","created_at":"2026-10-31T01:00:00Z","content":{"text":"\#(id)","attachments":[]}\#(extra)}"#
         }
@@ -174,14 +166,11 @@ final class DotsServiceTests: XCTestCase {
         let repeated = try await reader.replies(to: "root", for: agent, before: "loop")
         XCTAssertNil(repeated.before, "A cursor that comes back unchanged ends the thread")
         XCTAssertFalse(threaded.requests.contains { $0.url?.query?.contains("after=") == true || $0.url?.query?.contains("around=") == true })
-        // The room's own pages keep their fallback to the oldest message.
         let room = try await reader.messages(for: agent, before: "c1")
         XCTAssertEqual(room.before, "r1")
         await reader.stop()
     }
 
-    /// The dots and the primary selection are read side by side, as are a room and its newest page;
-    /// each still answers only for the login the reading began under.
     func testOpeningReadsRunSideBySideAndStillCheckTheLogin() async throws {
         let fixture = DotsHTTPRecorder(pages: ["": #"{"items":[]}"#])
         let service = makeService(fixture, broker: DotsTestBroker())
@@ -196,7 +185,6 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertTrue(fixture.answeredSideBySide, "The room is read beside its newest page")
         await service.stop()
 
-        // A login that changes while they are read fails either reading.
         for read in ["agents", "messages"] {
             let changing = DotsHTTPRecorder(pages: ["": #"{"items":[]}"#])
             let changed = makeService(changing, broker: DotsTestBroker(changesAccountAt: 3))
@@ -214,7 +202,6 @@ final class DotsServiceTests: XCTestCase {
         do { _ = try await service.send(.init(text: "Draft"), to: agent); XCTFail("Expected login loss") }
         catch { XCTAssertEqual(error as? PersonalAgentFailure, .signInRequired) }
         XCTAssertEqual(fixture.requests.filter { $0.httpMethod == "POST" }.count, 1)
-        // PersonalAgentTests checks that this failure keeps the original pending ID.
         await service.stop()
     }
 
@@ -238,7 +225,6 @@ final class DotsServiceTests: XCTestCase {
         expected.append(Data("\r\n--\(boundary)--\r\n".utf8))
         XCTAssertEqual(fixture.body(post), expected, "One field named file; no upload URL, reservation or second request")
 
-        // A file alone is a message: empty words and the room's file ID, under one request identity.
         let submission = PersonalAgentSubmission(text: "", attachments: [uploaded])
         _ = try await service.send(submission, to: agent)
         let send = try XCTUnwrap(fixture.requests.last { $0.httpMethod == "POST" })
@@ -249,7 +235,6 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertEqual(body["idempotency_token"]?.stringValue, submission.requestID)
         XCTAssertEqual(fixture.requests.filter { $0.httpMethod == "POST" }.count, 2)
 
-        // Out of the provider's size range, nothing is requested at all.
         for size in [0, PersonalAgentFileRules.maximumBytes + 1] {
             do { _ = try await service.upload(.init(data: Data(count: size), name: "a.bin", mimeType: "application/octet-stream"), to: agent); XCTFail() }
             catch { XCTAssertEqual(error as? PersonalAgentFailure, .attachmentLimit) }
@@ -257,14 +242,12 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertEqual(fixture.requests.filter { $0.httpMethod == "POST" }.count, 2)
         await service.stop()
 
-        // The provider's names for the lifecycle, in its order; a value it does not know says nothing.
         let lifecycle = { (raw: String) in DotsProjection.roomLifecycle(try! JSONDecoder().decode(JSONValue.self, from: Data(raw.utf8))) }
         XCTAssertEqual(lifecycle(#"{"dmLifecycleState":"","dm_lifecycle_state":"share_only"}"#), "share_only")
         XCTAssertNil(lifecycle(#"{"dm_lifecycle_state":"archived"}"#))
         XCTAssertTrue(DotsProjection.allowsAttachments(lifecycle: nil))
         XCTAssertTrue(DotsProjection.allowsAttachments(lifecycle: "accepted"))
 
-        // Another room's binding, or a room that takes no files, gets no upload and no message with a file.
         let dm = #""type":"DM","app_source":"chatgpt:messaging","members":[]"#
         for (room, failure) in [(#"{"id":"other","aeon_id":"dot","# + dm + "}", PersonalAgentFailure.invalidResponse),
                                 (#"{"id":"room","aeon_id":"dot","type":"GROUP","app_source":"chatgpt:messaging","members":[]}"#, .invalidResponse),
@@ -282,8 +265,6 @@ final class DotsServiceTests: XCTestCase {
         }
     }
 
-    /// The provider composer's preparation: HEIC becomes a JPEG under the same stem, a large picture is
-    /// drawn again at most 2048 pixels on its long side, and a small one goes as it is.
     func testPicturesArePreparedAsTheProviderComposerPreparesThem() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -337,7 +318,6 @@ final class DotsServiceTests: XCTestCase {
         let download = try XCTUnwrap(fixture.requests.first { $0.url?.host == "files.oaiusercontent.com" })
         XCTAssertNil(download.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(download.value(forHTTPHeaderField: "ChatGPT-Account-Id"))
-        // A picture's thumbnail is the same room file read, with the same credentials, and only a picture.
         let photo = PersonalAgentAttachment(fileID: "photo", name: "photo.png", type: "file", mimeType: "image/png")
         let photoData = try await service.image(photo, for: agent)
         XCTAssertEqual(photoData, Data("PNG".utf8))
@@ -360,7 +340,6 @@ final class DotsServiceTests: XCTestCase {
         pictured.avatar = .init(location: "https://example.com/avatar", version: "v1")
         do { _ = try await service.avatar(for: pictured); XCTFail("Only provider hosts serve pictures") }
         catch { XCTAssertEqual(error as? PersonalAgentFailure, .attachmentUnavailable) }
-        // The pet a profile names is looked for page by page; its sheet is read as the picture is.
         let found = try await service.pet("pet", for: agent)
         let pet = try XCTUnwrap(found)
         XCTAssertEqual(fixture.requests.filter { $0.url?.path == "/backend-api/pets" }.count, 2)
@@ -370,14 +349,12 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertNil(sheet.value(forHTTPHeaderField: "Authorization"), "A signed sheet is read without the account token")
         let missing = try await service.pet("another", for: agent)
         XCTAssertNil(missing)
-        // One of the provider's own pets, whose sheet is on its public CDN, is read the same way.
         let builtIn = PersonalAgentPet(id: "built-in", location: "https://cdn.openai.com/pets/example/sheet.png", version: "1")
         let builtInData = try await service.spriteSheet(builtIn, for: agent)
         XCTAssertEqual(builtInData, Data("PNG".utf8))
         let cdn = try XCTUnwrap(fixture.requests.first { $0.url?.host == "cdn.openai.com" })
         XCTAssertNil(cdn.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(cdn.value(forHTTPHeaderField: "ChatGPT-Account-Id"))
-        // Storage that refuses or no longer has the sheet leaves the still picture.
         for status in [403, 404] {
             let refused = PersonalAgentPet(id: "pet", location: "https://files.oaiusercontent.com/sheet-\(status)", version: "2")
             do { _ = try await service.spriteSheet(refused, for: agent); XCTFail("A \(status) sheet is not read") }
@@ -393,9 +370,6 @@ final class DotsServiceTests: XCTestCase {
         await service.stop()
     }
 
-    /// The room's state rides the messaging socket: its topic is subscribed there, its stream opens
-    /// only once that subscription is answered, and only the subscription the stream names is shown.
-    /// A reply for the room's topic is told from the messaging one by its command id, not by its type.
     func testRoomLiveRidesTheMessagingSocketAndShowsOnlyItsBoundSubscription() async throws {
         let hub = DotsLiveHub()
         DotsLiveHub.current = hub
@@ -412,7 +386,6 @@ final class DotsServiceTests: XCTestCase {
         try await waitUntil { first.command("subscribe", topic: topic) != nil }
         let subscribe = try XCTUnwrap(first.command("subscribe", topic: topic))
         XCTAssertGreaterThan(subscribe, 2, "The room's topic has its own command")
-        // Before the stream names its subscription: another one's newer state, then this one's, newest kept.
         first.push(Self.state(subscription: "other", revision: 9, label: "Someone else's work"))
         first.push(Self.state(subscription: "s1", revision: 3, label: "Drafting the plan"))
         first.push(Self.state(subscription: "s1", revision: 2, label: "An older state"))
@@ -436,15 +409,12 @@ final class DotsServiceTests: XCTestCase {
         try await waitUntil { live.states.last??.revision == 3 }
         XCTAssertEqual(live.states.compactMap { $0 }.map(\.subscriptionID), ["s1"], "Only the bound subscription is shown")
         XCTAssertEqual(live.states.last??.threads.first?.activityLabel, "Drafting the plan")
-        // A repeated revision and another subscription change nothing; a newer revision does.
         first.push(Self.state(subscription: "s1", revision: 3, label: "Repeated"))
         first.push(Self.state(subscription: "other", revision: 10, label: "Someone else's work"))
         first.push(Self.state(subscription: "s1", revision: 4, label: "Reviewing", active: false, turn: "completed"))
         try await waitUntil { live.states.last??.revision == 4 }
         XCTAssertEqual(live.states.compactMap { $0 }.map(\.revision), [3, 4])
 
-        // The socket drops: what was shown is cleared, and on the next socket the topic and the stream
-        // register again, with a new subscription whose revisions start over.
         first.drop()
         try await waitUntil { live.states.last == .some(nil) }
         try await waitUntil(timeout: .seconds(10)) { sockets.sockets.count == 2 }
@@ -460,7 +430,6 @@ final class DotsServiceTests: XCTestCase {
         second.push(Self.state(subscription: "s2", revision: 0, label: "Working again"))
         try await waitUntil { live.states.last??.subscriptionID == "s2" }
 
-        // A state for another room ends the observation for good: the topic is left and nothing registers again.
         second.push(Self.state(subscription: "s2", revision: 1, label: "Elsewhere", room: "elsewhere"))
         try await waitUntil { live.states.last == .some(nil) && second.command("unsubscribe", topic: topic) != nil }
         try await Task.sleep(for: .milliseconds(200))
@@ -470,8 +439,6 @@ final class DotsServiceTests: XCTestCase {
         await service.stop()
     }
 
-    /// The app's watch rides the same messaging topic for several rooms, each change naming its room;
-    /// a room it did not ask for is not reported, and another login's dots are not watched at all.
     func testRoomUpdatesNameTheChangedRoomOnTheSameTopic() async throws {
         let sockets = DotsSocketFactory(answersSubscriptions: false)
         let service = makeService(DotsHTTPRecorder(), broker: DotsTestBroker(), sockets: sockets)
@@ -494,10 +461,7 @@ final class DotsServiceTests: XCTestCase {
         await service.stop()
     }
 
-    /// Statuses the provider's client registers again after, and ones it does not; a stream's end, an
-    /// error event, a room the server cannot show, another account and a cancelled observer.
     func testRoomLiveRegistersAgainOnlyWhereTheProvidersClientDoes() async throws {
-        // A server error, a stream that says it is done, and a temporary unavailability each register again.
         let hub = DotsLiveHub(replies: [(503, "application/json"), (200, "text/event-stream"), (200, "text/event-stream"),
                                         (429, "application/json")])
         DotsLiveHub.current = hub
@@ -516,7 +480,6 @@ final class DotsServiceTests: XCTestCase {
         hub.ready("s2")
         socket.push(#"[{"type":"message","topic_id":"calpico-room-live:room","payload":{"type":"calpico-room-live","payload":{"type":"calpico-room-live-error","version":1,"room_id":"room","subscription_id":"s2","revision":0,"code":"temporarily_unavailable"}}}]"#)
         try await waitUntil { hub.count == 4 }
-        // The fourth attempt's 429 registers a fifth; the hub answers it with a stream again.
         try await waitUntil { hub.count == 5 }
         live.cancel()
         try await waitUntil { hub.openCount == 0 && socket.command("unsubscribe", topic: "calpico-room-live:room") != nil }
@@ -524,7 +487,6 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertEqual(hub.count, 5, "An ended observer registers nothing")
         await service.stop()
 
-        // Each of these ends the observation for good.
         let endings: [(String, [(Int, String)], (DotsLiveHub, DotsFakeSocket) -> Void)] = [
             ("not found", [(404, "application/json")], { _, _ in }),
             ("not an event stream", [(200, "application/json")], { _, _ in }),
@@ -552,7 +514,6 @@ final class DotsServiceTests: XCTestCase {
             await service.stop()
         }
 
-        // Another account by the time the stream would open: nothing is sent.
         let other = DotsLiveHub()
         DotsLiveHub.current = other
         let switching = DotsSocketFactory()
@@ -560,12 +521,10 @@ final class DotsServiceTests: XCTestCase {
                                    timing: Self.fastLive)
         let switchedMessages = DotsCollected(await switched.updates(for: agent))
         try await waitUntil { switchedMessages.values.contains { if case .connected = $0 { true } else { false } } }
-        // Read only after the observer has ended: the failure is its last word, not overwritten.
         let switchedLive = await switched.liveState(for: agent)
         try await waitUntil { switching.sockets[0].command("unsubscribe", topic: "calpico-room-live:room") != nil }
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(other.count, 0, "A changed account opens no stream")
-        // The window hears of it, as it does from any read, and clears the account's reading.
         var heard = switchedLive.makeAsyncIterator()
         let last = await heard.next()
         XCTAssertEqual(last, .failed(.accountChanged))
@@ -574,7 +533,6 @@ final class DotsServiceTests: XCTestCase {
         await switched.stop()
     }
 
-    /// An attempt that sees no state in time registers again.
     func testRoomLiveRegistersAgainWhenNoStateArrivesInTime() async throws {
         let hub = DotsLiveHub()
         DotsLiveHub.current = hub
@@ -597,7 +555,6 @@ final class DotsServiceTests: XCTestCase {
                                                  longestRetry: .milliseconds(80), computerHold: .milliseconds(150),
                                                  resubscribe: .milliseconds(50))
 
-    /// A room-live state as the socket frames it: one attached thread on an in-progress turn.
     private static func state(subscription: String, revision: Int, label: String, active: Bool = true,
                               turn: String = "in_progress", room: String = "room") -> String {
         let payload: JSONValue = .object([
@@ -612,10 +569,6 @@ final class DotsServiceTests: XCTestCase {
         return String(decoding: try! JSONEncoder().encode(frame), as: UTF8.self)
     }
 
-    /// A task's execution record is read from the provider's history host, only for a task this reader
-    /// saw in the dot's own Activity, under the same login, with GETs only and nothing else: no cookie,
-    /// no message, no write. Each read names the thread's product as the provider's app does, and a
-    /// reply that names another thread, or none, is not the record.
     func testActivityHistoryReadsOnlyListedTasksFromTheHistoryHost() async throws {
         let fixture = DotsHTTPRecorder()
         let service = makeService(fixture, broker: DotsTestBroker())
@@ -655,7 +608,6 @@ final class DotsServiceTests: XCTestCase {
                            ["chatgpt.com", "codex-cloud-backend.chatgpt.com"].contains(request.url!.host), "\(request.url!)")
         }
 
-        // Another thread's metadata, a missing task, another dot's or account's task.
         do { _ = try await service.activityThread("other-task", for: dot); XCTFail("Another thread's metadata") }
         catch { XCTAssertEqual(error as? PersonalAgentFailure, .invalidResponse) }
         do { _ = try await service.activityThread("gone", for: dot); XCTFail("A task the provider no longer has") }
@@ -673,10 +625,6 @@ final class DotsServiceTests: XCTestCase {
         await service.stop()
     }
 
-    /// The Outputs read only the dot's own threads: its root, once its profile names this dot and root,
-    /// the threads the profile binds, and a child whose metadata names one of them as its parent, by
-    /// `parentThreadId` or its subagent spawn. Nothing widens the Activity's list, and a thread outside
-    /// these is refused before anything is asked.
     func testOutputsReadOnlyTheDotsBoundThreadsAndVerifiedChildren() async throws {
         let fixture = DotsHTTPRecorder()
         let service = makeService(fixture, broker: DotsTestBroker())
@@ -687,7 +635,6 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertEqual(fixture.requests.filter { $0.url!.path == "/backend-api/tbo/dot/threads" }
             .map { URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "cursor" }?.value },
                        [nil, "next"])
-        // The same listing with what it says of each: only it ties a spawned task to its root.
         let bindings = try await service.boundThreads(for: dot)
         XCTAssertEqual(bindings, [.init(id: "root", parentID: nil, attachedAt: nil), .init(id: "bound", parentID: nil, attachedAt: nil),
                                   .init(id: "plain", parentID: "root", attachedAt: Date(timeIntervalSince1970: 1_793_200_000))])
@@ -705,7 +652,6 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertEqual(fixture.requests.count, before, "Nothing is asked for a thread outside the dot's")
         XCTAssertTrue(fixture.requests.allSatisfy { $0.httpMethod == "GET" && $0.value(forHTTPHeaderField: "Cookie") == nil })
 
-        // A profile that names another root is not this dot's.
         let moved = DotsHTTPRecorder(profile: #"{"id":"dot","active_root_thread_id":"elsewhere"}"#)
         let other = makeService(moved, broker: DotsTestBroker())
         let others = try await other.agents()
@@ -717,10 +663,6 @@ final class DotsServiceTests: XCTestCase {
         await other.stop()
     }
 
-    /// A file on the dot's computer is read over the execution host's socket as Yardlet: its own name,
-    /// no app verification, metadata then bytes, on the computer its thread's metadata names, or its
-    /// verified parent's when it names none. Asked to verify the app, it refuses and stops; a file too
-    /// large is refused whole; a computer that cannot be told opens no socket.
     func testRemoteOutputFilesAreReadOverTheExecutionSocketAsYardlet() async throws {
         let fixture = DotsHTTPRecorder()
         let durable = DotsDurableSockets()
@@ -748,13 +690,11 @@ final class DotsServiceTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
         XCTAssertTrue(first.closed)
 
-        // A child whose metadata names no computer reads on its verified parent's.
         durable.script = .file(Data())
         let empty = try await service.outputFile(.init(path: "/mnt/data/empty.txt", threadID: "child", environmentID: "bound-env"), for: dot)
         XCTAssertEqual(empty.data, Data(), "An empty file is empty, not missing")
         XCTAssertEqual(durable.sockets.last?.sent.last?["params"]?["environmentId"]?.stringValue, "bound-env")
 
-        // Asked to verify the app, before or after the host is ready: refused, and the read ends.
         for early in [true, false] {
             durable.script = .attestation(early: early)
             do { _ = try await service.outputFile(file, for: dot); XCTFail("Verification is not supported") }
@@ -774,8 +714,6 @@ final class DotsServiceTests: XCTestCase {
         do { _ = try await service.outputFile(file, for: dot); XCTFail("Not Base64") }
         catch { XCTAssertEqual(error as? DotsRemoteFileError, .init(stage: .contents, code: nil, failure: .invalidResponse)) }
 
-        // The host's refusal at any step is a failed read at that step with its code, never a missing
-        // file, and its words are not kept; an answer out of turn is not taken for the file.
         for (method, stage, code) in [("initialize", DotsRemoteFileError.Stage.initialize, Int64(-32600)),
                                       ("fs/getMetadata", .metadata, -32601), ("fs/readFile", .contents, -32000)] {
             durable.script = .refuse(method: method, code: code)
@@ -794,7 +732,6 @@ final class DotsServiceTests: XCTestCase {
         do { _ = try await service.outputFile(file, for: dot); XCTFail("A directory") }
         catch { XCTAssertEqual(error as? DotsRemoteFileError, .init(stage: .metadata, code: nil, failure: .remoteFile)) }
 
-        // Another computer than the one the file was found on, or one that cannot be told, opens nothing.
         let opened = durable.sockets.count
         for (thread, environment) in [("root", "elsewhere"), ("plain", nil)] {
             do {
@@ -810,9 +747,6 @@ final class DotsServiceTests: XCTestCase {
         await service.stop()
     }
 
-    /// A page of items too large to carry, by the provider's own words or by its size, is asked for
-    /// again from the same cursor with half as many items, down to one; past that the read fails as
-    /// too large. No other refusal is asked again.
     func testATooLargeItemPageIsAskedForInHalvesAndNothingElseIsRetried() async throws {
         let fixture = DotsHTTPRecorder()
         let service = makeService(fixture, broker: DotsTestBroker())
@@ -865,7 +799,6 @@ private final class DotsHTTPRecorder: @unchecked Sendable {
     private var recorded: [URLRequest] = []
     private var statuses: [Int]
     private let room: String
-    /// Message pages by their `before` cursor, "" for the latest; none answers with the room.
     private let pages: [String: String]
     private let profile: String
     init(postStatuses: [Int] = [200], profile: String = #"{"id":"dot","active_root_thread_id":"root"}"#,
@@ -879,7 +812,6 @@ private final class DotsHTTPRecorder: @unchecked Sendable {
     var requests: [URLRequest] { lock.withLock { recorded } }
     func body(_ request: URLRequest) -> Data { request.httpBody ?? Data() }
 
-    /// Paths that are answered only once all of them wait at the same time, or else each after a while.
     private var together: Set<String> = []
     private var waiting: [String: () -> Void] = [:]
     private var sideBySide = false
@@ -887,7 +819,6 @@ private final class DotsHTTPRecorder: @unchecked Sendable {
     var answeredSideBySide: Bool { lock.withLock { sideBySide } }
     func holdsTogether(_ path: String) -> Bool { lock.withLock { together.contains(path) } }
 
-    /// A held path waits; when every held path waits, all are answered, else each is answered in time.
     func arrive(_ path: String, answer: @escaping () -> Void) {
         let ready: [() -> Void] = lock.withLock {
             waiting[path] = answer
@@ -1048,7 +979,6 @@ private final class DotsHTTPProtocol: URLProtocol, @unchecked Sendable {
     }
     override func stopLoading() { DotsLiveHub.current?.close(self) }
 
-    /// Events and the end of a room-live stream, on the thread the stream loads on.
     func deliver(_ text: String) {
         guard let thread = loadingThread else { return }
         perform(#selector(load(_:)), on: thread, with: Data(text.utf8) as NSData, waitUntilDone: false)
@@ -1063,12 +993,10 @@ private final class DotsHTTPProtocol: URLProtocol, @unchecked Sendable {
     @objc private func finish() { client?.urlProtocolDidFinishLoading(self) }
 }
 
-/// The room-live streams the service opened, in order: each one's request, and whether it is still open.
 private final class DotsLiveHub: @unchecked Sendable {
     nonisolated(unsafe) static var current: DotsLiveHub?
     private let lock = NSLock()
     private var streams: [(request: URLRequest, stream: DotsHTTPProtocol, open: Bool)] = []
-    /// Each stream's status and content type, in order; then 200 and an event stream.
     private var replies: [(Int, String)]
     init(replies: [(Int, String)] = []) { self.replies = replies }
 
@@ -1088,7 +1016,6 @@ private final class DotsLiveHub: @unchecked Sendable {
         lock.withLock { if let index = streams.firstIndex(where: { $0.stream === stream }) { streams[index].open = false } }
     }
 
-    /// Sends `text` on the newest stream.
     func send(_ text: String) { lock.withLock { streams.last?.stream }?.deliver(text) }
     func end() { lock.withLock { streams.last?.stream }?.end() }
     func ready(_ subscription: String, room: String = "room") {
@@ -1097,8 +1024,6 @@ private final class DotsLiveHub: @unchecked Sendable {
     }
 }
 
-/// The user's event socket as a test stands in for it: what Yardlet sent, and what the provider says.
-/// Subscriptions can be answered as the provider answers them.
 private final class DotsFakeSocket: DotsEventSocket, @unchecked Sendable {
     private let lock = NSLock()
     private var sent: [JSONValue] = []
@@ -1143,7 +1068,6 @@ private final class DotsFakeSocket: DotsEventSocket, @unchecked Sendable {
         }
     }
 
-    /// The provider drops the connection.
     func drop() {
         lock.withLock {
             closed = true
@@ -1155,14 +1079,10 @@ private final class DotsFakeSocket: DotsEventSocket, @unchecked Sendable {
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) { drop() }
 }
 
-/// The execution host's socket as a test stands in for it: it answers each request Yardlet sends as
-/// the script says, and records what was sent and whether it was closed.
 private final class DotsDurableSockets: @unchecked Sendable {
     enum Script {
         case file(Data), encoded(String), attestation(early: Bool)
-        /// The host answers `method` with an error of `code`.
         case refuse(method: String, code: Int64)
-        /// After initializing, the host answers the read Yardlet has not asked for yet.
         case outOfTurn
         case directory
     }
@@ -1255,11 +1175,9 @@ private final class DotsSocketFactory: @unchecked Sendable {
 }
 
 private extension DotsCollected where Value == PersonalAgentLiveUpdate {
-    /// The states shown, without the failures.
     var states: [PersonalAgentLiveState?] { values.compactMap { if case let .state(state) = $0 { state } else { nil } } }
 }
 
-/// Everything a stream yields, as it yields it.
 private final class DotsCollected<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var collected: [Value] = []

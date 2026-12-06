@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in, read-only: reads the Codex answers in the rollout files listed in `NHC_DIRECTIVE_LIVE_FILES`
-/// (one path a line) and counts what the unified renderer draws of their directives, and any directive
-/// left as text. It prints counts only, never a message's words.
 final class CodexDirectiveLiveShapesTests: XCTestCase {
     func testRealAnswersDrawTheirDirectives() throws {
         guard let list = ProcessInfo.processInfo.environment["NHC_DIRECTIVE_LIVE_FILES"] else {

@@ -48,8 +48,6 @@ final class WorkspaceMutationParityTests: XCTestCase {
         XCTAssertEqual(saved.text, "변경\n")
         XCTAssertEqual(saved.encoding, .utf16LittleEndian)
         XCTAssertTrue(try Data(contentsOf: file).starts(with: [0xff, 0xfe]))
-        // Like an editor's save, the file keeps its permissions, extended attributes and creation date, and is
-        // modified now, so tools that compare modification times see the change.
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o640)
         XCTAssertEqual(getxattr(file.path, "user.yardlet-note", nil, 0, 0, 0), 4)

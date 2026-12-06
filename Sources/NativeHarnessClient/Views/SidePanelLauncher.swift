@@ -1,33 +1,21 @@
 import SwiftUI
 
-/// The side panel's launcher, as the Codex app's panel launcher (`RightPanelTabsEmptyState`): what the
-/// panel can open for this task, each with its key; under them the pages this task's browser tabs showed, closed
-/// tabs first (where the Codex app's New tab lists the chat's recent work, docs/BROWSER_HOST.md, section 3, "Start
-/// page"); and the tasks whose conversations the panel can show as tabs, recent first, with a search. A panel with no
-/// tab shows it; the + menu's "All Tasks…" shows it over the tabs, and its close returns to the tab it covered.
 struct SidePanelLauncher: View {
-    /// The task's folder on this Mac, which the header names; nil for another Mac's task, whose folder is the host's.
     let workspaceURL: URL?
     let choices: [WorkSurfaceTab]
-    /// The task's pages to offer again, each by its address (`TaskSidePanelTabs.visitedPageTabs`); read in the
-    /// launcher's body.
     var pages: () -> [WorkSurfaceTab] = { [] }
-    /// Every task whose conversation can open here, most recent first; read in the launcher's body.
     let tasks: () -> [WorkSurfaceTab]
     let onOpen: (String) -> Void
-    /// A page opens in a new browser tab.
     var onOpenPage: (String) -> Void = { _ in }
     var onRemovePage: (String) -> Void = { _ in }
     let onClose: () -> Void
     @State private var query = ""
     @FocusState private var isSearchFocused: Bool
 
-    /// The Codex app's recent list shows six rows before it scrolls.
     nonisolated static let recentCount = 6
     nonisolated static let matchLimit = 30
     static let pageCount = 5
 
-    /// The tasks the list shows: the most recent, or those whose title or project has the search.
     static func shown(_ tasks: [WorkSurfaceTab], query: String) -> [WorkSurfaceTab] {
         let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
         guard !normalized.isEmpty else { return Array(tasks.prefix(recentCount)) }
@@ -59,7 +47,6 @@ struct SidePanelLauncher: View {
                     .frame(maxWidth: 520)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 28)
-                    // Centred while it fits, as the Codex app's launcher is; it scrolls when it does not.
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }
             }
@@ -107,8 +94,6 @@ struct SidePanelLauncher: View {
     }
 }
 
-/// "Pages in this task" in the launcher and on a new tab's start page: a page by its title, its site on the right and
-/// its address in its help. Its menu takes it out of the list.
 struct LauncherPageSection: View {
     let pages: [WorkSurfaceTab]
     let onOpen: (String) -> Void
@@ -132,7 +117,6 @@ struct LauncherPageSection: View {
     }
 }
 
-/// One launcher choice: its symbol, harness mark or page icon, its title, and on the right its key, project or site.
 struct LauncherRow: View {
     let tab: WorkSurfaceTab
     var help: String? = nil

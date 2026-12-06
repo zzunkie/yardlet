@@ -4,7 +4,6 @@ import XCTest
 import YardletRemote
 @testable import NativeHarnessClient
 
-/// The Linux layer's contracts (docs/LINUX_HOST.md), on a Linux CI runner.
 final class LinuxHostTests: XCTestCase {
     private var folder: URL!
 
@@ -18,14 +17,11 @@ final class LinuxHostTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// Ending a task's process ends what it started, also a process whose parent has already ended: it is still in the
-    /// group Foundation started the task's process in.
     func testEndingAProcessEndsWhatItStartedEvenWithoutItsParent() throws {
         let orphanFile = folder.appending(path: "orphan.pid")
         let childFile = folder.appending(path: "child.pid")
         let process = Process()
         process.executableURL = URL(filePath: "/bin/sh")
-        // The subshell starts a sleep and ends at once, so that sleep's parent is gone; the second sleep stays a child.
         process.arguments = ["-c", "(sleep 300 & echo $! > '\(orphanFile.path)'); sleep 300 & echo $! > '\(childFile.path)'; wait"]
         try NativeProcessTree.run(process)
         let orphan = try waitForProcessID(in: orphanFile)
@@ -41,8 +37,6 @@ final class LinuxHostTests: XCTestCase {
         try waitUntilEnded(child)
     }
 
-    /// The signals the host handles stay handled, not ignored, so a harness it starts gets them back: an ignored
-    /// SIGINT would outlast exec, and the harness would not stop its turn for it.
     func testAHarnessDoesNotInheritTheSignalsTheHostHandles() throws {
         LinuxSignals.handle([SIGHUP, SIGINT, SIGTERM], on: .global()) { _ in }
         LinuxSignals.absorb(SIGPIPE)
@@ -60,7 +54,6 @@ final class LinuxHostTests: XCTestCase {
         }
     }
 
-    /// The remote's keys stay the same from one start to the next, in a file its owner alone may read.
     func testRemoteKeysAreKeptPrivateAndReused() throws {
         let file = folder.appending(path: "remote/identity.json")
         let first = try RemoteFileIdentityStore(fileURL: file).loadOrCreate()
@@ -73,9 +66,6 @@ final class LinuxHostTests: XCTestCase {
         XCTAssertEqual(second.noise.publicKey, first.noise.publicKey)
     }
 
-    /// Keys made where a keyring is open stay in the keyring, a keyring that cannot be read is waited for rather than
-    /// replaced with new keys (which would unpair every device), and a service keeps new keys in the file. Needs a
-    /// Secret Service in the session (linux-host.yml runs this in one with gnome-keyring).
     func testKeysInTheKeyringStayThereAndAreWaitedFor() throws {
         guard ProcessInfo.processInfo.environment["YARDLET_TEST_SECRET_SERVICE"] == "1" else {
             throw XCTSkip("Needs a Secret Service; linux-host.yml provides one")
@@ -97,7 +87,6 @@ final class LinuxHostTests: XCTestCase {
         XCTAssertEqual(store("service", keyring: keyring).place, "file")
     }
 
-    /// A systemd service has no login shell's PATH; the host reads it from the person's login shell.
     func testTheLoginShellsPathIsRead() async throws {
         let home = folder.appending(path: "home", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -117,7 +106,6 @@ final class LinuxHostTests: XCTestCase {
         throw XCTSkip("The shell wrote no process ID to \(file.lastPathComponent)")
     }
 
-    /// Gone, or a zombie no one has reaped yet: a container's first process may not reap the orphans it inherits.
     private func waitUntilEnded(_ pid: pid_t) throws {
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline {
@@ -128,7 +116,6 @@ final class LinuxHostTests: XCTestCase {
     }
 
     private func processState(_ pid: pid_t) -> String? {
-        // A file in /proc reports no size, so it is read to its end rather than by its size.
         guard let handle = FileHandle(forReadingAtPath: "/proc/\(pid)/stat") else { return nil }
         defer { try? handle.close() }
         let line = String(decoding: handle.readDataToEndOfFile(), as: UTF8.self)

@@ -1,17 +1,9 @@
 import Foundation
 import XCTest
 
-/// Keeps the screens free of harness comparisons (docs/ARCHITECTURE.md, "Checks that only tighten"):
-/// the Mac views, the Windows app and the remote bridge read what differs between harnesses from a
-/// projection (`ComposerSessionOptionsProjection` for the composer), so a difference is decided once
-/// for all of them. A file named `…Projection.swift` is a projection and may compare. Existing
-/// comparisons are listed per file and may only shrink.
 final class HarnessBranchLintTests: XCTestCase {
-    /// The folders that read projections instead of comparing harnesses.
     private static let folders = ["Views/", "WinUI/", "Remote/"]
 
-    /// Existing comparisons, by file and count. Lower a count or remove the entry when a file
-    /// loses one; never add one.
     private static let allowed: [String: Int] = [
         "Remote/AppModelRemoteBridge+FileRewind.swift": 1,
         "Remote/AppModelRemoteBridge+NextSteps.swift": 2,
@@ -55,11 +47,8 @@ final class HarnessBranchLintTests: XCTestCase {
     ]
 
     private static let patterns = [
-        // `harness == .codex`, `session.harness != .claudeCode`, `$0.harness == x`
         #"\bharness\s*(?:==|!=)"#,
-        // `.codex == harness`, `kind != session.harness`
         #"(?:==|!=)\s*[\w.$]*\bharness\b"#,
-        // `switch harness`, `switch session.harness`
         #"\bswitch\s+[\w.$]*\bharness\b"#
     ]
 

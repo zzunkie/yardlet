@@ -1,20 +1,11 @@
 import SwiftUI
 
-/// How a dot's conversation gets its pictures' thumbnails: what memory already holds, a read of the
-/// room when a picture's row is shown, and a retry of one that could not be read. Renders without a
-/// reader get none of them and show each picture's retry.
 struct PersonalAgentImageLoader {
     var cached: @MainActor (PersonalAgentAttachment, TranscriptImageThumbnails.Size) -> TranscriptImageThumbnails.Preview? = { _, _ in nil }
     var load: @MainActor (PersonalAgentAttachment, TranscriptImageThumbnails.Size) async -> TranscriptImageThumbnails.Preview? = { _, _ in .unavailable }
     var retry: @MainActor (PersonalAgentAttachment, TranscriptImageThumbnails.Size) -> Void = { _, _ in }
 }
 
-/// A message's pictures in place, as the coding conversation shows images: the person's as 80 pt
-/// squares above their words, as a sent request's are; the dot's whole, at most 320 pt tall (240 pt
-/// when there are several) and 400 pt wide, as a call's images open. Each one's
-/// frame is set before its picture arrives, from the size the provider recorded, or as a square when it
-/// recorded none, so a picture arriving moves nothing being read. A click opens the picture in the
-/// native preview, with Save…, as a file attachment opens.
 struct PersonalAgentImageAttachments: View {
     let images: [PersonalAgentAttachment]
     let isPerson: Bool
@@ -35,9 +26,7 @@ struct PersonalAgentImageAttachments: View {
 
 private struct PersonalAgentImageTile: View {
     enum Shape: Equatable {
-        /// An 80 pt square, the picture cropped to fill it.
         case square
-        /// The picture whole at its recorded size, scaled down to fit.
         case whole(PersonalAgentPixelSize, several: Bool)
 
         var size: TranscriptImageThumbnails.Size { if case .whole = self { .detail } else { .tile } }
@@ -51,7 +40,6 @@ private struct PersonalAgentImageTile: View {
 
     @Environment(\.yardletInterfaceScale) private var scale
     @State private var loaded: (key: String, preview: TranscriptImageThumbnails.Preview)?
-    /// Raised by a retry, which reads the picture again.
     @State private var attempt = 0
 
     private var key: String { (attachment.fileID ?? "") + "#" + shape.size.rawValue }
@@ -70,7 +58,6 @@ private struct PersonalAgentImageTile: View {
             }
     }
 
-    /// The tile's frame, which only the recorded size and the width offered decide.
     @ViewBuilder
     private func framed(@ViewBuilder _ content: () -> some View) -> some View {
         switch shape {
@@ -105,7 +92,6 @@ private struct PersonalAgentImageTile: View {
             .accessibilityLabel(attachment.name)
             .help(L10n.string("View the image"))
         case .unavailable:
-            // The picture stays where it is, and its own retry reads it again; the conversation carries on.
             Button {
                 loader.retry(attachment, shape.size)
                 loaded = nil
@@ -139,7 +125,6 @@ private struct PersonalAgentImageTile: View {
             .overlay { RoundedRectangle(cornerRadius: 8).stroke(ParityTheme.separator) }
     }
 
-    /// The picture read for this tile, or one memory already holds, so a row shown again does not flash.
     private var preview: TranscriptImageThumbnails.Preview? {
         if let loaded, loaded.key == key { return loaded.preview }
         return loader.cached(attachment, shape.size)

@@ -218,8 +218,6 @@ private actor PermissionOptionTransport: ACPTransport {
     }
 }
 
-/// A provider that offers no options of its own. The bridge synthesizes an allow/deny pair for
-/// the protocol, and the card must keep showing its plain two buttons.
 private actor TwoButtonPermissionAdapter: HarnessAdapter {
     nonisolated let kind = HarnessKind.claudeCode
 

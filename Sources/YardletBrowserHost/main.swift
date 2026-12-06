@@ -1,21 +1,14 @@
-// Yardlet browser host: runs Chromium (CEF, windowless) outside Yardlet so that closing the
-// browser panel can end every Chromium process. Yardlet starts it with pipes on standard input and
-// output and a Mach bootstrap name for IOSurfaces; end of input ends the host.
-
 import AppKit
 import Foundation
 import IOSurface
 import YardletCEFBridge
 
-// An event written after Yardlet is gone fails with EPIPE (EventOutput) instead of ending the host before
-// it shuts Chromium down. Chromium ignores SIGPIPE in its processes the same way.
 signal(SIGPIPE, SIG_IGN)
 
 let arguments = HostArguments.parse()
 let output = EventOutput()
 let layout = HostBundleLayout()
 
-// CEF requires NSApp to implement CefAppProtocol, so the subclass must create NSApp first.
 let application = YardletBrowserHostApplication.shared
 application.setActivationPolicy(.prohibited)
 
@@ -75,7 +68,6 @@ var callbacks = YardletCEFCallbacks(
         MainActor.assumeIsolated { BrowserHost.shared.popupRect(tab: Int(tab), rect: rect) }
     },
     contextMenu: { tab, menuID, x, y, items, count, context in
-        // The flat list comes in order, each submenu's items right after it one level deeper (`level`).
         var flat: [(level: Int, value: [String: Any])] = []
         for index in 0..<Int(count) {
             guard let item = items?[index] else { continue }
@@ -106,7 +98,6 @@ var callbacks = YardletCEFCallbacks(
                                 ("selectionText", context.selectionText)] {
                 if let text, text.pointee != 0 { menu[key] = String(cString: text) }
             }
-            // cef_context_menu_media_type_t: CM_MEDIATYPE_IMAGE is 1.
             menu["isImage"] = context.mediaType == 1
             menu["isEditable"] = context.isEditable != 0
         }
@@ -179,10 +170,6 @@ var callbacks = YardletCEFCallbacks(
     }
 )
 
-/// Makes a folder the browser keeps its data in and gives its real path: absolute, through every link (`/tmp` is
-/// `/private/tmp`), without a trailing slash, as Chromium compares a profile's folder with the root cache's. One that
-/// cannot be made ends the host here with a message that names it, not in Chromium, which stops the process at once
-/// when it cannot create its cache folder.
 func browserDirectory(_ path: String) -> String {
     do {
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
@@ -237,15 +224,10 @@ guard initialized == 1 else { fail("cef_initialize returned \(initialized)") }
 if arguments.browserLimit > 0 { yardlet_cef_set_browser_limit(arguments.browserLimit) }
 #endif
 
-// Through the run loop, not the main queue, so that they reach the host while the print dialog is open (MainRunLoop).
 CommandReader.start(
     onCommand: { data in MainRunLoop.perform { BrowserHost.shared.receive(data) } },
     onEnd: { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
 )
-// SIGTERM (logout, `kill`) ends the host in the same order as the end of input. CEF's signal handlers
-// stay off (disable_signal_handlers), so without this it would end the host at once, before its
-// browsers close and CefShutdown runs. A handler rather than SIG_IGN: Chromium's processes inherit
-// an ignored signal, and Chromium ends them with SIGTERM; a caught one returns to its default there.
 signal(SIGTERM) { _ in }
 let terminationSignal = TerminationSignal.start { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
 

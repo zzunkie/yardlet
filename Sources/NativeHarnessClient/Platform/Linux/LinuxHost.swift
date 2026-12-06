@@ -4,11 +4,6 @@ import Glibc
 import YardletAgentTools
 import YardletRemote
 
-/// The running host, `yardlet host start` (docs/LINUX_HOST.md): the engine's model with the computer's tasks, the
-/// remote serving them to paired devices, always on while the host runs, and the control socket the other commands
-/// reach. It runs in the foreground until it is stopped (SIGTERM from systemd, Control-C in a terminal, SIGHUP when the
-/// terminal closes), and then ends as the Mac app quits: what the stop cuts off is written down for the next start,
-/// the remote's connections close and the harnesses end with what they started.
 @MainActor
 final class LinuxHost {
     let model: AppModel
@@ -16,8 +11,6 @@ final class LinuxHost {
     let name: String
     let reach: RemoteLinuxListener.Reach
     private var control: UnixSocketListener?
-    /// The first look for the harnesses' installs, on the login shell's `PATH`; `status` answers once it is done, so it
-    /// never lists a harness as missing that the host is still looking for.
     private var harnessesFound: Task<Void, Never>?
     private lazy var signIn = LinuxHostSignIn(model: model)
     private var isStopping = false
@@ -30,9 +23,7 @@ final class LinuxHost {
         model.remoteControl = remote
     }
 
-    /// Starts the host and runs it until it is stopped; never returns.
     static func run(name: String?, reach: RemoteLinuxListener.Reach) -> Never {
-        // A write to a harness or a device that has gone must fail as an error, not end the host.
         LinuxSignals.absorb(SIGPIPE)
         let lock: HostLock
         do {
@@ -44,14 +35,9 @@ final class LinuxHost {
         let host = LinuxHost(name: name ?? LinuxHostName.current, reach: reach)
         host.watchSignals()
         Task { await host.start(lock: lock) }
-        // The engine's timers run on the main run loop, which also runs the main actor's work here; a timer that never
-        // fires keeps the loop from returning while nothing else is scheduled.
         RunLoop.main.add(Timer(timeInterval: 86_400, repeats: true) { _ in }, forMode: .default)
-        // Foundation on Linux writes preferences to disk only when asked (to `~/.config/yardlet.plist`), and only
-        // what changed, so a host that ends without stopping loses at most the last half minute of them.
         RunLoop.main.add(Timer(timeInterval: 30, repeats: true) { _ in
             UserDefaults.yardlet.synchronize()
-            // Keys in a keyring that was still locked are read again once it may be open.
             MainActor.assumeIsolated { host.remote.retryIfKeysUnread() }
         }, forMode: .default)
         while true { RunLoop.main.run() }
@@ -63,19 +49,16 @@ final class LinuxHost {
         harnessesFound = newestRuntimes
         await model.restoreIndex()
         if model.hasRestoredIndex {
-            // What the last stop cut off continues alongside the rest of the start.
             Task {
                 await newestRuntimes.value
                 await model.continueWorkInterruptedByRestart()
             }
-            // Scheduled tasks run while the host runs; one missed meanwhile runs once now.
             Task {
                 await newestRuntimes.value
                 model.startScheduledTasks()
             }
         }
         await remote.start()
-        // The host exists to be reached: its remote is on while it runs.
         remote.setEnabled(true)
         do {
             control = try UnixSocketListener(path: LinuxHostPaths.controlSocket()) { [self] call, _ in
@@ -103,21 +86,16 @@ final class LinuxHost {
         guard !isStopping else { return }
         isStopping = true
         HostOutput.line("Stopping…")
-        // A stop that does not finish in time still ends; systemd would end the unit's processes after 90 s anyway.
         DispatchQueue.global().asyncAfter(deadline: .now() + 20) { exit(1) }
         Task {
-            // Before anything stops: which turns this stop cuts off, for the next start to continue.
             model.recordWorkForRestart(trigger: .quit)
             control?.stop()
             await remote.shutdown()
             await model.shutdown()
-            // Foundation on Linux writes preferences to disk only when asked.
             UserDefaults.yardlet.synchronize()
             exit(0)
         }
     }
-
-    // MARK: - Control
 
     private func answer(_ call: Data) async -> Data {
         let reply: HostControlReply
@@ -235,10 +213,6 @@ final class LinuxHost {
     }
 }
 
-/// The lock a running host holds on `host.lock` in its data folder, with its process ID in the file, so a second host
-/// for the same person does not start beside it. It is a POSIX record lock, which the system ends with the process and
-/// which `runningProcessID` asks about without taking it: a `status` asking at the moment a host starts must not keep
-/// that host from starting.
 struct HostLock {
     enum Failure: Error, CustomStringConvertible {
         case running(Int32?)
@@ -274,7 +248,6 @@ struct HostLock {
         return HostLock(descriptor: descriptor)
     }
 
-    /// The process holding the lock, nil when no host holds it.
     static func runningProcessID() -> Int32? {
         let descriptor = open(LinuxHostPaths.lockFile(), O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
@@ -298,11 +271,9 @@ struct HostLock {
     }
 }
 
-/// The host's own lines: to standard output, which the systemd journal keeps, and its problems to standard error.
 enum HostOutput {
     static func line(_ text: String) {
         print(text)
-        // Standard output to the journal is a pipe, which C buffers whole; each line goes at once.
         fflush(nil)
     }
 

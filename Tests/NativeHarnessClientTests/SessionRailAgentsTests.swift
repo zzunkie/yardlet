@@ -2,18 +2,10 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The rail's Agents card, the Background tasks card's real tasks and outputs, Codex's background
-/// terminals and the Preview card. No provider, process or user data: a Claude
-/// Code stream through the CLI projection, Codex threads as the App Server sends them, files in a
-/// temporary folder.
 @MainActor
 final class SessionRailAgentsTests: XCTestCase {
     private typealias Fixtures = ComposerUnificationFixtures
 
-    // MARK: - Agents
-
-    /// A Claude task's foreground and background agents are agents; its background shell stays a
-    /// background task, and the composer's line lists only what the rail does not.
     func testClaudeSubagentsAreAgentsAndItsShellsStayBackgroundTasks() throws {
         let entries = try Self.claudeEntries()
         let agents = try XCTUnwrap(SessionRailAgents.make(harness: .claudeCode, entries: entries, codexState: nil))
@@ -45,9 +37,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertEqual(rail.rollup(.backgroundTasks), L10n.format("%lld running", 1))
     }
 
-    /// A SendMessage that continues a subagent carries the subagent's task, as its first Agent call
-    /// does: the rail lists the agent once, in the state of its latest call, since SwiftUI needs
-    /// each row's ID once.
     func testAContinuedClaudeSubagentIsOneAgent() throws {
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
@@ -68,8 +57,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertEqual(activity.id, "more", "The row reads the agent's latest call")
     }
 
-    /// A `run_agent` call reads its state from the subagent the app holds, its request with it; one
-    /// from an earlier launch keeps how its call ended; one its own subagent ran is listed too.
     func testYardletSubagentsReadTheirRunAndCarryTheirRequests() throws {
         let heldID = UUID()
         let keptID = UUID()
@@ -134,8 +121,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertEqual(after.agents.filter { $0.status == .running }.count, 1)
         XCTAssertEqual(after.agents.filter { $0.status == .completed }.count, 1)
 
-        // A call the tool turned down started nothing; its retry with the same prompt names the agent it ran,
-        // and only the retry is that agent.
         let ranID = UUID()
         var retried = TranscriptBuilder()
         retried.appendUser("Check the disk")
@@ -168,8 +153,6 @@ final class SessionRailAgentsTests: XCTestCase {
             XCTAssertEqual(rows.filter { $0.status == .failed }.map(\.opensPanel), [false], "The turned-down call started nothing")
         }
 
-        // A rail draws on every publication of a task that handed out thousands of calls: each draw
-        // reads only the calls that changed, and draws what reading them all would.
         var long = TranscriptBuilder(limit: 10_000)
         long.appendUser("Hand the work out")
         for index in 0..<2_000 {
@@ -192,8 +175,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertEqual(changed, SessionRailAgents.make(harness: .claudeCode, entries: long.entries, codexState: nil))
     }
 
-    /// Codex child threads come from the thread's own calls, with the state they last reported; once
-    /// the task's turn ended, a child it last saw running is no longer called running.
     func testCodexChildThreadsFollowTheStatesTheThreadReported() throws {
         let running = try Self.codexState(turnStatus: "inProgress")
         let agents = try XCTUnwrap(SessionRailAgents.make(harness: .codex, entries: [], codexState: running))
@@ -212,7 +193,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertNil(SessionRailAgents.codexStatus("later"))
     }
 
-    /// A child task `create_task` made is a row that goes to the task, in the state its record says.
     func testChildTasksReadTheirRecordsState() {
         let base = Fixtures.session(.codex)
         func child(_ status: SessionStatus, _ completion: SessionCompletionState = .none) -> SessionRailAgents.Child {
@@ -238,9 +218,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertNil(SessionRailAgents.make(harness: .claudeCode, entries: [], codexState: nil), "No agents, no card")
     }
 
-    /// Antigravity CLI subagents come from `brain/<id>/.system_generated/subagents/*.json` and each
-    /// child's log tail: active ones list first, finished ones are completed, interrupted killed ones
-    /// are stopped, and every row opens its log beside the task.
     func testAntigravitySubagentsReadStoreMetadataAndStatusAndOpenPanel() throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "agy-rail-subagents-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
@@ -319,10 +296,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertEqual(rail.rollup(.agents), L10n.format("%lld running", 1))
     }
 
-    // MARK: - Background work
-
-    /// The CLI's output file is found by session and task under its temp root, and its newest part is
-    /// read from a whole line; an ID that is not the CLI's finds nothing.
     func testAClaudeTaskOutputIsTheNewestPartOfItsFile() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-output-\(UUID().uuidString.prefix(8))")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -345,7 +318,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertNil(reader.read(taskID: "other", sessionID: session))
     }
 
-    /// Codex's background terminals are asked of the thread with the App Server's experimental calls.
     func testCodexBackgroundTerminalsAreTheThreadsOwnList() throws {
         XCTAssertEqual(CodexProtocol.listBackgroundTerminals(id: 1, threadID: "t").method, "thread/backgroundTerminals/list")
         XCTAssertEqual(CodexProtocol.listBackgroundTerminals(id: 1, threadID: "t", cursor: "c").params["cursor"],
@@ -373,10 +345,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertEqual(rail.rollup(.backgroundTasks), L10n.format("%lld running", 1))
     }
 
-    // MARK: - Preview
-
-    /// The browser preview is there while the turn runs after the agent drove a tab, and not while the
-    /// side panel shows the browser; the computer-use preview is the running turn's newest screenshot.
     func testThePreviewFollowsTheTurnAndStepsAsideForTheBrowserPanel() throws {
         XCTAssertNotNil(SessionRailPreview.browser(tab: 3, title: "Docs", isTurnRunning: true, panelShowsBrowser: false))
         XCTAssertEqual(SessionRailPreview.browser(tab: 3, title: " ", isTurnRunning: true, panelShowsBrowser: false)?.caption,
@@ -406,10 +374,6 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertFalse(SessionRailComputerFrame.isComputerUse(server: "yardlet"))
     }
 
-    // MARK: - The side panel
-
-    /// An agent's conversation or a task's output covers the side panel's tab and returns to it; it is
-    /// not a tab and does not come back after a restart.
     func testAPanelDetailCoversTheShownTabAndReturnsToIt() throws {
         let state = TaskWorkspaceState(snapshot: TaskWorkspaceSnapshot(panels: .init(trailingSurfaceID: "files",
                                                                                      trailingTabs: ["files"])))
@@ -431,14 +395,11 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertEqual(TaskSurfaceNavigationProjection.placement(for: TaskPanelDetail.surfaceID), .trailing)
     }
 
-    // MARK: - Fixtures
-
     static func options(_ harness: HarnessKind) -> ComposerSessionOptions {
         ComposerSessionOptionsProjection.make(harness: harness, session: Fixtures.session(harness),
                                               providerCapabilities: nil, providerUsage: nil, isAttached: false)
     }
 
-    /// A Claude task with a finished foreground agent, a background agent and a background shell.
     static func claudeEntries() throws -> [TranscriptEntry] {
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
@@ -457,8 +418,6 @@ final class SessionRailAgentsTests: XCTestCase {
         return builder.entries
     }
 
-    /// A Codex thread that spawned one child and saw another start through `subAgentActivity`; the
-    /// first child's `wait` reported it done.
     static func codexState(turnStatus: String) throws -> CodexTaskState {
         let json = #"""
         {"id":"parent","turns":[{"id":"turn-1","status":"\#(turnStatus)","items":[
@@ -475,7 +434,6 @@ final class SessionRailAgentsTests: XCTestCase {
         return CodexTaskState(thread: try XCTUnwrap(CodexTaskDecoder().thread(from: value)))
     }
 
-    /// A Codex turn whose computer-use call returned a screenshot.
     static func codexComputerUse(turnStatus: String, image: String, thread: String = "cu") throws -> CodexTaskState {
         let json = #"""
         {"id":"\#(thread)","turns":[{"id":"turn-1","status":"\#(turnStatus)","items":[

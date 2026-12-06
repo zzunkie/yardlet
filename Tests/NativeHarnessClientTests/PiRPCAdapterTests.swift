@@ -151,8 +151,6 @@ final class PiRPCAdapterTests: XCTestCase {
         XCTAssertTrue(types.contains("compact"))
     }
 
-    /// Pi's adapter sends images beside the prompt and projects no subagent activity. The probe
-    /// says exactly that, so the adapter and the YHP route the app ships report the same thing.
     func testPiProbeClaimsOnlyWhatTheRPCRouteCarries() async throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "nhc-pi-runtime-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -282,8 +280,6 @@ final class PiRPCAdapterTests: XCTestCase {
         ])
         await directTransport.emit(terminal)
         await routedTransport.emit(terminal)
-        // Session stats are requested after the turn completes, so the trailing ready/usage
-        // events land asynchronously on both routes. Wait for them before comparing.
         try await waitUntil {
             let directEvents = await directRecorder.events
             let routedEvents = await routedRecorder.events
@@ -471,7 +467,6 @@ final class PiRPCAdapterTests: XCTestCase {
             let running = try XCTUnwrap(payloads.firstIndex(of: .sessionStatusChanged(.running)))
             XCTAssertFalse(payloads[running...].contains(.sessionStatusChanged(.ready)))
 
-            // The session is no longer stuck as running, so a follow-up turn succeeds.
             try await adapter.send("retry", to: handle)
             await transport.emit(.object(["type": .string("agent_end"), "isTerminal": .bool(true)]))
             try await waitUntil { await recorder.payloads.contains(.turnCompleted) }
@@ -514,7 +509,6 @@ final class PiRPCAdapterTests: XCTestCase {
         await transport.emit(.object(["type": .string("agent_end"), "isTerminal": .bool(true)]))
         try await waitUntil { await recorder.payloads.contains(.turnCompleted) }
 
-        // Turn 2 reuses the same toolCallId without toolName/args: pruned state must not bleed through.
         try await adapter.send("turn 2", to: handle)
         await transport.emit(.object([
             "type": .string("tool_execution_update"),
@@ -648,7 +642,6 @@ actor FakePiRPCTransport: PiRPCTransport {
     private let deferPromptResponses: Bool
     private var promptContinuations: [CheckedContinuation<JSONValue, Error>] = []
     var pendingPromptCount: Int { promptContinuations.count }
-    /// `get_state` names no session file, as a session kept in memory may.
     private var omitsSessionFile = false
 
     func forgetSessionFile() { omitsSessionFile = true }

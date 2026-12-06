@@ -2,10 +2,8 @@ import SwiftUI
 
 struct CodexWorkSummaryLabel: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
-    /// The turn is still running, and counts its seconds.
     let isRunning: Bool
     let startedAt: Date?
-    /// What a finished turn reads: how long it worked, or that it was stopped.
     let finishedTitle: String
     let isExpanded: Bool
     let canExpand: Bool
@@ -27,7 +25,6 @@ struct CodexWorkSummaryLabel: View {
         self.canExpand = canExpand
     }
 
-    /// A conversation turn whose times the provider reported.
     init(turn: ConversationTurn, isExpanded: Bool, canExpand: Bool) {
         isRunning = turn.status == .running
         startedAt = turn.timing.startedAt
@@ -36,7 +33,6 @@ struct CodexWorkSummaryLabel: View {
         self.canExpand = canExpand
     }
 
-    /// The header's words, which its caret is set on.
     static let fontSize: CGFloat = 11.5
 
     var body: some View {

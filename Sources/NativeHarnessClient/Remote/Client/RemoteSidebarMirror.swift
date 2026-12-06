@@ -1,32 +1,22 @@
 import Foundation
 import YardletRemote
 
-/// A host's projects and tasks in the shapes this Mac's own sidebar and Task menu read (`WorkspaceGroup`,
-/// `SessionRecord`, `TaskAttentionDetail`), so another Mac's window lists them with the same sidebar: in the host's
-/// order, nested as the host nests them, with the mark the host's row shows (§4.1). A task keeps the host's ID, a
-/// UUID. A project's folder is a path no Mac has, standing only for its group: nothing reads it and nothing here
-/// touches this Mac's disk.
 struct RemoteSidebarMirror: Equatable {
     var groups: [WorkspaceGroup] = []
     var chats: [SessionRecord] = []
     var details: [UUID: TaskAttentionDetail] = [:]
     var answerLines: [UUID: String] = [:]
     var latestTurns: [UUID: TaskLatestTurn] = [:]
-    /// The host's reading of each task's pull request, as the task's header shows it.
     var pullRequests: [UUID: TaskPullRequest] = [:]
-    /// The host's projects, as the sidebar's project rows and New task in a project read them.
     var projects: [Project] = []
-    /// The host's project ID of each group, by the group's folder.
     var projectIDs: [URL: String] = [:]
 
     var sessions: [SessionRecord] { groups.flatMap(\.sessions) + chats }
 
-    /// The project's name or "Chats" for a mirrored task, as the activity list and menu bar show it.
     func place(of session: SessionRecord) -> String {
         groups.first { $0.workspaceURL == session.workspaceURL }?.displayName ?? L10n.string("Chats")
     }
 
-    /// Whether a task in the host's list needs the person (`TaskAttentionProjection.needsAttention`).
     static func needsAttention(_ task: RemoteTask) -> Bool {
         let id = sessionID(for: task.id)
         let folder = URL(filePath: "/yardlet-remote", directoryHint: .isDirectory)
@@ -36,7 +26,6 @@ struct RemoteSidebarMirror: Equatable {
         )
     }
 
-    /// The task's UUID, or a stable UUID derived from `key` when `key` is not a UUID string.
     static func sessionID(for key: String) -> UUID {
         if let uuid = UUID(uuidString: key) { return uuid }
         var bytes = [UInt8](repeating: 0, count: 16)
@@ -63,7 +52,6 @@ struct RemoteSidebarMirror: Equatable {
         var folders: [String: URL] = [:]
         var projectsByID: [String: Project] = [:]
         for (index, remote) in remoteProjects.enumerated() where remote.kind != .chats {
-            // The group's name is its folder's last part where no project names it.
             let folder = root.appending(path: "\(index)", directoryHint: .isDirectory)
                 .appending(path: remote.name.isEmpty ? remote.id : remote.name, directoryHint: .isDirectory)
             folders[remote.id] = folder
@@ -78,7 +66,6 @@ struct RemoteSidebarMirror: Equatable {
         var sessionsByProject: [String: [SessionRecord]] = [:]
         for task in tasks {
             let id = Self.sessionID(for: task.id)
-            // A task of a project the host does not list is a chat, as the host's sidebar would list it.
             let projectID = task.projectId.flatMap { folders[$0] == nil ? nil : $0 } ?? RemoteTaskProjection.chatsProjectID
             let session = Self.session(task, id: id, folder: folders[projectID] ?? chatsFolder, project: projectsByID[projectID])
             sessionsByProject[projectID, default: []].append(session)
@@ -95,7 +82,6 @@ struct RemoteSidebarMirror: Equatable {
         chats = sessionsByProject[RemoteTaskProjection.chatsProjectID] ?? []
     }
 
-    /// The host's reading of a task's pull request, where it names one with a web address.
     static func pullRequest(_ remote: RemoteTaskPullRequest?) -> TaskPullRequest? {
         guard let remote, remote.number > 0, let url = URL(string: remote.url),
               url.scheme == "https" || url.scheme == "http", url.host() != nil else { return nil }
@@ -105,12 +91,8 @@ struct RemoteSidebarMirror: Equatable {
             review: remote.review.flatMap(TaskPullRequest.Review.init(rawValue:)))
     }
 
-    /// The host's task as a record the sidebar reads: its harness, title, when it was last active, its pin, the task
-    /// it is nested under, and a status the host's mark reads back from. An unread result the host's attention leaves
-    /// idle is one its parent read (`SessionRecord.isParentRead`).
     static func session(_ task: RemoteTask, id: UUID, folder: URL, project: Project?) -> SessionRecord {
         let status: SessionStatus = switch task.indicator {
-        // A tab handed to the person is the browser's wait, not the turn's (`detail`).
         case .needsInput? where isHandoff(task): task.running ? .running : .ready
         case .awaitingApproval?, .needsInput?: .waitingForApproval
         case .failed?: .failed
@@ -131,14 +113,11 @@ struct RemoteSidebarMirror: Equatable {
                              projectID: project?.id, parentTaskID: task.parentTaskId.flatMap(UUID.init(uuidString:)))
     }
 
-    /// How the latest turn ended, where the host's list says: failed, or finished with a result still unread.
     private static func completion(_ task: RemoteTask) -> SessionCompletionState {
         if task.indicator == .failed { return .failed }
         return (task.completed == true || task.unread || task.attention == .unread) && !task.running ? .completed : .none
     }
 
-    /// What the host's mark says beyond the record: the request a task waits on, a tab handed to the person, a plan
-    /// limit.
     static func detail(_ task: RemoteTask) -> TaskAttentionDetail? {
         var detail = TaskAttentionDetail()
         if isHandoff(task) { detail.browserWait = BrowserPersonWait(kind: .handoff, id: task.id) }
@@ -158,7 +137,6 @@ struct RemoteSidebarMirror: Equatable {
         return detail == .none ? nil : detail
     }
 
-    /// A tab the host's agent handed to the person (§15.18), which the host lists as a wait for input.
     private static func isHandoff(_ task: RemoteTask) -> Bool {
         task.attention == .waiting && task.pendingKind == "browserHandoff"
     }

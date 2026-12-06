@@ -4,42 +4,29 @@ import WinAppSDK
 import WindowsFoundation
 import WinUI
 
-/// The sidebar's measures and colors, as the Mac's (`SidebarMetrics`, `SidebarTaskStatusView`).
 @MainActor
 enum SidebarStyle {
     static let rowHeight: Double = 30
     static let homeRowHeight: Double = 32
     static let rowCornerRadius: Double = 10
-    /// The space each row keeps from the sidebar's edges.
     static let rowInset: Double = 4
-    /// The column a row's mark sits in, where every row's words start after it.
     static let gutterWidth: Double = 32
-    /// How far a task started from another sits in from it, and the guide joining them (the Claude app's
-    /// `.df-family:after`): 10 across, its corner rounded at 6.
     static let familyIndent: Double = 20
     static let familyGuideLength: Double = 10
     static let familyGuideRadius: Double = 6
-    /// The guide's line, stronger than a separator, as the Mac's `SidebarFamilyGuide.color`.
     static let familyGuide = ThemeColor(light: .ink(0.22), dark: .paper(0.22))
-    /// The "Show more" and family summary lines.
     static let secondaryLineHeight: Double = 28
     static let rowTrailingPadding: Double = 8
     static let titleFontSize: Double = 13
-    /// Section and project labels' text starts here, from the sidebar's edge.
     static let labelLeading: Double = 13
     static let labelFontSize: Double = 12
     static let statusDotSize: Double = 6
 
-    /// The marks' colors: green for an approval, orange for a question and a limit, red for a failure, as the Mac's
-    /// system colors draw them.
     static let green = ThemeColor(light: .rgb(0.20, 0.78, 0.35), dark: .rgb(0.19, 0.82, 0.35))
     static let orange = ThemeColor(light: .rgb(1.00, 0.58, 0.00), dark: .rgb(1.00, 0.62, 0.04))
     static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
     static let clear = SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
 
-    /// A list's rows filled as the Mac's are under the pointer and when chosen, gray rather than Windows' accent, with
-    /// no selection bar: Windows' list draws its rows from these resources (lightweight styling). `rest` fills a
-    /// row that is neither, as Home's row is filled.
     static func styleRows(of list: ListView, rest: ThemeColor? = nil) {
         let resources = list.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
@@ -55,7 +42,6 @@ enum SidebarStyle {
         set("ListViewItemSelectionIndicatorPressedBrush", clear)
     }
 
-    /// A button drawn as the sidebar's words are, with no frame: a fill under the pointer only.
     static func stylePlain(_ button: Button) {
         let resources = button.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
@@ -89,7 +75,6 @@ enum SidebarStyle {
         return block
     }
 
-    /// A Segoe Fluent Icons glyph, as Windows' own apps draw their symbols.
     static func glyph(_ code: String, size: Double = 12, color: ThemeColor = WindowsTheme.text) -> FontIcon {
         let icon = FontIcon()
         icon.glyph = code
@@ -111,28 +96,20 @@ enum SidebarStyle {
     static func pixels(_ value: Double) -> GridLength { GridLength(value: value, gridUnitType: .pixel) }
 }
 
-/// One of the sidebar's lists: Windows' list control, its rows filled as the Mac's are, scrolling with the sidebar
-/// rather than on its own. A list is rebuilt only when the rows it holds or their order change; a row whose words or
-/// state change is redrawn in place (`SidebarTaskRow`).
 @MainActor
 final class SidebarList {
     let view = ListView()
-    /// The rows' keys, in the list's order.
     private(set) var keys: [String] = []
-    /// Called with the key of the row the person chose, by pointer, keyboard or UI Automation.
     var onPick: (String) -> Void = { _ in }
-    /// Set while the list's rows or choice change in code, when a change of choice is not the person's.
     var isQuiet = false
 
     init(rest: ThemeColor? = nil) {
         view.selectionMode = .single
         view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        // The sidebar scrolls as one; a list scrolling on its own would keep the wheel from it.
         try? ScrollViewer.setVerticalScrollMode(view, .disabled)
         try? ScrollViewer.setVerticalScrollBarVisibility(view, .disabled)
         try? ScrollViewer.setHorizontalScrollMode(view, .disabled)
         try? ScrollViewer.setHorizontalScrollBarVisibility(view, .disabled)
-        // Rows redrawn as tasks change come in place, not sliding in.
         view.itemContainerTransitions?.clear()
         SidebarStyle.styleRows(of: view, rest: rest)
         view.selectionChanged.addHandler { [weak self] _, _ in
@@ -143,10 +120,8 @@ final class SidebarList {
         }
     }
 
-    /// Whether `keys` differ from the rows the list holds.
     func differs(_ keys: [String]) -> Bool { keys != self.keys }
 
-    /// Takes every row out, so each can go to another list.
     func empty() {
         isQuiet = true
         view.items.clear()
@@ -154,7 +129,6 @@ final class SidebarList {
         isQuiet = false
     }
 
-    /// Puts `rows` in, in order, after `empty()`.
     func fill(_ rows: [(key: String, item: ListViewItem)]) {
         isQuiet = true
         for row in rows { view.items.append(row.item) }
@@ -162,7 +136,6 @@ final class SidebarList {
         isQuiet = false
     }
 
-    /// Shows the row with `key` chosen, or none.
     func choose(_ key: String?) {
         let index = key.flatMap { keys.firstIndex(of: $0) } ?? -1
         guard Int(view.selectedIndex) != index else { return }
@@ -171,8 +144,6 @@ final class SidebarList {
         isQuiet = false
     }
 
-    /// A row of the list's own, such as Home or Settings: a symbol in the rows' gutter and its words where task titles
-    /// start, named for UI Automation as it reads.
     static func actionRow(glyph: String, title: String, height: Double = SidebarStyle.rowHeight,
                           weight: UInt16 = 400) -> ListViewItem {
         let grid = Grid()
@@ -193,7 +164,6 @@ final class SidebarList {
         return item
     }
 
-    /// A row's place and shape, as the Mac's rows sit: inset from the sidebar's edges, rounded, one point apart.
     static func shape(_ item: ListViewItem) {
         item.minHeight = 0
         item.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
@@ -205,9 +175,6 @@ final class SidebarList {
     }
 }
 
-/// A task's row, as the Mac's: its harness's mark, its title on one line (semibold while its result is unread), a
-/// level further in for each task it was started through with the family's guide leading to it, and its state at the
-/// end (`SidebarTaskIndicatorProjection`). Its menu is the Mac's row menu (`TaskActions.rowMenu`).
 @MainActor
 final class SidebarTaskRow {
     struct State: Equatable {
@@ -215,7 +182,6 @@ final class SidebarTaskRow {
         var harness: HarnessKind
         var isUnread: Bool
         var status: SidebarTaskStatus?
-        /// Where it sits in the family it is nested in; nil at the top level.
         var place: SidebarFamilyPlace?
     }
 
@@ -254,7 +220,6 @@ final class SidebarTaskRow {
         item.contextFlyout = actions.rowMenu(for: id, family: family)
     }
 
-    /// Draws `state`, changing only what differs from what the row shows.
     func show(_ state: State) {
         guard state != drawn else { return }
         let before = drawn
@@ -283,9 +248,6 @@ final class SidebarTaskRow {
     }
 }
 
-/// A task's state at a row's end, as the Mac's `SidebarTaskStatusView` draws it: a small dot (green for an approval,
-/// orange for a question, gray while a turn runs, the accent for an unread result), and in place of a dot a warning
-/// for a failed turn, a gauge for a plan limit, a globe while the browser waits and arrows while reconnecting.
 @MainActor
 enum SidebarStatusMark {
     static func view(_ status: SidebarTaskStatus) -> FrameworkElement {
@@ -319,11 +281,6 @@ enum SidebarStatusMark {
     }
 }
 
-/// The lines joining a nested task to its family, as the Mac's `SidebarFamilyGuide` draws them (the Claude app's
-/// `.df-family:after`): at the task's level, down from the row above, then across toward the task's mark round a
-/// corner, carried on down when more of that level follows; at each level further out whose line runs on to a later
-/// row, straight through (`SidebarFamilyPlace.continuingLevels`). Each line is a level's, under the middle of the mark
-/// of the row a level out, and starts a point above the row, across the gap between rows.
 @MainActor
 enum SidebarFamilyGuide {
     static func draw(_ place: SidebarFamilyPlace?, in guides: Grid, height: Double) {
@@ -333,7 +290,6 @@ enum SidebarFamilyGuide {
         for level in place.continuingLevels.sorted() where level < place.depth {
             guides.children.append(line(x: x(level), top: -1, height: nil))
         }
-        // Down to the corner and across: a box whose left and bottom edges are the line, its corner rounded.
         let elbow = Border()
         elbow.horizontalAlignment = .left
         elbow.verticalAlignment = .top
@@ -350,8 +306,6 @@ enum SidebarFamilyGuide {
         }
     }
 
-    /// Where a level's line runs down, from the row's start: under the middle of the mark of the row a level out
-    /// (level 1 under the family's top task), as the Mac's `SidebarRowLeading.guideX`.
     private static func x(_ level: Int) -> Double {
         Double(level - 1) * SidebarStyle.familyIndent + SidebarStyle.gutterWidth / 2
     }
@@ -367,14 +321,10 @@ enum SidebarFamilyGuide {
     }
 }
 
-/// The line under a collapsed family, as the Mac's `SidebarFamilySummaryLine` (the Claude app's `df-family-stub`):
-/// how many nested tasks it hides, "more" when some stay listed, and of those how many failed, have something new
-/// (after the unread dot) and are working, with the warning at its end when one failed. Choosing it shows them again.
 @MainActor
 final class SidebarFamilySummaryRow {
     struct State: Equatable {
         var counts: SidebarFamilySummary
-        /// Some nested tasks are still listed above the line.
         var showsMore: Bool
     }
 
@@ -399,7 +349,6 @@ final class SidebarFamilySummaryRow {
         words.textTrimming = .characterEllipsis
         words.maxLines = 1
         words.verticalAlignment = .center
-        // Its words start where a nested task's mark does.
         words.margin = Thickness(left: SidebarStyle.familyIndent + (SidebarStyle.gutterWidth - 16) / 2, top: 0,
                                  right: 4, bottom: 0)
         grid.children.append(words)
@@ -411,7 +360,6 @@ final class SidebarFamilySummaryRow {
         item.content = grid
     }
 
-    /// Draws `state` when it differs from what the line shows.
     func show(_ state: State) {
         guard state != drawn else { return }
         drawn = state
@@ -440,11 +388,6 @@ final class SidebarFamilySummaryRow {
     }
 }
 
-/// The working dot's fade, as the Mac's `BlinkingDot`: to 30% and back every 1.2 s. One fade serves every dot: it
-/// runs on a property of its own on Windows' compositor, and each dot's opacity is bound to that property, so every
-/// working dot fades together, off the window's thread, and a list of working tasks costs the window nothing per
-/// frame. With Windows' animation effects off (Settings › Accessibility › Visual effects) the dots hold still, as the
-/// Mac's do with Reduce Motion; the setting is read again when the window comes to the front.
 @MainActor
 final class SidebarBlink {
     static let shared = SidebarBlink()
@@ -455,7 +398,6 @@ final class SidebarBlink {
     private var binding: WinAppSDK.ExpressionAnimation?
     private var isMoving = false
 
-    /// `dot`, its opacity following the shared fade.
     func blinking(_ dot: FrameworkElement) -> FrameworkElement {
         if let visual = try? ElementCompositionPreview.getElementVisual(dot), let binding = binding(visual.compositor) {
             try? visual.startAnimation("Opacity", binding)
@@ -463,7 +405,6 @@ final class SidebarBlink {
         return dot
     }
 
-    /// Starts or stops the fade as Windows' animation effects are set now.
     func refresh() {
         guard let compositor, let fade else { return }
         let moves = settings.animationsEnabled
@@ -484,7 +425,6 @@ final class SidebarBlink {
         }
     }
 
-    /// The expression that reads the shared fade, made with the first dot's compositor, the window's.
     private func binding(_ compositor: WinAppSDK.Compositor?) -> WinAppSDK.ExpressionAnimation? {
         if let binding { return binding }
         guard let compositor, let fade = try? compositor.createPropertySet(),

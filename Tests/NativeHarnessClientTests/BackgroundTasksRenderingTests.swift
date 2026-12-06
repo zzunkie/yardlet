@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the background tasks line offscreen into `.build/turn-summary-qa`, light and dark.
 @MainActor
 final class BackgroundTasksRenderingTests: XCTestCase {
     private let now = Date()
@@ -82,7 +81,6 @@ final class BackgroundTasksRenderingTests: XCTestCase {
         }
         for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
 
-        // The stop control speaks the Claude app's words, not the card's.
         let host = WindowlessRender.Host(BackgroundTasksBar(projection: projection, actions: actions, startsExpanded: true)
             .frame(width: size.width), size: size)
         defer { host.close() }
@@ -94,7 +92,6 @@ final class BackgroundTasksRenderingTests: XCTestCase {
     }
 }
 
-/// A Claude Code task as the window shows it, attached, with its subtask controls.
 private struct TaskHost: View {
     let session: SessionRecord
     let entries: [TranscriptEntry]

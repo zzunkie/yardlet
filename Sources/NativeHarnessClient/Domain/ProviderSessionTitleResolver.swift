@@ -1,17 +1,8 @@
 import CSQLite
 import Foundation
 
-/// Where the title a harness gives its sessions comes from. Both kinds reach the task
-/// through the same rules and the same schedule in AppModel; only how a title arrives differs.
 enum ProviderTitleSource: Equatable, Sendable {
-    /// The attached session announces the title and each announcement is adopted as it arrives.
-    /// Codex: the thread's `name` in its presentation, which Codex's own title turn sets with
-    /// `thread/name/set` (`CodexThreadTitle`). A detached session is not woken to ask.
     case push
-    /// Yardlet reads the title the harness stored, without attaching or resuming the session
-    /// (`ProviderSessionTitleResolver`): Grok's `generated_title`, Claude's latest `custom-title`
-    /// or else `ai-title`, OpenCode's session database, Kimi's `state.json`. A harness that
-    /// stores none reads nothing, and its task keeps the local fallback.
     case pull
 
     init(harness: HarnessKind) {
@@ -24,16 +15,12 @@ struct ProviderSessionTitlePaths: Sendable {
     var claudeProjectsRoot: URL
     var openCodeDatabaseURL: URL
     var kimiSessionsRoot: URL
-    /// Antigravity CLI's data folder, whose conversation index has the titles it generates.
     var antigravityRoot: URL = AntigravityConversationStore.live.root
 
     static func live(
         homeURL: URL = FileManager.default.homeDirectoryForCurrentUser,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Self {
-        // Kimi Code resolves its data directory from `KIMI_CODE_HOME` before `~/.kimi-code`, Grok
-        // Build from `GROK_HOME` before `~/.grok`, and the runtime Yardlet launches inherits this
-        // process's environment.
         func folder(_ variable: String, else fallback: String) -> URL {
             environment[variable].flatMap { PathRules.current.isAbsolute($0) ? URL(filePath: $0, directoryHint: .isDirectory) : nil }
                 ?? homeURL.appending(path: fallback, directoryHint: .isDirectory)
@@ -48,9 +35,6 @@ struct ProviderSessionTitlePaths: Sendable {
         )
     }
 
-    /// These places for a task's account: a saved account's harness keeps its history in the
-    /// account's own folder (`ProviderConnection.environment`), so a session is read where it was
-    /// saved. The default login's stay as found.
     func forAccount(_ connection: ProviderConnection?) -> Self {
         guard let connection, let path = connection.homePath else { return self }
         let home = URL(filePath: path, directoryHint: .isDirectory)
@@ -83,8 +67,6 @@ enum ProviderSessionTitleResolver {
         case .kimiCode:
             return kimiTitle(providerSessionID: providerSessionID, root: paths.kimiSessionsRoot)
         case .antigravityCLI:
-            // The CLI names a conversation when it starts; a task still on its local stand-in
-            // identity has no conversation yet.
             guard UUID(uuidString: providerSessionID) != session.id else { return nil }
             return AntigravityConversationStore(root: paths.antigravityRoot).title(conversationID: providerSessionID)
         default:
@@ -104,13 +86,6 @@ enum ProviderSessionTitleResolver {
         return SessionTitleProjection.normalizedProviderTitle(object["generated_title"] as? String)
     }
 
-    /// Claude Code keeps two titles in the transcript and re-appends both as it writes: the name
-    /// the person gave the session (`custom-title`) and the one it generated from the first
-    /// request (`ai-title`). For each, the latest record wins, so a cleared name stays cleared;
-    /// like Claude's own session list, the name comes before the generated title.
-    /// The file is searched from its end for the lines that name a title, so a long history is read
-    /// only back to its latest titles: decoding and splitting all of it took about 15 seconds of the
-    /// launch for a hundred tasks.
     private static func claudeTitle(providerSessionID: String, root: URL) -> String? {
         guard let historyURL = uniqueProviderFile(
             root: root,
@@ -142,10 +117,6 @@ enum ProviderSessionTitleResolver {
         return generatedTitle ?? nil
     }
 
-    /// Kimi Code keeps a session in `sessions/<workspace id>/<session id>/` with its metadata in
-    /// `state.json`; its newer engine may keep that file under `session-meta/` instead. The title
-    /// is read the way Kimi's own session list reads it: the one the user set, otherwise the one
-    /// Kimi took from the first prompt. Its "New Session" placeholder is no title at all.
     private static func kimiTitle(providerSessionID: String, root: URL) -> String? {
         guard let stateURL = uniqueProviderFile(
             root: root,
@@ -205,10 +176,6 @@ enum ProviderSessionTitleResolver {
         return SessionTitleProjection.normalizedProviderTitle(String(cString: rawTitle))
     }
 
-    /// Grok, Claude and Kimi encode a workspace into the immediate child directory. Resolve exactly
-    /// one match so a malformed or reused provider ID can never select an arbitrary history file.
-    /// The root itself may be a link (Session Switch links each account's `projects` to
-    /// `~/.claude/projects`), which a directory listing does not follow; nothing beneath it is.
     private static func uniqueProviderFile(root: URL, relativePath: String) -> URL? {
         guard let children = try? FileManager.default.contentsOfDirectory(
             at: root.resolvingSymlinksInPath(),

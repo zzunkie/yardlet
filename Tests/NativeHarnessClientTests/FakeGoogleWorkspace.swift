@@ -2,10 +2,6 @@ import Foundation
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Google's sign-in and Gmail API (`FakeGoogle`) with the Calendar API v3, the Drive API v3, and the
-/// Docs, Sheets, and Slides APIs for a couple of accounts, as their references describe requests
-/// and answers. Each call is answered for the account its bearer token belongs to. Nothing leaves
-/// the machine.
 final class FakeGoogleWorkspace: ConnectorHTTPTransport, @unchecked Sendable {
     static let endpoints = GoogleOAuth.Endpoints(
         authorization: FakeGoogle.endpoints.authorization,
@@ -17,7 +13,6 @@ final class FakeGoogleWorkspace: ConnectorHTTPTransport, @unchecked Sendable {
     static let holidays = "ko.south_korea#holiday@group.v.calendar.google.com"
     static let allScopes = GoogleOAuth.scope(for: LocalConnectorService.googleDefaults)
 
-    /// One request as the fake saw it: method, path as sent (percent-encoded), query, and body.
     struct Seen {
         var method: String
         var path: String
@@ -40,7 +35,6 @@ final class FakeGoogleWorkspace: ConnectorHTTPTransport, @unchecked Sendable {
 
     var requests: [Seen] { lock.withLock { seen } }
 
-    /// Calendar and Drive requests, in order.
     func calls(_ method: String? = nil, _ path: String? = nil) -> [Seen] {
         requests.filter { (method == nil || $0.method == method) && (path == nil || $0.path == path) }
     }
@@ -67,8 +61,6 @@ final class FakeGoogleWorkspace: ConnectorHTTPTransport, @unchecked Sendable {
         return notFound(url)
     }
 
-    // MARK: Calendar
-
     static func event(_ id: String, account: String, invited: Bool = true) -> [String: ToolJSON] {
         var attendees: [ToolJSON] = [
             .object(["email": .string("bob@example.com"), "responseStatus": .string("accepted"), "organizer": .bool(true)])
@@ -94,7 +86,6 @@ final class FakeGoogleWorkspace: ConnectorHTTPTransport, @unchecked Sendable {
         let path = call.path.replacingOccurrences(of: "/calendar/v3/", with: "")
         switch (call.method, path) {
         case ("GET", "users/me/calendarList"):
-            // A second page holds one more calendar and ends the list.
             if call.value("pageToken") == "calendars-2" {
                 return reply(url, 200, ["items": .array([
                     .object(["id": .string("team@group.calendar.google.com"), "summary": .string("Team"), "selected": .bool(true),
@@ -128,7 +119,6 @@ final class FakeGoogleWorkspace: ConnectorHTTPTransport, @unchecked Sendable {
         let calendar = parts[1].removingPercentEncoding ?? parts[1]
         switch (call.method, parts.count) {
         case ("GET", 3):
-            // The second page is the last: one all-day event, and one cancelled.
             if call.value("pageToken") == "events-2" {
                 return reply(url, 200, ["items": .array([
                     .object(["id": .string("e3"), "summary": .string("Offsite"), "status": .string("confirmed"),
@@ -168,8 +158,6 @@ final class FakeGoogleWorkspace: ConnectorHTTPTransport, @unchecked Sendable {
             return notFound(url)
         }
     }
-
-    // MARK: Answers
 
     private func reply(_ url: URL, _ status: Int, _ body: [String: ToolJSON]) -> (Data, HTTPURLResponse) {
         ((try? JSONEncoder().encode(ToolJSON.object(body))) ?? Data(), Self.ok(url, status: status))

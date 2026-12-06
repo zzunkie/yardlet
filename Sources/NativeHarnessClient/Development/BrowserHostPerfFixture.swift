@@ -4,14 +4,6 @@ import Darwin
 import Foundation
 import IOSurface
 
-/// DEBUG-only performance run of the browser panel (`--ui-fixture=conversation
-/// --ui-fixture-browser-perf=<output directory> --ui-fixture-browser-url=<qa page>`). On the real
-/// panel and host it measures: panel open times (cold host, warm reopen, a new tab in a running
-/// host), frames per second and paint-to-display latency while scrolling and during an animation,
-/// frames while the window is miniaturized, the host's memory across panel resizes and after the
-/// tab hides, and the CPU of Yardlet and of the host's process tree in each phase. It writes
-/// `perf.json` and phase markers for scripts/browser-host-qa/run-perf.sh. Product builds never
-/// compile it.
 @MainActor
 enum BrowserHostPerfFixture {
     private static var started = false
@@ -62,7 +54,6 @@ private final class BrowserHostPerfRunner {
         record["acceleratedPaint"] = client.acceleratedPaint.map { .bool($0) } ?? .null
         _ = await waitUntilAsync(.seconds(15)) { (try? await self.evaluate(cold, "document.readyState")) == "complete" }
 
-        // Warm reopen: the panel closes and opens again while the host keeps the tab.
         await closePanel()
         try? await Task.sleep(for: .seconds(1))
         guard let controller = await openPanel(label: "warm", address: nil), let view = controller.view else {
@@ -76,10 +67,6 @@ private final class BrowserHostPerfRunner {
         await finish()
     }
 
-    // MARK: Panel
-
-    /// The window goes to the display with the highest refresh rate (the built-in ProMotion display
-    /// when there is one), at a size that gives the side panel a realistic height.
     private func moveWindowToTheFastestDisplay() {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let screen = NSScreen.screens.max(by: { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond }) else { return }
@@ -123,8 +110,6 @@ private final class BrowserHostPerfRunner {
         try? await Task.sleep(for: .milliseconds(800))
     }
 
-    /// Another task opening its browser panel while the host runs: a new tab, from the open command
-    /// to its first frame event.
     private func measureNewTabInRunningHost() async {
         let other = UUID()
         let openedAt = DispatchTime.now().uptimeNanoseconds
@@ -145,12 +130,6 @@ private final class BrowserHostPerfRunner {
         try? await Task.sleep(for: .milliseconds(500))
     }
 
-    // MARK: Phases
-
-    /// Scrolling a long page for four seconds: trackpad-like precise wheel deltas from a 120 Hz timer
-    /// (direction flipping every second), then mouse-wheel line deltas every 300 ms, which Chromium
-    /// animates (smooth scrolling) at its frame rate. Frames shown, peak frames per second over any
-    /// half second, paint-to-display latency, and CPU.
     private func measureScroll(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         guard let tab = controller.tab else { return }
         let frames = FrameTally()
@@ -161,7 +140,6 @@ private final class BrowserHostPerfRunner {
         let started = ContinuousClock.now
         let point = (x: view.bounds.width / 2, y: view.bounds.height / 2)
         var results: [String: JSONValue] = [:]
-        // Precise (trackpad-like) deltas at 120 and at 240 events per second.
         for rate in [120, 240] {
             let wheelEvents = WheelPump(tab: tab, x: point.x, y: point.y, eventsPerSecond: rate)
             frames.reset()
@@ -173,7 +151,6 @@ private final class BrowserHostPerfRunner {
             summary["wheelEvents"] = .integer(Int64(wheelEvents.count))
             results["precise\(rate)"] = .object(summary)
         }
-        // Page Down presses: Chromium animates keyboard scrolling at its frame rate.
         frames.reset()
         let keysStart = ContinuousClock.now
         for _ in 0..<8 {
@@ -189,8 +166,6 @@ private final class BrowserHostPerfRunner {
         try? await Task.sleep(for: .seconds(1))
     }
 
-    /// A page animating with requestAnimationFrame: frames shown per second against the page's own
-    /// frame count, then the same while the window is miniaturized and after it comes back.
     private func measureAnimation(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         await navigate(controller, base + "animation")
         try? await Task.sleep(for: .milliseconds(500))
@@ -243,9 +218,6 @@ private final class BrowserHostPerfRunner {
         record["restored"] = .object(restored)
     }
 
-    /// The panel changes height 40 times (the window's height, as a drag of the terminal divider or
-    /// the window edge does): time from the resize to a frame of the new size, and memory before and
-    /// after.
     private func measureResize(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         await navigate(controller, base + "large")
         try? await Task.sleep(for: .milliseconds(500))
@@ -265,7 +237,6 @@ private final class BrowserHostPerfRunner {
             let previousHeight = view.bounds.height
             window.setFrame(frame, display: true)
             setFrameTimes.append(Self.milliseconds(since: resizedAt))
-            // The host paints at the viewport the view reported (whole points times the scale).
             let shown = await waitUntil(.milliseconds(600), poll: .milliseconds(2)) {
                 guard view.bounds.height != previousHeight, let surface = view.viewSurface else { return false }
                 return IOSurfaceGetHeight(surface) == Int(view.viewport.height * scale)
@@ -294,7 +265,6 @@ private final class BrowserHostPerfRunner {
         await phase("3-after-resize", holding: .seconds(4))
     }
 
-    /// The panel closes; the tab hides once the agent-visible window has passed. Memory after.
     private func measureHidden() async {
         let before = ProcessTreeUsage(root: client.hostProcessID)
         await closePanel()
@@ -308,8 +278,6 @@ private final class BrowserHostPerfRunner {
         ])
         await phase("4-hidden", holding: .seconds(4))
     }
-
-    // MARK: Helpers
 
     private func navigate(_ controller: BrowserHostPaneController, _ url: String) async {
         controller.addressInput = url
@@ -382,8 +350,6 @@ private final class BrowserHostPerfRunner {
     }
 }
 
-/// Frames the panel showed and their paint-to-display latency, recorded on the thread that showed
-/// them (the event pipe's queue).
 private final class FrameTally: @unchecked Sendable {
     private let lock = NSLock()
     private var shown = 0
@@ -414,7 +380,6 @@ private final class FrameTally: @unchecked Sendable {
         }
     }
 
-    /// The most frames shown in any half second, doubled.
     private var peakFramesPerSecond: Double {
         var peak = 0
         var start = 0
@@ -449,8 +414,6 @@ private final class FrameTally: @unchecked Sendable {
     }
 }
 
-/// Trackpad-like wheel input at 120 events per second from a timer queue, so the pace does not
-/// depend on the main actor; the command itself is sent on the main actor like the view's.
 private final class WheelPump: @unchecked Sendable {
     private let tab: BrowserTab
     private let x: Double
@@ -493,8 +456,6 @@ private final class WheelPump: @unchecked Sendable {
     }
 }
 
-/// CPU time and footprint of Yardlet and of the host's process tree, grouped: the host, its
-/// renderers, its other helpers (GPU, network, storage).
 private struct ProcessTreeUsage {
     struct Usage { var cpuNanoseconds: UInt64; var footprint: UInt64 }
     let root: Int?
@@ -523,7 +484,6 @@ private struct ProcessTreeUsage {
         byGroup[group] = total
     }
 
-    /// CPU percent per group since `self`, and footprints now.
     func delta(seconds: Double) -> JSONValue {
         let now = ProcessTreeUsage(root: root)
         var result: [String: JSONValue] = [:]

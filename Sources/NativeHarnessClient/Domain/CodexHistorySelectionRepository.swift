@@ -1,8 +1,5 @@
 import Foundation
 
-/// History navigation is app-owned intent, not provider state. Keeping it in a small
-/// Codex-only repository lets a restored task reopen the selected result without adding
-/// Codex fields to the shared SessionRecord contract or waking a provider at launch.
 protocol CodexHistorySelectionRepository {
     func load(for sessionID: UUID) -> CodexHistorySearchSelection?
     func save(_ selection: CodexHistorySearchSelection, for sessionID: UUID)

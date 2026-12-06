@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a task's side panel offscreen into `.build/right-panel-qa`; the Review tab reads this
-/// checkout's Git state.
 @MainActor
 final class RightPanelRenderingTests: XCTestCase {
     private let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -17,7 +15,6 @@ final class RightPanelRenderingTests: XCTestCase {
         for appearance in [ColorScheme.light, .dark] {
             let suffix = appearance == .dark ? "dark" : "light"
 
-            // A task whose side panel was never used opens to the launcher, as the Codex app's does.
             let codex = session(.codex, title: "Fix the session index migration")
             let first = TaskWorkspaceState()
             first.setPanels(TaskSurfaceNavigationProjection.toggledPanelState(current: first.panels, targetID: toggle))
@@ -25,8 +22,6 @@ final class RightPanelRenderingTests: XCTestCase {
             try write(PanelHost(session: codex, workspace: first), appearance: appearance,
                       size: NSSize(width: 1180, height: 640), name: "first-open-codex-\(suffix).png")
 
-            // The same for Claude Code, after Files and Browser were opened beside Review; the panel
-            // was hidden and shown again, so it returns to the tab used last.
             let claude = session(.claudeCode, title: "Landing page copy")
             let tabs = TaskWorkspaceState()
             tabs.setPanels(TaskSurfaceNavigationProjection.showing("files", in: tabs.panels))
@@ -40,7 +35,6 @@ final class RightPanelRenderingTests: XCTestCase {
             try write(PanelHost(session: claude, workspace: tabs), appearance: appearance,
                       size: NSSize(width: 1180, height: 640), name: "tabs-claude-\(suffix).png")
 
-            // A narrow panel with every tab open, Files shown.
             let narrow = TaskWorkspaceState()
             for id in ["diff", TaskSurfaceNavigationProjection.browserTabID(UUID()), "sideChat", "files"] {
                 narrow.setPanels(TaskSurfaceNavigationProjection.showing(id, in: narrow.panels))
@@ -49,9 +43,6 @@ final class RightPanelRenderingTests: XCTestCase {
             try write(PanelHost(session: codex, workspace: narrow), appearance: appearance,
                       size: NSSize(width: 980, height: 520), name: "narrow-codex-\(suffix).png")
 
-            // The width dragged in one task is the width the next task's panel opens at, as the
-            // Codex app keeps one right-panel width: the first task's panel was dragged to 560, and
-            // a task opened afterwards shows its launcher at 560 rather than the 420 default.
             let store = TaskWorkspaceStore(repository: InMemoryTaskWorkspaceRepository())
             let dragged = store.state(for: UUID())
             dragged.setPanels(TaskSurfaceNavigationProjection.showing(TaskSurfaceNavigationProjection.browserTabID(UUID()),
@@ -110,7 +101,6 @@ final class RightPanelRenderingTests: XCTestCase {
         await host.settle {
             host.accessibilityElements(visibleOnly: true).contains { $0.label == L10n.format("Close tab %@", "Report.pdf") }
         }
-        // Wait for the PDF's asynchronously drawn text in the middle of the page.
         try await waitUntil {
             let bitmap = try host.capture().bitmap
             for y in stride(from: bitmap.pixelsHigh / 3, to: bitmap.pixelsHigh * 2 / 3, by: 7) {
@@ -149,7 +139,6 @@ final class RightPanelRenderingTests: XCTestCase {
         host.window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         host.window.orderBack(nil)
         host.window.makeKey()
-        // A menu action keeps the tested first responder in place while Command-W is dispatched.
         let menu = NSMenu()
         menu.autoenablesItems = false
         let item = ActionMenuItem("Close") {
@@ -185,8 +174,6 @@ final class RightPanelRenderingTests: XCTestCase {
         }
     }
 
-    /// A side panel below the area's header leaves its toggle to the header's, right above it; beside the
-    /// conversation, and for the terminal or a panel no header toggles, it keeps its own close button.
     func testAPanelBelowTheAreaHeaderLeavesItsToggleToTheHeader() {
         func buttons(_ kind: WorkSurfacePanelKind?, belowHeader: Bool) -> [String] {
             let host = WindowlessRender.Host(
@@ -215,7 +202,6 @@ final class RightPanelRenderingTests: XCTestCase {
             .background(ParityTheme.canvas)
             .environment(\.colorScheme, appearance), size: size, appearance: WindowlessRender.Appearance(appearance))
         defer { host.close() }
-        // The Review tab reads Git in the background before it draws its diff.
         host.settle(passes: 40, interval: 0.05)
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: name))
     }

@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Importing the Claude app's scheduled tasks and the Codex app's automations: the files' real key
-/// shapes with made-up values, their dates and repeat rules, what each becomes in Yardlet, which rows
-/// start checked, and that the apps' files are only read.
 @MainActor
 final class ScheduleImportTests: XCTestCase {
     private var home: URL!
@@ -23,9 +20,6 @@ final class ScheduleImportTests: XCTestCase {
         try? FileManager.default.removeItem(at: home)
     }
 
-    // MARK: - Fixtures (the apps' key shapes, fake values)
-
-    /// 2026-10-17 09:30 and 14:30 KST, 2026-10-07 10:00 KST, in epoch milliseconds.
     private let morning: Int64 = 1_792_197_000_000
     private let afternoon: Int64 = 1_792_215_000_000
     private let past: Int64 = 1_791_334_800_000
@@ -107,8 +101,6 @@ final class ScheduleImportTests: XCTestCase {
         updated_at = 1790692563769
         """
 
-    // MARK: - Claude app
-
     func testClaudeScheduledTasksReadWithTheirDatesPromptsAndModes() throws {
         let prompts = ["sample-morning-check", "sample-afternoon", "sample-old", "sample-weekdays", "sample-monthly"]
         let schedules = OtherAppScheduleImport.claudeSchedules(from: Data(claudeJSON(filePrefix: "/fake").utf8)) { path, id in
@@ -165,7 +157,6 @@ final class ScheduleImportTests: XCTestCase {
         XCTAssertNil(OtherAppScheduleImport.cronTrigger("*/15 * * * *"), "More than once an hour")
         XCTAssertNil(OtherAppScheduleImport.cronTrigger("0,30 9 * * *"), "Twice in an hour")
 
-        // An hour list or range is one schedule at each of its hours, at the minute.
         func at(_ hours: Int..., minute: Int = 0) -> [ScheduleTime] { hours.map { ScheduleTime(hour: $0, minute: minute) } }
         XCTAssertEqual(OtherAppScheduleImport.cronTrigger("0 9,17 * * *"), .daily(at(9, 17)))
         XCTAssertEqual(OtherAppScheduleImport.cronTrigger("55 9-17/2 * * 1-5"),
@@ -189,8 +180,6 @@ final class ScheduleImportTests: XCTestCase {
         XCTAssertEqual(quoted.prompt, "Body")
     }
 
-    // MARK: - Codex app
-
     func testCodexHeartbeatAndCronAutomationsRead() throws {
         let heartbeat = try XCTUnwrap(OtherAppScheduleImport.codexSchedule(fromTOML: heartbeatTOML))
         XCTAssertEqual(heartbeat.origin, ScheduleOrigin(app: .codexApp, sourceID: "sample-heartbeat"))
@@ -212,7 +201,6 @@ final class ScheduleImportTests: XCTestCase {
         guard case let .interval(hours, anchor, days)? = cron.trigger else { return XCTFail("Every six hours") }
         XCTAssertEqual(hours, 6)
         XCTAssertEqual(days, [])
-        // Created 2026-09-29 23:36 KST: the rule counts from that hour, at its minute.
         let created = Date(timeIntervalSince1970: 1_790_692_563.769)
         XCTAssertEqual(anchor, Calendar.autoupdatingCurrent.dateInterval(of: .hour, for: created)!.start.addingTimeInterval(30 * 60))
 
@@ -273,8 +261,6 @@ final class ScheduleImportTests: XCTestCase {
         XCTAssertThrowsError(try MinimalTOML.parse("a = what"))
     }
 
-    // MARK: - Into Yardlet
-
     func testEachKindMapsToAYardletSchedule() throws {
         let claude = OtherAppScheduleImport.claudeSchedules(from: Data(claudeJSON(filePrefix: "/fake").utf8)) { _, id in self.skill(id) }
         let parent = UUID()
@@ -313,7 +299,7 @@ final class ScheduleImportTests: XCTestCase {
     }
 
     func testOnAndAheadStartChecked() throws {
-        let now = Date(timeIntervalSince1970: 1_792_190_000) // 2026-10-17 07:33 KST
+        let now = Date(timeIntervalSince1970: 1_792_190_000)
         let claude = OtherAppScheduleImport.claudeSchedules(from: Data(claudeJSON(filePrefix: "/fake").utf8)) { _, id in self.skill(id) }
         let codex = [try XCTUnwrap(OtherAppScheduleImport.codexSchedule(fromTOML: heartbeatTOML)),
                      try XCTUnwrap(OtherAppScheduleImport.codexSchedule(fromTOML: cronTOML))]
@@ -326,8 +312,6 @@ final class ScheduleImportTests: XCTestCase {
         XCTAssertFalse(listing.preselected(now: Date(timeIntervalSince1970: 1_792_200_000)).contains("claudeApp:sample-morning-check"),
                        "A one-off whose time has passed is shown unchecked")
     }
-
-    // MARK: - Reading the apps' folders, read only
 
     func testTheCatalogReadsBothAppsFoldersWithoutChangingThem() throws {
         let claudeRoot = home.appending(path: "Library/Application Support/Claude/claude-code-sessions", directoryHint: .isDirectory)
@@ -343,7 +327,6 @@ final class ScheduleImportTests: XCTestCase {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data(skill(id).utf8).write(to: folder.appending(path: "SKILL.md"))
         }
-        // The session the first task reports to, as the Claude app keeps it.
         try Data("""
             {"sessionId": "local_00000000-0000-4000-8000-000000000001", "cliSessionId": "11111111-2222-4333-8444-555555555555",
              "cwd": "/tmp/sample-project", "title": "Fake session"}
@@ -407,8 +390,6 @@ final class ScheduleImportTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// `YARDLET_LIVE_SCHEDULE_IMPORT=1` reads this Mac's real Claude app and Codex app schedules,
-    /// read only, and prints each one's shape — never its prompt or name.
     func testLiveReadOfThisMacsSchedules() throws {
         guard ProcessInfo.processInfo.environment["YARDLET_LIVE_SCHEDULE_IMPORT"] == "1" else {
             throw XCTSkip("Set YARDLET_LIVE_SCHEDULE_IMPORT=1 to read this Mac's schedules.")
@@ -433,7 +414,6 @@ final class ScheduleImportTests: XCTestCase {
         XCTAssertEqual(try snapshot(of: home.appending(path: ".codex/automations", directoryHint: .isDirectory)), before)
     }
 
-    /// Every file under a folder with its contents and modification date.
     private func snapshot(of folder: URL) throws -> [String: String] {
         var result: [String: String] = [:]
         let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey])

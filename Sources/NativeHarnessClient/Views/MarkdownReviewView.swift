@@ -1,12 +1,7 @@
 import SwiftUI
 
-/// The review's rendered view of a Markdown file's change (`MarkdownReviewDiff`), read only: each
-/// block drawn by the conversation's Markdown renderer, a block the change put in on the line diff's
-/// green with a bar at its edge, one it took out on its red, faded, and runs of unchanged blocks
-/// folded into a row that opens them.
 struct MarkdownReviewView: View {
     let rows: [MarkdownReviewDiff.Row]
-    /// The file's folder, which the document's relative links are read against.
     let documentFolder: URL?
 
     @State private var openedRuns: Set<Int> = []
@@ -72,7 +67,6 @@ private struct MarkdownReviewBlock: View {
             .accessibilityValue(accessibilityValue)
     }
 
-    /// The line diff's colors (`DiffFileContent`).
     private var tint: Color {
         switch block.change {
         case .added: .green.opacity(0.075)
@@ -94,8 +88,6 @@ private struct MarkdownReviewBlock: View {
     }
 }
 
-/// The control in a Markdown file's diff header that draws its change rendered, as the Codex app's
-/// "Rich preview" toggle in its diff (`codex.diffView.richPreviewToggle`).
 struct MarkdownReviewToggle: View {
     @Binding var isOn: Bool
 

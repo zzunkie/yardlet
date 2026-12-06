@@ -7,48 +7,17 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// A task's browser tabs for the remote (docs/REMOTE_PROTOCOL.md §15.25): the tabs the task's side panel lists, a picture
-/// of a watched tab's visible page, the person's clicks, scrolling and typing sent to it, and their answer to its site's
-/// permission prompt, as the panel's permission bar gives it.
-///
-/// It goes through the paths the Mac already has: the task's tabs as the panel and the agent's tools see them
-/// (`BrowserHostClient.tabs(forSession:)`, opening the ones the panel saved first, as the agent's first call does),
-/// the agent's screenshot call (`Page.captureScreenshot`) and its trusted input (`Input.dispatchMouseEvent`,
-/// `dispatchKeyEvent`, `insertText`), the panel's Back, Forward and Reload, and `browser_resize`'s emulation for a
-/// phone's own size. The input counts as the person's, as the panel's does: the memory saver keeps a page they typed
-/// in, and a password typed into the page keeps the agent's scripts and pictures off it while the vault is on, as one
-/// typed in the panel does (refused when that cannot be marked). A tab paints, and takes a phone's size, while it is
-/// watched, and goes back to how it was when no one watches it.
-///
-/// What the page copies because of a device's input (its ⌘C and ⌘X, or the page's Copy button it clicked) goes to that
-/// device instead of this Mac's clipboard (`RemoteTabCopies`).
-///
-/// What it does not do: answer for another task's tabs or tabs outside any task; show or drive a `file:` page outside
-/// the task's files (`RemoteFileReader.allowsPage`, as `readFile`); send anything while a Chromium window (a passkey, a
-/// site's sign-in, one whose tab is not known) or a page's dialog is up, checked again before each step it sends; paste
-/// or copy through the Mac's clipboard or press keys outside characters, the editing and moving keys, and ⌘C and ⌘X;
-/// open another app on this Mac from a remote click without someone here choosing it (`BrowserTab.isDrivenByRemote`); or
-/// go on with input whose watch ended (`RemoteTabPermit`).
 @MainActor
 final class RemoteTabBridge {
-    /// What the Mac lends the bridge.
     struct Environment {
-        /// The browser engine, when this build has one.
         var client: @MainActor () -> BrowserHostClient?
-        /// Chromium on macOS performs editing keys only through the commands a key event carries.
         var usesMacEditingCommands = false
-        /// A password typed into a page keeps the agent's scripts and pictures off it, as the panel's vault watch does
-        /// (the vault or the wallet is on).
         var marksTypedSecrets: @MainActor () -> Bool = { false }
         #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
-        /// The tab's latest painted view frame (`BrowserFrame` and its `IOSurfaceRef`), when the host shares frames as
-        /// IOSurfaces (macOS CEF). Nil falls back to `Page.captureScreenshot`.
         var latestSurface: @MainActor (BrowserTabID) -> (frame: BrowserFrame, surface: IOSurfaceRef)? = { _ in nil }
         #endif
     }
 
-    /// Persistent per-tab CDP frame-navigation state so repeated captures on an unchanged non-`file:` document can
-    /// skip redundant `Page.enable` and `Page.getFrameTree` round-trips while preserving all `file:` security checks.
     @MainActor
     private final class FrameGuard {
         weak var tab: BrowserTab?
@@ -73,8 +42,6 @@ final class RemoteTabBridge {
     }
 
     #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
-    /// Pins an `IOSurfaceRef` for its lifetime so `SurfaceRing` cannot recycle it while off-main-thread JPEG encoding
-    /// runs, and guarantees the use count is released on every exit path.
     private final class PinnedSurface: @unchecked Sendable {
         let surface: IOSurfaceRef
 
@@ -92,39 +59,27 @@ final class RemoteTabBridge {
     private struct Followed {
         var listToken: UUID
         var tabTokens: [BrowserTabID: (tab: BrowserTab, token: UUID, agentToken: UUID)] = [:]
-        /// The side-panel tabs watched for frames, and the size a phone asked each to be drawn at.
         var watched: [UUID: RemoteTabViewport?] = [:]
     }
 
     private weak var model: AppModel?
     private let environment: Environment
     var changeHandler: (@Sendable (RemoteBridgeChange) -> Void)?
-    /// The files a task's `file:` pages may show (`RemoteFileScope`), as `readFile` reads them.
     var fileScope: @MainActor (String) async -> RemoteFileScope? = { _ in nil }
     private var followed: [UUID: Followed] = [:]
-    /// The client the followed sessions' observers are on.
     private weak var followedClient: BrowserHostClient?
-    /// A tab that painted is told of once until it is pictured, and a task's list once until it is read: a page
-    /// paints up to 120 times a second.
     private var paintTold: Set<UUID> = []
     private var listTold: Set<UUID> = []
     private var observesWaits = false
-    /// The phone size each tab is drawn at now.
     private var sized: [BrowserTabID: (tab: BrowserTab, viewport: RemoteTabViewport)] = [:]
-    /// Recency order of viewports watching each tab key, so a newly active watcher wins over a stale smaller one.
     private var watchSequence: UInt64 = 0
     private var watchOrder: [UUID: [RemoteTabViewport: UInt64]] = [:]
-    /// Persistent per-tab frame observers for `Page.frameNavigated` and `Page.enable` tracking.
     private var frameGuards: [BrowserTabID: FrameGuard] = [:]
-    /// Adaptive JPEG quality state per watched tab key.
     private var lastCaptureAt: [UUID: ContinuousClock.Instant] = [:]
     private var lastCaptureWasMotion: [UUID: Bool] = [:]
     private var settleTasks: [UUID: Task<Void, Never>] = [:]
-    /// Whether the agent drove and held each followed tab as last listed, so the list goes out only when either
-    /// changes, and the end of the Agent mark once `BrowserTab.agentDrivingWindow` passed without the agent's action.
     private var agentShown: [BrowserTabID: (driving: Bool, holding: Bool)] = [:]
     private var drivingEnds: [BrowserTabID: Task<Void, Never>] = [:]
-    /// What the watched tabs' pages copy for the devices whose input led to it.
     let copies = RemoteTabCopies()
 
     init(model: AppModel, environment: Environment) {
@@ -142,7 +97,6 @@ final class RemoteTabBridge {
         }
     }
 
-    /// A device watches the tab for frames now (not its list alone).
     private func isWatched(_ tab: BrowserTab) -> Bool {
         followed.values.contains { $0.watched[tab.key] != nil && $0.tabTokens[tab.id]?.tab === tab }
     }
@@ -153,10 +107,6 @@ final class RemoteTabBridge {
 
     var isAvailable: Bool { environment.client() != nil }
 
-    // MARK: - Listing
-
-    /// - Parameter opening: the panel's saved tabs, and those lost with the host, open first, as the panel or the agent's
-    ///   first call opens them; without it (a watch of the list alone) they are listed as they were, and nothing starts.
     func tabs(taskID: String, opening: Bool = true) async -> Result<[RemoteBrowserTab], RemoteError> {
         guard let (session, client) = resolve(taskID) else {
             return .failure(isAvailable ? RemoteError(.notFound) : RemoteError(.unavailable, "This Mac has no browser engine"))
@@ -167,7 +117,6 @@ final class RemoteTabBridge {
             _ = try? client.restoreTabs(forSession: session, viewport: .offscreenDefault)
         }
         var listed: [RemoteBrowserTab] = []
-        // The open tab each entry is, for the file its agent opened there; a saved one has none and is known as no one's.
         var open: [BrowserTab?] = []
         if !opening, let saved {
             for index in saved.addresses.indices {
@@ -185,14 +134,11 @@ final class RemoteTabBridge {
             open = client.tabs(forSession: session)
             listed = open.compactMap { $0.map { remote($0, in: session, client: client, front: front) } }
         }
-        // A file outside the task's is named by its scheme alone, its title too (a file's title is its name or path),
-        // unless it is the page the task's agent opened in that tab.
         for index in listed.indices {
             if let address = listed[index].url, address.lowercased().hasPrefix("file:"),
                await !showsAllowedPage(address, taskID: taskID, in: open[index]) {
                 listed[index].url = "file://"
                 listed[index].title = nil
-                // Its permission prompt is answered on the Mac, as the page is shown and driven there.
                 listed[index].permission = nil
             }
         }
@@ -205,10 +151,8 @@ final class RemoteTabBridge {
             ?? (tab.handoff != nil && tab.handoff?.answer == nil ? waits.first { $0.tabKey == nil } : nil)
         var listed = RemoteBrowserTab(tabId: tab.key.uuidString)
         listed.title = tab.title.isEmpty ? nil : RemoteText.short(tab.title, RemoteText.titleLimit)
-        // A `file:` page's title is that file's name: the page the tab moved to does not show it before it names itself.
         if let titled = tab.titleAddress, titled != tab.currentURL, titled.lowercased().hasPrefix("file:") { listed.title = nil }
         if let address = tab.currentURL ?? tab.pendingAddress, !address.isEmpty {
-            // A page whose address carries a value the vault filled is named by its site only, as it is kept.
             listed.url = client.shownAddress(address)
         }
         listed.active = tab === front ? true : nil
@@ -233,19 +177,12 @@ final class RemoteTabBridge {
     }
 
 
-    /// A `file:` page the task may show: one of its files or folders, as `readFile` would serve it, or, in `tab`, the page
-    /// the task's agent last opened there (`BrowserTab.agentOpenedFile`). An address a remote device asks to open is
-    /// checked without a tab: only the agent's own opening lets a file outside the task's files show.
     private func showsAllowedPage(_ address: String, taskID: String, in tab: BrowserTab? = nil) async -> Bool {
         if let tab, tab.isAgentOpenedFile(address) { return true }
         guard let path = URL(string: address)?.path(percentEncoded: false), let scope = await fileScope(taskID) else { return false }
         return await RemoteFileReader.perform { RemoteFileReader.allowsPage(path, in: scope) }
     }
 
-    // MARK: - Watching
-
-    /// Follows the watched tasks' lists, keeps the watched tabs painting and at a phone's size where one asked; a tab
-    /// no longer watched paints, and is sized, as before.
     func setWatched(_ watches: Set<RemoteTabWatch>) {
         guard let client = environment.client() else { return }
         if followedClient !== client { unfollowAll() }
@@ -263,8 +200,6 @@ final class RemoteTabBridge {
             }
             next[session] = keys
         }
-        // When multiple watchers share a tab, prefer the most recently added/active watcher's viewport instead of
-        // clamping to the smallest screen, breaking simultaneous ties in favor of the wider viewport.
         let activeKeys = Set(next.values.flatMap(\.keys))
         for key in Array(watchOrder.keys) where !activeKeys.contains(key) {
             watchOrder[key] = nil
@@ -343,8 +278,6 @@ final class RemoteTabBridge {
         listTold.remove(session)
     }
 
-    /// The session's tabs as they are now: each observed once, the watched ones painting and sized (a tab opened again
-    /// in its place under the same panel tab is watched as the one it replaced).
     private func observeTabs(of session: UUID, in client: BrowserHostClient) {
         guard var entry = followed[session] else { return }
         let open = client.tabs(forSession: session)
@@ -379,8 +312,6 @@ final class RemoteTabBridge {
         for tab in open { copies.setWatched(entry.watched.keys.contains(tab.key), tab: tab) }
     }
 
-    /// Draws the tab at a phone's size, as `browser_resize` does, or takes it back to how it was: in the tab's order of
-    /// emulation changes, the latest size asked for when its turn comes (`BrowserTab.sizeForRemote`).
     private func size(_ tab: BrowserTab, to viewport: RemoteTabViewport?) {
         guard sized[tab.id]?.viewport != viewport else { return }
         if viewport == nil, sized[tab.id] == nil { return }
@@ -397,8 +328,6 @@ final class RemoteTabBridge {
     }
 
     private func tabEvent(_ event: BrowserHostEvent, key: UUID, session: UUID) {
-        // A page that finished loading takes copies too when it began before the script went in (a restored tab's first
-        // page, a navigation under way as the watch began).
         if case .loading(_, false, _, _) = event, followed[session]?.watched[key] != nil,
            let tab = followed[session]?.tabTokens.values.first(where: { $0.tab.key == key })?.tab {
             copies.pageLoaded(tab)
@@ -415,8 +344,6 @@ final class RemoteTabBridge {
         }
     }
 
-    /// The agent acted on a followed tab, or its hold changed: the list goes out when its Agent mark or its hold changes,
-    /// and again when the mark ends, not with every action.
     private func agentChanged(_ tab: BrowserTab, session: UUID) {
         let now = (driving: tab.isAgentDriving(), holding: tab.isAgentHolding)
         endDriving(tab, session: session)
@@ -425,7 +352,6 @@ final class RemoteTabBridge {
         tellList(session)
     }
 
-    /// Looks at the tab again when its Agent mark ends, after what is left of `BrowserTab.agentDrivingWindow`.
     private func endDriving(_ tab: BrowserTab, session: UUID) {
         drivingEnds.removeValue(forKey: tab.id)?.cancel()
         guard let left = tab.agentDrivingRemaining() else { return }
@@ -447,7 +373,6 @@ final class RemoteTabBridge {
         changeHandler?(.browserTabs(session.uuidString))
     }
 
-    /// A handoff, or what a tab waits on from the person, changed: the followed tasks' lists say it.
     private func observeWaits() {
         guard !observesWaits, let model else { return }
         observesWaits = true
@@ -464,12 +389,6 @@ final class RemoteTabBridge {
         }
     }
 
-    // MARK: - Pictures
-
-    /// The visible page as JPEG, scaled to fit `maxWidth` by `maxHeight` and never past the page's own pixels, encoding
-    /// directly from the host's latest painted IOSurface when it matches the tab's viewport or falling back to
-    /// `Page.captureScreenshot`. A page under a dialog or a Chromium window, whose renderer ended, or a `file:` page
-    /// outside the task's files, is not pictured.
     func capture(taskID: String, tabID: String, maxWidth: Int, maxHeight: Int) async -> Result<RemoteTabFrame, RemoteError> {
         let tab: BrowserTab
         switch watchedTab(taskID: taskID, tabID: tabID) {
@@ -477,15 +396,12 @@ final class RemoteTabBridge {
         case let .failure(error): return .failure(error)
         }
         paintTold.remove(tab.key)
-        // Wait for any queued remote viewport resize before capturing so the first frame uses the requested width.
         await tab.waitForEmulation()
         guard !tab.isClosed else { return .failure(RemoteError(.notFound, "The task has no such tab")) }
         if let refusal = blocked(tab) { return .failure(refusal) }
         guard tab.crash == nil, tab.openFailure == nil else {
             return .failure(RemoteError(.unavailable, "The page cannot be pictured now"))
         }
-        // The page checked is the one pictured: one that moved meanwhile is not, also when it came back to the same
-        // address (`BrowserTab.navigations`), nor one any of whose frames moved (`frameMark`).
         let page = tab.navigations
         if let refusal = await outsideFiles(tab.currentURL, taskID: taskID, in: tab) { return .failure(refusal) }
         let frameGuard = ensureFrameGuard(for: tab)
@@ -502,9 +418,6 @@ final class RemoteTabBridge {
         let quality = isMotion ? Self.motionJPEGQuality : Self.jpegQuality
 
         #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
-        // Fast path: encode directly from the host's latest matching IOSurface off the main thread.
-        // Requires `Page.enable` so subframe navigations are observed; acquires and pins the IOSurface only AFTER
-        // all pre-capture async checks complete so SurfaceRing cannot recycle it across an await.
         if frameGuard.pageEnabled, hasEligibleSurface(for: tab) {
             let emulationRevisionBefore = tab.emulationRevision
             let isFilePage = tab.currentURL?.lowercased().hasPrefix("file:") == true
@@ -545,7 +458,6 @@ final class RemoteTabBridge {
             }
             if let refusal = blocked(tab) { return .failure(refusal) }
             let genBeforeEncode = frameGuard.frameGeneration
-            // Acquire and immediately pin the surface synchronously after all pre-capture awaits.
             if tab.navigations == page,
                tab.emulationRevision == emulationRevisionBefore,
                let candidate = acquirePinnedSurface(for: tab),
@@ -576,7 +488,6 @@ final class RemoteTabBridge {
         }
         #endif
 
-        // Fallback path: CDP `Page.captureScreenshot` (headless/non-Mac hosts or before the first matching IOSurface).
         var navigatedFiles: Set<String> = []
         let listening = tab.devTools.observeEvents { method, params in
             guard method == "Page.frameNavigated", let address = params["frame"]?["url"]?.stringValue,
@@ -600,7 +511,6 @@ final class RemoteTabBridge {
                 "expression": .string("devicePixelRatio"), "returnByValue": .bool(true)
             ], timeout: Self.captureTimeout)["result"]?["value"]?.doubleValue ?? 1
             let pixelRatio = max(ratio, 0.1)
-            // Image pixels per CSS pixel: as many as fit, at most the page's own.
             let fit = min(Double(maxWidth) / width, Double(maxHeight) / height, pixelRatio)
             func shoot(clipped: Bool) async throws -> Data? {
                 var parameters: [String: JSONValue] = ["format": .string("jpeg"), "quality": .integer(quality)]
@@ -613,9 +523,6 @@ final class RemoteTabBridge {
                 let shot = try await tab.devTools.send("Page.captureScreenshot", parameters, timeout: Self.captureTimeout)
                 return shot["data"]?.stringValue.flatMap { Data(base64Encoded: $0) }
             }
-            // At the page's own pixels the picture is the view as drawn now. Only accept an unclipped shot when its
-            // actual pixel dimensions fit the requested budget and match the measured visual viewport; never overwrite
-            // `viewportWidth`/`viewportHeight` with mismatched backing pixels.
             var imageSize = (width: Int((width * fit).rounded()), height: Int((height * fit).rounded()))
             var picture: Data?
             let expectedWidth = width * pixelRatio
@@ -637,8 +544,6 @@ final class RemoteTabBridge {
             guard let data = picture else {
                 return .failure(RemoteError(.internal, "The browser returned no image"))
             }
-            // The page or one of its frames went elsewhere while it was pictured, even if it came back: that picture
-            // is not sent.
             guard tab.navigations == page, try await frameMark(tab).mark == frames else {
                 return .failure(RemoteError(.unavailable, "The page moved"))
             }
@@ -679,15 +584,10 @@ final class RemoteTabBridge {
     }
 
     #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
-    /// Checks whether the tab currently has a valid, in-order IOSurface candidate without retaining or pinning it
-    /// across async security checks.
     private func hasEligibleSurface(for tab: BrowserTab) -> Bool {
         validatedSurface(for: tab) != nil
     }
 
-    /// Acquires and immediately pins the tab's latest IOSurface when its frame sequence is strictly newer than the
-    /// last invalidation (navigation, subframe change, or emulation change), not ahead of main-actor event delivery,
-    /// and matches the tab's expected CSS viewport and backing scale.
     private func acquirePinnedSurface(for tab: BrowserTab)
         -> (frame: BrowserFrame, pinned: PinnedSurface, viewportWidth: Double, viewportHeight: Double)? {
         guard let validated = validatedSurface(for: tab) else { return nil }
@@ -744,8 +644,6 @@ final class RemoteTabBridge {
     #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
     nonisolated private static let surfaceCIContext = CIContext(options: [.useSoftwareRenderer: false])
 
-    /// Hardware-accelerated off-main-thread JPEG encoding directly from a pinned IOSurface, downscaling cleanly to
-    /// fit `maxWidth`×`maxHeight` without upscaling past the surface's own pixels.
     private nonisolated static func encodeSurfaceJPEG(_ pinned: PinnedSurface, maxWidth: Int, maxHeight: Int,
                                                       quality: Int64) async -> (data: Data, width: Int, height: Int)? {
         guard maxWidth >= 1, maxHeight >= 1 else { return nil }
@@ -795,20 +693,16 @@ final class RemoteTabBridge {
     static let motionWindow: Duration = .milliseconds(180)
     static let settleDelay: Duration = .milliseconds(180)
 
-    /// A JPEG's size in pixels, from its frame header (the first start-of-frame segment); nil for anything else.
     nonisolated static func jpegSize(_ data: Data) -> (width: Int, height: Int)? {
         data.withUnsafeBytes { bytes -> (width: Int, height: Int)? in
             guard bytes.count > 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return nil }
             var index = 2
             while index + 9 <= bytes.count, bytes[index] == 0xFF {
                 let marker = bytes[index + 1]
-                // Padding before a marker.
                 if marker == 0xFF {
                     index += 1
                     continue
                 }
-                // Every start of frame (C0–CF) but the table and arithmetic coding segments (C4, C8, CC): length,
-                // precision, height, width.
                 if (0xC0...0xCF).contains(marker), ![0xC4, 0xC8, 0xCC].contains(marker) {
                     return (Int(bytes[index + 7]) << 8 | Int(bytes[index + 8]), Int(bytes[index + 5]) << 8 | Int(bytes[index + 6]))
                 }
@@ -817,8 +711,6 @@ final class RemoteTabBridge {
             return nil
         }
     }
-
-    // MARK: - Address and tab controls
 
     func open(taskID: String, tabID: String?, address: String, permit: RemoteTabPermit) async -> Result<String, RemoteError> {
         guard permit.isValid, let (session, client) = resolve(taskID) else { return .failure(RemoteError(.notAllowed)) }
@@ -837,7 +729,6 @@ final class RemoteTabBridge {
                 tab.noteTypedNavigation()
                 tab.send(.navigate(tab: tab.id, url: destination))
             } else {
-                // An unnamed Chromium window may be a sign-in or passkey sheet. Only the host answers it.
                 guard !client.chromiumWindows.contains(where: { $0.kind != .print && $0.tab == nil }) else {
                     return .failure(RemoteError(.notAllowed))
                 }
@@ -851,9 +742,6 @@ final class RemoteTabBridge {
         catch { return .failure(RemoteError(.unavailable)) }
     }
 
-    /// Asks the tab to close as the panel's close button does (§15.30). A close shows and drives nothing of the page, so
-    /// a `file:` page outside the task's files, which a device sees only as `file://`, closes too; what is over the page
-    /// (a dialog, one of Chromium's windows) still waits on the Mac.
     func close(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
         guard permit.isValid else { return RemoteError(.notAllowed) }
         let tab: BrowserTab
@@ -866,10 +754,6 @@ final class RemoteTabBridge {
         return nil
     }
 
-    /// The person's answer to the watched tab's permission prompt, as the panel's permission bar gives it
-    /// (`BrowserTab.answerPermission`): Chromium keeps an allow or a block for the site. Only while that very prompt is
-    /// up: a prompt the page asked again, or answered here meanwhile, is `notFound`, so an answer never reaches a newer
-    /// prompt. The page's boundaries are the input's: nothing over it, and no `file:` page outside the task's files.
     func answerPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                           permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError> {
         guard permit.isValid else { return .failure(RemoteError(.notAllowed, "The watch ended")) }
@@ -880,7 +764,6 @@ final class RemoteTabBridge {
         }
         guard tab.permissionPrompt?.id == prompt else { return .failure(Self.promptGone) }
         if let refusal = await stepRefusal(tab, permit, PageScope(taskID: taskID)) { return .failure(refusal) }
-        // Checked again after the page's checks, with nothing to wait on between this and the answer.
         guard resolve(taskID) != nil, !tab.isClosed, let asked = tab.permissionPrompt, asked.id == prompt else {
             return .failure(Self.promptGone)
         }
@@ -890,9 +773,6 @@ final class RemoteTabBridge {
 
     private static let promptGone = RemoteError(.notFound, "The permission prompt is no longer up")
 
-    /// The person takes the watched tab from the agent that holds it, as the panel's Take control
-    /// (`BrowserTab.takeControl`): the page takes their input again, as a remote device's, and the list says the hold
-    /// lifted. Nothing changes for a tab the agent does not hold.
     func takeControl(taskID: String, tabID: String, permit: RemoteTabPermit) -> RemoteError? {
         guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
         let tab: BrowserTab
@@ -904,10 +784,6 @@ final class RemoteTabBridge {
         return nil
     }
 
-    // MARK: - Input
-
-    /// The person's input to a watched tab, as trusted input the page cannot tell from a keyboard and mouse here. Each
-    /// step goes only while `permit` holds and nothing is over the page.
     func input(taskID: String, tabID: String, _ input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError? {
         let tab: BrowserTab
         switch watchedTab(taskID: taskID, tabID: tabID) {
@@ -918,12 +794,10 @@ final class RemoteTabBridge {
         if let refusal = blocked(tab) { return refusal }
         if let refusal = heldFrom(tab, input) { return refusal }
         if let button = input.button, button != "left" {
-            // A middle click pastes on some pages, a right click opens a menu on this Mac: the left button only.
             return RemoteError(.notAllowed, "Only the left button")
         }
         let scope = PageScope(taskID: taskID)
         if let refusal = await scope.check(tab, bridge: self) { return refusal }
-        // The hold may have begun while the page was checked; the input's first step below counts as the person's.
         if let refusal = heldFrom(tab, input) { return refusal }
         let point: [String: JSONValue] = [
             "x": .number(input.x ?? 0), "y": .number(input.y ?? 0), "modifiers": .integer(Self.modifierBits(input.modifiers))
@@ -973,9 +847,7 @@ final class RemoteTabBridge {
                     return RemoteError(.badRequest, "Unknown key \(input.key ?? "")")
                 }
                 if let cut = Self.copyKey(press) {
-                    // The page's copy of its selection, for the device's clipboard: never through this Mac's.
                     if let refusal = await stepRefusal(tab, permit, scope) { return refusal }
-                    // A copy leaves the page as it is, as the panel's Copy does while the agent holds the tab.
                     if cut || !tab.isAgentHolding { tab.notePersonInput(edits: cut, remote: true) }
                     try await copies.copy(on: tab, cut: cut, permit: permit)
                     return nil
@@ -1010,16 +882,9 @@ final class RemoteTabBridge {
 
     static let inputTimeout: Duration = .seconds(5)
 
-    /// How long a tap's focus report may trail the tap's last DevTools answer: the renderer sends it on another channel.
     static var tapSettle: Duration = .milliseconds(250)
 
-    /// A tap on a tab whose text field has focus may land in that field again, which no focus report says: once the
-    /// tap has settled with the field still focused and no report since, the tab counts it (`noteEditableFieldTapped`),
-    /// so a device raises the keyboard its person put away. A tap elsewhere blurs the field or moves focus, which the
-    /// host reports within the wait; a page that keeps focus on a tap outside the field (a toolbar that cancels its
-    /// mousedown) counts as a tap in it.
     private func noteTapSettled(on tab: BrowserTab, reportsBefore reports: Int) {
-        // A tap that already moved focus, or blurred the field, was told by the host.
         guard tab.editableField != nil, tab.editableFieldReports == reports else { return }
         Task { @MainActor [weak tab] in
             try? await Task.sleep(for: Self.tapSettle)
@@ -1027,8 +892,6 @@ final class RemoteTabBridge {
         }
     }
 
-    /// One step of input: sent only while the watch holds, nothing is over the page and the page is the one the input
-    /// was checked on, right before it goes.
     private func send(_ tab: BrowserTab, _ method: String, _ params: [String: JSONValue], _ permit: RemoteTabPermit,
                       _ scope: PageScope) async throws {
         if let refusal = await stepRefusal(tab, permit, scope) { throw refusal }
@@ -1039,14 +902,10 @@ final class RemoteTabBridge {
         guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
         if let refusal = blocked(tab) { return refusal }
         if let refusal = await scope.check(tab, bridge: self) { return refusal }
-        // Checked again after the wait: what holds now is what the step goes to.
         guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
         return blocked(tab)
     }
 
-    /// The page an input goes to: checked against the task's files at its first step, its frames included, and each
-    /// step after goes only while the tab shows that page with those frames (`BrowserTab.navigations`, `frameMark`);
-    /// after a move, even back to the same address, the rest of the input is not sent.
     final class PageScope {
         let taskID: String
         private var page: (navigations: Int, frames: String)?
@@ -1075,8 +934,6 @@ final class RemoteTabBridge {
         }
     }
 
-    /// The page's frames as Chromium has them now: the `file:` addresses they show, and a mark that changes when any
-    /// frame goes to another document or address (a frame's own link or script moves it without the tab's address).
     fileprivate func frameMark(_ tab: BrowserTab) async throws -> (files: [String], mark: String) {
         let tree = try await tab.devTools.send("Page.getFrameTree", [:], timeout: Self.captureTimeout)
         var files: [String] = []
@@ -1093,8 +950,6 @@ final class RemoteTabBridge {
         return (files, mark.joined(separator: "\n"))
     }
 
-    /// The page's frames when none shows a `file:` page outside the task's files (an iframe or an embed of one, or a
-    /// frame a link moved there), as the agent's tools hold them (`BrowserAgentPage.shownFiles`); their mark.
     fileprivate func checkFrames(_ tab: BrowserTab, taskID: String) async -> Result<(mark: String, hasFiles: Bool), RemoteError> {
         guard let frames = try? await frameMark(tab) else {
             return .failure(RemoteError(.unavailable, "The page cannot be read now"))
@@ -1105,8 +960,6 @@ final class RemoteTabBridge {
         return .success((frames.mark, !frames.files.isEmpty))
     }
 
-    /// What keeps the tab from a remote device now: it closed, a page's dialog waits, or one of Chromium's windows is up
-    /// over it or over a tab Chromium did not name (the print dialog aside), which only the Mac answers.
     private func blocked(_ tab: BrowserTab) -> RemoteError? {
         if tab.isClosed { return RemoteError(.notFound, "The task has no such tab") }
         if tab.javaScriptDialog != nil { return RemoteError(.notAllowed, "The page's dialog waits on the Mac") }
@@ -1117,9 +970,6 @@ final class RemoteTabBridge {
         return nil
     }
 
-    /// The person's own input to the page, which a tab the agent holds keeps out as its panel does
-    /// (`BrowserHostPaneController.isPageInput`): a click, a press, a scroll, text and keys but ⌘C. Back, Forward and
-    /// Reload pass, as the panel's toolbar does, and count as the person's.
     private func heldFrom(_ tab: BrowserTab, _ input: RemoteTabInput) -> RemoteError? {
         guard tab.isAgentHolding else { return nil }
         switch input.kind {
@@ -1131,18 +981,13 @@ final class RemoteTabBridge {
 
     static let agentHolds = RemoteError(.notAllowed, "The agent is using this tab; take control first")
 
-    /// A `file:` page outside the task's files is neither shown nor driven, unless it is the one the agent opened in `tab`.
     fileprivate func outsideFiles(_ address: String?, taskID: String, in tab: BrowserTab? = nil) async -> RemoteError? {
         guard let address, address.lowercased().hasPrefix("file:") else { return nil }
         return await showsAllowedPage(address, taskID: taskID, in: tab) ? nil : RemoteError(.notAllowed, "Not one of the task's files")
     }
 
-    /// Typing into a password field marks the page as one that holds a secret before the text goes in, so no script of
-    /// the agent's reads it, as the panel's vault watch does; when that cannot be marked, nothing is typed.
     private func protectPassword(_ tab: BrowserTab) async -> RemoteError? {
         guard environment.marksTypedSecrets() else { return nil }
-        // The host says when a password field takes the keyboard, but a key that just moved the focus there (Tab) can
-        // come before that word does: the page is asked too.
         let password = tab.isPasswordFieldFocused
             ? true : await VaultPageScripts.focusMayBePassword(tab.devTools, timeout: Self.inputTimeout)
         guard password else { return nil }
@@ -1150,18 +995,11 @@ final class RemoteTabBridge {
         return marked ? nil : RemoteError(.unavailable, "The password field could not be protected")
     }
 
-    /// ⌘C (false) or ⌘X (true), which copy the page's selection for the device (`RemoteTabCopies.copy`); nil for any
-    /// other key.
     static func copyKey(_ press: BrowserAgentKeyPress) -> Bool? {
         guard press.modifiers == [.meta], ["c", "x"].contains(press.key.key.lowercased()) else { return nil }
         return press.key.key.lowercased() == "x"
     }
 
-    /// Keys a remote device presses (§15.25), what editing text takes and no more: one character, alone or with Shift;
-    /// Return, Tab and Escape, alone or with Shift; Backspace, Delete, the arrows, Home, End, Page Up and Page Down,
-    /// alone or with Shift, Option or ⌘ (words, lines, selection); and ⌘A, ⌘Z and ⇧⌘Z. ⌘C and ⌘X go another way
-    /// (`copyKey`). Every other ⌘ or Control combination (paste in any spelling, the browser's own keys, the developer
-    /// tools'), Insert and the function keys are not taken: the Mac's clipboard and windows are not the person's there.
     static func allows(_ press: BrowserAgentKeyPress) -> Bool {
         let key = press.key.key
         let modifiers = Set(press.modifiers)
@@ -1171,7 +1009,6 @@ final class RemoteTabBridge {
             && modifiers.contains(.meta) && modifiers.isSubset(of: [.meta, .shift]) && (key.lowercased() == "z" || !modifiers.contains(.shift))) }
         if ["Enter", "Tab", "Escape"].contains(key) { return modifiers.isSubset(of: [.shift]) }
         guard editing.contains(key), modifiers.isSubset(of: [.shift, .alt, .meta]) else { return false }
-        // Shift-Delete cuts.
         return !(key == "Delete" && modifiers.contains(.shift))
     }
 
@@ -1187,18 +1024,13 @@ final class RemoteTabBridge {
         })
     }
 
-    // MARK: - Tasks and tabs
-
-    /// The listed task's session and the engine its tabs are in.
     private func resolve(_ taskID: String) -> (UUID, BrowserHostClient)? {
         guard let model, let session = UUID(uuidString: taskID), model.sidebarSessions.contains(where: { $0.id == session }),
               let client = environment.client() else { return nil }
-        // The task's side panel hands the engine the tabs it saved, as before the agent's first call.
         _ = model.taskWorkspaces.state(for: session)
         return (session, client)
     }
 
-    /// One of the listed task's open tabs that a connection watches.
     private func watchedTab(taskID: String, tabID: String) -> Result<BrowserTab, RemoteError> {
         guard let (session, client) = resolve(taskID) else { return .failure(RemoteError(.notFound)) }
         guard let key = UUID(uuidString: tabID), let tab = client.tab(key: key, forSession: session), !tab.isClosed else {
@@ -1208,7 +1040,6 @@ final class RemoteTabBridge {
     }
 }
 
-/// A task's browser tabs (§15.25), through `RemoteTabBridge`.
 extension AppModelRemoteBridge {
     func openTab(taskID: String, tabID: String?, address: String, permit: RemoteTabPermit) async -> Result<String, RemoteError> {
         await browser.open(taskID: taskID, tabID: tabID, address: address, permit: permit)

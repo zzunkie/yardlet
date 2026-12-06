@@ -5,11 +5,9 @@ import XCTest
 
 @MainActor
 final class RemoteMailCalendarV2Tests: XCTestCase {
-    // MARK: - Wire JSON Stability (Cross-Platform)
 
     func testWireJSONUsesUnixEpochMillisecondsAndPlainStringEnums() throws {
         let accountID = "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01"
-        // 2026-11-23T09:00:00Z in Unix epoch milliseconds (far above Apple 2001-epoch float seconds).
         let startMs: Int64 = 1_795_424_400_000
         let endMs: Int64 = 1_795_428_000_000
 
@@ -71,7 +69,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         let payloadData = try RemoteJSON.encoder.encode(payload)
         let payloadObject = try XCTUnwrap(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
 
-        // Verify integer epoch ms and plain string enums on the wire (no Apple 2001 floats, no enum wrapper dicts).
         let encodedThreads = try XCTUnwrap(payloadObject["threads"] as? [[String: Any]])
         XCTAssertEqual((encodedThreads[0]["dateMs"] as? NSNumber)?.int64Value, startMs)
         XCTAssertEqual(encodedThreads[0]["unread"] as? Bool, true)
@@ -85,7 +82,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
 
         XCTAssertEqual(try JSONDecoder().decode(RemoteMailCalendarV2Response.self, from: payloadData), payload)
 
-        // Verify all request enum raw values serialize as flat strings.
         for action in RemoteMailCalendarV2Action.allCases {
             let data = try RemoteJSON.encoder.encode(action)
             XCTAssertEqual(String(decoding: data, as: UTF8.self), "\"\(action.rawValue)\"")
@@ -111,7 +107,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
     func testRequestValidationAndPermissionMetadata() throws {
         let validAccount = "6D3B0A6E-1F7A-4C52-9C55-6A2B8F0D1E01"
 
-        // Permission and command flags.
         let stateReq = RemoteRequest.mailCalendarV2State(watching: true)
         XCTAssertNil(stateReq.requiredPermission)
         XCTAssertFalse(stateReq.isCommand)
@@ -136,7 +131,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
             XCTAssertEqual(try RemoteRequestEnvelope.decode(envelope.encoded()).get(), envelope)
         }
 
-        // Validation failures.
         let invalidRequests: [RemoteMailCalendarV2Request] = [
             .init(action: .listThreads, accountId: "not-a-uuid"),
             .init(action: .listThreads, limit: 0),
@@ -156,7 +150,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
             .init(action: .respondEvent, calendarId: "cal-1", eventId: "evt-1", occurrenceMs: Int64.min, response: .accepted),
             .init(action: .respondEvent, calendarId: "cal-1", eventId: "evt-1"),
         ]
-        // Long Outlook/Graph identifiers up to 1,024 bytes are accepted.
         let longGraphID = String(repeating: "A", count: 512)
         XCTAssertNil(RemoteMailCalendarV2Request(action: .readThread, accountId: validAccount, threadId: longGraphID).validationError)
         XCTAssertNil(RemoteMailCalendarV2Request(action: .respondEvent, calendarId: longGraphID, eventId: longGraphID, response: .accepted).validationError)
@@ -170,20 +163,16 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
     }
 
     func testSnapshotCapabilityFlagDecodesWhenPresentAndAbsent() throws {
-        // Older host response without mailCalendarV2 decodes cleanly with nil.
         let legacyJSON = Data(#"{"ok":true,"re":"1","projects":[],"tasks":[]}"#.utf8)
         let legacy = try JSONDecoder().decode(RemoteResponse.self, from: legacyJSON)
         XCTAssertNil(legacy.mailCalendarV2)
 
-        // Newer host response with mailCalendarV2: true decodes cleanly.
         var newer = RemoteResponse(re: "2")
         newer.mailCalendarV2 = true
         let encoded = try RemoteJSON.encoder.encode(newer)
         let decoded = try JSONDecoder().decode(RemoteResponse.self, from: encoded)
         XCTAssertEqual(decoded.mailCalendarV2, true)
     }
-
-    // MARK: - Host Permission Gating & End-to-End Mapping
 
     func testHostPermissionGatingAndMailV2Operations() async throws {
         let fixture = MailFixture()
@@ -221,14 +210,12 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         let model = try XCTUnwrap(hosts.model(for: paired.id))
         try await waitUntil { model.mailCalendarState?.mailbox == true }
 
-        // 1. Snapshot advertises mailCalendarV2 capability.
         let snapshotResponse = await model.response(to: .snapshot)
         XCTAssertTrue(snapshotResponse.ok)
         XCTAssertEqual(snapshotResponse.mailCalendarV2, true)
         XCTAssertEqual(snapshotResponse.hostMail, true)
         XCTAssertEqual(snapshotResponse.hostCalendar, true)
 
-        // 2. Permission OFF: mailCalendarV2State hides accounts, and all mailCalendarV2 ops are denied with .mailCalendar.
         let unpermittedStateResp = await model.response(to: .mailCalendarV2State(watching: true))
         XCTAssertTrue(unpermittedStateResp.ok)
         let unpermittedState = try XCTUnwrap(unpermittedStateResp.mailCalendarV2State)
@@ -243,7 +230,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(deniedList.error?.code, .notAllowed)
         XCTAssertEqual(deniedList.error?.reason, .mailCalendar)
 
-        // 3. Grant mailCalendar permission.
         try await stack.server.setPermission(.mailCalendar, allowed: true, for: try XCTUnwrap(model.host.deviceID))
 
         let permittedStateResp = await model.response(to: .mailCalendarV2State(watching: true))
@@ -256,7 +242,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(permittedState.mailAccounts[0].email, "dana@acme.example")
         XCTAssertEqual(permittedState.mailAccounts[0].unreadCount, 2)
 
-        // 4. Mail: listThreads (all accounts, limit, unread filter, query search).
         let allInboxResp = await model.response(to: .mailCalendarV2(.init(action: .listThreads, folder: .inbox, limit: 3)))
         XCTAssertTrue(allInboxResp.ok, "\(String(describing: allInboxResp.error))")
         let allInbox = try XCTUnwrap(allInboxResp.mailCalendarV2Result?.threads)
@@ -282,7 +267,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertTrue(searchPersonalResp.ok, "\(String(describing: searchPersonalResp.error))")
         XCTAssertEqual(searchPersonalResp.mailCalendarV2Result?.threads?.map(\.threadId), ["thread-trip"])
 
-        // 5. Mail: readThread & readMessage.
         let readThreadResp = await model.response(to: .mailCalendarV2(.init(
             action: .readThread,
             accountId: MailFixture.work.id.uuidString,
@@ -307,7 +291,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(q3.from.email, "haneul@vendor.example")
         XCTAssertEqual(q3.cc.map(\.email), ["doyun@vendor.example"])
 
-        // 6. Mail: updateMessage (markRead, star, archive, trash unsupported).
         let markReadResp = await model.response(to: .mailCalendarV2(.init(
             action: .updateMessage,
             accountId: MailFixture.work.id.uuidString,
@@ -347,7 +330,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertFalse(trashResp.ok)
         XCTAssertEqual(trashResp.error?.code, .unsupportedCommand)
 
-        // 7. Mail: sendMessage & replyMessage.
         let sendResp = await model.response(to: .mailCalendarV2(.init(
             action: .sendMessage,
             accountId: MailFixture.work.id.uuidString,
@@ -372,7 +354,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         let sentDrafts = await workTransport.sent
         XCTAssertEqual(sentDrafts.count, 2)
 
-        // 8. Legacy Mac mail wire continues working alongside V2.
         let legacyMail = await model.response(to: .mail(action: "accounts", data: nil))
         XCTAssertTrue(legacyMail.ok, "\(String(describing: legacyMail.error))")
 
@@ -456,7 +437,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         let model = try XCTUnwrap(hosts.model(for: paired.id))
         try await waitUntil { model.mailCalendarState?.calendar == true }
 
-        // Permission OFF: denied with .notAllowed / .mailCalendar.
         let deniedEvents = await model.response(to: .mailCalendarV2(.init(
             action: .listEvents,
             startMs: RemoteJSON.milliseconds(week.start),
@@ -466,7 +446,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(deniedEvents.error?.code, .notAllowed)
         XCTAssertEqual(deniedEvents.error?.reason, .mailCalendar)
 
-        // Grant permission.
         try await stack.server.setPermission(.mailCalendar, allowed: true, for: try XCTUnwrap(model.host.deviceID))
 
         let stateResp = await model.response(to: .mailCalendarV2State(watching: true))
@@ -480,7 +459,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(state.calendarAccounts[1].provider, "apple")
         XCTAssertFalse(state.calendarAccounts[1].canRespond)
 
-        // listCalendars & listEvents.
         let calendarsResp = await model.response(to: .mailCalendarV2(.init(action: .listCalendars)))
         XCTAssertTrue(calendarsResp.ok, "\(String(describing: calendarsResp.error))")
         let calendars = try XCTUnwrap(calendarsResp.mailCalendarV2Result?.calendars)
@@ -514,7 +492,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(offsite.startDate?.count, 10)
         XCTAssertEqual(offsite.endDate?.count, 10)
 
-        // Filter by calendarId.
         let filteredEventsResp = await model.response(to: .mailCalendarV2(.init(
             action: .listEvents,
             startMs: RemoteJSON.milliseconds(week.start),
@@ -524,7 +501,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertTrue(filteredEventsResp.ok, "\(String(describing: filteredEventsResp.error))")
         XCTAssertEqual(filteredEventsResp.mailCalendarV2Result?.events?.map(\.title), ["Company offsite"])
 
-        // Respond to invitation without specifying accountId (resolved from calendarId).
         let respondResp = await model.response(to: .mailCalendarV2(.init(
             action: .respondEvent,
             calendarId: investor.calendarId,
@@ -535,7 +511,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(respondResp.mailCalendarV2Result?.responded, true)
         XCTAssertEqual(googleCal.answers, ["\(investor.id) accepted"])
 
-        // Apple calendar cannot respond to invitations.
         let appleEvent = try XCTUnwrap(events.first { $0.title == "Dentist" })
         let appleRespond = await model.response(to: .mailCalendarV2(.init(
             action: .respondEvent,
@@ -547,7 +522,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertFalse(appleRespond.ok)
         XCTAssertEqual(appleRespond.error?.code, .badRequest)
 
-        // Legacy Mac calendar wire continues working alongside V2.
         let legacyCal = await model.response(to: .calendar(action: "accounts", data: nil))
         XCTAssertTrue(legacyCal.ok, "\(String(describing: legacyCal.error))")
 
@@ -615,7 +589,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         let fixture = MailFixture()
         let transports = fixture.transports()
         let work = try XCTUnwrap(transports.first)
-        // Work account has 4 inbox threads; pageSize 3 means transport returns 3 threads + nextPageToken "3".
         await work.setPageSize(3)
 
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteMailCalendarV2Pagination")))
@@ -631,7 +604,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
 
         let bridge = AppModelRemoteBridge(model: host)
 
-        // Single-account limit < page.threads.count (2 < 3): nextPageToken MUST be nil so item #3 is never skipped.
         let truncated = try await bridge.mailCalendarV2(.init(
             action: .listThreads,
             accountId: MailFixture.work.id.uuidString,
@@ -641,7 +613,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(truncated.threads?.count, 2)
         XCTAssertNil(truncated.nextPageToken)
 
-        // Single-account limit >= page.threads.count (default 50 >= 3): nextPageToken is preserved and page 2 gets item #4.
         let page1 = try await bridge.mailCalendarV2(.init(
             action: .listThreads,
             accountId: MailFixture.work.id.uuidString,
@@ -659,7 +630,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(page2.threads?.count, 1)
         XCTAssertNil(page2.nextPageToken)
 
-        // Multi-account listThreads with pageToken is rejected with .badRequest.
         let multiWithToken = await bridge.mailCalendarV2(.init(
             action: .listThreads,
             folder: .inbox,
@@ -688,7 +658,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
 
         let bridge = AppModelRemoteBridge(model: host)
 
-        // 1. replyMessage derives to, "Re:" subject (whitespace-only override ignored), inReplyTo, references, replyToMessageID.
         let replyResult = try await bridge.mailCalendarV2(.init(
             action: .replyMessage,
             accountId: MailFixture.work.id.uuidString,
@@ -709,7 +678,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         XCTAssertEqual(sentReply.replyToMessageID, "msg-2")
         XCTAssertEqual(sentReply.body, "Confirmed for Friday.")
 
-        // 2. sendMessage with explicit replyToThreadId that does not exist propagates error instead of sending unthreaded.
         let failedSend = await bridge.mailCalendarV2(.init(
             action: .sendMessage,
             accountId: MailFixture.work.id.uuidString,
@@ -724,7 +692,6 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         let sentCountAfterFailure = await spy.sentCompositions.count
         XCTAssertEqual(sentCountAfterFailure, 1)
 
-        // 3. readMessage with empty threadId "" falls back cleanly to messageId.
         let readFallback = try await bridge.mailCalendarV2(.init(
             action: .readMessage,
             accountId: MailFixture.work.id.uuidString,

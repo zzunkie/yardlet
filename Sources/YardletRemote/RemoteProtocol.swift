@@ -1,66 +1,36 @@
 import Foundation
 
-// The wire contract of the phone remote (docs/REMOTE_PROTOCOL.md): JSON inside a Noise channel (§11–§13).
-// Client requests are `{id, type, ...}`, responses `{re, ok, error?, ...}`, events `{event, seq, ...}`.
-// Everything here is plain data, so it encodes and decodes without a connection.
-
 public enum RemoteProtocol {
-    /// The largest message a phone may send before it is a device (a link request waiting); a larger one
-    /// closes the connection (1009).
     public static let maxClientFrameBytes = 65_536
-    /// The longest message `sendMessage` takes, in characters.
     public static let maxMessageCharacters = 32_000
-    /// The QR code's URL scheme.
     public static let pairingScheme = "yardlet-remote"
-    /// The protocol: messages inside a Noise channel, over any path (§11). Protocol 1 has been removed.
     public static let secureVersion = 2
-    /// The port the Mac's v2 listener tries first, on every interface.
     public static let securePort: UInt16 = 47616
-    /// The Bonjour service a v2 listener advertises (§11.3).
     public static let bonjourType = "_yardlet._tcp"
-    /// The largest message the Mac sends a phone over v2, before chunking (§13.2).
     public static let maxServerMessageBytes = 8 * 1024 * 1024
-    /// Answers an approval item may offer beside `RemoteApprovalAnswer`'s, to v2 phones only (§15.2).
     public static let answerOption = "answer"
     public static let approvePlanOption = "approvePlan"
     public static let keepPlanningOption = "keepPlanning"
-    /// A question form with a secret answer, which only a phone that masks it is offered (§15.19).
     public static let answerSecretOption = "answerSecret"
-    /// The longest own-words answer or plan feedback a phone sends.
     public static let maxAnswerCharacters = 4_000
-    /// The largest message a phone sends over v2 once its chunks are joined (§13.2): room for images.
     public static let maxSecureClientMessageBytes = 8 * 1024 * 1024
-    /// Images a message carries at most, and the largest one, decoded (§15.14).
     public static let maxImages = 4
     public static let maxImageBytes = 3 * 1024 * 1024
-    /// Files a message carries at most, the largest one, and the largest part of one (§15.20).
     public static let maxFiles = 20
     public static let maxFileBytes = 500 * 1024 * 1024
     public static let maxUploadPartBytes = 4 * 1024 * 1024
-    /// The most schedules `scheduledTasks` lists (§15.21).
     public static let maxSchedules = 200
-    /// The most outputs `taskOutputs` lists, the largest file `readFile` serves and the most one part of it holds
-    /// (§15.22).
     public static let maxOutputs = 50
     public static let maxReadFileBytes = 100 * 1024 * 1024
     public static let maxReadPartBytes = 4 * 1024 * 1024
-    /// The largest file `writeFile` writes, in its one message: what one `readFile` part holds (§15.27).
     public static let maxWriteFileBytes = maxReadPartBytes
-    /// What one device's `readFile` answers may carry in all: up to 32 MiB at once, then 32 MiB per 10 s (§15.22).
     public static let readFileBudgetBytes = 32 * 1024 * 1024
     public static let readFileBudgetWindow: TimeInterval = 10
-    /// What the Mac may have handed a connection's transport that its phone has not taken yet; past it the connection
-    /// closes, so a phone that asks and never reads cannot fill the Mac's memory (§7).
     public static let maxUnsentBytes = 32 * 1024 * 1024
-    /// The longest ID a request may carry: one of Yardlet's own (a task, project, schedule or account), and one a
-    /// harness made (a request, an item, a suggestion, an answer's choice) (§7).
     public static let maxOwnIDBytes = 64
     public static let maxProviderIDBytes = 256
-    /// Where a device's pushes go (§15.6): FCM, or APNs for an iOS build signed for production or for development.
     public static let pushProviders: Set<String> = ["fcm", "apns", "apns-sandbox"]
 }
-
-// MARK: - Errors
 
 public enum RemoteErrorCode: String, Codable, Sendable, CaseIterable {
     case badRequest
@@ -83,20 +53,14 @@ public enum RemoteErrorCode: String, Codable, Sendable, CaseIterable {
     case busy
     case rateLimited
     case `internal`
-    /// v2 handshake: the phone's key is not paired, or the device was removed.
     case unknownDevice
-    /// v2 handshake: a link request to a Mac that is not signed in to an account (§12.1).
     case linkUnavailable
 }
 
 public struct RemoteError: Error, Codable, Equatable, Sendable {
     public var code: RemoteErrorCode
-    /// An English diagnostic for logs, not for the phone's UI.
     public var message: String
-    /// What a refusal is about, for the client's own words and the audit log (§15.16). A client treats a reason
-    /// it does not know as absent.
     public var reason: RemoteRefusal?
-    /// The setting the refusal is about, by the id the host's menus gave it; never a value.
     public var setting: String?
 
     public init(_ code: RemoteErrorCode, _ message: String = "", reason: RemoteRefusal? = nil, setting: String? = nil) {
@@ -115,58 +79,30 @@ public struct RemoteError: Error, Codable, Equatable, Sendable {
     }
 }
 
-/// What a refusal is about (§2, §8): a new task or its options (§15.16), or the state of the task a command named. A
-/// client words it itself; `failed` and `form` carry the host's own words in `message`.
 public enum RemoteRefusal: String, Codable, Sendable, CaseIterable {
-    /// The host does not offer the harness now.
     case harness
-    /// A setting, or a value of it, the host's menus do not offer now.
     case setting
-    /// The value is one the host asks to confirm first, and the request did not say it was confirmed.
     case confirmation
-    /// The device's Terminal permission is off on the host (§15.28). It guards the task terminals, and every choice that
-    /// lets an agent act without asking: a permission the host asks to confirm, and an answer that allows more than the
-    /// one call it answers.
     case terminal
-    /// The device's Write files permission is off on the host (§15.28): a file restore, a Review change, or saving a
-    /// workspace file.
     case fileWrites
-    /// The file is no longer what the client read: it changed on the host since (§15.27).
     case fileChanged
-    /// The account is not one the host can start this harness on now.
     case account
-    /// A new worktree was asked for in a project that is not in a Git repository.
     case worktree
-    /// The harness takes no images, or no such files.
     case attachments
-    /// The harness's login needs signing in on the host first.
     case signIn
-    /// The task's or the project's folder no longer exists on the host.
     case folderMissing
-    /// The task is not connected to its harness on the host now.
     case notConnected
-    /// Another app holds the task's conversation.
     case otherApp
-    /// A message of the task is being edited on the host.
     case editing
-    /// The task is changing on the host: moving to another account, or another change under way. For a Review change,
-    /// the changes differ from the ones the client read (§15.26).
     case changing
-    /// Messages wait in the task's queue.
     case queue
-    /// It waits for the running turn to end, or a run of the schedule is starting.
     case running
-    /// It is done on the host itself.
     case hostOnly
-    /// The host or the harness tried and could not; `message` says why in its own words, for the person.
     case failed
-    /// A form's value does not fit; `message` names the field and the problem in the host's words.
     case form
-    /// The device's Mail and Calendar permission is off on the host (§15.28, §15.38).
     case mailCalendar
 }
 
-/// WebSocket close codes the server uses (§8).
 public enum RemoteCloseCode: UInt16, Sendable {
     case normal = 1000
     case protocolError = 1002
@@ -182,9 +118,6 @@ public enum RemoteCloseCode: UInt16, Sendable {
     case unavailable = 4503
 }
 
-// MARK: - Tasks
-
-/// A project the sidebar lists tasks under.
 public struct RemoteProject: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case project
@@ -195,9 +128,7 @@ public struct RemoteProject: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var kind: Kind
-    /// The host project is pinned (§15.32).
     public var pinned: Bool?
-    /// `createTask` may start a task here (v2, §15.1).
     public var canCreateTask: Bool?
 
     public init(id: String, name: String, kind: Kind, canCreateTask: Bool? = nil) {
@@ -208,7 +139,6 @@ public struct RemoteProject: Codable, Equatable, Sendable {
     }
 }
 
-/// What a task the phone starts runs on: the Mac's new-task composer as it is now (§15.1).
 public struct RemoteNewTask: Codable, Equatable, Sendable {
     public var harness: String
     public var harnessName: String
@@ -219,7 +149,6 @@ public struct RemoteNewTask: Codable, Equatable, Sendable {
     }
 }
 
-/// The sidebar's one attention state (`TaskAttentionProjection.state` on the Mac).
 public enum RemoteAttention: String, Codable, Sendable {
     case waiting
     case unread
@@ -227,7 +156,6 @@ public enum RemoteAttention: String, Codable, Sendable {
     case idle
 }
 
-/// The mark a sidebar row ends with (`SidebarTaskIndicatorProjection.status` on the Mac).
 public enum RemoteIndicator: String, Codable, Sendable {
     case awaitingApproval
     case needsInput
@@ -256,19 +184,13 @@ public struct RemoteTask: Codable, Equatable, Sendable {
     public var pinned: Bool
     public var lastActivityAt: Int64
     public var parentTaskId: String?
-    /// Cached home facts (§15.34); absent on older hosts.
     public var answerLine: String?
     public var latestTurnStartedAt: Int64?
     public var completed: Bool?
-    /// While `waiting`: the newest request's one line (as the `attention` event's `summary`) and its
-    /// kind (`approval`, `question`, `planReview`, `form`), so a list can say what waits (§15.1).
     public var pendingSummary: String?
     public var pendingKind: String?
-    /// A message to the task can carry images (§15.14).
     public var acceptsImages: Bool?
-    /// A message sent while its turn runs can go into that turn now (§15.15).
     public var steers: Bool?
-    /// The title and sidebar menus read these optional host presentation values (§15.32).
     public var pullRequest: RemoteTaskPullRequest?
     public var canOpenOriginalConversation: Bool?
     public var originalConversation: Bool?
@@ -276,7 +198,6 @@ public struct RemoteTask: Codable, Equatable, Sendable {
     public var attached: Bool?
     public var hasProviderSession: Bool?
     public var accountName: String?
-    /// A message to the task can carry files (§15.20).
     public var notices: RemoteTaskNotices?
     public var acceptsFiles: Bool?
 
@@ -302,66 +223,43 @@ public struct RemoteTask: Codable, Equatable, Sendable {
     }
 }
 
-/// What `snapshot` answers, and what attention events are read from.
 public struct RemoteSnapshot: Equatable, Sendable {
     public var projects: [RemoteProject]
     public var tasks: [RemoteTask]
-    /// The newest request each waiting task waits on, so a second request in a waiting task is an
-    /// attention event too. Not sent with the task.
     public var newestRequestIDs: [String: String]
-    /// A one-line summary of that request for the attention event (`RemoteSummary.line`): what the
-    /// call is or the question's first line, capped and with secrets masked. Not sent with the task.
     public var requestSummaries: [String: String]
-    /// What `createTask` would start on, or nil when the Mac cannot start a task.
     public var newTask: RemoteNewTask?
-    /// What Return does on the Mac while a turn runs (§15.15).
     public var followUp: RemoteFollowUpMode?
-    /// The bridge answers `scheduledTasks` (§15.21).
     public var scheduledTasks: Bool
     public var scheduleEditing: Bool = false
     public var scheduleTimeZone: String?
-    /// The bridge answers `taskOutputs` and `readFile` (§15.22).
     public var taskFiles: Bool
     public var reviewReading: Bool = false
-    /// The bridge answers `writeReview` (§15.26).
     public var reviewWriting: Bool = false
-    /// The bridge answers a task's settings, slash commands, edit and fork (§15.23).
     public var taskControls: Bool
-    /// The bridge answers `subscribeTask` with `"detail": "full"` (§15.24).
     public var conversationBodies: Bool = false
     public var nextSteps: Bool = false
     public var fullConversation: Bool
-    /// The bridge shows a task's browser tabs and takes input for them (§15.25).
     public var browserTabs: Bool
     public var terminals: Bool
-    /// The bridge keeps a shell after its connection ends and repaints it for the next (§15.29).
     public var terminalReattach: Bool = false
     public var taskRail: Bool = false
     public var bankedResets: Bool = false
     public var taskActions: Bool = false
     public var tabControls: Bool = false
-    /// The bridge answers `answerTabPermission` for a site's permission prompt in a watched tab (§15.25).
     public var tabPermissions: Bool = false
-    /// The bridge sends what a watched tab's page copies after the connection's input (`tabCopied`) and takes ⌘C and
-    /// ⌘X (`Meta+c`, `Meta+x`) (§15.25).
     public var tabCopy: Bool = false
-    /// The bridge follows a task's tab list without watching a tab (`watchTab`'s `listOnly`, §15.25).
     public var tabLists: Bool = false
     public var subtasks: Bool = false
     public var taskNotices: Bool = false
     public var fileRewind: Bool = false
-    /// The bridge answers `writeFile` for the files `workspaceFiles` lists (§15.27).
     public var workspaceFileWrites: Bool = false
     public var composerExtensions: Bool = false
     public var hostSettings: Bool = false
     public var hostAccounts: Bool = false
-    /// The bridge answers `mailCalendarState` and `calendar` from the host's own calendar (§15.38).
     public var hostCalendar: Bool = false
-    /// The bridge answers `mail` from the host's own mailbox (§15.38).
     public var hostMail: Bool = false
-    /// The bridge answers cross-platform `mailCalendarV2State` and `mailCalendarV2`.
     public var mailCalendarV2: Bool = false
-    /// The bridge answers `suggestionOptions` and starts a suggestion with the client's choices (§15.9).
     public var suggestionOptions: Bool = false
 
     public init(projects: [RemoteProject] = [], tasks: [RemoteTask] = [], newestRequestIDs: [String: String] = [:],
@@ -386,9 +284,6 @@ public struct RemoteSnapshot: Equatable, Sendable {
     public static let empty = RemoteSnapshot()
 }
 
-// MARK: - Conversation items
-
-/// One question of a pending question request, as the phone answers it (§15.2).
 public struct RemoteQuestionStep: Codable, Equatable, Sendable {
     public struct Option: Codable, Equatable, Sendable {
         public var label: String
@@ -407,7 +302,6 @@ public struct RemoteQuestionStep: Codable, Equatable, Sendable {
     public var multiple: Bool
     public var custom: Bool
     public var skippable: Bool
-    /// The answer is a secret: mask it and never keep it (§15.19).
     public var secret: Bool?
 
     public init(id: String, header: String? = nil, text: String? = nil, options: [Option], multiple: Bool = false,
@@ -423,7 +317,6 @@ public struct RemoteQuestionStep: Codable, Equatable, Sendable {
     }
 }
 
-/// A phone's answer to one question step (§15.3).
 public struct RemoteQuestionAnswer: Codable, Equatable, Sendable {
     public var questionId: String
     public var options: [String]?
@@ -453,8 +346,6 @@ public struct RemotePlanStep: Codable, Equatable, Sendable {
     }
 }
 
-/// One item of a conversation as the phone draws it (§6). One shape for every kind; each kind fills
-/// the fields its section of the protocol names and leaves the rest nil, which is not encoded.
 public struct RemoteItem: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case turn
@@ -472,7 +363,6 @@ public struct RemoteItem: Codable, Equatable, Sendable {
     public var kind: Kind
     public var inWork: Bool?
 
-    // turn
     public var status: String?
     public var startedAt: Int64?
     public var completedAt: Int64?
@@ -483,23 +373,18 @@ public struct RemoteItem: Codable, Equatable, Sendable {
     public var progress: String?
     public var progressText: String?
 
-    // text
     public var text: String?
     public var truncated: Bool?
     public var imageCount: Int?
     public var scheduled: Bool?
     public var shell: Bool?
     public var diffCommentCount: Int?
-    /// A message waiting in the task's follow-up queue, not yet taken by the provider.
     public var queued: Bool?
-    /// Sending the queued message failed; it waits on the Mac.
     public var queueFailed: Bool?
-    /// Who sent a `user` item that is not the person's (§6.2).
     public var sender: RemoteSender?
     public var role: String?
     public var streaming: Bool?
 
-    // activity
     public var activity: String?
     public var title: String?
     public var detail: String?
@@ -507,72 +392,47 @@ public struct RemoteItem: Codable, Equatable, Sendable {
     public var additions: Int?
     public var deletions: Int?
     public var approved: Bool?
-    /// `itemDetail` has more for this line: output or diffs (v2, §15.8).
     public var hasDetail: Bool?
-    /// The line's words, one entry per line the Mac draws (§6.4); `title` is them joined.
     public var words: [RemoteLineWords]?
-    // suggested task (v2, §15.9)
     public var suggestionId: String?
     public var suggestionState: String?
     public var startedTaskId: String?
-    /// Why the chip's Start failed, in the Mac's words, while `suggestionState` is `failed`.
     public var suggestionFailure: String?
 
-    // approval
     public var requestId: String?
     public var requestKind: String?
     public var command: String?
     public var questions: [String]?
-    /// A pending question's steps, which a v2 phone answers (§15.2).
     public var questionSteps: [RemoteQuestionStep]?
     public var options: [String]?
     public var moreOnMac: Bool?
-    /// The Mac card's words for options whose meaning is the provider's (`allowForSession`, §15.13).
     public var optionTitles: [String: String]?
-    /// What only the Mac's card does, in one line, beside `moreOnMac` (§15.13).
     public var macNote: String?
-    /// A plan limit's automatic continue is armed (§15.17).
     public var answeredQuestions: [RemoteNextQuestion]?
     public var sentWhileWorking: Bool?
     public var unmarkedAnswer: Bool?
-    /// A user item the turn's answered questions read as their answers, which the client draws on that card
-    /// rather than as a message of its own (§15.31).
     public var readByQuestionCard: Bool?
     public var nextQuestions: [RemoteNextQuestion]?
     public var planToImplement: String?
     public var autoContinue: Bool?
-    /// Every answer the Mac's card gives, in its order (§15.19).
     public var choices: [RemoteChoice]?
-    /// An MCP form's fields (§15.19).
     public var formFields: [RemoteFormField]?
-    /// The tab a browser handoff hands over, which `watchTab` shows (§15.18, §15.25).
     public var tabId: String?
 
-    // plan
     public var explanation: String?
     public var steps: [RemotePlanStep]?
 
-    // error
     public var errorKind: String?
-    /// An error's message, or the words a request's card shows above its form or answers (§6.5).
     public var message: String?
     public var recoverable: Bool?
     public var resetsAt: Int64?
 
-    // A subscription's full detail only (§15.24): what the Mac's own cards draw beyond the phone's line.
-    /// A sent message's images, as small previews.
     public var images: [RemoteImagePreview]?
-    /// A subagent's card.
     public var subagent: RemoteSubagent?
-    /// A context compaction's marker.
     public var compaction: RemoteCompaction?
-    /// A provider's notice row.
     public var providerNotice: RemoteProviderNotice?
-    /// A schedule an agent created, as its row.
     public var schedule: RemoteScheduleCreation?
-    /// A plan limit's card.
     public var limit: RemoteLimit?
-    /// Display bodies of the shared cards (§15.31), full subscriptions only.
     public var body: RemoteConversationBody?
 
     public init(id: String, turnId: String, kind: Kind) {
@@ -582,16 +442,13 @@ public struct RemoteItem: Codable, Equatable, Sendable {
     }
 }
 
-/// Text cut to what the protocol allows for a field.
 public enum RemoteText {
-    /// The text and whether it was cut. Cuts at a character boundary, reading no further than the limit.
     public static func capped(_ text: String, _ limit: Int) -> (text: String, truncated: Bool) {
         guard let end = text.index(text.startIndex, offsetBy: max(limit, 0), limitedBy: text.endIndex),
               end != text.endIndex else { return (text, false) }
         return (String(text[..<end]), true)
     }
 
-    /// Optional text cut to the limit, nil when empty.
     public static func short(_ text: String?, _ limit: Int) -> String? {
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         return capped(text, limit).text
@@ -608,20 +465,15 @@ public enum RemoteText {
     public static let errorLimit = 2_000
     public static let stepLimit = 500
     public static let stepCount = 50
-    /// What a subscription's full detail allows a message's, an answer's, a request's or an error's text (§15.24).
     public static let fullTextLimit = 200_000
-    /// A subagent's input and output in full detail, as a line's output (§15.8).
     public static let fullSubagentLimit = 64_000
 }
 
-/// How much of a conversation a subscription asks for (§4.2): the phone's projection, or what the Mac's own
-/// timeline draws (`"full"`, §15.24).
 public enum RemoteConversationDetail: String, Codable, Sendable {
     case basic
     case full
 }
 
-/// A sent image as a small preview (§15.24): JPEG bytes and the name it was sent under.
 public struct RemoteImagePreview: Codable, Equatable, Sendable {
     public var type: String
     public var data: Data
@@ -634,9 +486,7 @@ public struct RemoteImagePreview: Codable, Equatable, Sendable {
     }
 }
 
-/// Who sent a `user` item other than the person (§6.2); its words are the item's `text`.
 public struct RemoteSender: Codable, Equatable, Sendable {
-    /// One of the person's own messages the sending task passed on, and when the person sent it (ISO 8601).
     public struct Quote: Codable, Equatable, Sendable {
         public var text: String
         public var sentAt: String?
@@ -647,16 +497,10 @@ public struct RemoteSender: Codable, Equatable, Sendable {
         }
     }
 
-    /// `task` (another task's message), `backgroundTask` (a background command's or agent's notice that opened the
-    /// turn) or `claudeSchedule` (a prompt Claude Code's own schedule sent).
     public var kind: String
-    /// The sending task's name, or a named schedule's.
     public var name: String?
-    /// For `task`: `task`, `parent` (the task this one was started from) or `itself`.
     public var relation: String?
-    /// For `task`: the sending task's ID when it is another Yardlet task, which a client opens while the Mac lists it.
     public var taskId: String?
-    /// For `backgroundTask`: its status.
     public var status: String?
     public var quotes: [Quote]?
 
@@ -671,23 +515,17 @@ public struct RemoteSender: Codable, Equatable, Sendable {
     }
 }
 
-/// A subagent as the Mac's card draws it (§15.24); its title and status are the item's.
 public struct RemoteSubagent: Codable, Equatable, Sendable {
-    /// The provider's own name for the call (`Agent`, `Task`, `spawn_agent`).
     public var kind: String?
-    /// What the card shows beside its title: the threads it reached, or the agent's path.
     public var detail: String?
     public var input: String?
     public var output: String?
     public var model: String?
-    /// The harness and model in full ("Codex · gpt-5.5") for a subagent on another harness than its task.
     public var harnessLabel: String?
     public var background: Bool?
-    /// The listed tasks its child threads run in, which "Open child task" opens.
     public var canStop: Bool?
     public var activityId: String?
     public var taskIds: [String]?
-    /// What the card's copy button takes.
     public var copyText: String?
 
     public init(kind: String? = nil, detail: String? = nil, input: String? = nil, output: String? = nil,
@@ -705,15 +543,11 @@ public struct RemoteSubagent: Codable, Equatable, Sendable {
     }
 }
 
-/// The provider summarizing earlier conversation (§15.24).
 public struct RemoteCompaction: Codable, Equatable, Sendable {
-    /// `started`, `completed` or `failed`.
     public var phase: String
     public var tokensBefore: UInt64?
     public var tokensAfter: UInt64?
-    /// Why it failed, in the provider's words.
     public var message: String?
-    /// The Mac compacted the idle task before its prompt cache expired; absent for every other compaction.
     public var whileIdle: Bool?
 
     public init(phase: String, tokensBefore: UInt64? = nil, tokensAfter: UInt64? = nil, message: String? = nil,
@@ -726,11 +560,8 @@ public struct RemoteCompaction: Codable, Equatable, Sendable {
     }
 }
 
-/// A provider's notice beside a turn (§15.24): a model reroute or a warning.
 public struct RemoteProviderNotice: Codable, Equatable, Sendable {
-    /// `modelRerouted`, `warning`, `configWarning` or `deprecationNotice`.
     public var kind: String
-    /// The model the request went to, or the notice's text.
     public var message: String
     public var details: String?
     public var fromModel: String?
@@ -748,7 +579,6 @@ public struct RemoteProviderNotice: Codable, Equatable, Sendable {
     }
 }
 
-/// A schedule an agent created (§15.24): the schedule's ID (§15.21) and the name the call gave.
 public struct RemoteScheduleCreation: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -759,13 +589,10 @@ public struct RemoteScheduleCreation: Codable, Equatable, Sendable {
     }
 }
 
-/// A plan limit as the provider reported it (§15.24); when it resets is the item's `resetsAt`.
 public struct RemoteLimit: Codable, Equatable, Sendable {
     public struct Window: Codable, Equatable, Sendable {
-        /// `session`, `weekly`, `model` or `overage`.
         public var window: String
         public var model: String?
-        /// The share of the window used; above 1 past the cap.
         public var usedFraction: Double
         public var resetsAt: Int64?
 
@@ -777,16 +604,12 @@ public struct RemoteLimit: Codable, Equatable, Sendable {
         }
     }
 
-    /// `allowed`, `warning` or `rejected`.
     public var status: String
-    /// The window that limits the account now.
     public var window: String?
     public var model: String?
     public var usedFraction: Double?
-    /// Paid extra usage covers the requests.
     public var overage: Bool?
     public var windows: [Window]?
-    /// The provider's own words for the request it stopped.
     public var message: String?
 
     public init(status: String, window: String? = nil, model: String? = nil, usedFraction: Double? = nil,
@@ -801,7 +624,6 @@ public struct RemoteLimit: Codable, Equatable, Sendable {
     }
 }
 
-/// A turn of a conversation as the bridge hands it to the server: its ID and its items in order.
 public struct RemoteTurn: Equatable, Sendable {
     public var id: String
     public var items: [RemoteItem]
@@ -812,10 +634,8 @@ public struct RemoteTurn: Equatable, Sendable {
     }
 }
 
-/// A task's conversation as loaded on the Mac.
 public struct RemoteConversation: Equatable, Sendable {
     public var turns: [RemoteTurn]
-    /// The provider holds turns before the loaded ones (a Codex cursor, a Claude file read from its end).
     public var hasEarlier: Bool
 
     public init(turns: [RemoteTurn], hasEarlier: Bool = false) {
@@ -824,7 +644,6 @@ public struct RemoteConversation: Equatable, Sendable {
     }
 }
 
-/// One change of a `conversation` event.
 public struct RemoteChange: Codable, Equatable, Sendable {
     public enum Op: String, Codable, Sendable {
         case upsert
@@ -832,9 +651,7 @@ public struct RemoteChange: Codable, Equatable, Sendable {
     }
 
     public var op: Op
-    /// `remove`: the item to drop.
     public var id: String?
-    /// `upsert`: the item to insert after; nil inserts at the start.
     public var after: String?
     public var item: RemoteItem?
 
@@ -844,35 +661,28 @@ public struct RemoteChange: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Requests
-
 public enum RemoteApprovalAnswer: String, Codable, Sendable {
     case allowOnce
     case deny
-    /// The narrowest allow that lasts for the task's session (§15.13).
     case allowForSession
 }
 
-/// Where a message sent while a turn runs goes (§15.15).
 public enum RemoteFollowUpMode: String, Codable, Sendable {
     case steer
     case queue
 }
 
-/// The queue chip's actions on a queued message (§15.15).
 public enum RemoteQueuedAction: String, Codable, Sendable, CaseIterable {
     case sendNow
     case stopAndSend
     case remove
 }
 
-/// The answers a browser handoff's bar gives (§15.18).
 public enum RemoteHandoffAnswer: String, Codable, Sendable {
     case done
     case decline
 }
 
-/// An image a phone sends with a message (§15.14): the type it names and its bytes.
 public struct RemoteImage: Equatable, Sendable {
     public var type: String
     public var data: Data
@@ -882,7 +692,6 @@ public struct RemoteImage: Equatable, Sendable {
         self.data = data
     }
 
-    /// The format the bytes are, read from their signature rather than the label: `png` or `jpeg`.
     public var format: String? {
         if data.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return "png" }
         if data.starts(with: [0xFF, 0xD8, 0xFF]) { return "jpeg" }
@@ -890,15 +699,11 @@ public struct RemoteImage: Equatable, Sendable {
     }
 }
 
-/// One answer of a request as the Mac's card gives it (§15.19).
 public struct RemoteChoice: Codable, Equatable, Sendable {
     public var id: String
     public var title: String
-    /// `primary`, `secondary` or `destructive`.
     public var role: String
-    /// It leaves a rule beyond this task; the phone asks once more.
     public var standing: Bool?
-    /// The catalog key `title` was made from, for a client that shows it in its own language (§15.19).
     public var text: RemoteLocalizedText?
 
     public init(id: String, title: String, role: String, standing: Bool? = nil, text: RemoteLocalizedText? = nil) {
@@ -910,11 +715,8 @@ public struct RemoteChoice: Codable, Equatable, Sendable {
     }
 }
 
-/// Words given as the Mac's catalog key and the arguments filled into it, each again a key or words as they
-/// are (`text`), so a client with the same catalog shows them in its own language (§15.19).
 public struct RemoteLocalizedText: Codable, Equatable, Sendable {
     public var key: String?
-    /// Words as they are (a path, a host name), when there is no key.
     public var text: String?
     public var args: [RemoteLocalizedText]?
 
@@ -925,8 +727,6 @@ public struct RemoteLocalizedText: Codable, Equatable, Sendable {
     }
 }
 
-/// One line's words as the Mac draws them (§6.4): what was done (`verb`, drawn muted) and what it was done
-/// to, before and after it, in the order the Mac's language puts them.
 public struct RemoteLineWords: Codable, Equatable, Sendable {
     public var leading: String?
     public var verb: String
@@ -939,7 +739,6 @@ public struct RemoteLineWords: Codable, Equatable, Sendable {
     }
 }
 
-/// An MCP form's field as the phone draws it (§15.19).
 public struct RemoteFormField: Codable, Equatable, Sendable {
     public struct Option: Codable, Equatable, Sendable {
         public var value: String
@@ -954,7 +753,6 @@ public struct RemoteFormField: Codable, Equatable, Sendable {
     public var id: String
     public var label: String
     public var description: String?
-    /// `text`, `number`, `integer`, `boolean`, `choice` or `choices`.
     public var type: String
     public var required: Bool?
     public var format: String?
@@ -974,7 +772,6 @@ public struct RemoteFormField: Codable, Equatable, Sendable {
     }
 }
 
-/// A value a phone enters in an MCP form field (§15.19): words, a number, a switch, or the options picked.
 public enum RemoteFormValue: Codable, Equatable, Sendable {
     case text(String)
     case number(Double)
@@ -1005,10 +802,8 @@ public enum RemoteFormValue: Codable, Equatable, Sendable {
     }
 }
 
-/// One part of a file a phone sends (§15.20).
 public struct RemoteUploadPart: Equatable, Sendable {
     public var uploadID: String
-    /// The first part's: what the file is called, its type and its whole size.
     public var name: String?
     public var mediaType: String?
     public var size: Int?
@@ -1025,7 +820,6 @@ public struct RemoteUploadPart: Equatable, Sendable {
     }
 }
 
-/// A file a phone sent, as the Mac holds it for a message (§15.20).
 public struct RemoteFile: Equatable, Sendable {
     public var url: URL
     public var name: String
@@ -1038,17 +832,13 @@ public struct RemoteFile: Equatable, Sendable {
     }
 }
 
-/// A task a phone starts (§15.5, §15.16): where, the first message, and what it runs on. Absent
-/// choices are the Mac's new-task composer's own.
 public struct RemoteTaskStart: Equatable, Sendable {
     public var projectID: String
     public var text: String
     public var harness: String?
-    /// Setting IDs and values from `newTaskOptions`.
     public var settings: [String: String]
     public var worktree: Bool?
     public var images: [RemoteImage]
-    /// The uploads it carries (§15.20), and once the server found them, the files.
     public var files: [String]
     public var attachedFiles: [RemoteFile] = []
     public var accountID: String?
@@ -1075,11 +865,8 @@ public enum RemoteSuggestionAction: String, Codable, Sendable, CaseIterable {
     case dismiss
 }
 
-/// What a suggested task starts with when the client chose it in the chip's Options (§15.9): the choices `createTask`
-/// takes, over what the chip's Start starts with now. Absent ones stay the chip's.
 public struct RemoteSuggestionStart: Equatable, Sendable {
     public var harness: String?
-    /// Setting IDs and values from `suggestionOptions`.
     public var settings: [String: String]
     public var projectID: String?
     public var worktree: Bool?
@@ -1097,7 +884,6 @@ public struct RemoteSuggestionStart: Equatable, Sendable {
     }
 }
 
-/// A request a client sends, after decoding.
 public struct RemoteNextQuestion: Codable, Equatable, Sendable {
     public var title: String
     public var options: [String]
@@ -1113,24 +899,18 @@ public enum RemoteNextStep: String, Codable, Sendable { case implementPlan, answ
 
 public enum RemoteRequest: Equatable, Sendable {
     case snapshot
-    /// `detail` `full` is v2's, to a Mac that announces it (§15.24).
     case subscribeTask(taskID: String, detail: RemoteConversationDetail = .basic)
     case loadOlder(taskID: String, cursor: String)
     case unsubscribeTask(taskID: String)
     case ping
-    /// `images` and `followUp` are v2's (§15.14, §15.15).
     case sendMessage(taskID: String, text: String, images: [RemoteImage] = [], followUp: RemoteFollowUpMode? = nil,
                      files: [String] = [])
-    /// `note` goes with a denial, and `allowForSession` is v2's (§15.13).
     case answerApproval(taskID: String, requestID: String, answer: RemoteApprovalAnswer, note: String? = nil)
     case stopTurn(taskID: String)
     case markRead(taskID: String)
-    // v2 (§15)
     case answerQuestion(taskID: String, requestID: String, answers: [RemoteQuestionAnswer])
     case reviewPlan(taskID: String, requestID: String, decision: RemotePlanDecision, reason: String?)
     case createTask(RemoteTaskStart)
-    /// `settings` already picked, so a menu that depends on another (an effort on its model) answers as it would
-    /// after those picks (§15.16).
     case newTaskOptions(projectID: String?, harness: String?, settings: [String: String] = [:], accountID: String? = nil, composer: Bool = false, readCommands: Bool = false)
     case usageReset(taskID: String)
     case useUsageReset(taskID: String, token: String, confirmed: Bool)
@@ -1147,9 +927,7 @@ public enum RemoteRequest: Equatable, Sendable {
     case unregisterPush
     case forgetDevice
     case itemDetail(taskID: String, itemID: String)
-    /// `start` names the choices a Start starts with (§15.9); nil starts with the chip's own.
     case actOnSuggestion(taskID: String, suggestionID: String, action: RemoteSuggestionAction, start: RemoteSuggestionStart? = nil)
-    /// What a suggested task's Start starts with after the client's picks, to a Mac that announces it (§15.9).
     case suggestionOptions(taskID: String, suggestionID: String, harness: String? = nil, settings: [String: String] = [:],
                            projectID: String? = nil, accountID: String? = nil, composer: Bool = false)
     case setPinned(taskID: String, pinned: Bool)
@@ -1160,29 +938,21 @@ public enum RemoteRequest: Equatable, Sendable {
     case taskAction(taskID: String, action: RemoteTaskAction)
     case archiveTask(taskID: String)
     case answerLink(requestID: String, approve: Bool)
-    /// A link request's first message: the nonce message 1 committed to (§12.1).
     case revealLink(nonce: Data)
-    /// The Mac's Scheduled tasks list, Run now, and Pause or Resume (§15.21).
     case scheduledTasks
     case scheduledTaskOptions(projectID: String?, harness: String?, settings: [String: String], scheduleID: String? = nil, accountID: String? = nil)
     case saveScheduledTask(scheduleID: String?, definition: Data, settings: [String: String], confirmed: Bool)
     case deleteScheduledTasks(scheduleIDs: [String], completedOnly: Bool = false, confirmed: Bool)
     case runScheduledTask(scheduleID: String)
     case setScheduledTaskEnabled(scheduleID: String, enabled: Bool)
-    /// What a task made, and a part of one of its files (§15.22).
     case taskOutputs(taskID: String)
     case readReview(taskID: String, query: RemoteReviewQuery)
-    /// Stage all, Unstage all or Discard in a task's Review (§15.26); Discard takes `confirmed`.
     case writeReview(taskID: String, change: RemoteReviewChange, confirmed: Bool)
     case readFile(taskID: String, path: String, offset: Int)
     case workspaceFiles(taskID: String)
     case projectWorkspaceFiles(projectID: String)
-    /// A file of the task's working folder, saved whole over the one the client read, whose SHA-256 is `sha256` (§15.27).
     case writeFile(taskID: String, path: String, data: Data, sha256: String)
-    /// A desktop in use, or no longer (§18): the Mac holds phone pushes meanwhile.
     case presence(active: Bool)
-    /// A task's composer controls, its slash commands, and the edit and fork of its turns (§15.23). `prepare` reads
-    /// the choices first, as opening the Mac's menu does.
     case taskRail(taskID: String, watching: Bool = true)
     case railAction(taskID: String, action: String, targetID: String? = nil, confirmed: Bool = false)
     case taskSettings(taskID: String, prepare: Bool = false, modelsOnly: Bool = false)
@@ -1193,15 +963,11 @@ public enum RemoteRequest: Equatable, Sendable {
     case runComposerCommand(taskID: String, command: String, arguments: String? = nil)
     case editMessage(taskID: String, turnID: String, text: String)
     case forkTask(taskID: String, turnID: String?)
-    /// A task's browser tabs: watching one (its frames), or with `listOnly` only their list, acknowledging a frame, input
-    /// to it, and letting it go (§15.25).
     case watchTab(taskID: String, tabID: String?, maxWidth: Int?, maxHeight: Int?, viewport: RemoteTabViewport? = nil,
                   listOnly: Bool = false, framesInFlight: Int? = nil)
     case unwatchTab(taskID: String)
     case tabFrameAck(taskID: String, tabID: String, frame: Int)
     case tabInput(taskID: String, tabID: String, input: RemoteTabInput)
-    /// A new shell, or with `terminalID` or `resume` one this device kept after an earlier connection ended
-    /// (`keepRunning`, §15.29).
     case openTerminal(taskID: String, columns: Int = 80, rows: Int = 24, keepRunning: Bool = false,
                       terminalID: String? = nil, resume: Bool = false)
     case terminalInput(taskID: String, terminalID: String, data: Data)
@@ -1216,32 +982,22 @@ public enum RemoteRequest: Equatable, Sendable {
 
     case openTab(taskID: String, tabID: String?, address: String)
     case closeTab(taskID: String, tabID: String)
-    /// The person's answer to the permission prompt `prompt` of the watched tab (§15.25).
     case answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer)
-    /// The person takes the watched tab from the agent that holds it, as the Mac panel's Take control (§15.25).
     case takeTabControl(taskID: String, tabID: String)
-    /// The host's Settings sheet (§15.36).
     case hostSettings(watching: Bool = true)
     case setHostSetting(setting: String, value: String, confirmed: Bool = false)
     case saveHostInstructions(text: String)
     case hostCLIUpdate(action: String, harness: String? = nil)
-    // §15.37
     case hostAccounts(watching: Bool = true, refreshHarnesses: [String] = [])
     case setHostAccount(harness: String? = nil, accountID: String? = nil, automaticAssignment: Bool? = nil,
                         settingID: String? = nil, enabled: Bool? = nil)
     case setHostHarnessRuntime(harness: String, choiceID: String)
     case setHostConnector(id: String, enabled: Bool)
     case connectorSetup(RemoteConnectorSetupRequest)
-    /// Whether the host's mail and calendar are on and this device may use them, and with `watching` being told when
-    /// that changes (§15.38).
     case mailCalendarState(watching: Bool = true)
-    /// One call of the host's calendar or mailbox: `action` names it, `data` carries its JSON arguments, and a draft's
-    /// `files` name finished uploads (§15.20, §15.38).
     case calendar(action: String, data: Data?)
     case mail(action: String, data: Data?, files: [String] = [])
-    /// Cross-platform Mail and Calendar v2 availability and connected accounts (empty when unpermitted).
     case mailCalendarV2State(watching: Bool = true)
-    /// Cross-platform Mail and Calendar v2 typed JSON request; requires `.mailCalendar` permission.
     case mailCalendarV2(RemoteMailCalendarV2Request)
 
     public var type: String {
@@ -1342,10 +1098,6 @@ public enum RemoteRequest: Equatable, Sendable {
         }
     }
 
-    /// Every request explicitly declares its additional host permission. New requests must extend
-    /// this exhaustive switch; task-specific controls retain their established paired-device access. A choice that lets
-    /// an agent act without asking takes `.terminal` too: here where the request names it, and where the host reads it
-    /// otherwise (`confirmed`, a card's answer, a schedule's permission; §15.28).
     public var requiredPermission: RemoteDevicePermission? {
         switch self {
         case let .answerApproval(_, _, answer, _): answer == .allowForSession ? .terminal : nil
@@ -1377,7 +1129,6 @@ public enum RemoteRequest: Equatable, Sendable {
         }
     }
 
-    /// The task a request names.
     public var taskID: String? {
         switch self {
         case let .taskRail(id, _), let .railAction(id, _, _, _): id
@@ -1409,7 +1160,6 @@ public enum RemoteRequest: Equatable, Sendable {
         }
     }
 
-    /// The setting or item ID a host-settings command names for the audit log (§4.4, §15.36), never its value or text.
     public var settingID: String? {
         switch self {
         case let .setHostSetting(setting, _, _): setting
@@ -1440,7 +1190,6 @@ public enum RemoteRequest: Equatable, Sendable {
         }
     }
 
-    /// The schedule a request names (§15.21).
     public var scheduleID: String? {
         switch self {
         case let .scheduledTaskOptions(_, _, _, id, _): id
@@ -1451,8 +1200,6 @@ public enum RemoteRequest: Equatable, Sendable {
         }
     }
 
-    /// A command acts on a task or a schedule through the Mac's own controls; its rate is limited apart and
-    /// it is written to the audit log.
     public var isCommand: Bool {
         switch self {
         case .setHostAccount, .setHostHarnessRuntime, .setHostConnector: true
@@ -1485,8 +1232,6 @@ public enum RemoteRequest: Equatable, Sendable {
         }
     }
 
-    /// A browser tab's requests (§15.25), which have a rate of their own: a frame's acknowledgement and the person's
-    /// input come several times a second.
     public var isTabTraffic: Bool {
         switch self {
         case .watchTab, .unwatchTab, .tabFrameAck, .tabInput, .openTab, .closeTab, .answerTabPermission, .takeTabControl: true
@@ -1504,7 +1249,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         self.request = request
     }
 
-    /// A request that could not be read: its `id` when one was readable, and why.
     public struct DecodingFailure: Error, Equatable, Sendable {
         public var id: String?
         public var error: RemoteError
@@ -1600,7 +1344,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         var data: String
     }
 
-    /// The images of a request, decoded, or nil when one is not base64.
     private static func images(_ wire: [WireImage]?) -> [RemoteImage]? {
         var images: [RemoteImage] = []
         for image in wire ?? [] {
@@ -1629,7 +1372,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             return value
         }
         guard let type = wire.type else { return fail(.badRequest, "Missing type") }
-        // Longer than any ID the Mac makes: refused before it reaches a lookup or the audit log.
         let identifiers: [(name: String, value: String?, limit: Int)] = [
             ("taskId", wire.taskId, RemoteProtocol.maxOwnIDBytes), ("projectId", wire.projectId, RemoteProtocol.maxOwnIDBytes),
             ("scheduleId", wire.scheduleId, RemoteProtocol.maxOwnIDBytes), ("accountId", wire.accountId, RemoteProtocol.maxOwnIDBytes),
@@ -1654,7 +1396,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         case "subscribeTask", "unsubscribeTask", "stopTurn", "markRead", "loadOlder", "sendMessage", "answerApproval":
             guard let taskID = required(wire.taskId) else { return fail(.badRequest, "Missing taskId") }
             switch type {
-            // A detail the Mac does not know reads as the phone's (§2).
             case "subscribeTask": request = .subscribeTask(taskID: taskID, detail: wire.detail == "full" ? .full : .basic)
             case "unsubscribeTask": request = .unsubscribeTask(taskID: taskID)
             case "stopTurn": request = .stopTurn(taskID: taskID)
@@ -1702,7 +1443,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             }
         case "createTask":
             guard let projectID = required(wire.projectId) else { return fail(.badRequest, "Missing projectId") }
-            // A new task starts with words, as on the Mac, images or not.
             guard let text = wire.text else { return fail(.badRequest, "Missing text") }
             guard let images = images(wire.images) else { return fail(.badRequest, "An image is not base64") }
             request = .createTask(RemoteTaskStart(projectID: projectID, text: text, harness: required(wire.harness),
@@ -1791,7 +1531,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             guard let action = wire.action.flatMap(RemoteSuggestionAction.init(rawValue:)) else {
                 return fail(.badRequest, "action must be start, here or dismiss")
             }
-            // A Start with the chip's Options carries `createTask`'s choices (§15.9); the others carry none.
             let chosen = wire.harness != nil || wire.settings != nil || wire.projectId != nil || wire.worktree != nil
                 || wire.accountId != nil
             request = .actOnSuggestion(taskID: taskID, suggestionID: suggestionID, action: action, start: action == .start && chosen
@@ -1911,7 +1650,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
                 return fail(.badRequest, "sha256 must be 64 lowercase hexadecimal digits")
             }
             guard let encoded = wire.data else { return fail(.badRequest, "Missing data") }
-            // Measured before it is decoded, and decoded strictly, so what is written is exactly what was sent.
             guard encoded.utf8.count <= 4 * ((RemoteProtocol.maxWriteFileBytes + 2) / 3) else {
                 return fail(.tooLarge, "A file written is at most 4 MiB")
             }
@@ -2137,7 +1875,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         return .success(RemoteRequestEnvelope(id: id, request: request))
     }
 
-    /// The request as a client writes it.
     public func encoded() -> Data {
         var wire = Wire(id: id, type: request.type)
         switch request {
@@ -2439,8 +2176,6 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
     }
 }
 
-// MARK: - Responses and events
-
 public struct RemoteServerInfo: Codable, Equatable, Sendable {
     public var name: String
     public var app: String
@@ -2455,7 +2190,6 @@ public struct RemoteServerInfo: Codable, Equatable, Sendable {
     }
 }
 
-/// A response to one request. Each request fills the result fields its section names.
 public struct RemoteResponse: Codable, Equatable, Sendable {
     public var taskRail: Bool?
     public var rail: RemoteRailFacts?
@@ -2475,35 +2209,26 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var hasOlder: Bool?
     public var pong: Bool?
     public var serverTime: Int64?
-    /// `snapshot` on v2 (§15.1).
     public var newTask: RemoteNewTask?
-    /// `registerPush` (§15.6).
     public var pushKey: String?
     public var pushKeyId: String?
-    /// `itemDetail` (§15.8).
     public var itemId: String?
     public var output: String?
     public var outputTruncated: Bool?
     public var diffs: [RemoteDiff]?
-    /// `snapshot` on v2 (§15.15).
     public var followUp: RemoteFollowUpMode?
-    /// `newTaskOptions` (§15.16).
     public var harness: String?
     public var harnessName: String?
     public var harnesses: [RemoteHarnessOption]?
     public var accountLine: String?
     public var settings: [RemoteSetting]?
     public var worktree: Bool?
-    /// `suggestionOptions` (§15.9): where the task starts, and the snapshot's flag.
     public var projectId: String?
     public var placeName: String?
     public var suggestionOptions: Bool?
-    /// `limitAccounts` (§15.17).
     public var accounts: [RemoteAccount]?
-    /// `uploadFile` (§15.20).
     public var uploadId: String?
     public var received: Int?
-    /// `snapshot` on v2: the Mac answers `scheduledTasks` (§15.21).
     public var scheduleTimeZone: String?
     public var accountId: String?
     public var scheduleAccountName: String?
@@ -2511,33 +2236,23 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var scheduleId: String?
     public var sessionSchedules: [RemoteSessionSchedule]?
     public var scheduledTasks: Bool?
-    /// `snapshot` (§18): the Mac takes `presence` and holds phone pushes while a desktop is in use.
     public var presence: Bool?
-    /// `scheduledTasks` (§15.21).
     public var schedules: [RemoteSchedule]?
-    /// `snapshot` on v2: the Mac answers `taskOutputs` and `readFile` (§15.22).
     public var reviewReading: Bool?
-    /// `snapshot` on v2: the Mac answers `writeReview` (§15.26).
     public var reviewWriting: Bool?
     public var review: RemoteReviewResult?
     public var taskFiles: Bool?
-    /// Workspace file names in the task folder (§15.27). Reads use `readFile`.
     public var workspaceFiles: Bool?
-    /// The host answers `writeFile` for them (§15.27).
     public var workspaceFileWrites: Bool?
     public var workspaceRoot: String?
     public var filePaths: [String]?
     public var filesLimited: Bool?
-    /// `snapshot` on v2: the Mac answers `subscribeTask` with `"detail": "full"` (§15.24).
     public var conversationBodies: Bool?
     public var nextSteps: Bool?
     public var bankedResets: Bool?
     public var usageReset: RemoteUsageReset?
     public var fullConversation: Bool?
-    /// `taskOutputs` (§15.22).
     public var outputs: [RemoteOutput]?
-    /// `readFile` (§15.22): the absolute path the Mac read, the file's name, type, size and modification time, and
-    /// the bytes from `offset` (base64).
     public var path: String?
     public var name: String?
     public var mediaType: String?
@@ -2545,13 +2260,10 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var offset: Int?
     public var data: Data?
     public var modifiedAt: Int64?
-    /// `snapshot` on v2: the Mac answers a task's settings, slash commands, edit and fork (§15.23).
     public var taskControls: Bool?
-    /// `composerCommands` (§15.23).
     public var commands: [RemoteComposerCommand]?
     public var composerExtensions: Bool?
     public var composerState: RemoteComposerState?
-    /// `snapshot` on v2: the Mac shows a task's browser tabs (§15.25).
     public var subtasks: Bool?
     public var subtask: RemoteSubtaskTranscript?
     public var taskNotices: Bool?
@@ -2562,32 +2274,25 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var tabPermissions: Bool?
     public var tabCopy: Bool?
     public var tabLists: Bool?
-    /// `snapshot`: `watchTab` takes `framesInFlight` (§15.25).
     public var tabFramesInFlight: Bool?
     public var browserTabs: Bool?
-    /// `watchTab` (§15.25): the task's tabs, and the one watched.
     public var tabs: [RemoteBrowserTab]?
     public var tabId: String?
     public var terminalId: String?
     public var terminals: Bool?
-    /// `snapshot`: the Mac keeps a shell opened with `keepRunning` when its connection ends (§15.29).
     public var terminalReattach: Bool?
-    /// `openTerminal`: the answer attached a kept shell, and how many more this device kept in the task.
     public var resumed: Bool?
     public var detachedTerminals: Int?
     public var isAtPrompt: Bool?
     public var isRunningProgram: Bool?
-    /// `snapshot` on v2: the Mac answers `hostSettings` (§15.36).
     public var hostSettings: Bool?
     public var settingsPage: RemoteHostSettings?
     public var hostAccounts: Bool?
     public var hostAccountsState: RemoteAccountsState?
     public var connectorSetup: RemoteConnectorSetupState?
-    /// `snapshot`: the Mac answers `mailCalendarState` and `calendar`, and `mail` (§15.38).
     public var hostCalendar: Bool?
     public var hostMail: Bool?
     public var mailCalendarState: RemoteMailCalendarState?
-    /// `snapshot`: the host answers cross-platform `mailCalendarV2State` and `mailCalendarV2`.
     public var mailCalendarV2: Bool?
     public var mailCalendarV2State: RemoteMailCalendarV2State?
     public var mailCalendarV2Result: RemoteMailCalendarV2Response?
@@ -2603,7 +2308,6 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     }
 }
 
-/// One file's change for `itemDetail` (§15.8).
 public struct RemoteDiff: Codable, Equatable, Sendable {
     public var path: String
     public var patch: String
@@ -2620,7 +2324,6 @@ public struct RemoteDiff: Codable, Equatable, Sendable {
     }
 }
 
-/// A harness a phone may start a task on (§15.16).
 public struct RemoteHarnessOption: Codable, Equatable, Sendable {
     public var harness: String
     public var harnessName: String
@@ -2635,13 +2338,11 @@ public struct RemoteHarnessOption: Codable, Equatable, Sendable {
     }
 }
 
-/// One of the new-task screen's settings, its value now and its choices (§15.16).
 public struct RemoteSetting: Codable, Equatable, Sendable {
     public struct Choice: Codable, Equatable, Sendable {
         public var value: String
         public var name: String
         public var description: String?
-        /// The Mac's menu asks before it applies this choice, in these words (§15.23).
         public var confirm: Confirmation?
 
         public init(value: String, name: String, description: String? = nil, confirm: Confirmation? = nil) {
@@ -2652,7 +2353,6 @@ public struct RemoteSetting: Codable, Equatable, Sendable {
         }
     }
 
-    /// What the Mac asks before a choice that lifts the sandbox or skips asking (§15.23).
     public struct Confirmation: Codable, Equatable, Sendable {
         public var title: String
         public var message: String
@@ -2669,13 +2369,9 @@ public struct RemoteSetting: Codable, Equatable, Sendable {
     public var name: String
     public var value: String
     public var choices: [Choice]
-    /// Where the Mac's task composer shows it (§15.23): `mode`, `plan`, `permission`, `model`, `effort`, `speed` or `contextLimit`.
     public var role: String?
-    /// The Mac's menu reads its choices first when it opens: ask `taskSettings` with `prepare` (§15.23).
     public var prepare: Bool?
-    /// The value now lifts the sandbox or skips asking (drawn in orange on the Mac).
     public var elevated: Bool?
-    /// The control's words when no choice names its value, and what its menu says when there is nothing to choose.
     public var title: String?
     public var note: String?
 
@@ -2688,17 +2384,12 @@ public struct RemoteSetting: Codable, Equatable, Sendable {
     }
 }
 
-/// A slash command a task's composer offers that may run from another device (§15.23).
 public struct RemoteComposerCommand: Codable, Equatable, Sendable {
-    /// Typed as `/name`.
     public var name: String
-    /// The list's own title where it shows one in place of `/name` (Codex).
     public var title: String?
     public var description: String?
-    /// The words it takes after its name, as the list hints them; absent when it takes none.
     public var argumentHint: String?
     public var group: String?
-    /// Choosing it runs it at once (the Codex app's commands); otherwise it is typed into the draft and runs when sent.
     public var runs: Bool?
 
     public init(name: String, title: String? = nil, description: String? = nil, argumentHint: String? = nil,
@@ -2712,7 +2403,6 @@ public struct RemoteComposerCommand: Codable, Equatable, Sendable {
     }
 }
 
-/// What `newTaskOptions` answers with (§15.16).
 public struct RemoteNewTaskOptions: Equatable, Sendable {
     public var scheduleAccounts: [RemoteAccount]?
     public var scheduleAccountID: String?
@@ -2724,8 +2414,6 @@ public struct RemoteNewTaskOptions: Equatable, Sendable {
     public var accounts: [RemoteAccount]?
     public var accountLine: String?
     public var commands: [RemoteComposerCommand]?
-    /// A suggested task's place (`suggestionOptions`, §15.9): the listed project it starts in, Chats' ID for a chat,
-    /// and the name the Mac's Options shows for it.
     public var projectID: String?
     public var placeName: String?
 
@@ -2738,7 +2426,6 @@ public struct RemoteNewTaskOptions: Equatable, Sendable {
     }
 }
 
-/// An account of a limit card's list (§15.17), with its limit windows as the list shows them.
 public struct RemoteAccount: Codable, Equatable, Sendable {
     public struct Usage: Codable, Equatable, Sendable {
         public var label: String
@@ -2757,17 +2444,12 @@ public struct RemoteAccount: Codable, Equatable, Sendable {
         }
     }
 
-    /// Optional account-row state (§15.32); older clients ignore it.
     public var state: State?
-    /// The last successful reading, in milliseconds since the epoch (§15.32).
     public var checkedAt: Int64?
-    /// Optional Account Center fields (§15.37); older clients ignore them.
     public var harness: String?
     public var connectionName: String?
     public var providerId: String?
     public var organization: String?
-    /// For a row whose login names no account now (signed out, expired, needing attention, or not
-    /// yet checked), the address and organization it last signed in to (§15.37); older peers ignore them.
     public var lastAccount: String?
     public var lastAccountOrganization: String?
     public var plan: String?
@@ -2781,9 +2463,7 @@ public struct RemoteAccount: Codable, Equatable, Sendable {
     public var name: String
     public var detail: String?
     public var usage: [Usage]
-    /// The task runs under it now.
     public var current: Bool?
-    /// The task may move to it now.
     public var available: Bool?
 
     public init(id: String, name: String, detail: String? = nil, usage: [Usage] = [], current: Bool? = nil,
@@ -2797,7 +2477,6 @@ public struct RemoteAccount: Codable, Equatable, Sendable {
     }
 }
 
-/// A schedule of the Mac's Scheduled tasks list (§15.21), with its words as the Mac shows them.
 public struct RemoteSessionSchedule: Codable, Equatable, Sendable {
     public var taskId: String
     public var job: Data
@@ -2805,10 +2484,8 @@ public struct RemoteSessionSchedule: Codable, Equatable, Sendable {
 }
 
 public struct RemoteSchedule: Codable, Equatable, Sendable {
-    /// Sanitized native schedule, including its complete run history (§15.35).
     public var definition: Data?
     public var accountName: String?
-    /// Its latest run.
     public struct Run: Codable, Equatable, Sendable {
         public enum Outcome: String, Codable, Sendable {
             case deferred, expired
@@ -2816,7 +2493,6 @@ public struct RemoteSchedule: Codable, Equatable, Sendable {
             case skipped
             case failed
 
-            /// An outcome this side does not know reads as `failed`.
             public init(from decoder: any Decoder) throws {
                 self = Outcome(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .failed
             }
@@ -2824,9 +2500,7 @@ public struct RemoteSchedule: Codable, Equatable, Sendable {
 
         public var at: Int64
         public var outcome: Outcome
-        /// The task it started or continued, when the snapshot lists it.
         public var taskId: String?
-        /// The Mac's line for it.
         public var line: String
 
         public init(at: Int64, outcome: Outcome, taskId: String? = nil, line: String) {
@@ -2839,20 +2513,14 @@ public struct RemoteSchedule: Codable, Equatable, Sendable {
 
     public var id: String
     public var name: String
-    /// When it runs, in the Mac's words.
     public var when: String
-    /// Off while paused, and once it stopped itself.
     public var enabled: Bool
-    /// The task its latest run started or continued is working or waiting on the person.
     public var running: Bool
     public var nextRunAt: Int64?
-    /// The Mac's status line.
     public var status: String?
-    /// Nil for a chat.
     public var projectName: String?
     public var harnessName: String
     public var lastRun: Run?
-    /// It is off and Resume turns it on again (a one-off that ran or whose time passed is not resumed).
     public var canResume: Bool?
 
     public init(id: String, name: String, when: String, enabled: Bool, running: Bool = false, nextRunAt: Int64? = nil,
@@ -2872,12 +2540,9 @@ public struct RemoteSchedule: Codable, Equatable, Sendable {
     }
 }
 
-/// A file of the Mac's Outputs card for a task (§15.22).
 public struct RemoteOutput: Codable, Equatable, Sendable {
-    /// Absolute.
     public var path: String
     public var name: String
-    /// Absent for a file that is gone.
     public var size: Int?
     public var writtenAt: Int64?
 
@@ -2889,7 +2554,6 @@ public struct RemoteOutput: Codable, Equatable, Sendable {
     }
 }
 
-/// What `itemDetail` answers with.
 public struct RemoteItemDetail: Equatable, Sendable {
     public var output: String?
     public var outputTruncated = false
@@ -2906,7 +2570,6 @@ public struct RemoteItemDetail: Equatable, Sendable {
     public static let diffCount = 50
 }
 
-/// An event the server pushes.
 public struct RemoteEvent: Codable, Equatable, Sendable {
     public enum Name: String, Codable, Sendable {
         case tasksChanged
@@ -2916,14 +2579,11 @@ public struct RemoteEvent: Codable, Equatable, Sendable {
         case conversationEnded
         case revoked
         case closing
-        // v2 (§12.1, §15.11)
         case linked
         case linkRefused
         case linkRequest
         case linkResolved
-        // §15.21
         case schedulesChanged
-        // §15.23
         case taskRailChanged
         case taskSettingsChanged
         case tabFrame
@@ -2931,25 +2591,19 @@ public struct RemoteEvent: Codable, Equatable, Sendable {
         case tabCopied
         case terminalOutput
         case terminalClosed
-        // §15.36
         case hostSettingsChanged
-        // §15.37
         case hostAccountsChanged
-        // §15.38
         case mailCalendarChanged
     }
 
     public var event: Name
     public var seq: Int?
-    /// On taskSettingsChanged, true invalidates composerState only; absent invalidates taskSettings.
     public var composerChanged: Bool?
 
-    // tasksChanged
     public var tasks: [RemoteTask]?
     public var removedTaskIds: [String]?
     public var projects: [RemoteProject]?
 
-    // attention
     public var taskId: String?
     public var title: String?
     public var projectName: String?
@@ -2959,42 +2613,32 @@ public struct RemoteEvent: Codable, Equatable, Sendable {
     public var indicator: RemoteIndicator?
     public var pendingRequest: RemotePendingRequest?
     public var requestId: String?
-    /// One line about the request waited on (≤ 120 characters, secrets masked), for a notification.
     public var summary: String?
-    /// While `waiting`, what kind of request it is, as the task's `pendingKind` (§15.1, §15.18).
     public var pendingKind: String?
-    /// False on a change to `unread` the Mac does not announce itself (§5.2): a turn the person did not ask for, one
-    /// a queued message follows, or one that leaves a background agent running.
     public var announces: Bool?
 
-    // conversation
     public var changes: [RemoteChange]?
     public var items: [RemoteItem]?
     public var cursor: String?
     public var hasOlder: Bool?
     public var reason: String?
 
-    // links
     public var deviceId: String?
     public var name: String?
     public var platform: String?
     public var code: String?
     public var expiresAt: Int64?
     public var approved: Bool?
-    /// Push payloads (§16): the Mac's name and when the push was sent.
     public var macName: String?
     public var sentAt: Int64?
 
-    // terminals (§15.29)
     public var terminalId: String?
     public var data: Data?
     public var sequence: Int?
     public var exitCode: Int32?
-    /// The shell's size when this output was written, on the first `terminalOutput` after it changed.
     public var columns: Int?
     public var rows: Int?
 
-    // browser tabs (§15.25)
     public var tabId: String?
     public var tabs: [RemoteBrowserTab]?
     public var frame: Int?
@@ -3004,7 +2648,6 @@ public struct RemoteEvent: Codable, Equatable, Sendable {
     public var height: Int?
     public var viewportWidth: Double?
     public var viewportHeight: Double?
-    /// `tabCopied`: the text the page copied.
     public var text: String?
 
     public init(_ event: Name) {
@@ -3029,21 +2672,14 @@ public enum RemoteJSON {
     }
 }
 
-// MARK: - v2 handshake payloads (§13.1)
-
-/// Message 1's payload.
 public struct RemoteHandshakeHello: Codable, Equatable, Sendable {
     public var v: Int
     public var name: String?
     public var platform: String?
     public var appVersion: String?
-    /// The pairing secret from the QR code.
     public var pair: String?
-    /// Asks to link through the account (§12.1).
     public var link: Bool?
-    /// With `link`: the commitment to the nonce the phone reveals once message 2 is in (§12.1), base64url.
     public var linkCommit: String?
-    /// One-use account enrollment, bound to this host and the initiator’s Noise key.
     public var accountGrant: String?
 
     public init(v: Int = RemoteProtocol.secureVersion, name: String? = nil, platform: String? = nil,
@@ -3058,12 +2694,10 @@ public struct RemoteHandshakeHello: Codable, Equatable, Sendable {
     }
 }
 
-/// Message 2's payload.
 public struct RemoteHandshakeReply: Codable, Equatable, Sendable {
     public struct Relay: Codable, Equatable, Sendable {
         public var url: String
         public var room: String
-        /// Another address of the same relay, which a phone may race against `url` (§14.2).
         public var alternate: String?
 
         public init(url: String, room: String, alternate: String? = nil) {
@@ -3079,7 +2713,6 @@ public struct RemoteHandshakeReply: Codable, Equatable, Sendable {
     public var serverTime: Int64?
     public var paired: Bool?
     public var pending: Bool?
-    /// With `pending`: the Mac's nonce for the link code (§12.1), base64url.
     public var linkNonce: String?
     public var server: RemoteServerInfo?
     public var direct: [String]?
@@ -3091,7 +2724,6 @@ public struct RemoteHandshakeReply: Codable, Equatable, Sendable {
     }
 }
 
-/// Task-scoped composer presentation. No credentials or connector configuration leave the host.
 public struct RemoteComposerConnector: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -3111,7 +2743,6 @@ public struct RemoteComposerState: Codable, Equatable, Sendable {
     public var queuePaused: Bool
     public var connectors: [RemoteComposerConnector]?
     public var toolListFollowsNextTurn: Bool
-    /// What the host's own composer for the task says under its text: why a message or a command did not go (§15.33).
     public var notice: String?
     public init(nextMessageSuggestion: String? = nil, queuePaused: Bool = false,
                 connectors: [RemoteComposerConnector]? = nil, toolListFollowsNextTurn: Bool = false, notice: String? = nil) {

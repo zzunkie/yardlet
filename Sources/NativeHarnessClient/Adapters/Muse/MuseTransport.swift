@@ -15,8 +15,6 @@ protocol MuseTransport: Actor {
     func stop() async
 }
 
-/// MSP and ACP both use newline-delimited JSON-RPC 2.0 over stdio, so this thin binding reuses
-/// Yardlet's process ownership, correlation, timeout, stderr, and process-tree cleanup machinery.
 actor MuseProcessTransport: MuseTransport {
     private let core: ACPProcessTransport
 
@@ -53,8 +51,6 @@ actor MuseProcessTransport: MuseTransport {
     }
 }
 
-/// One monotonic command-ID source per MSP connection, matching the official SDK's UUIDv7
-/// construction and sequence behavior.
 struct MuseCommandIDMint: Sendable {
     private var lastMilliseconds: Int64 = -1
     private var sequence: UInt16 = 0

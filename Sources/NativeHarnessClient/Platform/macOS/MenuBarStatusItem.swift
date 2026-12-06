@@ -1,15 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The menu bar item's menu, after the Codex app's macOS status item (`StatusItemController`, an
-/// `NSStatusItem` whose `NSMenu` is filled by `menuNeedsUpdate`): nothing is read until the menu
-/// opens, and then the tasks, attention and account readings are read once (`MenuBarMenu`).
-///
-/// Running, Unread, Pinned and Recent each list three tasks (the sidebar's state mark, the title,
-/// then the project or "Chats" under it) and the rest under More; Usage lists one plain line per
-/// account with its harness's mark. Then New task, Open Yardlet and Quit Yardlet, as the Codex menu
-/// ends with New Chat, Open and Quit; a staged build ready to install adds "Restart to update" before
-/// Quit (`MenuBarMenu.UpdateLine`).
 @MainActor
 final class MenuBarMenuController: NSObject, NSMenuDelegate {
     struct Actions {
@@ -18,17 +9,14 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
         var newTask: @MainActor () -> Void = {}
         var openApp: @MainActor () -> Void = {}
         var quit: @MainActor () -> Void = {}
-        /// "Restart to update": Yardlet › Install Update….
         var installUpdate: @MainActor () -> Void = {}
 
-        /// What the items do in the app: a task opens as a notification click opens it.
         static func routing(to model: AppModel) -> Actions {
             Actions(
                 openTask: { [weak model] id in Task { await model?.openTaskFromMenuBar(id) } },
                 openRemoteTask: { [weak model] remote in Task { await model?.openRemoteTaskFromMenuBar(remote) } },
                 newTask: { [weak model] in model?.showNewTaskFromMenuBar() },
                 openApp: { [weak model] in model?.bringForwardFromMenuBar() },
-                // As Quit in the app menu: from the run loop, so quitting can wait for the tasks to stop.
                 quit: { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
             )
         }
@@ -37,10 +25,8 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
     let menu = NSMenu(title: YardletProduct.name)
     private let content: () -> MenuBarMenu
     private let actions: Actions
-    /// Checks the accounts the Usage lines show (`AppModel.checkUsageAccounts`).
     private let checkUsage: @MainActor () async -> Void
     private var isOpen = false
-    /// How many times the menu has been built; only opening it builds it.
     private(set) var buildCount = 0
 
     init(content: @escaping () -> MenuBarMenu, actions: Actions,
@@ -56,7 +42,6 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === self.menu else { return }
         rebuild()
-        // As an account list checks its rows when it appears; the open menu takes the answers.
         Task { [weak self, checkUsage] in
             await checkUsage()
             guard let self, self.isOpen else { return }
@@ -67,7 +52,6 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) { if menu === self.menu { isOpen = true } }
     func menuDidClose(_ menu: NSMenu) { if menu === self.menu { isOpen = false } }
 
-    /// Reads the menu's contents and lays its items out.
     func rebuild() {
         buildCount += 1
         menu.items = items(for: content())
@@ -118,9 +102,6 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
         return items
     }
 
-    /// A task: its title, its project under it, and the sidebar's state mark before it (an empty mark
-    /// for a task with no state, so the titles line up). The item's accessibility description is
-    /// AppKit's own ("title, project") with the state after it.
     private func taskItem(_ row: MenuBarMenu.TaskRow) -> NSMenuItem {
         let item = actionItem(row.title, #selector(chooseTask(_:)))
         item.representedObject = row.remoteTask ?? (row.sessionID as Any)
@@ -142,7 +123,6 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
-    /// A line to read, not to choose: an account and its limits (Codex `enabled: false`).
     private func plainItem(_ title: String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
@@ -171,10 +151,6 @@ final class MenuBarMenuController: NSObject, NSMenuDelegate {
     @objc func chooseLetLidSleep(_ sender: NSMenuItem) { UserDefaults.yardlet.set(false, forKey: LidClosedWorkPreference.key) }
 }
 
-/// Yardlet's item in the menu bar, shown while Settings › General › "Show in menu bar" is on
-/// (`MenuBarPreference`), as the Codex app keeps its status item unless `macMenuBarEnabled` is off.
-/// The icon is Yardlet's mark as a template image and shows no state, as the Codex item shows
-/// none for its threads.
 @MainActor
 final class MenuBarStatusItem {
     let controller: MenuBarMenuController
@@ -185,10 +161,6 @@ final class MenuBarStatusItem {
     init(controller: MenuBarMenuController, defaults: UserDefaults = .yardlet) {
         self.controller = controller
         self.defaults = defaults
-        // Delivered on the writing thread and passed on to the main thread without waiting for it.
-        // An observer on the main queue holds a writer on another thread until the main thread runs
-        // it, and a main thread that waits for that writer — as it waits for the transcript
-        // snapshot queue — then never does (the 2026-10-22 hang).
         preferenceObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
         ) { [weak self] _ in
@@ -198,7 +170,6 @@ final class MenuBarStatusItem {
         update()
     }
 
-    /// `update` is the staged build's line, read as the menu opens, and `installUpdate` what it does.
     static func live(model: AppModel, update: @escaping @MainActor () -> MenuBarMenu.UpdateLine? = { nil },
                      installUpdate: @escaping @MainActor () -> Void = {}) -> MenuBarStatusItem {
         var actions = MenuBarMenuController.Actions.routing(to: model)
@@ -214,7 +185,6 @@ final class MenuBarStatusItem {
         ))
     }
 
-    /// Shows or removes the item as the setting says.
     func update() {
         if MenuBarPreference.isShown(in: defaults) {
             guard item == nil else { return }
@@ -232,10 +202,6 @@ final class MenuBarStatusItem {
 }
 
 extension NSMenu {
-    /// Shows `newItems` in a menu that may be open. When they line up with the shown items (the
-    /// same titles, separators in the same places), each shown item keeps its place and takes the
-    /// new subtitle, image, help and state, so nothing moves under the pointer and an open submenu
-    /// stays open; any other change replaces the items.
     func update(to newItems: [NSMenuItem]) {
         guard newItems.count == items.count, zip(items, newItems).allSatisfy({
             $0.isSeparatorItem == $1.isSeparatorItem && $0.title == $1.title
@@ -254,16 +220,9 @@ extension NSMenu {
     }
 }
 
-/// The small images before menu rows: a task's sidebar state mark and an account's harness mark.
-/// They keep their colours (not template images), as the sidebar draws them.
 enum MenuBarItemMarks {
     static let size = NSSize(width: 14, height: 14)
 
-    /// The sidebar's mark for a task's state (`SidebarTaskStatusView`): a 6 pt dot, green for an
-    /// approval, orange for a question, gray while working, the accent for an unread result; an orange
-    /// globe while a browser tab waits on the person; the red
-    /// warning for a failed turn and the orange gauge for a plan limit. Nothing for no state. The
-    /// state's name is the image's accessibility description.
     static func status(_ status: SidebarTaskStatus?) -> NSImage {
         let image = NSImage(size: size, flipped: false) { rect in
             switch status {
@@ -283,8 +242,6 @@ enum MenuBarItemMarks {
         return image
     }
 
-    /// The harness's mark as the sidebar draws it, for the menu's appearance (`HarnessLogoCatalog.adaptiveImage`),
-    /// 14 pt.
     @MainActor
     static func harness(_ harness: HarnessKind) -> NSImage? {
         guard let image = HarnessLogoCatalog.adaptiveImage(for: harness)?.copy() as? NSImage else { return nil }
@@ -311,8 +268,6 @@ enum MenuBarItemMarks {
     }
 }
 
-/// Yardlet's mark for the menu bar: the light glyph of the app icon as an 18 pt template image, as
-/// the Codex app's status item shows its mark (`chatgptTemplate.png`, 18 × 18).
 @MainActor
 enum MenuBarIcon {
     static let pointSize: CGFloat = 18
@@ -322,21 +277,16 @@ enum MenuBarIcon {
            let icon = NSImage(contentsOf: url), let template = template(from: icon) {
             return template
         }
-        // A build run outside its app bundle has no app icon.
         let symbol = NSImage(systemSymbolName: "steeringwheel", accessibilityDescription: YardletProduct.name)
             ?? NSImage(size: NSSize(width: pointSize, height: pointSize))
         symbol.isTemplate = true
         return symbol
     }
 
-    /// The icon's light mark (its glyph and dot, drawn light on the dark plate) cut out and made
-    /// a template image `pointSize` points square with a point of margin; nil when the icon has no
-    /// light mark.
     static func template(from icon: NSImage, pointSize: CGFloat = pointSize) -> NSImage? {
         let sampleSide = 256
         guard let sample = Pixels(icon, side: sampleSide, iconRect: CGRect(x: 0, y: 0, width: sampleSide, height: sampleSide))
         else { return nil }
-        // The mark's bounds, in the sample's drawing coordinates (origin bottom left).
         var minX = sampleSide, minY = sampleSide, maxX = -1, maxY = -1
         for row in 0..<sampleSide {
             for x in 0..<sampleSide where sample.lightness(x: x, row: row) > 0.6 {
@@ -377,7 +327,6 @@ enum MenuBarIcon {
         return image
     }
 
-    /// The icon drawn into an RGBA bitmap `side` pixels square, at `iconRect`.
     private struct Pixels {
         let side: Int
         let bytes: [UInt8]
@@ -403,7 +352,6 @@ enum MenuBarIcon {
 
         func alpha(x: Int, row: Int) -> UInt8 { bytes[(row * side + x) * 4 + 3] }
 
-        /// How light the pixel's own colour is, 0 to 1, whatever its coverage.
         func lightness(x: Int, row: Int) -> Double {
             let index = (row * side + x) * 4
             let alpha = Double(bytes[index + 3])

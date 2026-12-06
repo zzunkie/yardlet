@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Sent requests in both conversation surfaces: their images travel beside the text instead of as
-/// file names in it, the reading cache stays small, previews are bounded and never fetched, and
-/// the rendered messages (with their copy action shown) go to `.build/sent-message-qa` for review.
-/// The renders draw through `TaskConversationView`, as a task draws them.
 @MainActor
 final class SentUserMessageTests: XCTestCase {
     let decoder = CodexTaskDecoder()
@@ -57,12 +53,10 @@ final class SentUserMessageTests: XCTestCase {
         try render(timeline, height: 420, name: "codex-request-at-rest")
 
         let entries = [
-            // An earlier day's messages name their day beside their actions.
             TranscriptEntry(createdAt: Date().addingTimeInterval(-86_400 * 2),
                             content: .user(text: "", images: [TranscriptImageAttachment(url: inline)])),
             TranscriptEntry(createdAt: Date().addingTimeInterval(-86_400 * 2 + 30),
                             content: .assistant(text: "That is the settings sheet.", isStreaming: false)),
-            // The latest request carries the side menu, which stays level with its bubble.
             TranscriptEntry(content: .user(
                 text: "Why is the toolbar clipped here?\n@/Users/me/yardlet/Sources/AppTitleBar.swift",
                 images: [TranscriptImageAttachment(url: screenshot), TranscriptImageAttachment(url: inline),
@@ -77,8 +71,6 @@ final class SentUserMessageTests: XCTestCase {
                                               entries: entries, actions: ConversationActions(rewind: rewind))
         try render(transcript.environment(\.revealsSentMessageActions, true), height: 560, name: "claude-request")
     }
-
-    // MARK: - Fixtures
 
     func png(width: Int, height: Int, hue: CGFloat = 0.58) throws -> Data {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
@@ -119,10 +111,7 @@ final class SentUserMessageTests: XCTestCase {
 }
 
 extension SentUserMessageTests {
-    // MARK: - Model
 
-    /// A message's time reads as its time alone today, with its day before, and with its year in an
-    /// earlier year, in the person's language.
     func testAMessagesTimeNamesItsDayOnlyWhenItIsNotToday() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Seoul"))
@@ -187,7 +176,6 @@ extension SentUserMessageTests {
             TranscriptImageAttachment(url: inline, name: nil),
             TranscriptImageAttachment(url: URL(string: "https://example.invalid/remote.png"), name: "remote.png")
         ])
-        // Search keeps the labels but never the inline payload.
         XCTAssertFalse(message.displayText.contains("base64"))
         XCTAssertTrue(message.displayText.contains("Screen Shot.png"))
 
@@ -224,8 +212,6 @@ extension SentUserMessageTests {
         XCTAssertNil(CodexUserInput.mention(name: "a", path: file).sentImage)
     }
 
-    // MARK: - Previews
-
     func testPreviewsAreDownscaledFromFilesAndInlineImagesAndNeverFetched() async throws {
         let thumbnails = TranscriptImageThumbnails(keepsEntriesForTesting: true)
         let wide = scratch.appending(path: "wide.png")
@@ -233,7 +219,6 @@ extension SentUserMessageTests {
         guard case let .image(preview) = await thumbnails.preview(for: wide) else { return XCTFail("a PNG file previews") }
         XCTAssertEqual(preview.width, 960, "the shorter side is sized for the tile")
         XCTAssertEqual(preview.height, 240)
-        // Checked at once: NSCache may let entries go under memory pressure, as on a loaded machine.
         if case .image = thumbnails.cachedPreview(for: wide) {} else { XCTFail("a preview is cached") }
 
         let banner = scratch.appending(path: "banner.png")
@@ -260,8 +245,6 @@ extension SentUserMessageTests {
             return XCTFail("a remote image is decided without a request")
         }
     }
-
-    // MARK: - Renders
 
     func testRendersCodexAndClaudeRequestsWithImagesAndTheirCopyAction() async throws {
         try await checkRendersCodexAndClaudeRequestsWithImagesAndTheirCopyAction()

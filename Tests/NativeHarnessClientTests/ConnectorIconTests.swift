@@ -4,13 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Connector pictures (docs/CONNECTORS.md, "Icons"): the icons a server declares about itself, then the
-/// directory's icon on the service's own site, never another site's; fetched once, kept on disk,
-/// and a miss not asked for again for a day. No network: the fetches are counted fakes.
-///
-/// `YARDLET_CONNECTOR_ICONS_LIVE=1` also fetches every directory icon from the services' own sites
-/// and draws Settings → Connectors, Add connector, and the composer's list with them into
-/// `.build/ui-polish-qa/after/live-icons/`, light and dark.
 @MainActor
 final class ConnectorIconTests: XCTestCase {
     private var roots: [URL] = []
@@ -27,8 +20,6 @@ final class ConnectorIconTests: XCTestCase {
         roots.append(root)
         return root
     }
-
-    // MARK: - Where a picture comes from
 
     func testAServersDeclaredIconsComeFirstThenTheDirectorysAndNeverAnotherSites() throws {
         let linear = try XCTUnwrap(ConnectorPreset.preset(id: "linear"))
@@ -62,7 +53,6 @@ final class ConnectorIconTests: XCTestCase {
     func testEveryDirectoryIconIsHTTPSOnTheServicesOwnSite() throws {
         for preset in ConnectorPreset.all {
             guard let url = preset.iconURL else { continue }
-            // The Mac's own apps draw the icon macOS gives them, from no site at all.
             if preset.localService.map({ $0.isMac || $0 == .xcode }) == true {
                 XCTAssertTrue(url.isFileURL && url.pathExtension == "app", preset.id)
                 continue
@@ -100,7 +90,6 @@ final class ConnectorIconTests: XCTestCase {
         XCTAssertEqual(icons.last?.theme, "dark")
     }
 
-    /// Connecting keeps what the server said about itself, and the record's picture comes from it.
     func testConnectingKeepsTheServersIcons() async throws {
         let server = FakeConnectorServer(requiresToken: false)
         let repository = InMemoryConnectorRepository()
@@ -125,8 +114,6 @@ final class ConnectorIconTests: XCTestCase {
         XCTAssertNil(record.serverIcons)
         XCTAssertEqual(record.iconSources.light, [try XCTUnwrap(ConnectorPreset.preset(id: "linear")?.iconURL)])
     }
-
-    // MARK: - The store
 
     private final class Fetches: @unchecked Sendable {
         private let lock = NSLock()
@@ -213,8 +200,6 @@ final class ConnectorIconTests: XCTestCase {
     private final class Clock: @unchecked Sendable {
         var now = Date(timeIntervalSince1970: 1_800_000_000)
     }
-
-    // MARK: - Live, opt-in
 
     func testLiveDirectoryIconsDraw() async throws {
         guard ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_ICONS_LIVE"] == "1" else {

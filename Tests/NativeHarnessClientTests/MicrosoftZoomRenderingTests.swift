@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders Microsoft 365's and Zoom's setup offscreen into `.build/microsoft-zoom-qa/`, light and
-/// dark, from fixtures only.
 @MainActor
 final class MicrosoftZoomRenderingTests: XCTestCase {
     private static let folder = "microsoft-zoom-qa"

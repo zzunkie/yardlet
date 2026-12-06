@@ -1,12 +1,3 @@
-# Installs a stand-in harness the way npm installs a program (fake-harness/, packed and installed globally
-# into %APPDATA%\npm, where npm writes its .cmd shim beside the package under node_modules), then opens the
-# Windows app with YARDLET_QA_HARNESS_CHECK. The app finds the stand-in as a new task would, starts it
-# through the shim for its version and the ACP handshake, and stops it (WinUI/QAHarnessCheck.swift). Under
-# acp the stand-in starts a detached process of its own. The check passes when the app found the shim,
-# the handshake passed, and the stand-in and its process both ended when the app stopped it. First the
-# stand-in is started and its own process alone is stopped without the app, which must leave the detached
-# process running, or the check would show nothing. Writes the logs and a summary to -OutDirectory.
-# Runs in PowerShell 7; the file stays ASCII, as the other scripts here.
 param(
     [Parameter(Mandatory)] [string] $Executable,
     [Parameter(Mandatory)] [string] $OutDirectory,
@@ -52,7 +43,6 @@ function Finish([string] $result) {
     exit 0
 }
 
-# The stand-in, installed as `npm install --global` installs a package.
 $work = Join-Path ([IO.Path]::GetTempPath()) "yardlet-fake-harness-$PID"
 New-Item -ItemType Directory -Force $work | Out-Null
 $prefix = Join-Path $env:APPDATA 'npm'
@@ -71,7 +61,6 @@ $summary.npmFolderInPath = @($env:Path -split ';' | Where-Object { $_.TrimEnd('\
 $grandchildFile = Join-Path $installed 'grandchild.pid'
 $rootFile = Join-Path $installed 'cli.pid'
 
-# Without the app: the stand-in's detached process outlives a stop of the stand-in alone.
 $node = (Get-Command node.exe).Source
 $empty = Join-Path $work 'empty.txt'
 Set-Content $empty '' -NoNewline
@@ -86,7 +75,6 @@ if (-not $summary.controlChildOutlivedItsParent) { Finish 'the detached process 
 Stop-Process -Id $controlChild -Force
 Remove-Item $grandchildFile, $rootFile -ErrorAction SilentlyContinue
 
-# The app finds the stand-in, starts it through the shim and stops it.
 $env:YARDLET_QA_EVENT_LOG = $eventLog
 $env:YARDLET_QA_HARNESS_CHECK = $Harness
 $app = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `

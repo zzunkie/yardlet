@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders the session rail's agent and task cards and what they open into
-/// `.build/session-rail-agents-qa/`, light and dark.
 @MainActor
 final class SessionRailAgentsRenderingTests: XCTestCase {
     private static let folder = "session-rail-agents-qa"
@@ -42,8 +40,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
         XCTAssertNil(SessionJobText.summary(cron: "0 9 1 * *"), "a form the CLI does not name stays its own")
         XCTAssertEqual(fixture.content.cards(SessionRailPreferences()).suffix(3), [.suggestions, .agents, .backgroundTasks])
 
-        // A Codex task a schedule continues lists it with its background terminal: the heartbeat and the paused
-        // schedule, which Scheduled tasks would resume; not the one-off that ran.
         let codex = SessionRecord(harness: .codex, workspaceURL: fixture.session.workspaceURL,
                                   runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Audit the build")
         let codexRail = fixture.codexContent(codex, state: CodexTaskState(), shot: CodexTaskState())
@@ -58,8 +54,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
                       "how it repeats, then the next run, as a session job's row says them")
     }
 
-    /// The request answered from the conversation leaves the rail too, so a person with the rail
-    /// folded or hidden answers where it waits in the conversation.
     func testARequestAnsweredInTheConversationLeavesTheRail() throws {
         let fixture = try AgentsRailFixture()
         let size = NSSize(width: 1480, height: 820)
@@ -75,7 +69,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
         XCTAssertEqual(host.hosting.buttons(titled: response.title).count, 0)
         XCTAssertEqual(fixture.content.agents?.agents.first { $0.title == "Check the migration" }?.status, .running)
 
-        // With the rail hidden the request still waits in the conversation.
         let hidden = try AgentsRailFixture()
         hidden.window.visibility.defaultShown = false
         let second = WindowlessRender.Host(hidden.taskView.frame(width: size.width, height: size.height), size: size,
@@ -86,12 +79,10 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
         XCTAssertEqual(second.hosting.buttons(titled: response.title).count, 1, "the conversation's alone")
     }
 
-    /// The window's own presses: an agent's row, its request's answer, a shell's row, a child task's row.
     func testTheRowsOpenTheirConversationsAnswerRequestsAndGoToChildTasks() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         for appearance in WindowlessRender.Appearance.allCases {
             let fixture = try AgentsRailFixture()
-            // Background tasks starts folded, as in the Claude app; this task's person opened it.
             fixture.workspace.railFolds.setFolded(.backgroundTasks, false)
             let size = NSSize(width: 1480, height: 820)
             let host = WindowlessRender.Host(fixture.taskView
@@ -105,8 +96,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "task-rail-\(appearance.suffix).png"))
 
-            // The subagent's request waits both at the end of the conversation's turn and under its row;
-            // answered from the rail, by the conversation's own route, it leaves both.
             let response = try XCTUnwrap(fixture.request.responses.last)
             XCTAssertEqual(host.hosting.buttons(titled: response.title).count, 2, "the conversation's and the rail's")
             XCTAssertTrue(host.hosting.pressElement { $0 == response.title }, "the rail's answer button")
@@ -114,9 +103,7 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
             XCTAssertEqual(fixture.decisions.value.first?.0, fixture.request.id)
             XCTAssertEqual(host.hosting.buttons(titled: response.title).count, 0, "answered in one place, gone in both")
 
-            // The subagent's row opens its conversation over the side panel.
             XCTAssertTrue(host.hosting.pressElement { $0.hasPrefix("Check the migration") })
-            // The conversation's card names the agent as its row does.
             XCTAssertTrue(host.hosting.labels().contains { $0.hasPrefix("Check the migration") && !$0.isEmpty })
             host.settle(passes: 20, interval: 0.04)
             XCTAssertEqual(fixture.workspace.panelDetail, .agentRun(fixture.run.id, title: "Check the migration"))
@@ -124,7 +111,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "task-agent-panel-\(appearance.suffix).png"))
 
-            // A shell's row opens its output there instead.
             XCTAssertTrue(host.hosting.pressElement { $0.hasPrefix("swift test") })
             host.settle(passes: 20, interval: 0.04)
             XCTAssertEqual(fixture.workspace.panelDetail?.title, "swift test")
@@ -134,15 +120,11 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
             host.settle(passes: 6)
             XCTAssertNil(fixture.workspace.panels.trailingSurfaceID, "Closing returns to no side panel")
 
-            // A child task's row goes to that task.
             XCTAssertTrue(host.hosting.pressElement { $0.hasPrefix("Port the parser") })
             XCTAssertEqual(fixture.opened.value, [fixture.child.id])
         }
     }
 
-    /// The suggestions nobody has started or dismissed wait on the rail as well as in the conversation,
-    /// and the two are one: Start on the rail starts it and the chip reads "Started", ✕ on the chip
-    /// takes the rail's row too, and with none left the card is gone.
     func testASuggestionWaitsOnTheRailAndActsWithItsChip() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         for appearance in WindowlessRender.Appearance.allCases {
@@ -163,7 +145,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
             let start = L10n.string("Start")
             XCTAssertEqual(host.hosting.buttons(titled: start).count, 4, "two chips and two rail rows")
 
-            // Start on the rail: the suggestion starts, its chip reads Started, and the rail keeps the other.
             XCTAssertTrue(host.hosting.pressElement { $0 == start })
             host.settle(passes: 12, interval: 0.04)
             XCTAssertEqual(fixture.startedSuggestions.value, ["task_0000feed"])
@@ -172,7 +153,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
                 L10n.format("%@: %@", "Remove the dead retry flag", L10n.string("Started"))), "the chip says it started")
             XCTAssertEqual(fixture.content.suggestions.map(\.id), ["task_0000beef"])
 
-            // ✕ on the chip in the conversation: the rail's row goes with it, and the card with its last row.
             let dismiss = L10n.format("Dismiss suggestion %@", "Split UploadQueue.swift")
             XCTAssertTrue(host.hosting.pressElement(outsideRail: true) { $0 == dismiss })
             host.settle(passes: 12, interval: 0.04)
@@ -183,11 +163,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
         }
     }
 
-    /// What a child task waits on the person for waits under its row on the rail of the task that
-    /// started it, and is answered there by the child's own route: an approval its harness asks for,
-    /// and the questions a Codex child's turn ended on, which its status alone does not show. A child
-    /// task and a subagent that wait for room to start read "Pending", after the ones that wait on the
-    /// person, and the subagent can be stopped there.
     func testAChildTasksWaitIsAnsweredFromTheRailOfTheTaskThatStartedIt() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let folder = URL(filePath: "/tmp/session-rail-agents-qa/notes-app", directoryHint: .isDirectory)
@@ -274,8 +249,6 @@ final class SessionRailAgentsRenderingTests: XCTestCase {
     }
 }
 
-/// A Claude Code task with a background agent, a finished agent, a `run_agent` subagent waiting on
-/// the person, a child task and a background shell, its rail beside its conversation.
 @MainActor
 private final class AgentsRailFixture {
     final class Box<Value> {
@@ -292,12 +265,9 @@ private final class AgentsRailFixture {
     let run: AgentRun
     let request: ConversationRequest
     let decisions = Box<[(String, PermissionDecision)]>([])
-    /// What became of the task's two suggestions, as the window's chips and rail rows share it.
     let suggestions = TaskSuggestionStore(repository: InMemoryTaskSuggestionRepository())
     let startedSuggestions = Box<[String]>([])
 
-    /// What the app does with an answer to the subagent's request (`respondToAgentRun`): the
-    /// subagent's conversation records it and it goes back to work.
     func answer(_ id: String, _ decision: PermissionDecision) {
         decisions.value.append((id, decision))
         run.builder.resolvePermission(id: id, decision: decision)
@@ -340,8 +310,6 @@ private final class AgentsRailFixture {
         entries = base + builder.entries.filter { if case .user = $0.content { false } else { true } } + calls
     }
 
-    /// The chips' actions as the window gives them: Start starts at once (the app's start, which marks
-    /// the suggestion started), ✕ dismisses; both in the one store.
     var suggestionActions: TaskSuggestionActions {
         let store = suggestions, task = session.id, started = startedSuggestions
         return TaskSuggestionActions(
@@ -355,7 +323,6 @@ private final class AgentsRailFixture {
             openTask: { _ in })
     }
 
-    /// The session jobs the task's CLI holds: a recurring check, a reminder, the next `/loop` wakeup.
     static var sessionJobs: [ClaudeSessionJob] {
         let now = Date()
         return [
@@ -392,7 +359,6 @@ private final class AgentsRailFixture {
             .environment(\.taskSuggestionActions, suggestionActions)
     }
 
-    /// A Codex task: its child threads, a background terminal and a computer-use screenshot.
     func codexRail(folds: SessionRailFolds, appearance: WindowlessRender.Appearance) -> some View {
         let state = (try? SessionRailAgentsTests.codexState(turnStatus: "inProgress")) ?? CodexTaskState()
         let shot = (try? SessionRailAgentsTests.codexComputerUse(turnStatus: "inProgress", image: Self.screenshot,
@@ -408,8 +374,6 @@ private final class AgentsRailFixture {
             .environment(\.harnessModelNames, HarnessModelNames(harness: .codex))
     }
 
-    /// Yardlet's schedules whose runs continue a task: a heartbeat every two hours, one paused, and a one-off
-    /// that ran, which the rail leaves to Scheduled tasks.
     static func continuingSchedules(of task: SessionRecord) -> [ScheduledTask] {
         let now = Date()
         func schedule(_ name: String, _ trigger: ScheduleTrigger) -> ScheduledTask {
@@ -492,7 +456,6 @@ private final class AgentsRailFixture {
         }
     }
 
-    /// A small desktop-like screenshot for the computer-use preview.
     static let screenshot: String = {
         let size = NSSize(width: 320, height: 200)
         let image = NSImage(size: size)
@@ -512,7 +475,6 @@ private final class AgentsRailFixture {
 }
 
 private extension NSView {
-    /// The buttons titled so, anywhere in the window.
     func buttons(titled title: String) -> [WindowlessRender.AccessibilityElement] {
         WindowlessRender.accessibilityElements(in: self).filter { $0.role == "AXButton" && $0.label == title }
     }
@@ -521,8 +483,6 @@ private extension NSView {
         WindowlessRender.accessibilityElements(in: self).map(\.label)
     }
 
-    /// Presses the first button in the session rail (or, `outsideRail`, outside it) whose label
-    /// matches, as VoiceOver or a click would.
     func pressElement(outsideRail: Bool = false, _ matches: (String) -> Bool) -> Bool {
         WindowlessRender.withAccessibilityTree {
             func visit(_ node: AnyObject, _ found: (AnyObject) -> Bool) -> AnyObject? {

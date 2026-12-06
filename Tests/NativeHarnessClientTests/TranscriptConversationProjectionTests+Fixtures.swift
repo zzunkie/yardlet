@@ -2,12 +2,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The common-transcript projection over every shared transcript the fixtures reach
-/// (`TranscriptProjectionFixtures`), in every session context: nothing is lost or drawn twice, the
-/// turn menu's rules land on the same entries, and the cache follows every step.
 extension TranscriptConversationProjectionTests {
-    /// Every entry is held by exactly one turn, in transcript order, and each turn is named by its
-    /// first entry; an allowed request whose call has a card is the mark on that card instead.
     func testEveryFixtureEntryIsHeldOnceInTranscriptOrder() throws {
         var fixtures = try Self.fixtures()
         fixtures += TranscriptProjectionFixtures.builderSequences().map { ("request + " + $0.0, [TranscriptProjectionFixtures.request] + $0.1) }
@@ -19,11 +14,9 @@ extension TranscriptConversationProjectionTests {
         for fixture in try TranscriptProjectionFixtures.visualFixtures() {
             fixtures.append(("side chat of " + fixture.name,
                              SideChatContext(source: source, entries: fixture.entries).readingEntries))
-            // In the context the fixture's own task gives it.
             assertHoldsEveryEntry(fixture.entries, fixture.name,
                                   context: (fixture.harness, fixture.status, fixture.latestTurnIsComplete))
         }
-        // A context cut to its newest part can start with an answer, before any request.
         let first = try XCTUnwrap(TranscriptProjectionFixtures.visualFixtures().first)
         fixtures.append(("partial side chat",
                          SideChatContext(source: source, entries: first.entries, characterLimit: 40).readingEntries))
@@ -33,8 +26,6 @@ extension TranscriptConversationProjectionTests {
         }
     }
 
-    /// The recorded Send now run ends as two turns: the command's, and the read message's with both
-    /// answers.
     func testTheClaudeSendNowRunEndsAsTwoTurns() throws {
         let snapshots = try TranscriptProjectionFixtures.sendNowFrames()
         let last = try XCTUnwrap(snapshots.last?.1)
@@ -46,11 +37,6 @@ extension TranscriptConversationProjectionTests {
         XCTAssertEqual(presentation.turns.last?.work.count, 1, "NOW_OK is commentary before the notification's answer")
     }
 
-    /// The turn menu's edit and file restore, and the error card's "Edit request", land on the entries
-    /// the rules name (written out here as the oracle, without the host's own "has the action" check,
-    /// which stays with the actions): Claude edits its latest request while idle, never a bash
-    /// command; file restore stays on the latest message; "Edit request" puts back the failed request
-    /// `TranscriptRecoveryProjection.editableRequest` names.
     func testTheTurnMenuRulesLandOnTheSameEntriesInEveryFixture() throws {
         var offered = (edit: 0, restore: 0, failed: 0)
         for (name, entries) in try Self.fixtures() {
@@ -106,8 +92,6 @@ extension TranscriptConversationProjectionTests {
         XCTAssertGreaterThan(offered.failed, 0)
     }
 
-    /// The cache follows every step of every replayed sequence and keeps returning what a fresh
-    /// projection makes, projecting again only the turns a step touched.
     func testTheCacheFollowsEveryStepOfEverySequence() throws {
         let sequences: [(String, [(String, [TranscriptEntry])])] = [
             ("builder", TranscriptProjectionFixtures.builderSequences()),
@@ -131,8 +115,6 @@ extension TranscriptConversationProjectionTests {
         }
     }
 
-    /// A turn keeps its latest plan. The builder replaces a turn's plan in place, so only a
-    /// transcript put together elsewhere has two in one turn.
     func testATurnKeepsItsLatestPlan() {
         let request = TranscriptProjectionFixtures.request
         let first = TranscriptEntry(content: .plan("☐ Inspect"))
@@ -145,9 +127,6 @@ extension TranscriptConversationProjectionTests {
         XCTAssertEqual(presentation.turns.first?.answers.map(\.id), [answer.id.uuidString])
     }
 
-    /// D2: a finished turn folds a call that failed or stopped with the rest of its work, as Codex
-    /// does, and an earlier limit it went past (2026-10-23, the Codex app's fold for every harness). An
-    /// error the turn ended on leaves it no answer, and work still going keeps it open.
     func testAFinishedTurnFoldsItsFailedAndStoppedCalls() {
         let request = TranscriptProjectionFixtures.request
         func call(_ id: String, _ state: TranscriptActivityState) -> TranscriptEntry {
@@ -179,8 +158,6 @@ extension TranscriptConversationProjectionTests {
             XCTAssertFalse(turn.foldsWork, name)
         }
     }
-
-    // MARK: - Fixtures
 
     private static let contexts: [(HarnessKind, SessionStatus, Bool)] = [HarnessKind.claudeCode, .openCode].flatMap { harness in
         [SessionStatus.ready, .running, .waitingForApproval, .failed].flatMap { status in
@@ -233,8 +210,6 @@ extension TranscriptConversationProjectionTests {
         XCTAssertEqual(held, expected, label, file: file, line: line)
     }
 
-    /// Every entry a turn holds: its prompt, plan, work and answers, its waiting requests and its
-    /// outcome.
     private static func heldEntryIDs(_ turn: ConversationTurn) -> [UUID] {
         func entryID(_ source: ConversationItemSource?) -> UUID? {
             if case let .transcript(entry)? = source { return entry.id }

@@ -2,21 +2,15 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// What the common-transcript projection puts where.
 final class TranscriptConversationProjectionTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// A turn folds its settled work under its last message, which is its answer, and keeps the
-    /// messages before it in view. A turn still going says its message where it is, and a request
-    /// still waiting holds a finished turn open under its own card.
     func testACompletedTurnFoldsItsWorkUnderItsAnswer() {
         let request = entry(0, .user(text: "Check it"))
         let commentary = entry(1, .assistant(text: "I will inspect it.", isStreaming: false))
         let read = entry(2, .activity(HarnessActivity(id: "read-1", kind: "read", title: "Read file", detail: nil),
                                       state: .completed))
         let final = entry(3, .assistant(text: "It works.", isStreaming: false))
-        // A background subagent's own task that starts after the answer is a row above the composer,
-        // not the turn's last word (2026-10-24: the final report folded into the work as a note).
         let subagentTask = entry(4, .activity(HarnessActivity(id: "toolu_sub", kind: "Task", title: "Run the tests",
             isBackground: true, subtask: HarnessSubtaskReference(taskID: "b1", taskType: "local_bash", ownedBySubagent: true)),
             state: .running))
@@ -40,11 +34,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertTrue(held.work.isEmpty, "a waiting request is pinned under the turn, not folded with its work")
     }
 
-    /// A message read into a running turn after Claude answered the one before it: that answer is not
-    /// the turn's last words, but it is an answer, and it stays in view when the work folds (2026-10-22:
-    /// a reply was hidden when messages followed one another). The message stays in view too: what the
-    /// person wrote is never folded away (2026-10-31, one rule for every harness). Words followed by a
-    /// call stay in view too, and the call folds after them.
     func testTheAnswerBeforeAMessageReadIntoTheTurnStaysInView() {
         let request = entry(0, .user(text: "Fix the build", images: nil))
         let note = entry(1, .assistant(text: "Looking at the log.", isStreaming: false))
@@ -61,7 +50,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertEqual(turn.workKeptWhenFolded.map(\.kind), [.answer(text: "Looking at the log.", isStreaming: false),
                                                              .answer(text: "Fixed: the import was missing.", isStreaming: false),
                                                              .userMessage(text: "Also run the tests", images: [])])
-        // What a waiting task reads starts after the message the person sent into the turn.
         XCTAssertEqual(ConversationTurnLayout.answerText(turn.work + turn.answers), "All tests pass.")
     }
 
@@ -74,8 +62,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
 
         XCTAssertEqual(turns.map(\.id), [context.id.uuidString, request.id.uuidString])
         XCTAssertEqual(turns[0].prompt, [])
-        // A head turn a later turn follows has ended, and what it ended with is its answer: the end of
-        // a turn a read began inside, its final report (a real task's lost reports).
         XCTAssertEqual(turns[0].work.map(\.kind), [.compaction(.init(phase: .completed, tokensBefore: 10, tokensAfter: 4))])
         XCTAssertEqual(turns[0].answers.map(\.kind), [.answer(text: "Earlier context", isStreaming: false)])
         let alone = project([context, early], latestTurnIsComplete: true).turns
@@ -115,11 +101,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
                        "while it runs, what comes after what it said stays in view")
     }
 
-    /// No harness this projection reads marks a message as working notes, so every message is said to
-    /// the person where it was written, while it streams and after (2026-11-24: a report written before
-    /// a last call folded away under "Done."). The turn folds once one streams, so it does not fold all
-    /// at once when it ends, and only the calls between the messages fold, each stretch on a line that
-    /// reads its calls. What a waiting task reads is every message, in order.
     func testEveryMessageIsSaidToThePersonAndOnlyTheCallsBetweenThemFold() {
         let request = entry(0, .user(text: "Explain the fix"))
         let note = entry(1, .assistant(text: "Checking the files.", isStreaming: false))
@@ -134,8 +115,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertEqual(running.answers.map(\.kind), [.answer(text: "## Report\nThe parser now handles", isStreaming: true)])
         XCTAssertTrue(running.foldsWork, "the turn folds once a message streams, not when it ends")
 
-        // A running turn keeps its plan in view while its work folds, on the Mac and on a phone, so its
-        // header has nothing to open; once it ended, the plan folds.
         let plan = entry(1, .plan("◉ Fix the parser"))
         let planning = project([request, plan, streaming], status: .running).turns[0]
         XCTAssertTrue(planning.foldsWork)
@@ -147,15 +126,12 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertTrue(project([request, plan, entry(4, .assistant(text: "Done.", isStreaming: false))], status: .ready,
                               latestTurnIsComplete: true).turns[0].opensFoldedWork)
 
-        // A progress update sent as thinking is a message too, in a summary.
         var summary = entry(3, .reasoning(text: "Summarizing progress", isStreaming: true))
         summary.isProgressUpdate = true
         let withSummary = project([request, summary], status: .running).turns[0]
         XCTAssertEqual(withSummary.answers.first?.kind, .answer(text: "Summarizing progress", isStreaming: true))
         XCTAssertTrue(withSummary.answers.first?.isSummary == true)
 
-        // The report, then a call to commit, then a line: all three stay in view, and the calls fold
-        // between them, each stretch reading what it folds.
         let report = entry(4, .assistant(text: "## Report\nThe parser now handles tabs.", isStreaming: false))
         let commit = entry(5, .activity(HarnessActivity(id: "c1", kind: "Bash", title: "git commit"), state: .completed))
         let done = entry(6, .assistant(text: "Done.", isStreaming: false))
@@ -175,8 +151,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
                        "Checking the files.\n\n## Report\nThe parser now handles tabs.\n\nDone.")
         XCTAssertEqual(ConversationTurnLayout.answerText(turn.work + turn.answers, limit: 12), "…s.\n\nDone.",
                        "past its limit the latest words are kept")
-        // The cut lands on a whole character: a decomposed Hangul syllable, an emoji sequence and a flag
-        // are kept whole or left out, never split after the mark; a limit too small for the mark gives none.
         let hangul = "\u{1112}\u{1161}\u{11AB}", family = "👨‍👩‍👧‍👦", flag = "🇰🇷"
         func cut(_ text: String, _ limit: Int) -> String? {
             ConversationTurnLayout.answerText([ConversationItem(id: "a", kind: .answer(text: text, isStreaming: false),
@@ -191,7 +165,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertEqual(cut("abcd", 3), "…")
         XCTAssertEqual(turn.fullResponseAnswerID, done.id.uuidString)
 
-        // A turn that ends on a call keeps its report in view and answers with it.
         let endsOnCall = project([request, report, commit], status: .ready, latestTurnIsComplete: true)
         XCTAssertEqual(endsOnCall.turns[0].answers, [])
         XCTAssertEqual(endsOnCall.turns[0].workKeptWhenFolded.map(\.id), [report.id.uuidString])
@@ -217,7 +190,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         let turn = project([request, call, allowed, subtask, other, answer], latestTurnIsComplete: true).turns[0]
 
         XCTAssertEqual(turn.work.map(\.id), [call.id.uuidString, subtask.id.uuidString, other.id.uuidString])
-        // A call that reports its file change is the file change card (M12b).
         XCTAssertEqual(turn.work[0].kind, .fileChange(ConversationFileChange(
             rows: [ConversationFileChangeProjection.row(
                 for: HarnessActivityDiff(path: "README.md", oldText: "a", newText: "b"), phase: .completed, workspaceURL: nil
@@ -268,7 +240,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertEqual(turn.requests[0].source, .transcript(entries[3]))
         XCTAssertEqual(turn.requests[0].responses.map(\.route), [.decision(.deny), .decision(.allow)])
         XCTAssertEqual(turn.requests[0].responses.map(\.role), [.destructive, .primary])
-        // The provider's own options: denials first, the narrowest allow prominent.
         XCTAssertEqual(turn.requests[1].responses.map(\.title), ["Reject", "Always allow", "Allow once"])
         XCTAssertEqual(turn.requests[1].responses.map(\.role), [.destructive, .secondary, .primary])
         XCTAssertEqual(turn.requests[2].form, .choices([question]))
@@ -302,10 +273,10 @@ final class TranscriptConversationProjectionTests: XCTestCase {
             run.builder.appendUser("Another turn")
             for request in [options, asked, plan, plain] { run.builder.apply(.permissionRequested(request)) }
             checkRequests()
-            run.builder.resolvePermission(id: plain.id, decision: .allow) // Only the newest with this ID.
+            run.builder.resolvePermission(id: plain.id, decision: .allow)
             run.builder.apply(.permissionExpired(asked.id))
             checkRequests()
-            run.builder.apply(.assistantDelta("Working")) // Trims the older pending request.
+            run.builder.apply(.assistantDelta("Working"))
             checkRequests()
             run.builder.apply(.turnCompleted)
             checkRequests()
@@ -331,8 +302,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertEqual(turn.work.map(\.phase), [.failed])
         XCTAssertEqual(turn.status, .failed)
 
-        // Retry is offered for any error but a missing sign-in, ending the latest turn while the task is
-        // idle: transient or not, recoverable or not, as an ACP harness reports one (no `transient`).
         XCTAssertTrue(turn.actions.canRetry)
         let busy = entry(3, .error(message: "API Error: 529 Overloaded", recoverable: true, transient: true))
         let acp = entry(3, .error(message: "Internal error: model unavailable", recoverable: true))
@@ -345,7 +314,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
             XCTAssertFalse(project([request, failure, entry(4, .user(text: "Again"))]).turns[0].actions.canRetry)
         }
         XCTAssertFalse(project([request, partial, signIn], status: .failed).turns[0].actions.canRetry)
-        // A new task that failed to start before any request has nothing to retry.
         XCTAssertFalse(project([acp], status: .failed).turns[0].actions.canRetry)
 
         let limit = HarnessRateLimit(status: .rejected, window: .weekly)
@@ -371,13 +339,10 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertEqual(running[1].timing, ConversationTurnTiming(
             startedAt: second.createdAt, completedAt: nil, durationMilliseconds: nil, isApproximate: true
         ))
-        // Idle without the task marked complete: the turn's end is not known.
         XCTAssertEqual(project(entries, status: .ready).turns.map(\.status), [.completed, .unknown(nil)])
         XCTAssertEqual(project(entries, status: .ready, latestTurnIsComplete: true).turns[1].timing.durationMilliseconds, 1_000)
     }
 
-    /// A message shows when it was sent or written only when its record says (`recordedAt`): an entry
-    /// a replay made as it read (an ACP agent's `session/load`) stands at no time and shows none.
     func testMessagesCarryOnlyTheTimesTheirRecordNames() throws {
         let request = entry(0, .user(text: "One"))
         let answer = entry(4, .assistant(text: "A", isStreaming: false))
@@ -396,7 +361,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         let replayedTurn = try XCTUnwrap(project(replayed, harness: .openCode, latestTurnIsComplete: true).turns.first)
         XCTAssertNil(replayedTurn.prompt.first?.recordedAt)
         XCTAssertNil(replayedTurn.answers.first?.recordedAt)
-        // Nor does what reads the entries' times: the turn's timing and the latest turn's start.
         XCTAssertEqual(replayedTurn.timing, ConversationTurnTiming(isApproximate: true))
         XCTAssertNil(TaskLatestTurn.reading(replayed).startedAt)
         XCTAssertEqual(TaskLatestTurn.reading([request, answer]).startedAt, request.createdAt)
@@ -410,23 +374,18 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         let idle = project([message, answer], harness: .claudeCode).turns[0].actions
         XCTAssertEqual(idle.editLatest, ConversationMessageTarget(entryID: message.id, text: "Change it"))
         XCTAssertEqual(idle.restoreFiles, ConversationMessageTarget(entryID: message.id, text: "Change it"))
-        // The latest turn forks the whole conversation while idle (D10, M12e).
         XCTAssertTrue(idle.canFork)
-        // Busy: no edit or fork, but restore stays offered (the rewind sheet checks for itself).
         for status in [SessionStatus.running, .waitingForApproval] {
             let busy = project([message, answer], harness: .claudeCode, status: status).turns[0].actions
             XCTAssertNil(busy.editLatest)
             XCTAssertNotNil(busy.restoreFiles)
             XCTAssertFalse(busy.canFork)
         }
-        // A later bash command: nothing to edit; restore stays on the latest message, and the fork
-        // moves to the latest turn.
         let turns = project([message, answer, bash], harness: .claudeCode).turns
         XCTAssertNil(turns[0].actions.editLatest)
         XCTAssertEqual(turns[0].actions.restoreFiles?.entryID, message.id)
         XCTAssertFalse(turns[0].actions.canFork)
         XCTAssertEqual(turns[1].actions, ConversationTurnActions(canFork: true))
-        // Other harnesses have neither.
         XCTAssertEqual(project([message, answer], harness: .openCode).turns[0].actions, ConversationTurnActions())
     }
 
@@ -439,7 +398,6 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         XCTAssertNil(project([request, failure], status: .running).turns[0].actions.failedRequestDraft)
         let later = entry(2, .assistant(text: "Recovered", isStreaming: false))
         XCTAssertNil(project([request, failure, later], status: .ready).turns[0].actions.failedRequestDraft)
-        // An earlier turn's failure is followed by a request, so it is never offered.
         let next = entry(3, .user(text: "Next"))
         XCTAssertNil(project([request, failure, next], status: .ready).turns[0].actions.failedRequestDraft)
     }
@@ -464,13 +422,10 @@ final class TranscriptConversationProjectionTests: XCTestCase {
         let turn = request.id.uuidString
         XCTAssertEqual(units, [
             ConversationFindUnit(id: request.id.uuidString, scrollID: turn, revealID: nil, body: .plain("Find me")),
-            // Every message stays in view of the folded turn, so none opens the turn to show it.
             ConversationFindUnit(id: said.id.uuidString, scrollID: turn, revealID: nil, body: .markdown("Commentary")),
             ConversationFindUnit(id: answer.id.uuidString, scrollID: turn, revealID: nil, body: .markdown("Answer"))
         ])
     }
-
-    // MARK: - Helpers
 
     private func entry(_ seconds: TimeInterval, _ content: TranscriptEntryContent) -> TranscriptEntry {
         TranscriptEntry(createdAt: start.addingTimeInterval(seconds), content: content)

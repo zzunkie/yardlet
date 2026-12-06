@@ -1,24 +1,15 @@
 import SwiftUI
 
-/// The day's scheduled runs beside its hours, in Day: how many, then those still to come by time, a clock with an
-/// arrow around it for a run whose schedule comes due again and a clock for a one-off run. The runs whose time passed
-/// fold into one line at the top, which lists them when chosen, as the desk folds the runs that ran. Choosing a run
-/// opens its scheduled task. The list takes the keyboard: ↑ and ↓ move through its lines, Return or Space does what
-/// the line does. It stands where an event's details stand, which take its place while an event is chosen.
 struct CalendarDayRunsList: View {
-    /// The day's runs by time.
     let slots: [CalendarScheduleSlot]
     let calendar: Calendar
     let onOpenSchedule: (UUID) -> Void
     @Environment(\.yardletInterfaceScale) private var scale
-    /// The line of runs whose time passed was chosen: they show.
     @State private var showsPast = false
-    /// The line the keyboard is on.
     @State private var highlighted: String?
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        // The runs move from to come to past as the minutes pass.
         TimelineView(.everyMinute) { context in
             let lines = lines(now: context.date)
             VStack(alignment: .leading, spacing: 0) {
@@ -53,7 +44,6 @@ struct CalendarDayRunsList: View {
         .frame(width: CalendarEventDetail.width * scale)
         .frame(maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .leading) { Rectangle().fill(ParityTheme.separator).frame(width: 1) }
-        // Reached with Tab whether or not keyboard navigation is on, as the home's lists are.
         .focusable(interactions: .edit)
         .focused($isFocused)
         .focusEffectDisabled()
@@ -71,8 +61,6 @@ struct CalendarDayRunsList: View {
         .accessibilityLabel(L10n.string("Runs this day"))
     }
 
-    // MARK: - Lines
-
     private enum Line: Identifiable {
         case past(count: Int)
         case run(CalendarScheduleSlot, isPast: Bool)
@@ -85,7 +73,6 @@ struct CalendarDayRunsList: View {
         }
     }
 
-    /// The folded line of runs whose time passed, or those runs while they show, then the runs to come.
     private func lines(now: Date) -> [Line] {
         let past = slots.prefix { $0.at < now }
         let toCome = slots.dropFirst(past.count).map { Line.run($0, isPast: false) }
@@ -112,8 +99,6 @@ struct CalendarDayRunsList: View {
         }
     }
 
-    // MARK: - Keyboard
-
     private func move(by step: Int) -> KeyPress.Result {
         let ids = lines(now: Date()).map(\.id)
         guard !ids.isEmpty else { return .ignored }
@@ -132,7 +117,6 @@ struct CalendarDayRunsList: View {
     }
 }
 
-/// A line of the day's runs: its time, a mark, and its name; faded once its time passed.
 private struct CalendarDayRunRow: View {
     let time: String
     let symbol: String

@@ -1,10 +1,5 @@
 import Foundation
 
-// What a task keeps for its platform's screens: the sign-in terminal, the terminal panel's shell,
-// the bash-mode shell, a browser tab's preview page and the conversation's cached turn views. The
-// engine holds them by these names and each platform's screens define them; here none of them runs.
-
-/// A harness's sign-in command in a terminal: not run here.
 @MainActor
 final class AccountLoginController {
     private(set) var isRunning = false
@@ -17,7 +12,6 @@ final class AccountLoginController {
     func completeVerifiedConnection() {}
 }
 
-/// A terminal tab's shell: none starts here.
 @MainActor
 final class NativeTerminalSession {
     let id = UUID()
@@ -52,7 +46,6 @@ final class NativeTerminalSession {
     }
 }
 
-/// Bash mode's shell: none starts here, so its commands end at once.
 @MainActor
 final class TaskShellProcess: TaskShell {
     let workingDirectory: URL
@@ -72,7 +65,6 @@ final class TaskShellProcess: TaskShell {
     func close() {}
 }
 
-/// A browser tab's page where the build has no browser engine: none loads here.
 @MainActor
 final class BrowserPreviewModel {
     private(set) var address = ""
@@ -89,13 +81,11 @@ final class BrowserPreviewModel {
     func terminateForApplicationShutdown() {}
 }
 
-/// The conversation's cached turn views: there are none to keep.
 @MainActor
 final class ConversationRenderState {
     init() {}
 }
 
-/// A bash-mode command where no shell runs: it finishes at once without running.
 final class UnavailableShellCommand: ShellCommandRunning {
     var onOutput: ((String) -> Void)?
     var onFinish: ((ShellCommandResult) -> Void)?

@@ -2,23 +2,12 @@ import Foundation
 import UWP
 import WinUI
 
-/// What a message carries besides its words, as the Mac's composer adds and shows it: "+" at the start of the bottom
-/// row with "Add files or photos" ("Add files" where the harness takes no images) and "Add folder"
-/// (`ComposerPlusMenu`), each through Windows' own dialog; files or a picture pasted into the text
-/// (`WindowsClipboard`); and above the text a chip for each, an image as its thumbnail, with its remove button
-/// (`ComposerInputChip`). What joins goes into the draft exactly as on the Mac (`ComposerAttachmentIntake`,
-/// `ComposerDraftEditing.attachPastedImage`). The Mac's slash commands and connectors in "+" stay on the Mac.
 @MainActor
 final class ComposerAttachments {
-    /// "+", which the composer puts first in its bottom row.
     let plusButton: Button
-    /// The chips, which the composer puts in its card's row for them; collapsed while nothing is attached.
     let chipRow = ScrollViewer()
-    /// The window the dialogs belong to, as an `HWND`'s value.
     var windowHandle: () -> UInt64 = { 0 }
-    /// The draft "+" and a paste add to, and what its harness takes; nil while there is none.
     var target: () -> (draft: any ComposerDraftEditing, policy: HarnessComposerInputPolicy)? = { nil }
-    /// "+" offers Add folder; another computer's task takes files and pictures only, as the Mac's host window offers.
     var offersFolders = true
 
     private let chips = StackPanel()
@@ -26,7 +15,6 @@ final class ComposerAttachments {
     private var shown: [CodexUserInput]?
     private var menuCarriesImages: Bool?
 
-    /// The Mac's image chip is this many points on a side (`ComposerImageChip.side`).
     private static let thumbnailSide: Double = 48
 
     init(log: QAEventLog) {
@@ -46,8 +34,6 @@ final class ComposerAttachments {
         chipRow.visibility = .collapsed
     }
 
-    /// "+" shows where the harness takes files, as the Mac's does (`showsMentionControl`); its first item names photos
-    /// where the harness takes images too.
     func show(policy: HarnessComposerInputPolicy?) {
         plusButton.visibility = policy?.showsMentionControl == true ? .visible : .collapsed
         guard let policy, policy.carriesImages != menuCarriesImages else { return }
@@ -65,7 +51,6 @@ final class ComposerAttachments {
         plusButton.flyout = menu
     }
 
-    /// The chips for what the draft carries, made again only when that changed.
     func redraw(_ attachments: [CodexUserInput]) {
         guard attachments != shown else { return }
         shown = attachments
@@ -74,8 +59,6 @@ final class ComposerAttachments {
         chipRow.visibility = attachments.isEmpty ? .collapsed : .visible
     }
 
-    /// A paste into the text: files or a picture on the clipboard join the draft instead, as on the Mac, while copied
-    /// text is left to the field. A picture the harness cannot take is refused with why.
     func paste(_ args: TextControlPasteEventArgs?) {
         guard let target = target(), target.policy.showsMentionControl,
               let clipboard = WindowsClipboard.attachment(window: windowHandle()) else { return }
@@ -92,10 +75,6 @@ final class ComposerAttachments {
         }
     }
 
-    // MARK: Adding
-
-    /// "Add files or photos" or "Add folder": Windows' dialog, opened once the menu has closed, and what it chose
-    /// joins the draft as the Mac's pickers add it.
     private func choose(folders: Bool) {
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -114,10 +93,6 @@ final class ComposerAttachments {
         target.draft.removeAttachment(at: index)
     }
 
-    // MARK: Chips
-
-    /// An image the app can read as a thumbnail with its remove button in the corner, anything else as a chip of its
-    /// symbol and name (`ComposerChipContent`).
     private func chip(_ input: CodexUserInput, at index: Int) -> FrameworkElement {
         let name = input.chipLabel
         if case let .localImage(url, _) = input, url.isFileURL {
@@ -181,7 +156,6 @@ final class ComposerAttachments {
         return button
     }
 
-    /// The Mac chip's symbol (`ComposerChipContent.symbol`) in Windows' icon font.
     private static func glyph(for input: CodexUserInput) -> String {
         switch input {
         case .text: "\u{E8E4}"

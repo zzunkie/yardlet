@@ -1,11 +1,5 @@
 import Foundation
 
-/// For the checks that start a harness on Windows (Windows/scripts/check-harness.ps1, check-codex.ps1): with
-/// YARDLET_QA_HARNESS_CHECK naming a harness (`kimi-code`, `codex`), the app takes the runtime it found for that
-/// harness, as a new task would, and runs the engine's verification probe on it in the environment a task gives it
-/// (Codex's home among it), which asks the CLI its version, starts it for the protocol's handshake and stops it once
-/// it has answered. What it found and the verdict go to the event log (YARDLET_QA_EVENT_LOG). Without the variable
-/// nothing runs.
 @MainActor
 enum QAHarnessCheck {
     static func runIfAsked(model: AppModel) {

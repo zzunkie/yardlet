@@ -2,27 +2,15 @@
 import AppKit
 import Foundation
 
-/// QA for bringing another browser's sign-ins over (docs/BROWSER_SESSION_ISOLATION.md 10) against the real browser
-/// host, run by `run-check.sh … --ui-fixture-browser-check-only=import` in a temporary home. A made-up Whale folder in
-/// that home's Application Support holds made-up cookies encrypted under a test password, which the run passes in
-/// place of the keychain item, and a made-up Firefox folder holds plain ones: it never reads the keychain or a real
-/// browser's data. A made-up Chrome folder whose `Local State` cannot be read stands for one macOS 27 keeps from
-/// Yardlet. In the task's browser panel the page's menu opens the sheet (drawn to `import-sheet.png`), and each import
-/// puts the chosen sites' cookies in the default profile and the task's profile of its own (the task takes one before
-/// the panel opens, as its agent's first sign-in would), each once, as the other browser stores them. Whale's profile
-/// also brings its visit history into the address field's history, once however often it is imported. Checks land in
-/// `result.json`.
 @MainActor
 final class BrowserHostLoginImportQA {
     private let output: URL
     private let base: String
-    /// The task the QA window shows, whose browser panel imports.
     private let panelSession: UUID
     private var record: [String: JSONValue] = [:]
     private var checks: [JSONValue] = []
     private var client: BrowserHostClient { MacBrowserHost.shared.client }
 
-    /// Made-up values; each run's check that none reaches a log looks for them.
     nonisolated private static let password = Data("qa-safe-storage-not-real".utf8)
     private static let marker = "qa-imported-"
     private static let accounts = "https://accounts.example.com/"
@@ -37,7 +25,6 @@ final class BrowserHostLoginImportQA {
     func run() async {
         try? FileManager.default.createDirectory(at: output.appending(path: "markers"), withIntermediateDirectories: true)
         try? await Task.sleep(for: .seconds(3))
-        // The made-up browser goes in the QA home only.
         let support = BrowserLoginImport.applicationSupport
         guard support.path(percentEncoded: false).contains("/browser-host-qa/") else {
             check("the run's home is a QA home", false, support.path(percentEncoded: false))
@@ -62,7 +49,6 @@ final class BrowserHostLoginImportQA {
                     .init(host: "localhost", name: "qa_local", value: Self.marker + "local", secure: false, httpOnly: false, sameSite: 1),
                     .init(host: "www.other.test", name: "qa_other", value: Self.marker + "other")
                 ], visits: [
-                    // After the run before's newest visit, which the QA home keeps as imported.
                     .init(url: Self.visited, title: "QA visited", date: Date().addingTimeInterval(-2), transition: 0x3000_0001),
                     .init(url: Self.visited, date: Date().addingTimeInterval(-3)),
                     .init(url: "https://www.google.com/search?q=qa%20imported%20search", date: Date().addingTimeInterval(-1))
@@ -112,8 +98,6 @@ final class BrowserHostLoginImportQA {
         let firefoxSites = (try? BrowserLoginImport.sites(in: firefox).map(\.domain)) ?? []
         check("Firefox's sites are read from a copy that takes its WAL along", firefoxSites == ["example.net"], "\(firefoxSites)")
 
-        // Before: the default profile holds the copy before 2026-10-25's domain form of the sign-in cookie, the site's
-        // own host-only one, another cookie of the site and a cookie of a site not chosen; the task holds its own sign-in.
         guard let home = try? client.openTab(url: base + "isolation", viewport: .offscreenDefault),
               await waitUntil(.seconds(20), { home.currentURL == self.base + "isolation" && !home.isLoading }) else {
             check("the default profile's page loads", false, "no tab")
@@ -144,8 +128,6 @@ final class BrowserHostLoginImportQA {
             cookie("qa_signin", "T"), cookie("qa_leftover", "T", domain: ".example.com")
         ])])
 
-        // The page's menu has the item (read, not opened: QA never opens a real menu), which opens the sheet with the
-        // page's site chosen.
         let menu = controller.pageMenuItemsForQA.map(\.title)
         check("the page's menu offers the import", menu.contains(L10n.string("Import from Another Browser…")), "\(menu)")
         controller.startLoginImport()
@@ -159,7 +141,6 @@ final class BrowserHostLoginImportQA {
         check("the page's menu opens the sheet with the page's own site", shown && controller.loginImport?.site == "localhost",
               "sheet \(shown), site \(controller.loginImport?.site ?? "none")")
 
-        // The QA home keeps the run before's imported page and search.
         MacBrowserHost.shared.addressHistory.remove(page: Self.visited)
         MacBrowserHost.shared.addressHistory.remove(search: "qa imported search")
         do {
@@ -173,7 +154,6 @@ final class BrowserHostLoginImportQA {
         check("the panel says what it imported", notice.contains("Whale")
                 && notice.contains(L10n.format("Imported %lld pages of visit history from %@.", Int64(2), "Whale")), notice)
 
-        // The profile's history came into the address field's, under its rules; importing it again adds nothing.
         let history = MacBrowserHost.shared.addressHistory
         let visitedPage = history.pages[Self.visited]
         check("Whale's visits are in the address field's history, typed as Whale recorded them",
@@ -189,7 +169,6 @@ final class BrowserHostLoginImportQA {
         check("importing the profile again adds no visit twice",
               history.pages[Self.visited]?.visitCount == 2 && again == L10n.format("%@ had no new visit history.", "Whale"), again)
 
-        // Each profile now holds the other browser's cookies of the chosen sites, once, as Whale stores them.
         let expected = [Self.marker + "signin", Self.marker + "host", Self.marker + "session"]
         let names = ["qa_signin", "__Host-qa_signin", "qa_session"]
         func signedIn(_ sent: [String: [String]]) -> Bool {
@@ -220,8 +199,6 @@ final class BrowserHostLoginImportQA {
         check("a task started after the import begins with them, once", signedIn(fromLater), "\(fromLater)")
         client.closeTabs(forSession: later)
 
-        // Firefox: plain cookies, no keychain. Its container's and partitioned cookies and the expired one stay
-        // behind; each SameSite is Chromium's (unset and a None that is not Secure become unspecified).
         do {
             try await controller.importLogins(from: firefox, sites: ["example.net"])
         } catch {
@@ -238,7 +215,6 @@ final class BrowserHostLoginImportQA {
         check("the task's own profile takes them too, not the container's", firefoxSent == expectedFirefox, "\(firefoxSent)")
         home.close()
 
-        // No value reaches the app's or the host's log.
         try? await Task.sleep(for: .seconds(1))
         let logs = [output.appending(path: "app.log"), MacBrowserHost.shared.paths.log]
         let leaked = logs.filter { (try? String(contentsOf: $0, encoding: .utf8))?.contains(Self.marker) == true }
@@ -247,8 +223,6 @@ final class BrowserHostLoginImportQA {
         await finish()
     }
 
-    /// The imported cookies as Chromium stores them in a profile: name, domain (a leading dot for a domain cookie),
-    /// Secure, HttpOnly, SameSite and whether it has an expiry.
     private static let shapes = [
         "__Host-qa_signin accounts.example.com Secure HttpOnly Lax expires",
         "qa_plain .example.com - - Lax session",
@@ -256,7 +230,6 @@ final class BrowserHostLoginImportQA {
         "qa_signin accounts.example.com Secure HttpOnly None expires"
     ]
 
-    /// Firefox's as Chromium stores them: no SameSite shown is unspecified.
     private static let firefoxShapes = [
         "qa_ff_cross .example.net Secure HttpOnly None expires",
         "qa_ff_plain .example.net - - - expires",
@@ -276,7 +249,6 @@ final class BrowserHostLoginImportQA {
         }.sorted()
     }
 
-    /// The values of each QA cookie Chromium would send to `url`.
     private func sentCookies(_ tab: BrowserTab, _ url: String) async -> [String: [String]] {
         let list = try? await tab.devTools.send("Network.getCookies", ["urls": .array([.string(url)])], timeout: .seconds(10))
         var sent: [String: [String]] = [:]
@@ -287,7 +259,6 @@ final class BrowserHostLoginImportQA {
         return sent
     }
 
-    /// An earlier run's QA cookies in this profile go first.
     private func clearQACookies(_ tab: BrowserTab) async {
         let all = try? await tab.devTools.send("Network.getAllCookies", [:], timeout: .seconds(10))
         for cookie in all?["cookies"]?.arrayValue ?? [] {

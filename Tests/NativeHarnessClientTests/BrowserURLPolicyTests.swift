@@ -50,17 +50,17 @@ final class BrowserURLPolicyTests: XCTestCase {
 
 final class BrowserKeyCodeTests: XCTestCase {
     func testPhysicalKeysMapToChromiumKeyCodes() {
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x00), 0x41)  // A
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x1D), 0x30)  // 0
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x2F), 0xBE)  // period
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x24), 0x0D)  // Return
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x7E), 0x26)  // Up
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x7A), 0x70)  // F1
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x5A), 0x83)  // F20
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x38), 0x10)  // Shift
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x37), 0x5B)  // Command
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x52), 0x60)  // Keypad 0
-        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x68), 0x15)  // Han/Yeong (Kana)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x00), 0x41)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x1D), 0x30)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x2F), 0xBE)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x24), 0x0D)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x7E), 0x26)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x7A), 0x70)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x5A), 0x83)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x38), 0x10)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x37), 0x5B)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x52), 0x60)
+        XCTAssertEqual(BrowserKeyCodes.windowsKeyCode(forMacKeyCode: 0x68), 0x15)
         XCTAssertEqual(BrowserKeyCodes.inputMethodProcessKey, 229)
         XCTAssertEqual(Set(BrowserKeyCodes.windowsKeyCodes.keys).count, BrowserKeyCodes.windowsKeyCodes.count)
     }
@@ -87,7 +87,6 @@ final class BrowserKeyCodeTests: XCTestCase {
     }
 }
 
-/// The address field's suggestions rank as Chrome's omnibox does (docs/BROWSER_HOST.md, "Address suggestions").
 @MainActor
 final class BrowserAddressSuggestionTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -137,8 +136,6 @@ final class BrowserAddressSuggestionTests: XCTestCase {
         XCTAssertTrue(path[0].isVerbatim)
     }
 
-    /// A new tab's start page offers one page per site, the site's most visited, the sites visited most first
-    /// (docs/BROWSER_HOST.md, section 3, "Start page").
     func testTheStartPageOffersEachSiteVisitedMostByItsMostVisitedPage() {
         let history = history()
         history.noteVisit("https://www.github.com/settings", typed: false)
@@ -206,7 +203,6 @@ final class BrowserAddressSuggestionTests: XCTestCase {
     }
 }
 
-/// Google's suggest service, as the tests need it.
 final class FakeSuggestServer: URLProtocol {
     nonisolated(unsafe) static var requests: [URLRequest] = []
 

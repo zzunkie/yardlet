@@ -1,20 +1,12 @@
 import Foundation
 
-/// How Claude Code turns the description a call gave ("Run the tests") into its row while the call
-/// runs and once it ran ("Running the tests", "Ran the tests"): its first word conjugated when it is
-/// one of the verbs Claude Code knows, and a verb after "and" or "then" with it ("Build and run
-/// tests" reads "Built and ran tests"). The same rules and word lists as the Claude desktop app's
-/// Code screen (2026-10, `ion-dist`); a description that starts with anything else reads as written.
 enum ClaudeDescriptionVerbs {
     struct Forms: Equatable, Sendable {
         let running: String
         let done: String
-        /// The description after "Failed to" ("run the tests").
         let infinitive: String
     }
 
-    /// The forms of `description`, kept once worked out: a running turn's rows ask again for every
-    /// description each time the turn redraws, and the rules run several regular expressions.
     static func forms(of description: String) -> Forms? {
         if let kept = kept.forms(of: description) { return kept.forms }
         let forms = conjugated(description)
@@ -22,7 +14,6 @@ enum ClaudeDescriptionVerbs {
         return forms
     }
 
-    /// Descriptions already conjugated, at most `limit` of them; past that it starts over.
     private final class Kept: @unchecked Sendable {
         struct Entry { let forms: Forms? }
         private let lock = NSLock()
@@ -51,7 +42,6 @@ enum ClaudeDescriptionVerbs {
         let word = String(trimmed[..<wordEnd])
         let rest = String(trimmed[wordEnd...])
 
-        // A prefixed verb with a hyphen ("re-run") conjugates its stem.
         if let match = word.wholeMatch(of: /(?i)(re|un|de|pre|co|sub|over|out|mis|auto|post)-(.+)/),
            isVerbCandidate(String(match.2)) {
             let prefix = String(match.1), stem = String(match.2)
@@ -76,9 +66,6 @@ enum ClaudeDescriptionVerbs {
         )
     }
 
-    // MARK: Rules
-
-    /// "-ing": "run" → "running", "write" → "writing", "die" → "dying", "sync" → "syncing".
     static func presentParticiple(_ word: String) -> String {
         let lower = word.lowercased()
         if let irregular = irregularRunning[lower] { return irregular }
@@ -89,7 +76,6 @@ enum ClaudeDescriptionVerbs {
         return word + "ing"
     }
 
-    /// Past tense: "run" → "ran", "update" → "updated", "copy" → "copied", "stop" → "stopped".
     static func pastTense(_ word: String) -> String {
         let lower = word.lowercased()
         if let irregular = irregularPast[lower] { return irregular }
@@ -101,8 +87,6 @@ enum ClaudeDescriptionVerbs {
         return word + "ed"
     }
 
-    /// A word that could be a verb's plain form: letters only, 2–16 long, not shouting, not already
-    /// a past tense, "-ing" form or third person.
     private static func isVerbCandidate(_ word: String) -> Bool {
         guard (2...16).contains(word.count), word.allSatisfy({ $0.isASCII && $0.isLetter }),
               word != word.uppercased() else { return false }
@@ -115,8 +99,6 @@ enum ClaudeDescriptionVerbs {
         return lower.contains(where: { "aeiouy".contains($0) })
     }
 
-    /// The rest of the description with each verb after "and"/"then" conjugated too, unless what
-    /// follows shows it is not an instruction ("check that the build works").
     private static func conjugateFollowing(_ text: String, _ form: (String) -> String) -> String {
         let source = text as NSString
         var result = ""
@@ -154,8 +136,6 @@ enum ClaudeDescriptionVerbs {
         pattern: #"^(?:\s+\w+){0,2}\s+(?:is|are|was|were|has|have|do|does|did|will|would|should|can|could|passes|passed|fails|failed|exists|works|worked|succeeds|succeeded|stays|remains|looks|runs|ran|not|if|when|unless|whether)(?:n['’]t)?\b"#
     )
 
-    // MARK: Words
-
     static let irregularPast: [String: String] = [
         "begin": "began", "bind": "bound", "bring": "brought", "build": "built", "buy": "bought",
         "catch": "caught", "choose": "chose", "come": "came", "cut": "cut", "debug": "debugged", "dig": "dug",
@@ -183,7 +163,6 @@ enum ClaudeDescriptionVerbs {
         "unset": "unsetting", "unwrap": "unwrapping", "unzip": "unzipping"
     ]
 
-    /// Past forms and participles, which are never a description's plain verb.
     private static let participles: Set<String> = Set(irregularPast.filter { $0.key != $0.value }.map(\.value))
         .union(["been", "broken", "chosen", "done", "drawn", "driven", "eaten", "fallen", "forgotten", "given",
                 "gone", "grown", "hidden", "known", "ridden", "risen", "seen", "shown", "spoken", "taken",
@@ -204,10 +183,8 @@ enum ClaudeDescriptionVerbs {
     visit wait walk warn wipe
     """.split(separator: " ").map(String.init))
 
-    /// Every verb Claude Code conjugates.
     static let verbs: Set<String> = listedVerbs.union(irregularPast.keys).union(irregularRunning.keys)
 
-    /// The verbs it conjugates after "and"/"then": not those that read as nouns or states there.
     private static let followingVerbs: Set<String> = verbs.subtracting("""
     output input lead feed spread set cut split hit let put quit shut read go make dig tear win fly spin control \
     permit have hold keep mean feel do see know think understand

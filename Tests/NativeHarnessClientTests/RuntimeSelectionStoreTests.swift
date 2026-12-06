@@ -68,12 +68,10 @@ final class RuntimeSelectionStoreTests: XCTestCase {
 
         try fileManager.removeItem(at: executable)
 
-        // What reads the runtime often does not look at the file; it follows a look away from the main thread.
         XCTAssertEqual(store.knownURL(for: .pi), executable.standardizedFileURL)
         try await waitUntil { store.knownURL(for: .pi) == nil }
         XCTAssertFalse(store.connectedDescriptors.contains { $0.id == .pi })
 
-        // Whatever starts the CLI looks at the file, and what the screens read follows it at once.
         XCTAssertTrue(fileManager.createFile(atPath: executable.path, contents: Data()))
         try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         XCTAssertEqual(store.selectedURL(for: .pi), executable.standardizedFileURL)
@@ -129,7 +127,6 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedURL(for: .antigravityCLI), agy.standardizedFileURL)
     }
 
-    /// A removed harness's saved runtime choice is forgotten; the other choices stay.
     func testRemovedHarnessRuntimeChoiceIsForgotten() throws {
         let defaults = try XCTUnwrap(
             UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests"))
@@ -147,9 +144,6 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedURL(for: .pi), URL(filePath: "/usr/bin/true"))
     }
 
-    /// With no runtime chosen, a harness uses its newest install: before the versions are read,
-    /// the first in order; after, the newest, also at the next launch without running anything.
-    /// A file that changed is read again, and nothing is saved as the person's choice.
     func testAHarnessWithNoChosenRuntimeUsesItsNewestInstall() async throws {
         let root = try temporaryFolder("nhc-newest-runtime")
         let homebrew = try versionScript(root.appending(path: "opt/homebrew/bin/codex"), "codex-cli 0.163.0")
@@ -178,15 +172,12 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         await next.findNewest()
         XCTAssertEqual(reads.count, 2)
 
-        // Homebrew moves past the app's bundle: only that file runs `--version` again.
         try versionScript(homebrew, "codex-cli 0.170.12")
         await next.findNewest()
         XCTAssertEqual(next.selectedURL(for: .codex), homebrew.standardizedFileURL)
         XCTAssertEqual(reads.urls.dropFirst(2), [homebrew.standardizedFileURL])
     }
 
-    /// A runtime the person chose stays when a newer install appears elsewhere. The newer one is
-    /// offered (an older one is not), and using it drops the choice.
     func testAChosenRuntimeStaysAndANewerInstallIsOffered() async throws {
         let root = try temporaryFolder("nhc-chosen-runtime")
         let local = try versionScript(root.appending(path: ".local/bin/codex"), "codex-cli 0.150.0")
@@ -210,9 +201,6 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: "runtime.codex.executablePath"))
     }
 
-    /// The order breaks a tie between equal versions (product document 13.100). A GUI launch's
-    /// `PATH` has only the system's folders, so an install a package manager put elsewhere (npm
-    /// under nvm, Volta, pnpm) is looked for where the person's shell would find it.
     func testCodexCandidatesListUserManagedInstallsBeforeChatGPTBundle() throws {
         let home = FileManager.default.temporaryDirectory
             .appending(path: "nhc-codex-candidates-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -232,12 +220,10 @@ final class RuntimeSelectionStoreTests: XCTestCase {
             home.appending(path: "Library/pnpm/codex"),
             URL(filePath: "/opt/homebrew/bin/codex"),
             URL(filePath: "/usr/local/bin/codex"),
-            // nvm's newest Node first.
             nvm.appending(path: "v22.11.0/bin/codex"),
             nvm.appending(path: "v9.11.2/bin/codex"),
             URL(filePath: "/custom/bin/codex"),
             URL(filePath: "/usr/bin/codex"),
-            // ChatGPT moved its bundled runtime in September 2026; the older layout stays last.
             URL(filePath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"),
             URL(filePath: "/Applications/ChatGPT.app/Contents/Resources/codex")
         ].map { $0.path(percentEncoded: false) }
@@ -298,7 +284,6 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         return root
     }
 
-    /// An executable that prints `version` for `--version`, as a harness CLI does.
     @discardableResult
     private func versionScript(_ url: URL, _ version: String) throws -> URL {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -308,7 +293,6 @@ final class RuntimeSelectionStoreTests: XCTestCase {
     }
 }
 
-/// The runtimes a version cache ran `--version` on, in order.
 private final class ReadLog: @unchecked Sendable {
     private let lock = NSLock()
     private var all: [URL] = []

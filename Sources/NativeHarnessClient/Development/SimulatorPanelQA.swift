@@ -4,40 +4,9 @@ import Foundation
 import YardletAgentTools
 import YardletSimulatorHostProtocol
 
-/// QA for the Simulator tab in the running app (docs/SIMULATOR.md), run by scripts/simulator-qa/run-panel-check.sh with
-/// `--ui-fixture=conversation --ui-fixture-simulator-check=<folder>` against a throwaway simulator it boots
-/// (`YARDLET_SIMULATOR_QA_DEVICE`). The app follows Settings › General › Simulator as it does at launch; the
-/// launcher offers Simulator after Browser; the tab lists the devices; the device picked shows live through the
-/// bundle's simulator host, and a click on Settings opens it; the agent's simulator tools, called through the bundle's
-/// `yardlet-mcp` by the script (drive-tools.py), ask the person once on the task's card, which the fixture captures and
-/// allows, and add the Simulator tab beside the tab the person uses; their handoff shows the Simulator tab with its bar,
-/// which the fixture captures and, by the handoff's reason, leaves to time out or answers with I'm done or Decline;
-/// turning the switch off closes the tab, takes Simulator out of the launcher, lets the device go and removes the
-/// approval. Captures `{launcher,list,live,settings,approval,handoff,tools,off}-{light,dark}.png` and writes
-/// `result.json`; the device is never
-/// started or stopped here.
-///
-/// With `YARDLET_SIMULATOR_QA_ANDROID_AVD` instead, run by scripts/simulator-qa/run-android-panel-check.sh against a
-/// throwaway emulator it started, the same for Android: the emulator listed beside the iOS simulators, its live
-/// screen through the bundle's scrcpy server with Back, Home and Recents in the tab's header, Recents and a swipe
-/// through the tab, the screen turned to landscape, the agent's tools as above (drive-tools.py with `android`), whose
-/// paste leaves the device's clipboard as it was, and, with the switch off, the tab closed and the stream and the
-/// server on the device ended. Captures
-/// `android-{list,live,recents,drawer,turned,approval,handoff,tools,off}-{light,dark}.png`.
-/// With `YARDLET_SIMULATOR_QA_ANDROID_CONNECTED` as well, the address the script connected the same emulator at
-/// (`adb connect 127.0.0.1:<port>`), it is then checked as a real device is: listed by the serial number it reports,
-/// live and driven through the tab, never started or stopped by Yardlet, and used by the agents' tools after the real
-/// device's card in the task (`android-connected-{list,live,recents,approval}-{light,dark}.png`). adb commands go only
-/// to emulators and that address, so a person's own phone on this Mac is neither sent one nor listed.
-///
-/// With `YARDLET_SIMULATOR_QA_ANDROID_INSTALL`, run by scripts/simulator-qa/run-android-install-check.sh, the tab's
-/// Install for Android for real into a QA home (`runAndroidInstall`). With `YARDLET_SIMULATOR_QA_ANDROID_DEVICE`, run by
-/// scripts/simulator-qa/run-android-device-check.sh, a real phone on USB by its adb serial (`runAndroidDevice`): only
-/// Settings is opened on it, and adb commands go to it and to emulators alone.
 @MainActor
 final class SimulatorPanelQA {
     private typealias Navigation = TaskSurfaceNavigationProjection
-    /// The Simulator tab the fixture opens, by its key.
     private static let simulatorTab = UUID(uuidString: "51A0C0DE-0000-4000-8000-000000000001")!
     private static var simulatorTabID: String { Navigation.simulatorTabID(simulatorTab) }
     private static var started = false
@@ -51,7 +20,6 @@ final class SimulatorPanelQA {
         else { return }
         started = true
         Task { @MainActor in
-            // The task shows before the launch hands the fixtures the app.
             for _ in 0..<300 where BrowserHostQAFixture.model == nil { try? await Task.sleep(for: .milliseconds(100)) }
             guard let model = BrowserHostQAFixture.model else { return }
             await SimulatorPanelQA(output: output, session: session, model: model).run()
@@ -80,7 +48,6 @@ final class SimulatorPanelQA {
               let device = UUID(uuidString: value) else {
             return check("setup: the throwaway device is named", false, "no YARDLET_SIMULATOR_QA_DEVICE")
         }
-        // The window shows the fixture's conversation; the side panel opens beside it.
         try? await Task.sleep(for: .seconds(2))
         guard let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.contentView != nil }) else {
             return check("setup: the window opens", false, "no window")
@@ -90,12 +57,8 @@ final class SimulatorPanelQA {
         window.setFrame(frame, display: true)
         let workspace = model.taskWorkspaces.state(for: session)
 
-        // The fixture's model has no platform: it gets the Mac's iOS simulators and screens as `AppModel.live()` hands
-        // them in, with the devices it starts kept in memory. The switch is on by default, and the app follows it as
-        // at launch: the center checks this Mac's Xcode.
         model.simulators = SimulatorCenter(backends: [MacIOSSimulatorBackend()])
         AppModel.wireSimulatorScreens(to: model)
-        // Settings' switch is in Yardlet's defaults, which the panel reads too; the fixture's model keeps its own.
         model.startSimulators(defaults: .yardlet)
         let center = model.simulators
         let checked = await waitUntil(.seconds(60)) { center.isEnabled && center.checks[.iOS] != nil }
@@ -111,7 +74,6 @@ final class SimulatorPanelQA {
         check("list: the throwaway device is listed", listed, "\(center.devices.count) devices")
         await capture(window, "list")
 
-        // The device picked shows live, through the bundle's helper.
         let identity = SimulatorDeviceIdentity.iOSSimulator(udid: device.uuidString)
         let attached = await center.attach(identity, to: session, tab: Self.simulatorTab, by: .person)
         check("attach: the device the person picked is attached and claimed",
@@ -143,8 +105,6 @@ final class SimulatorPanelQA {
             MacSimulatorScreens.shared.press(.home, on: identity)
         }
 
-        // A second Simulator tab, as Simulator in the + menu opens one: it lists the devices while the first keeps its
-        // device; closing it returns to the first, its device live and still claimed.
         let second = Navigation.simulatorTabID(UUID())
         workspace.setPanels(Navigation.showing(second, in: workspace.panels))
         let listing = await waitUntil(.seconds(10)) { self.screenView(in: window) == nil }
@@ -162,7 +122,6 @@ final class SimulatorPanelQA {
         await checkCopy(of: identity, window: window, workspace: workspace)
         await checkAgentTools(identity, window: window, workspace: workspace)
 
-        // Turned off: every Simulator tab closes, the launcher leaves Simulator out, and the helper lets the device go.
         UserDefaults.yardlet.set(false, forKey: SimulatorPreference.key)
         let closed = await waitUntil(.seconds(20)) {
             !workspace.panels.trailingTabs.contains { Navigation.simulatorKey(inTab: $0) != nil } && !center.isEnabled
@@ -178,9 +137,6 @@ final class SimulatorPanelQA {
         UserDefaults.yardlet.removeObject(forKey: SimulatorPreference.key)
     }
 
-    /// Another task uses the device: this task's new Simulator tab picking it gets a copy of its own, a new simulator
-    /// that boots and shows live while the original's screen stays attached for the other task, and closing the tab
-    /// deletes the copy from Xcode's list.
     private func checkCopy(of identity: SimulatorDeviceIdentity, window: NSWindow, workspace: TaskWorkspaceState) async {
         let center = model.simulators
         let screens = MacSimulatorScreens.shared
@@ -198,7 +154,6 @@ final class SimulatorPanelQA {
               copy != identity && attachment.isClaimed && attachment.startedNow && center.claims[identity] == other,
               "\(attachment)")
         let live = await waitUntil(.seconds(60)) { self.screenView(in: window)?.frameDisplay.current != nil }
-        // The original's screen, which the other task's tab would show, streams beside the copy's.
         let toolchain = center.toolchain(for: .iOS) ?? SimulatorToolchain(directory: "")
         let original = try? await screens.attachForTools(.init(device: identity, adbSerial: nil, toolchain: toolchain))
         defer { screens.releaseForTools(identity) }
@@ -223,18 +178,13 @@ final class SimulatorPanelQA {
         workspace.setPanels(Navigation.showing(Self.simulatorTabID, in: workspace.panels))
     }
 
-    /// The agent's tools as a harness calls them: the fixture hands the script the task's `yardlet-mcp` launch
-    /// (`tools-launch.json`, then `tools-ready`), and the script's calls run until it writes `tools-done`. Meanwhile
-    /// the first use of the device waits on the task's card, which the fixture captures and allows.
     private func checkAgentTools(_ identity: SimulatorDeviceIdentity, window: NSWindow, workspace: TaskWorkspaceState,
                                  captures prefix: String = "") async {
         model.simulatorTools.drivers[.iOS] = MacIOSSimulatorDriver(screens: MacSimulatorScreens.shared)
         model.simulatorTools.drivers[.android] = MacAndroidEmulatorDriver(screens: MacSimulatorScreens.shared)
         model.simulators.detach(session, tab: Self.simulatorTab)
-        // The person is using another tab: the agent's attach adds the Simulator tab beside it.
         workspace.setPanels(Navigation.showing("files", in: workspace.panels))
         let broker = MacAgentToolService.shared.broker
-        // The script's yardlet-mcp runs under no harness of this task, which the endpoint otherwise refuses.
         let processCheck = broker.callerProcessCheck
         broker.callerProcessCheck = nil
         defer { broker.callerProcessCheck = processCheck }
@@ -252,7 +202,6 @@ final class SimulatorPanelQA {
         try? "ready".write(to: output.appending(path: "tools-ready"), atomically: true, encoding: .utf8)
         let done = output.appending(path: "tools-done").path(percentEncoded: false)
         var cards = 0
-        // The panel before the first handoff, which shows the Simulator tab, and the handoffs' answers by the fixture.
         var placement = workspace.panels
         var handoffShown: Bool?
         var answers: [SimulatorHandoff.Answer] = []
@@ -296,8 +245,6 @@ final class SimulatorPanelQA {
         await capture(window, prefix + "tools")
     }
 
-    /// The Android tools' paste puts back what the emulator's clipboard held: the fixture puts its own text there
-    /// before the script's calls and reads it after them, through the stream the tools use.
     private func checkAndroidAgentTools(_ identity: SimulatorDeviceIdentity, serial: String, sdk: SimulatorToolchain,
                                         window: NSWindow, workspace: TaskWorkspaceState) async {
         let screens = MacSimulatorScreens.shared
@@ -338,7 +285,6 @@ final class SimulatorPanelQA {
         let workspace = model.taskWorkspaces.state(for: session)
         let screens = MacSimulatorScreens.shared
 
-        // As `AppModel.live()` hands them in: the Mac's iOS simulators and Android emulators.
         let connected = ProcessInfo.processInfo.environment["YARDLET_SIMULATOR_QA_ANDROID_CONNECTED"]
         model.simulators = SimulatorCenter(backends: [
             MacIOSSimulatorBackend(),
@@ -373,7 +319,6 @@ final class SimulatorPanelQA {
         try? await Task.sleep(for: .seconds(2))
         await capture(window, "android-live")
 
-        // Recents from the header's button path, then Home; a swipe up through the tab opens the app drawer.
         var before = view.frameDisplay.current?.frame.sequence ?? 0
         screens.pressNavigation(.recents, on: identity)
         let recents = await waitUntil(.seconds(10)) { (view.frameDisplay.current?.frame.sequence ?? 0) > before + 5 }
@@ -390,7 +335,6 @@ final class SimulatorPanelQA {
         await capture(window, "android-drawer")
         screens.pressNavigation(.home, on: identity)
 
-        // Turned with an app that turns: the tab takes the landscape screen, and the stream its frames.
         if let serial = center.device(identity)?.adbSerial, let sdk = center.toolchain(for: .android) {
             let adb = AndroidSDK(toolchain: sdk).adb
             await adbCommand(adb, serial, ["shell", "settings put system accelerometer_rotation 1; am start -W -a android.settings.SETTINGS"])
@@ -412,7 +356,6 @@ final class SimulatorPanelQA {
 
             await checkAndroidAgentTools(identity, serial: serial, sdk: sdk, window: window, workspace: workspace)
 
-            // Turned off: the tab closes, the screen is let go, and the server on the device ends with the stream.
             UserDefaults.yardlet.set(false, forKey: SimulatorPreference.key)
             let closed = await waitUntil(.seconds(20)) {
                 !workspace.panels.trailingTabs.contains(Self.simulatorTabID) && !center.isEnabled
@@ -435,7 +378,6 @@ final class SimulatorPanelQA {
         UserDefaults.yardlet.removeObject(forKey: SimulatorPreference.key)
     }
 
-    /// The throwaway emulator again, at the address the script connected it, as a real device.
     private func runConnected(_ address: String, adb: URL, window: NSWindow) async {
         let center = model.simulators
         let screens = MacSimulatorScreens.shared
@@ -478,9 +420,6 @@ final class SimulatorPanelQA {
         await capture(window, "android-connected-recents")
         screens.pressNavigation(.home, on: identity)
 
-        // The agents' tools: listed as a real device; the first use in this task asks on the real device's card, which
-        // says what it can reach; allowed, a screenshot is its screen in dp, Recents reaches it and a snapshot reads its
-        // elements. The approval holds in this task only.
         let tools = model.simulatorTools
         tools.drivers[.android] = MacAndroidEmulatorDriver(screens: MacSimulatorScreens.shared)
         let list = await tools.run(tool: SimulatorToolCatalog.list, arguments: .object([:]), task: session)
@@ -514,7 +453,6 @@ final class SimulatorPanelQA {
         let moved = await waitUntil(.seconds(10)) { (view.frameDisplay.current?.frame.sequence ?? 0) > pressedAt + 5 }
         check("connected: allowed, the tools take its screenshot in dp and press Recents on it",
               !shot.isError && shot.text.contains("dp") && !press.isError && moved, "\(shot.text) | \(press.text)")
-        // A snapshot reads it through UI Automator as an emulator's is, with references to tap.
         screens.pressNavigation(.home, on: identity)
         try? await Task.sleep(for: .seconds(2))
         let snapshot = await tools.run(tool: SimulatorToolCatalog.snapshot, arguments: .object([:]), task: session)
@@ -524,12 +462,6 @@ final class SimulatorPanelQA {
         screens.pressNavigation(.home, on: identity)
     }
 
-    /// A real phone on USB, awake and unlocked: listed by the serial number it reports, never started or stopped, shown
-    /// live with Settings open, which a swipe through the tab scrolls; the agents' tools after its card take its
-    /// screenshot in dp, swipe Settings and read its elements. Home then leaves Settings, so the phone's own timeout turns
-    /// its screen off, and with the switch off the server on the phone ends and leaves no file. Nothing else on the
-    /// phone is opened, changed or installed, and its screen's text is not written down: Settings shows the person's
-    /// account. Captures `device-settings-{light,dark}.png`.
     private func runAndroidDevice(serial: String) async {
         try? await Task.sleep(for: .seconds(2))
         guard let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.contentView != nil }) else {
@@ -562,7 +494,6 @@ final class SimulatorPanelQA {
         guard let device else { return }
         let identity = device.identity
 
-        // Settings first, so the tab shows nothing else of the phone's.
         await adbCommand(adb, serial, ["shell", "am start -W -a android.settings.SETTINGS"])
         let attached = await center.attach(identity, to: session, tab: Self.simulatorTab, by: .person)
         check("device: the person attaches it; Yardlet did not start it and offers no Shut Down",
@@ -586,7 +517,6 @@ final class SimulatorPanelQA {
         try? await Task.sleep(for: .seconds(2))
         await capture(window, "device-settings")
 
-        // The agents' tools on it, after its card in this task.
         let tools = model.simulatorTools
         tools.drivers[.android] = MacAndroidEmulatorDriver(screens: screens)
         let list = await tools.run(tool: SimulatorToolCatalog.list, arguments: .object([:]), task: session)
@@ -626,7 +556,6 @@ final class SimulatorPanelQA {
               "screenshot error \(shot.isError), swiped \(swiped), snapshot error \(snapshot.isError)")
         screens.releaseForTools(identity)
 
-        // Home leaves Settings; turned off, the tab closes and the server on the phone ends, leaving no file.
         screens.pressNavigation(.home, on: identity)
         try? await Task.sleep(for: .seconds(1))
         UserDefaults.yardlet.set(false, forKey: SimulatorPreference.key)
@@ -645,11 +574,6 @@ final class SimulatorPanelQA {
         UserDefaults.yardlet.removeObject(forKey: SimulatorPreference.key)
     }
 
-    /// The Simulator tab's Install for Android, for real, into the QA home: everything the install writes must be in
-    /// `root`, or nothing starts. The offer from Google's lists, the download with its progress, the packages checked
-    /// and unpacked, the licenses' acceptance as sdkmanager writes it, the AVD made, listed and started without a
-    /// window, its live screen; then the script checks the SDK with Google's own tools (`sdk-ready`, `sdk-checked`), and
-    /// turning the switch off asks to remove what Yardlet installed, removes that and leaves an AVD of the person's.
     private func runAndroidInstall(root: URL) async {
         try? await Task.sleep(for: .seconds(2))
         guard let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.contentView != nil }) else {
@@ -664,7 +588,6 @@ final class SimulatorPanelQA {
             try? JSONEncoder().encode(JSONValue.object(notes)).write(to: output.appending(path: "install.json"))
         }
 
-        // Where the SDK and the AVDs would go: every place must be in the QA folder.
         await LoginShellPath.ready()
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -678,7 +601,6 @@ final class SimulatorPanelQA {
         let sdk = home.appending(path: "Library/Android/sdk", directoryHint: .isDirectory)
         let avds = AndroidSDKLocator.avdHome(environment: environment, home: home)
 
-        // As `AppModel.live()` hands them in, with adb commands only to emulators: a phone on this Mac is never asked.
         model.simulators = SimulatorCenter(backends: [AndroidEmulatorBackend(runner: QADeviceCommands(connected: []))])
         AppModel.wireSimulatorScreens(to: model)
         AppModel.wireSimulatorInstalls(to: model)
@@ -700,7 +622,6 @@ final class SimulatorPanelQA {
         guard missing, let check = center.checks[.android] else { return }
         await capture(window, "install-missing")
 
-        // Install: Google's lists name the download and its licenses.
         installs.prepare(.android, check: check, openURL: { _ in })
         let offered = await waitUntil(.seconds(120)) {
             if case .offered = installs.state(of: .android) { return true }
@@ -717,7 +638,6 @@ final class SimulatorPanelQA {
                    "\(bytes ?? 0) bytes, \(licenses.map(\.id))")
         await capture(window, "install-offer")
 
-        // Download: the progress moves forward, then the packages unpack.
         let started = ContinuousClock.now
         installs.confirm(.android, check: check)
         var fractions: [Double] = []
@@ -744,13 +664,11 @@ final class SimulatorPanelQA {
                    "\(failed ?? "") \(fractions.count) steps, last \(fractions.last ?? 0), \(took)")
         guard failed == nil else { return }
 
-        // What is there: the programs, the image, the licenses as sdkmanager writes them, the AVD.
         let files = FileManager.default
         let image = (try? files.contentsOfDirectory(atPath: sdk.appending(path: "system-images").nativePath)) ?? []
         let accepted = ["android-sdk-license", "android-sdk-arm-dbt-license"].map {
             (try? String(contentsOf: sdk.appending(path: "licenses/\($0)"), encoding: .utf8)) ?? ""
         }
-        // The hashes Android Studio and sdkmanager write for the same texts.
         let known = accepted[0].contains("24333f8a63b6825ea9c5514f83c2829b004d1fee")
             && accepted[1].contains("859f317696f67ef3d7f30a50a5560e7834b43903")
         self.check("install: adb, the emulator and a system image are in the SDK, with the licenses sdkmanager reads",
@@ -767,7 +685,6 @@ final class SimulatorPanelQA {
         guard listed else { return }
         await capture(window, "install-list")
 
-        // The AVD starts without a window and shows live in the tab.
         let booting = ContinuousClock.now
         let attached = await center.attach(identity, to: session, tab: Self.simulatorTab, by: .person)
         let on = center.state(of: identity) == .on
@@ -783,23 +700,19 @@ final class SimulatorPanelQA {
         notes["avdKilobytes"] = .number(Double(await Self.kilobytes(avds)))
         emulator.processID = center.startedByYardlet[identity]?.boot.processID
 
-        // Google's own tools read the SDK while it is there.
         try? "ready".write(to: output.appending(path: "sdk-ready"), atomically: true, encoding: .utf8)
         _ = await waitUntil(.seconds(600)) { FileManager.default.fileExists(atPath: self.output.appending(path: "sdk-checked").nativePath) }
 
-        // An AVD of the person's beside it, which removing must leave.
         let person = avds.appending(path: "Person_Phone.avd", directoryHint: .isDirectory)
         try? files.createDirectory(at: person, withIntermediateDirectories: true)
         try? "avd.ini.displayname=Person Phone\n".write(to: person.appending(path: "config.ini"), atomically: true, encoding: .utf8)
         try? "path=\(person.nativePath)\n".write(to: avds.appending(path: "Person_Phone.ini"), atomically: true, encoding: .utf8)
 
-        // Turned off: the emulator Yardlet started stops, then the question lists what Yardlet installed, which goes.
         UserDefaults.yardlet.set(false, forKey: SimulatorPreference.key)
         let removed = await waitUntil(.seconds(300)) {
             !files.fileExists(atPath: sdk.nativePath) && !files.fileExists(atPath: avds.appending(path: "Yardlet_Phone.ini").nativePath)
         }
         let stopped = await waitUntil(.seconds(120)) { emulator.processID != nil && !emulator.isRunning }
-        // Anything the emulator wrote as it stopped would show here.
         try? await Task.sleep(for: .seconds(10))
         let leftovers = [sdk, avds.appending(path: "Yardlet_Phone.avd")].filter { files.fileExists(atPath: $0.nativePath) }
         let message = question?.message ?? ""
@@ -815,15 +728,12 @@ final class SimulatorPanelQA {
         UserDefaults.yardlet.removeObject(forKey: SimulatorPreference.key)
     }
 
-    /// The disk space a folder takes, in kilobytes, as `du` counts it.
     private static func kilobytes(_ folder: URL) async -> Int {
         let result = await CLIProcess.run(CLICommand(executable: URL(filePath: "/usr/bin/du"),
                                                      arguments: ["-sk", folder.nativePath], timeout: .seconds(120)))
         return Int(result.stdout.split(separator: "\t").first ?? "") ?? 0
     }
 
-    /// A finger dragged through the screen view over a quarter of a second, between points given as fractions of the
-    /// screen.
     private func drag(_ view: SimulatorScreenView, in window: NSWindow, from start: CGPoint, to end: CGPoint) {
         let rect = view.screenRect
         func event(_ type: NSEvent.EventType, _ fraction: CGPoint) -> NSEvent? {
@@ -891,8 +801,6 @@ final class SimulatorPanelQA {
         try? "done".write(to: output.appending(path: "finished"), atomically: true, encoding: .utf8)
     }
 }
-/// The QA app's adb commands: to emulators, and to the one real device the check connected; any other real device on
-/// this Mac, a person's own phone, is never sent one, so it is not listed either.
 private struct QADeviceCommands: CLICommandRunning {
     let connected: Set<String>
 
@@ -907,7 +815,6 @@ private struct QADeviceCommands: CLICommandRunning {
     }
 }
 
-/// The emulator the install check started, which the removal question looks at as it is asked.
 private final class QAEmulatorProcess: @unchecked Sendable {
     var processID: Int32?
     var isRunning: Bool { processID.map { kill($0, 0) == 0 } ?? false }

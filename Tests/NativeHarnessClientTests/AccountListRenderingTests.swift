@@ -4,7 +4,6 @@ import XCTest
 import YardletRemote
 @testable import NativeHarnessClient
 
-/// Renders the account list in an unshown window into `.build/account-list-qa`, light and dark.
 @MainActor final class AccountListRenderingTests: XCTestCase {
     private var roots: [URL] = []
 
@@ -94,9 +93,6 @@ import YardletRemote
         }
     }
 
-    /// Settings › Harness Accounts with one address signed in to a personal and a team organization, and
-    /// the folders found with a login that are not saved yet; then the sheet that shows what linking
-    /// a found Claude folder with its own history would change.
     func testSettingsNamesOrganizationsAndOffersFoldersFound() async throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let root = FileManager.default.temporaryDirectory.appending(path: "account-found-render-\(UUID().uuidString)")
@@ -125,7 +121,6 @@ import YardletRemote
         store.homeURL = home
         store.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": primary.path]
         let now = Date()
-        // The same address in its own organization and, through another folder, in a team's.
         for (id, organization, short) in [("personal", "owner@example.test's Organization", 22.0), ("team", "Example Team", 61)] {
             let folder = root.appending(path: id)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -184,8 +179,6 @@ import YardletRemote
         }
     }
 
-    /// Removing an account whose tasks can go on under another folder of the same account: the sheet
-    /// that offers to move them, then the account's row while two of them wait for their turns to end.
     func testRemovingAnAccountOffersToMoveItsTasks() throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let root = FileManager.default.temporaryDirectory.appending(path: "account-move-render-\(UUID().uuidString)")
@@ -211,7 +204,6 @@ import YardletRemote
                 for: connection)
             return connection
         }
-        // A folder another tool made, named by the address, and the one added with Yardlet's own sign-in.
         let old = try account("a1b2c3d4-0000-4000-8000-000000000002", name: "owner@example.test",
                               organization: personal, short: 22)
         let new = try account("new", name: "Claude Code account 6", organization: personal, short: 22)
@@ -274,7 +266,6 @@ import YardletRemote
             let model = AccountCenterModel(connections: store)
             let runtime = RuntimeSelectionStore(defaults: SuggestionVolatileDefaults(), discoversRuntimes: false,
                                                 loadsPersistedSelections: false)
-            // Enter ends the fixture command successfully; a completed probe can end the console first.
             model.seedConnectionFlow(harness: .claudeCode, command: AccountInteractiveCommand(
                 executableURL: URL(filePath: "/bin/sh"), arguments: ["-c", "read -r reply"], initialInput: nil))
             let page = ConnectionCenterContent(tab: .accounts, model: model, runtimeSelections: runtime,
@@ -296,8 +287,6 @@ import YardletRemote
         }
     }
 
-    /// The Home sheet and Settings both return after OAuth while a slow quota read is pending.
-    /// Exercise a CLI that exits and one that stays in its editor, using only fixture processes.
     func testAntigravityBrowserSignInReturnsBeforeQuota() async throws {
         let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .antigravityCLI))
         for fromHome in [true, false] {
@@ -412,11 +401,6 @@ import YardletRemote
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "login-verification-failed.png"))
     }
 
-    /// Settings › Harness Accounts' default Antigravity login, which the CLI keeps in one keychain item, so
-    /// another account means signing out and in again. Its row's menu offers both, as the Harnesses
-    /// page does. The CLI signs out in its own terminal and stays open, so the console finishes when
-    /// the probe reads the login signed out; signing in with another account then opens the CLI's
-    /// sign-in in a new terminal of the same console. A fake `agy` and a fake probe stand in.
     func testTheDefaultLoginSignsOutOrInWithAnotherAccountFromItsRow() async throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let root = FileManager.default.temporaryDirectory.appending(path: "account-sign-out-\(UUID().uuidString)")
@@ -424,7 +408,6 @@ import YardletRemote
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let agy = root.appending(path: "agy")
         let signedOut = root.appending(path: "signed-out"), signInStarted = root.appending(path: "sign-in-started")
-        // Signed in, it signs out on `/logout` and stays open; signed out, it asks for a login method.
         try Data("""
         #!/bin/sh
         root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -469,8 +452,6 @@ import YardletRemote
         defer { host.close() }
         host.settle()
 
-        // The row's menu, built as a right click builds it, without opening it. The same menu is on a
-        // button at the row's end, where it can be found without a right click.
         let title = store.choice(for: .antigravityCLI, connection: nil).title
         let row = try rowFrame(title, in: host)
         let more = try rowFrame(L10n.format("More for %@", title), in: host)
@@ -500,7 +481,6 @@ import YardletRemote
             .environment(\.colorScheme, appearance.colorScheme)
         }
 
-        // Signing out alone finishes when the probe reads it, and returns rather than using an account.
         await model.logout(descriptor: descriptor, runtimeSelections: runtime)
         XCTAssertTrue(model.showsLoginDetails)
         await host.settle(until: { model.loginController.phase == .completed })
@@ -517,7 +497,6 @@ import YardletRemote
         try await Task.sleep(for: .milliseconds(1_500))
         XCTAssertFalse(FileManager.default.fileExists(atPath: signInStarted.path), "Signing out alone signs nothing in")
 
-        // Signing in with another account signs out, then starts the CLI's sign-in in the same console.
         model.closeConsole()
         try FileManager.default.removeItem(at: signedOut)
         store.publishDefaults([await store.readDefault(descriptor, executableURL: agy)])
@@ -529,7 +508,6 @@ import YardletRemote
         XCTAssertEqual(model.loginController.phase, .browserHandoff)
         try WindowlessRender.hostedInBothAppearances("default-login-sign-in", in: directory, size: size, content: page)
 
-        // A CLI whose sign-out exits (Claude Code's `auth logout`) opens its sign-in once it has exited.
         model.closeConsole()
         let claude = root.appending(path: "claude-cli/claude")
         try FileManager.default.createDirectory(at: claude.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -550,14 +528,12 @@ import YardletRemote
         XCTAssertEqual(model.loginController.operation, .connect)
     }
 
-    /// The frame of the row whose accessibility label starts with `title`, in the window's top-left space.
     private func rowFrame(_ title: String, in host: WindowlessRender.Host<some View>) throws -> CGRect {
         host.hosting.layoutSubtreeIfNeeded()
         let window = host.window, height = host.hosting.bounds.height
         return try WindowlessRender.withAccessibilityTree {
             func find(_ node: AnyObject) -> CGRect? {
                 for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
-                    // An icon-only menu button names itself by its title, not its label.
                     let name = (child.accessibilityRole?() ?? nil) == .menuButton
                         ? child.accessibilityTitle?() ?? nil : child.accessibilityLabel?() ?? nil
                     if (name ?? "").hasPrefix(title),
@@ -592,10 +568,6 @@ import YardletRemote
         }
     }
 
-    /// Claude accounts sharing one history (one checked twelve minutes ago, one just now, one whose
-    /// last check could not finish, one signed out), one with its own history, a signed-out Claude
-    /// default, and one ChatGPT account reached through Codex's default login and an OpenCode
-    /// connection. A Claude task runs under the account checked twelve minutes ago.
     private func fixture() throws -> (ProviderConnectionStore, SessionRecord) {
         let root = FileManager.default.temporaryDirectory.appending(path: "account-list-render-\(UUID().uuidString)")
         let projects = root.appending(path: "shared/projects")
@@ -603,8 +575,6 @@ import YardletRemote
         roots.append(root)
         let store = ProviderConnectionStore()
         store.usesFixtureSnapshots = true
-        // The default login keeps the shared history, so the account with its own is left out of
-        // automatic assignment, and says so.
         store.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": root.appending(path: "shared").path]
         let now = Date()
         func account(_ name: String, sharesHistory: Bool = true) throws -> ProviderConnection {
@@ -654,8 +624,6 @@ import YardletRemote
         return (store, task)
     }
 
-    /// The fixture's ChatGPT account through Codex's default login, holding `resets` resets of its
-    /// limits; the first expires in two hours.
     private func codexReading(resets: Int, at now: Date) -> HarnessAccountSnapshot {
         let usage = (try? claude("codex@example.test", short: 1, weekly: 12, at: now).usage) ?? []
         let available = [AccountUsageResets.Reset(id: "sooner", title: "Full reset", expiresAt: now.addingTimeInterval(7_200)),
@@ -669,11 +637,6 @@ import YardletRemote
             canLogin: false, canLogout: true)
     }
 
-    /// Settings › Harness Accounts with Antigravity CLI's signed-in email (`AGY_CLI_CDE_AUTH_ACTION=check`)
-    /// and plan limits (`agy --print /usage --output-format json`) among the other harnesses' accounts: a row
-    /// naming the email and each model group's weekly limit, whose long names shorten so the address stays
-    /// whole, beside rows with short limit names and a long address; then Antigravity CLI signed in with a
-    /// long address, which the names give way to as far as they can.
     func testAntigravityPlanLimitsRenderInSettingsAccounts() async throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let (store, _) = try fixture()
@@ -687,7 +650,6 @@ import YardletRemote
             for: platform)
         let refill = ISO8601DateFormatter().string(from: Date().addingTimeInterval(19 * 3_600))
         let usageJSON = #"{"status":"SUCCESS","num_turns":0,"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.75,"reset_time":"\#(refill)"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"\#(refill)"}]}]}}}"#
-        // Settings lists the harnesses set up on this Mac.
         let agy = root.appending(path: "bin/agy")
         try FileManager.default.createDirectory(at: agy.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("""
@@ -737,10 +699,6 @@ import YardletRemote
         try render("antigravity-long-address")
     }
 
-    /// Settings › Harness Accounts' rows with long addresses and their organizations, when their limits reset
-    /// under what is left, and the sign-in again of one whose login expires soon; an account an earlier
-    /// version named by number reads by its address. At the Settings window's widths and narrower, with the
-    /// new task's account list and the composer's account control.
     func testSettingsRowsSayTheirResetsAndRenewAnExpiringSignIn() throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let (store, _) = try fixture()
@@ -805,8 +763,6 @@ import YardletRemote
         }
     }
 
-    /// The confirmation an account list's and a limit card's "Use a reset" opens, before the person
-    /// confirms, after a reset was used, and after a use that got no answer.
     func testUsageResetConfirmationAndItsAnswersRender() async throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let (store, _) = try fixture()

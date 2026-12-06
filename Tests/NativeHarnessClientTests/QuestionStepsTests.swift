@@ -3,12 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The question card as the Claude app's Code card and the Codex app's input panel ask: one question at
-/// a time with its place among several, the person's own answer under the options where the provider
-/// takes one, Skip and Next, every answer sent at once from the last question in the provider's own
-/// shape, and, once answered, each question with what it was answered with, read back from the
-/// provider's record so the card reads the same when the conversation is opened again (2026-10-23:
-/// a user reported that the card had no field for a typed answer and asked for one question at a time).
 @MainActor
 final class QuestionStepsTests: XCTestCase {
     static let scope = PermissionQuestion(
@@ -42,10 +36,6 @@ final class QuestionStepsTests: XCTestCase {
             source: .transcript(TranscriptEntry(content: .permission(permission, state: state == .pending ? .pending : .allowed))))
     }
 
-    // MARK: - Steps
-
-    /// Next waits for an answer or a skip, and says why; the last question says which earlier one
-    /// still waits. A question that takes one answer starts on its first option.
     func testTheCardGoesOnOnlyFromAnAnsweredOrSkippedQuestion() {
         let steps = ConversationRequestForm.choices([Self.scope, Self.audience, Self.tone]).questionSteps
         var input = ConversationRequestFormInput()
@@ -68,9 +58,6 @@ final class QuestionStepsTests: XCTestCase {
         XCTAssertEqual(stepper.index, 2, "The card stays among its questions")
     }
 
-    /// Typing answers a question that takes one answer with the words instead of its option, as the
-    /// Codex app does; picking an option again answers with the option and keeps the words typed. A
-    /// multiple-selection question takes the words with its options.
     func testTheOwnAnswerAndTheOptionsTakeTurnsAsTheProviderAllows() {
         let steps = ConversationRequestForm.choices([Self.scope, Self.audience]).questionSteps
         var input = ConversationRequestFormInput()
@@ -93,8 +80,6 @@ final class QuestionStepsTests: XCTestCase {
                        ConversationQuestionAnswer(options: ["Composer", "Question card"], custom: "Keyboard shortcuts"))
     }
 
-    /// Claude Code's answer: the options in the provider's order, the person's own words after them,
-    /// a skipped question left out; nothing until every question is answered or skipped.
     func testClaudeAnswersCarryTheOwnAnswerAndLeaveSkippedQuestionsOut() throws {
         let request = Self.claudeRequest([Self.scope, Self.audience, Self.tone])
         let submit = try XCTUnwrap(request.responses.first)
@@ -113,7 +98,6 @@ final class QuestionStepsTests: XCTestCase {
             PermissionQuestionAnswer(question: Self.audience.question, selectedLabels: [], customAnswer: "Reviewers")
         ])))
 
-        // Muse takes only its options, for every question: no own answer, no skip.
         let muse = PermissionQuestion(question: "Which target?", options: [PermissionQuestionOption(label: "Unit")],
                                       requiresAnswer: true)
         let museStep = ConversationQuestionStep(muse)
@@ -124,12 +108,6 @@ final class QuestionStepsTests: XCTestCase {
         XCTAssertFalse(museInput.isSettled(museStep))
     }
 
-    // MARK: - Codex
-
-    /// A Codex `requestUserInput` question with options takes one of them or, where it says
-    /// `isOther`, the person's own words; one without options only words; a secret one hides them.
-    /// The answer goes under each question's ID, a skipped one left out, and the response the
-    /// thread keeps reads back as each question's answer.
     func testCodexQuestionsTakeTheirOptionsOrOwnWordsAndReadBackFromTheResponse() throws {
         let params: JSONValue = .object(["questions": .array([
             .object(["id": .string("branch"), "header": .string("Branch"), "question": .string("Which branch?"),
@@ -179,15 +157,6 @@ final class QuestionStepsTests: XCTestCase {
         ])
     }
 
-    // MARK: - Claude: live and read back
-
-    /// Answered live, the card reads as the answers the call's result recorded; opened again, the
-    /// conversation is read back from Claude's saved transcript and the card reads the same, with
-    /// nothing to press, and stays in view when the turn's work folds.
-    /// What Claude wrote before asking reads as said to the person, beside the answered card when the
-    /// work folds, though the API sent it as thinking: Claude Opus 5.5 sends a note before a tool call
-    /// as a progress-update thinking block, its text a summary (2026-10-23: a question about "the
-    /// wording above" that showed only in the thought process). Its reasoning stays reasoning.
     func testAnAnsweredClaudeQuestionReadsTheSameLiveAndWhenOpenedAgain() throws {
         let input: JSONValue = .object(["questions": .array([
             .object(["question": .string(Self.scope.question), "header": .string("Scope"), "multiSelect": .bool(true),
@@ -212,7 +181,6 @@ final class QuestionStepsTests: XCTestCase {
                                 Self.audience.question: .string("Reviewers outside the team")])
         ])
 
-        // Live: the call, the request the CLI holds, its answer, the result.
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
         builder.appendUser("Write the release notes")
@@ -247,7 +215,6 @@ final class QuestionStepsTests: XCTestCase {
         ])
         XCTAssertEqual(live.title, "Claude has questions")
 
-        // Opened again: Claude's saved transcript, the result's answers under `toolUseResult`.
         let root = try temporaryFolder()
         let sessionID = "11111111-2222-4333-8444-666666666666"
         let folder = root.appending(path: "projects/-tmp-project")
@@ -287,8 +254,6 @@ final class QuestionStepsTests: XCTestCase {
         XCTAssertEqual(try work(in: saved.entries), try work(in: builder.entries))
     }
 
-    /// A thinking block's signature naming its kind as the API writes it: a version, then the kind in
-    /// field 8 of field 1 of field 2 of the envelope (`ClaudeProgressUpdate`).
     static func thinkingSignature(_ kind: String) -> String {
         func field(_ number: UInt8, _ bytes: [UInt8]) -> [UInt8] { [number << 3 | 2, UInt8(bytes.count)] + bytes }
         return Data([0x08, 0x01] + field(2, field(1, [0x10, 0x05] + field(8, Array(kind.utf8))))).base64EncodedString()
@@ -299,7 +264,6 @@ final class QuestionStepsTests: XCTestCase {
         let keptWhenFolded: [String]
     }
 
-    /// The finished conversation's last turn: its work, and what of it stays in view when it folds.
     private func work(in entries: [TranscriptEntry]) throws -> WorkRead {
         let turn = try XCTUnwrap(TranscriptConversationProjection.presentation(
             from: entries, harness: .claudeCode, status: .ready, latestTurnIsComplete: true).turns.last)
@@ -315,8 +279,6 @@ final class QuestionStepsTests: XCTestCase {
         return WorkRead(work: turn.work.map(read), keptWhenFolded: turn.workKeptWhenFolded.map(read))
     }
 
-    /// The one answered question card of `entries`' conversation, which stays in view when the turn
-    /// folds; the call's tool row and the live request are that card.
     private func answeredCard(in entries: [TranscriptEntry], file: StaticString = #filePath, line: UInt = #line)
         throws -> ConversationRequest {
         let turn = try XCTUnwrap(TranscriptConversationProjection.presentation(
@@ -336,11 +298,6 @@ final class QuestionStepsTests: XCTestCase {
         return card
     }
 
-    // MARK: - Rendering
-
-    /// The card at the conversation's width and at the session rail's, in light and dark: a first
-    /// question of three with nothing picked, the second with its own answer typed, the last with
-    /// its answer button, a Codex form with a free-text question, and the answered summaries.
     func testTheQuestionStepsReadInBothAppearancesAndAtTheRailsWidth() throws {
         let directory = try WindowlessRender.directory("question-steps-qa")
         let questions = [Self.scope, Self.audience, Self.tone]
@@ -385,13 +342,6 @@ final class QuestionStepsTests: XCTestCase {
         }
     }
 
-    // MARK: - In a window
-
-    /// In a real window, as a person answers: pick options on the first question, go on, type an own
-    /// answer on the second, skip the third, and send. The answer that goes is the provider's shape;
-    /// the card then reads as each question and its answer, with nothing left to press; and it reads
-    /// the same once the provider's record replaces what it sent. Number keys and ← → work once the
-    /// person has clicked into the form.
     func testAPersonStepsThroughTheQuestionsTypesAnOwnAnswerAndSends() throws {
         let box = QuestionAnswerBox(request: Self.claudeRequest([Self.scope, Self.audience, Self.tone]))
         let window = QuestionKeyWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 640, height: 720),
@@ -416,12 +366,10 @@ final class QuestionStepsTests: XCTestCase {
             settle(hosting)
         }
 
-        // The first question alone, its place among three, Next waiting for a pick.
         XCTAssertTrue(labels().contains("Composer"))
         XCTAssertFalse(labels().contains("The team"), "One question at a time: \(labels())")
         XCTAssertTrue(labels().contains(L10n.string("Next")))
         press("Composer")
-        // Keys, once the person has clicked into the form: 3 picks the third option, → goes on.
         key(window, "3", code: 20)
         settle(hosting)
         key(window, "\u{F703}", code: 124)
@@ -432,7 +380,6 @@ final class QuestionStepsTests: XCTestCase {
         XCTAssertTrue(labels().contains("Composer"), "← shows the first again")
         press(L10n.string("Next"))
 
-        // The second: its first option already picked; typing an own answer chooses it instead.
         XCTAssertTrue(labels().contains("Everyone"))
         let field = try XCTUnwrap(hosting.editableTextViews().first, "no field for an own answer")
         XCTAssertTrue(window.makeFirstResponder(field))
@@ -442,7 +389,6 @@ final class QuestionStepsTests: XCTestCase {
         settle(hosting)
         press(L10n.string("Next"))
 
-        // The third: skipped, which on the last question sends every answer at once.
         XCTAssertTrue(labels().contains("Friendly"))
         XCTAssertTrue(labels().contains(L10n.string("Submit answers")))
         press(L10n.string("Skip"))
@@ -452,7 +398,6 @@ final class QuestionStepsTests: XCTestCase {
                                      customAnswer: "Reviewers outside the team")
         ])])
 
-        // Answered: each question with its answer, nothing to press.
         let answered = WindowlessRender.accessibilityElements(in: hosting)
         let rows = answered.filter { [Self.scope.question, Self.audience.question, Self.tone.question].contains($0.label) }
             .map { "\($0.label) = \($0.value)" }
@@ -464,7 +409,6 @@ final class QuestionStepsTests: XCTestCase {
         XCTAssertFalse(answered.contains { $0.role == "AXButton" || $0.role == "AXTextField" || $0.role == "AXTextArea" },
                        "Nothing on the answered card can be pressed or typed in: \(answered)")
 
-        // The provider's record replaces what the card sent, and reads the same.
         box.request.recordedAnswers = [
             Self.scope.question: ConversationQuestionAnswer(options: ["Composer", "Question card"]),
             Self.audience.question: ConversationQuestionAnswer(custom: "Reviewers outside the team")
@@ -475,8 +419,6 @@ final class QuestionStepsTests: XCTestCase {
         try WindowlessRender.writePNG(capture, to: try WindowlessRender.directory("question-steps-qa")
             .appending(path: "question-steps-window-answered.png"))
     }
-
-    // MARK: - Helpers
 
     private func settle(_ view: NSView, passes: Int = 8) {
         for _ in 0..<passes {
@@ -503,8 +445,6 @@ final class QuestionStepsTests: XCTestCase {
     }
 }
 
-/// The request a card in the window draws, answered as the conversation answers it: the request
-/// turns answered once the answer is sent.
 @MainActor
 private final class QuestionAnswerBox: ObservableObject {
     @Published var request: ConversationRequest
@@ -531,14 +471,12 @@ private struct QuestionCardHost: View {
     }
 }
 
-/// A window that takes keys, off screen, as the task window does.
 private final class QuestionKeyWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 }
 
 private extension NSView {
-    /// What the accessibility tree under the view is labelled, in order, as an assistive app reads it.
     func accessibilityLabels() -> [String] {
         var labels: [String] = []
         WindowlessRender.withAccessibilityTree {

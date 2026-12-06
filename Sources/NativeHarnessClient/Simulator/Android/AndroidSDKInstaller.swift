@@ -4,14 +4,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Gets an Android SDK for the simulator panel without Java: Google's package lists (the repository and its Google
-/// Play system images) name each package's archive, size, SHA-1 and license. Yardlet downloads the missing ones,
-/// checks each against its SHA-1, unpacks it where sdkmanager would (each archive holds one folder with its
-/// `source.properties`), writes beside it the `package.xml` sdkmanager writes from the list (`AndroidSDKPackageXML`),
-/// writes the license's acceptance as sdkmanager does (`AndroidSDKLicenses`), and makes one AVD as Android Studio's
-/// files describe it. What is
-/// already in the SDK folder stays: the folder is the one Android Studio or the environment names, else Android
-/// Studio's own place, made then. Removing a package removes only the folder at the revision Yardlet unpacked.
 struct AndroidSDKInstaller: SimulatorInstaller {
     static let repositoryURL = URL(string: "https://dl.google.com/android/repository/repository2-3.xml")!
     static let systemImagesURL = URL(string: "https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-3.xml")!
@@ -22,7 +14,6 @@ struct AndroidSDKInstaller: SimulatorInstaller {
     var home = FileManager.default.homeDirectoryForCurrentUser
     var host = AndroidSDKHost.current
     var fetch: @Sendable (URL) async throws -> Data = AndroidSDKDownload.data
-    /// Downloads into a file, reporting the bytes written so far, and returns the file's SHA-1.
     var download: @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> String = AndroidSDKDownload.file
     var extract: @Sendable (URL, URL) async throws -> Void = AndroidSDKDownload.extract
 
@@ -39,7 +30,6 @@ struct AndroidSDKInstaller: SimulatorInstaller {
                  progress: @escaping @Sendable (SimulatorInstallProgress) -> Void) async throws -> [SimulatorInstalledItem] {
         guard case let .download(_, _, accepted) = offer else { return [] }
         let plan = try await makePlan()
-        // The person accepted the licenses the offer showed; a list that changed since asks again.
         guard Set(plan.licenses.map(\.text)).isSubset(of: Set(accepted.map(\.text))) else {
             throw SimulatorInstallError(message: L10n.string("The license changed since it was shown. Try again."))
         }
@@ -105,7 +95,6 @@ struct AndroidSDKInstaller: SimulatorInstaller {
             }
             return items
         } catch {
-            // Nothing half made stays behind: what this install made goes, newest first.
             for url in made.reversed() { try? files.removeItem(at: url) }
             throw error
         }
@@ -132,7 +121,6 @@ struct AndroidSDKInstaller: SimulatorInstaller {
         case let .androidPackage(root, path, _, _, _):
             let sdk = URL(filePath: root, directoryHint: .isDirectory)
             try files.removeItem(at: sdk.appending(path: path, directoryHint: .isDirectory))
-            // `system-images/android-36/google_apis_playstore` goes with its last image.
             var parent = sdk.appending(path: path).deletingLastPathComponent()
             while parent.standardizedFileURL.path.count > sdk.standardizedFileURL.path.count,
                   (try? files.contentsOfDirectory(atPath: parent.nativePath))?.allSatisfy({ $0 == ".DS_Store" }) == true {
@@ -144,7 +132,6 @@ struct AndroidSDKInstaller: SimulatorInstaller {
             try? files.removeItem(at: folder.appending(path: "\(name).avd", directoryHint: .isDirectory))
             try files.removeItem(at: folder.appending(path: "\(name).ini"))
         case let .androidSDKFolder(path):
-            // Only once nothing but the licenses Yardlet accepted is left in it.
             let names = (try? files.contentsOfDirectory(atPath: path)) ?? []
             guard names.allSatisfy({ [".DS_Store", "licenses", ".temp"].contains($0) }) else {
                 throw SimulatorInstallError(message: L10n.format("%@ holds other files, so it stays.", path))
@@ -155,7 +142,6 @@ struct AndroidSDKInstaller: SimulatorInstaller {
         }
     }
 
-    /// What is missing from the SDK folder and how to get it, from Google's lists.
     func makePlan() async throws -> AndroidSDKInstallPlan {
         let candidates = AndroidSDKLocator.candidates(environment: environment, loginShellPath: loginShellPath(), home: home)
         var isFolder: ObjCBool = false
@@ -180,7 +166,6 @@ struct AndroidSDKInstaller: SimulatorInstaller {
     }
 }
 
-/// The host as Google's lists name it.
 struct AndroidSDKHost: Equatable, Sendable {
     var os: String
     var arch: String
@@ -202,10 +187,8 @@ struct AndroidSDKHost: Equatable, Sendable {
     }
 }
 
-/// What an install gets: the missing packages, the licenses they come under, and the AVD it makes.
 struct AndroidSDKInstallPlan: Equatable, Sendable {
     struct Download: Equatable, Sendable {
-        /// The SDK path ("system-images;android-36;google_apis_playstore;arm64-v8a"), and the folder it unpacks to.
         var path: String
         var folder: String
         var revision: String
@@ -214,14 +197,12 @@ struct AndroidSDKInstallPlan: Equatable, Sendable {
         var url: URL
         var size: Int64
         var sha1: String
-        /// The `package.xml` to write in its folder.
         var packageXML: String?
     }
 
     struct AVD: Equatable, Sendable {
         var name: String
         var displayName: String
-        /// The system image's folder in the SDK, `system-images/android-36/google_apis_playstore/arm64-v8a/`.
         var imageFolder: String
         var apiLevel: Int
         var tag: String
@@ -240,8 +221,6 @@ struct AndroidSDKInstallPlan: Equatable, Sendable {
 }
 
 enum AndroidSDKPlanner {
-    /// The stable packages missing from `sdkRoot`: platform-tools without adb, the emulator without its program, and
-    /// with no AVD at all, the newest Google Play system image for the host (unless one is there) and an AVD on it.
     static func plan(sdkRoot: URL, createsSDKRoot: Bool, repository: AndroidSDKCatalog, systemImages: AndroidSDKCatalog,
                      host: AndroidSDKHost, hasAVDs: Bool, fileExists: (URL) -> Bool,
                      installedImages: [AndroidSDKPackages.InstalledImage]) -> AndroidSDKInstallPlan {
@@ -284,8 +263,6 @@ enum AndroidSDKPlanner {
     }
 }
 
-/// One of Google's package lists (`repository2-3.xml`, `sys-img2-3.xml`): the packages with their channel, revision,
-/// license, details and archives, and the licenses' texts.
 struct AndroidSDKCatalog: Equatable, Sendable {
     struct Archive: Equatable, Sendable {
         var hostOS: String?
@@ -306,24 +283,19 @@ struct AndroidSDKCatalog: Equatable, Sendable {
         var tagDisplay: String?
         var abi: String?
         var archives: [Archive]
-        /// The package as the list writes it, `<remotePackage …>…</remotePackage>`.
         var element = ""
     }
 
     var packages: [Package] = []
     var licenses: [String: String] = [:]
-    /// The licenses as the list writes them, and the namespaces its root element declares (`xmlns:sdk="…"`), which a
-    /// package's `package.xml` keeps.
     var licenseElements: [String: String] = [:]
     var namespaces: [String] = []
 
-    /// The newest package at `path` on the stable channel.
     func newestStable(path: String) -> Package? {
         packages.filter { $0.path == path && ($0.channel ?? "channel-0") == "channel-0" }
             .max { AndroidSDKPackages.isOlder($0.revision, than: $1.revision) }
     }
 
-    /// The stable system image with the highest API level for `tag` and `abi`, of a plain `android-<level>`.
     func newestImage(tag: String, abi: String) -> Package? {
         packages.filter {
             let parts = $0.path.split(separator: ";").map(String.init)
@@ -347,7 +319,6 @@ struct AndroidSDKCatalog: Equatable, Sendable {
 
     private final class Reader {
         let base: URL
-        /// The packages as the list writes them, in its order.
         let elements: [Substring]
         private var started = 0
         var catalog = AndroidSDKCatalog()
@@ -394,8 +365,6 @@ struct AndroidSDKCatalog: Equatable, Sendable {
             let parent = path.last
             switch element {
             case "license" where package == nil:
-                // The text as the list holds it, which the person reads; its acceptance hashes the text as
-                // sdkmanager reads it (`AndroidSDKLicenses.sdkmanagerText`).
                 if let license { catalog.licenses[license] = text }
                 license = nil
             case _ where ["major", "minor", "micro", "preview"].contains(element) && parent == "revision"
@@ -441,10 +410,6 @@ struct AndroidSDKCatalog: Equatable, Sendable {
     }
 }
 
-/// The `package.xml` sdkmanager writes in each package's folder, which Google's tools read for what is installed (the
-/// Android CLI that sdkmanager now hands to knows a package's revision only from it): the list's `remotePackage` as
-/// a `localPackage`, without its channel and archives, after its license, under a `repository` root that declares
-/// the list's namespaces, so its `xsi:type` keeps its meaning. The list's own text is kept as it is.
 enum AndroidSDKPackageXML {
     static let commonNamespace = "http://schemas.android.com/repository/android/common/02"
 
@@ -477,7 +442,6 @@ enum AndroidSDKPackageXML {
         """
     }
 
-    /// Each element named `name` as the document writes it, in order, outside comments.
     static func elements(named name: String, in document: String) -> [Substring] {
         var found: [Substring] = []
         var index = document.startIndex
@@ -499,7 +463,6 @@ enum AndroidSDKPackageXML {
         return found
     }
 
-    /// The namespaces the root element declares, `xmlns:sdk="…"`, as the document writes them.
     static func namespaces(in document: String) -> [String] {
         var index = document.startIndex
         while let open = document[index...].firstIndex(of: "<") {
@@ -514,7 +477,6 @@ enum AndroidSDKPackageXML {
         return []
     }
 
-    /// An attribute of an element's start tag, as written.
     static func attribute(_ name: String, of element: Substring) -> String? {
         let tag = element[..<(element.firstIndex(of: ">") ?? element.endIndex)]
         guard let start = tag.range(of: " \(name)=\"") else { return nil }
@@ -529,9 +491,6 @@ enum AndroidSDKPackageXML {
     }
 }
 
-/// Reads XML as Google's package lists write it, without Foundation's XML parser, which on Linux would tie the engine
-/// to libxml2: elements with their attributes, text with the predefined and numeric character references, CDATA,
-/// comments, and the declaration. Line ends are read as `\n`, as an XML parser hands them on.
 enum SimpleXML {
     static func read(_ document: String, start: (String, [String: String]) -> Void, text: (String) -> Void,
                      end: (String) -> Void) {
@@ -570,7 +529,6 @@ enum SimpleXML {
         }
     }
 
-    /// The `>` that ends the tag starting at `open`, past any `>` inside a quoted attribute value.
     private static func tagEnd(in xml: String, from open: String.Index) -> String.Index? {
         var quote: Character?
         var index = xml.index(after: open)
@@ -603,7 +561,6 @@ enum SimpleXML {
         return found
     }
 
-    /// Text with `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;` and `&#…;` references replaced.
     static func decode(_ text: Substring) -> String {
         guard text.contains("&") else { return String(text) }
         var result = ""
@@ -634,11 +591,9 @@ enum SimpleXML {
 }
 
 private extension String {
-    /// The name without its namespace prefix.
     var localName: String { split(separator: ":").last.map(String.init) ?? self }
 }
 
-/// What is unpacked in an SDK folder, read from each package's `source.properties`.
 enum AndroidSDKPackages {
     struct InstalledImage: Equatable, Sendable {
         var folder: String
@@ -652,7 +607,6 @@ enum AndroidSDKPackages {
         values(in: properties)["Pkg.Revision"]
     }
 
-    /// The system images for `abi` in the SDK folder, as `system-images/android-<level>/<tag>/<abi>`.
     static func installedImages(in sdkRoot: URL, abi: String) -> [InstalledImage] {
         let files = FileManager.default
         let images = sdkRoot.appending(path: "system-images", directoryHint: .isDirectory)
@@ -693,17 +647,11 @@ enum AndroidSDKPackages {
     }
 }
 
-/// A license's acceptance as sdkmanager writes and reads it: on a line of `licenses/<id>`, the SHA-1 of the license's
-/// text as sdkmanager reads it from the list, not as the list holds it. Android Studio, sdkmanager and Gradle take
-/// only that hash for an accepted license.
 enum AndroidSDKLicenses {
     static func hash(_ license: SimulatorLicense) -> String {
         Insecure.SHA1.hash(data: Data(sdkmanagerText(license.text).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The text as sdkmanager reads a license (its `TrimStringAdapter`): spaces and tabs after whitespace dropped, a
-    /// line end that stands alone made a space, runs of spaces made one, and both ends trimmed as Java's `trim` does
-    /// (every character up to the space). Paragraph breaks stay.
     static func sdkmanagerText(_ text: String) -> String {
         var value = text.replacingOccurrences(of: #"(?<=[ \t\n\x0B\f\r])[ \t]*"#, with: "", options: .regularExpression)
         value = value.replacingOccurrences(of: #"(?<!\n)\n(?!\n)"#, with: " ", options: .regularExpression)
@@ -725,8 +673,6 @@ enum AndroidSDKLicenses {
     }
 }
 
-/// An AVD as Android Studio writes it: `<name>.ini` pointing at `<name>.avd`, whose `config.ini` names the system
-/// image and a phone-sized screen. The emulator makes the device's data from the image when it first starts.
 enum AndroidAVDFiles {
     static func write(_ avd: AndroidSDKInstallPlan.AVD, in home: URL) throws {
         let folder = home.appending(path: "\(avd.name).avd", directoryHint: .isDirectory)
@@ -780,8 +726,6 @@ enum AndroidAVDFiles {
     }
 }
 
-/// Google's lists and archives over HTTPS, an archive written to a file as it arrives with its SHA-1 taken on the way,
-/// and unpacked with the system's own tool.
 final class AndroidSDKDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static func data(from url: URL) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(from: url)
@@ -795,8 +739,6 @@ final class AndroidSDKDownload: NSObject, URLSessionDataDelegate, @unchecked Sen
         try await AndroidSDKDownload(destination: destination, written: written).run(url)
     }
 
-    /// Unpacks a zip archive into a folder: `ditto` on macOS, keeping the programs' permissions; `tar` on Windows;
-    /// `unzip` elsewhere.
     static func extract(_ archive: URL, into folder: URL) async throws {
         #if os(macOS)
         let command = CLICommand(executable: URL(filePath: "/usr/bin/ditto"),

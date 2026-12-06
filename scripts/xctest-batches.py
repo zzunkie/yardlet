@@ -45,17 +45,11 @@ import time
 CASE_START = re.compile(r"^Test Case '-\[(\S+) (\S+)\]' started\.")
 CASE_END = re.compile(r"^Test Case '-\[(\S+) (\S+)\]' (passed|failed|skipped) \((\d+(?:\.\d+)?) seconds\)\.")
 RUN_END = re.compile(r"^Test Suite 'Selected tests' (passed|failed) at ")
-# Without prior timing data, batches start at a quarter of a worker's share and shrink from
-# COLD_LARGEST_BATCH down to SMALLEST_BATCH. Capping cold batches at 32 prevents adjacent slow
-# classes (such as Conversation*) from piling into a multi-minute batch that starves workers.
 COLD_LARGEST_BATCH = 32
-# With timing data (LPT mode), fast tests can pack up to LPT_LARGEST_BATCH per process because
-# each batch is also bounded by target duration.
 LPT_LARGEST_BATCH = 64
 SMALLEST_BATCH = 4
 LPT_BATCHES_PER_WORKER = 12
 LPT_MIN_TARGET_SECONDS = 10.0
-# A test prints a line as it starts and ends, and the slowest take well under a minute on CI.
 STALL_WARNING = 120.0
 STALL_LIMIT = 300.0
 
@@ -112,7 +106,6 @@ def write_times(path, results):
         if "/" not in test_id or not (math.isfinite(seconds) and seconds >= 0.0):
             continue
         key = test_key(test_id)
-        # Keep an earlier valid duration if this run crashed before completing the test.
         if result != "passed" and seconds == 0.0 and key in merged:
             continue
         merged[key] = (result, seconds)
@@ -234,19 +227,15 @@ class Run:
         self.planned = len(self.queue)
         self.condition = threading.Condition()
         self.active = 0
-        self.results = {}  # test -> (result, seconds)
-        self.failures = []  # (what, why, output lines)
+        self.results = {}
+        self.failures = []
         self.processes = 0
         self.children = set()
-        self.running = {}  # batch number -> Batch while its process runs
+        self.running = {}
         self.stopping = False
         self.done = False
         self.xctest = xcrun("--find", "xctest")
-        # The macOS SDK's platform by name: an SDKROOT that names Command Line Tools' SDK, as some CI
-        # runners have, is no SDK of the selected Xcode and has no platform path.
         platform = xcrun("--sdk", "macosx", "--show-sdk-platform-path")
-        # What `swift test` adds for xctest on macOS: the build's products and the platform's XCTest
-        # and Swift Testing, and Swift Testing switched off inside XCTest's process.
         self.environment = dict(os.environ)
         prepend(self.environment, "DYLD_LIBRARY_PATH", os.path.dirname(self.bundle), f"{platform}/Developer/usr/lib")
         prepend(self.environment, "DYLD_FRAMEWORK_PATH", f"{platform}/Developer/Library/Frameworks",
@@ -301,7 +290,6 @@ class Run:
     def work(self):
         while True:
             with self.condition:
-                # A batch still running may hand back the tests a crash left unrun.
                 while not self.queue and self.active and not self.stopping:
                     self.condition.wait()
                 if not self.queue or self.stopping:
@@ -354,14 +342,13 @@ class Run:
                 self.running[number] = watched
                 print(f"batch {number} started ({len(batch)} tests, {watched.span})", flush=True)
         if stopping:
-            # A signal ended the run while this process started, after `stop` listed what to end.
             end_session(process, signal.SIGTERM)
             process.stdout.close()
             process.wait()
             return
         lines = []
-        spans = {}  # test -> [first line, last line]
-        finished = {}  # test -> (result, seconds)
+        spans = {}
+        finished = {}
         current = None
         ended = False
         for line in process.stdout:
@@ -440,7 +427,6 @@ class Run:
                   f"{failed} failed{note}", flush=True)
 
     def selector(self, batch):
-        # A whole class goes by its name, keeping the command line short; part of one, test by test.
         counts = collections.Counter(test.split("/")[0] for test in batch)
         named = []
         seen_classes = set()
@@ -480,7 +466,7 @@ def end_session(process, signal_number):
     them all, even after their parent has ended. A session's ID is not reused while anything is in it.
     """
     if process.returncode is not None:
-        return  # already reaped: its number may be someone else's
+        return
     try:
         os.killpg(process.pid, signal_number)
     except OSError:

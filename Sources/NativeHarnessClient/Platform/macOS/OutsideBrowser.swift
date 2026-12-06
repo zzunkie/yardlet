@@ -1,10 +1,5 @@
 import AppKit
 
-/// A web address in a browser other than Yardlet: "Open in External Browser", and a link Yardlet has no room for
-/// (`AppModel.openExternalLinks`). That is the Mac's default browser, or Safari once the person has made Yardlet the
-/// default (docs/BROWSER_HOST.md, "Default browser"), so the address never comes back to Yardlet. Any copy of Yardlet
-/// counts as Yardlet: a development build shares the installed app's identifier, and Launch Services would hand the
-/// address to whichever copy runs. A QA run opens nothing.
 @MainActor
 enum OutsideBrowser {
     @discardableResult

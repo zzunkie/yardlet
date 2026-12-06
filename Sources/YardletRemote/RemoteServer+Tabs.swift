@@ -1,54 +1,33 @@
 import Foundation
 
-/// What the server keeps of the browser tabs connections watch (§15.25).
 struct RemoteServerTabs {
-    /// One connection's watch: a task's tab list, the tab whose frames it takes, and the size it asks the tab to be drawn
-    /// at.
     struct Watch {
         var taskID: String
         var tabID: String?
         var maxWidth: Int
         var maxHeight: Int
         var viewport: RemoteTabViewport?
-        /// The list the connection was last told of.
         var listed: [RemoteBrowserTab]
-        /// A new watch on the same connection starts over: a capture of an older one that ends late is dropped.
         var generation: Int
-        /// Monotonic activity counter bumped on watch and input so the most recently active watcher sets the viewport.
         var activity: Int
-        /// The tab drew since the last capture began; the first frame needs no drawing.
         var painted = true
-        /// The last picture sent: the same picture again is not sent.
         var lastImage: Data?
-        /// The watch's input may go on; watching the same tab again keeps it, anything else ends it.
         var permit: RemoteTabPermit
-        /// The list alone (`listOnly`): no tab, and saved tabs are listed rather than opened.
         var listOnly = false
-        /// A picture of the tab failed and the log said why, once per watch.
         var toldNoPicture = false
-        /// The log said how large the watch's first picture is.
         var toldPicture = false
-        /// How many frames may wait for their acknowledgement at once (`framesInFlight`).
         var framesInFlight = 1
     }
 
-    /// One connection's frames, kept across its watches until it closes, so watching again neither skips an
-    /// acknowledgement nor starts a capture beside one still running, nor comes sooner than the pace allows.
     struct Flow {
-        /// The last frame's number.
         var frame = 0
-        /// The frames sent that the client has yet to acknowledge, oldest first, and when each went.
         var unacknowledged: [(frame: Int, sentAt: Date)] = []
         var capturing = false
-        /// How long after a capture the next may come: short after a change or input, longer while the picture stays.
         var interval: TimeInterval
         var nextCaptureAt: Date
-        /// When the last look began.
         var lookedAt: Date?
         var timer: Task<Void, Never>?
 
-        /// When enough of the unacknowledged frames are overdue for another to go while at most `allowed` wait; nil when
-        /// one may go now as far as acknowledgements go.
         func roomAt(allowing allowed: Int, timeout: TimeInterval) -> Date? {
             guard unacknowledged.count >= allowed else { return nil }
             return unacknowledged[unacknowledged.count - allowed].sentAt.addingTimeInterval(timeout)
@@ -59,44 +38,25 @@ struct RemoteServerTabs {
     var flows: [UUID: Flow] = [:]
     var generation = 0
     var activity = 0
-    /// What the bridge was last told is watched.
     var reported: Set<RemoteTabWatch> = []
-    /// A task's list is read again at most this often, its changes batched.
     var listTimers: [String: Task<Void, Never>] = [:]
-    /// Each connection's input, one after another and apart from its other requests, so letting a tab go never waits
-    /// for the input before it.
     var inputs: [UUID: Task<Void, Never>] = [:]
-    /// How many of each connection's inputs wait or run, at most `maxPendingTabInputs`.
     var pendingInputs: [UUID: Int] = [:]
-    /// Each connection's open scroll slot: later scrolls merge into it so the bridge sees one scroll for a burst. A
-    /// non-scroll input closes the slot, so a scroll after it starts a new one and runs in its own queue position.
     struct PendingScroll {
         var input: RemoteTabInput
         var merged: [(requestID: String, device: String?, taskID: String)]
         static let mergeLimit = 128
     }
     var scrollSlots: [Int: PendingScroll] = [:]
-    /// The connection's slot that still accepts merges (the tail); nil when a non-scroll closed it.
     var tailScrollSlot: [UUID: Int] = [:]
     var nextScrollSlot = 0
-    /// When each `tabInput` audit line was last written, by device, task, input kind and result.
     var auditedInputs: [String: Date] = [:]
     var auditedWatches: [String: Date] = [:]
 }
 
-/// A task's browser tabs on a connection (§15.25): `watchTab` lists them and starts the watched tab's frames, a frame goes
-/// only while fewer than the watch's `framesInFlight` (one, or two when it asks) wait for their acknowledgement (or for
-/// `tabFrameAckTimeout`), only when the tab drew something new, and at most every `tabFrameInterval` from the last
-/// look's start (a tab that draws the same picture again is looked at less and
-/// less often, up to `tabFrameIdleInterval`), and this pace belongs to the connection, whatever it watches. `tabInput`
-/// reaches only the watched tab, in order, under a permit the watch's end revokes. Everything stops when the
-/// connection lets the tab go, watches another, or closes; the bridge is told what is watched, so a tab nobody watches
-/// paints, and is sized, as before.
 extension RemoteServer {
     static let inputAuditWindow: TimeInterval = 60
 
-    /// Acknowledging a frame the server sent cannot create more work than the frame itself; invalid, duplicate or foreign
-    /// acknowledgements keep the normal traffic budget, as the terminal pattern does.
     func isExpectedTabFrameAcknowledgement(_ request: RemoteRequest, on connection: UUID) -> Bool {
         guard case let .tabFrameAck(taskID, tabID, frame) = request,
               let watch = tabs.watches[connection], watch.taskID == taskID, watch.tabID == tabID,
@@ -141,7 +101,6 @@ extension RemoteServer {
             viewport: viewport, listed: listed, generation: generation, activity: activity,
             lastImage: sameTab ? previous?.lastImage : nil, permit: sameTab ? previous?.permit ?? RemoteTabPermit() : RemoteTabPermit(),
             listOnly: listOnly, framesInFlight: framesInFlight)
-        // The pace stays the connection's; only a look scheduled for the last watch is redone for this one.
         if tabs.flows[id] == nil {
             tabs.flows[id] = RemoteServerTabs.Flow(interval: configuration.tabFrameInterval, nextCaptureAt: now())
         }
@@ -162,12 +121,9 @@ extension RemoteServer {
         respond(RemoteResponse(re: requestID), to: id)
     }
 
-    /// Any frame of the connection's, by its number: one sent under a watch it has since replaced counts too. The client
-    /// has the frames sent before it as well: they came first on the connection.
     func acknowledgeTabFrame(_ requestID: String, taskID: String, tabID: String, frame: Int, on id: UUID) {
         if var flow = tabs.flows[id], let index = flow.unacknowledged.firstIndex(where: { $0.frame == frame }) {
             flow.unacknowledged.removeFirst(index + 1)
-            // A look waiting for this acknowledgement can come now.
             flow.timer?.cancel()
             flow.timer = nil
             tabs.flows[id] = flow
@@ -176,7 +132,6 @@ extension RemoteServer {
         respond(RemoteResponse(re: requestID), to: id)
     }
 
-    /// Checks the input and queues it behind the connection's earlier input; the request handling goes on meanwhile.
     func tabInput(_ requestID: String, taskID: String, tabID: String, input: RemoteTabInput, on id: UUID) {
         let device = connections[id]?.deviceID
         let refusal: RemoteError? = if let problem = input.problem {
@@ -192,15 +147,10 @@ extension RemoteServer {
             return
         }
         guard let permit = tabs.watches[id]?.permit else { return }
-        // Promote this watcher's viewport priority when it actively drives the tab.
         let activity = tabs.activity + 1
         tabs.activity = activity
         tabs.watches[id]?.activity = activity
         Task { await self.reportWatchedTabs() }
-        // Consecutive scrolls that queue behind earlier input merge into one slot: the bridge sees a single scroll for
-        // the burst, all merged requests answered with the bridge's actual result once it runs. Because merging does not
-        // add a queue task, it is checked before the pending-input limit so continuous scrolls are not rate-limited when
-        // the queue is full. A non-scroll input closes the slot; a scroll after it starts its own slot in queue order.
         if input.kind == .scroll, let slot = tabs.tailScrollSlot[id], var pending = tabs.scrollSlots[slot] {
             let candidate = RemoteTabInput(kind: .scroll, x: input.x, y: input.y,
                                            deltaX: (pending.input.deltaX ?? 0) + (input.deltaX ?? 0),
@@ -215,7 +165,6 @@ extension RemoteServer {
                 return
             }
         }
-        // Input waiting behind a slow page is bounded too, beside the messages the connection may hold (§7).
         guard tabs.pendingInputs[id, default: 0] < RemoteProtocol.maxPendingTabInputs else {
             respond(.failure(requestID, RemoteError(.rateLimited, "Too much input waits for the page")), to: id)
             auditInput(device: device, task: taskID, kind: input.kind.rawValue, result: RemoteErrorCode.rateLimited.rawValue)
@@ -267,8 +216,6 @@ extension RemoteServer {
             respond(error.map { .failure(merged.requestID, $0) } ?? RemoteResponse(re: merged.requestID), to: id)
             auditInput(device: merged.device, task: merged.taskID, kind: RemoteTabInput.Kind.scroll.rawValue, result: result)
         }
-        // What the input does shows soon: the next look comes the short interval after the last one began, at once when
-        // that has passed, rather than after a wait for a picture that stayed the same.
         guard error == nil, tabs.watches[id]?.tabID == tabID, var flow = tabs.flows[id] else { return }
         flow.interval = configuration.tabFrameInterval
         flow.nextCaptureAt = min(flow.nextCaptureAt, (flow.lookedAt ?? now()).addingTimeInterval(configuration.tabFrameInterval))
@@ -281,7 +228,6 @@ extension RemoteServer {
         scheduleTabFrame(on: id)
     }
 
-    /// The connection let its watch go (`closing` false: its pace stays, for a watch that follows), or closed.
     func endTabWatch(on id: UUID, closing: Bool = true) {
         let watch = tabs.watches.removeValue(forKey: id)
         watch?.permit.revoke()
@@ -296,8 +242,6 @@ extension RemoteServer {
         if watch != nil { Task { await self.reportWatchedTabs() } }
     }
 
-    // MARK: - Frames
-
     func tabPainted(taskID: String, tabID: String) {
         for (id, watch) in tabs.watches where watch.taskID == taskID && watch.tabID == tabID {
             tabs.watches[id]?.painted = true
@@ -305,8 +249,6 @@ extension RemoteServer {
         }
     }
 
-    /// Looks at the tab again once fewer frames than the watch allows wait for their acknowledgement (or theirs is
-    /// overdue), the tab drew since, and the connection's interval passed.
     private func scheduleTabFrame(on id: UUID) {
         guard let watch = tabs.watches[id], watch.tabID != nil, watch.painted, let flow = tabs.flows[id], !flow.capturing,
               flow.timer == nil else { return }
@@ -327,18 +269,14 @@ extension RemoteServer {
         tabs.flows[id]?.timer = nil
         guard var watch = tabs.watches[id], watch.generation == generation, let tabID = watch.tabID,
               var flow = tabs.flows[id], !flow.capturing else { return }
-        // A frame whose acknowledgement is overdue no longer holds the next back (a client that lost it).
         let looking = now()
         flow.unacknowledged.removeAll { looking >= $0.sentAt.addingTimeInterval(configuration.tabFrameAckTimeout) }
         guard flow.unacknowledged.count < watch.framesInFlight else {
-            // Still due: an acknowledgement reschedules; otherwise this look waits out the timeout.
             tabs.flows[id] = flow
             scheduleTabFrame(on: id)
             return
         }
         flow.capturing = true
-        // The slot is taken when the look begins, whatever comes of it, so no watch looks again sooner; the look's own
-        // time counts toward the pace.
         let began = now()
         flow.lookedAt = began
         flow.nextCaptureAt = began.addingTimeInterval(configuration.tabFrameInterval)
@@ -350,14 +288,12 @@ extension RemoteServer {
         tabs.flows[id]?.capturing = false
         guard var current = tabs.watches[id], current.generation == generation, current.tabID == tabID,
               var pace = tabs.flows[id] else {
-            // The watch changed meanwhile: its own look follows.
             scheduleTabFrame(on: id)
             return
         }
         let time = now()
         switch result {
         case let .success(frame) where frame.image == current.lastImage || frame.image.count > RemoteProtocol.maxTabFrameBytes:
-            // Nothing new to show (or too large to send): looked at less often until the tab changes.
             pace.interval = min(pace.interval * 2, configuration.tabFrameIdleInterval)
             pace.nextCaptureAt = time.addingTimeInterval(pace.interval)
         case let .success(frame):
@@ -377,16 +313,12 @@ extension RemoteServer {
             event.viewportWidth = frame.viewportWidth
             event.viewportHeight = frame.viewportHeight
             send(event, to: id)
-            // A picture of one color takes a few KB, and a drawn page far more: the log tells a client that saw an empty
-            // page from one that got a page's picture, without keeping any of it.
             if !current.toldPicture, let connection = connections[id] {
                 current.toldPicture = true
                 RemoteLog.notice("Remote: \(Self.describe(connection)) gets a picture of the tab it watches: "
                     + "\(frame.width)x\(frame.height), \(frame.image.count) bytes")
             }
         case let .failure(error):
-            // A page that cannot be pictured now (a dialog over it, its renderer gone, a file outside the task's): tried
-            // again later. The client waits for a picture meanwhile, so the log says why, once per watch.
             if !current.toldNoPicture, let connection = connections[id] {
                 current.toldNoPicture = true
                 RemoteLog.notice("Remote: \(Self.describe(connection)) gets no picture of the tab it watches: \(error.message)")
@@ -400,11 +332,6 @@ extension RemoteServer {
         scheduleTabFrame(on: id)
     }
 
-    // MARK: - Copies
-
-    /// The watched tab's page copied text after a connection's own input (the bridge checked that): it goes to that
-    /// connection alone, while that very watch holds, so the client puts it on its own clipboard. A longer copy than
-    /// `maxTabCopyBytes` goes nowhere rather than cut.
     func tabCopied(taskID: String, tabID: String, text: String, permit: UUID) {
         guard !text.isEmpty, let (id, watch) = tabs.watches.first(where: {
             $0.value.permit.id == permit && $0.value.permit.isValid && $0.value.taskID == taskID && $0.value.tabID == tabID
@@ -422,9 +349,6 @@ extension RemoteServer {
         auditInput(device: device, task: watch.taskID, kind: nil, result: "ok", type: "tabCopied")
     }
 
-    // MARK: - The list
-
-    /// A watched task's tabs may have changed: read again shortly, batched, and tell the connections that watch it.
     func browserTabsChanged(_ taskID: String) {
         guard tabs.listTimers[taskID] == nil, tabs.watches.values.contains(where: { $0.taskID == taskID }) else { return }
         let interval = configuration.tasksInterval
@@ -437,13 +361,11 @@ extension RemoteServer {
     private func refreshBrowserTabs(_ taskID: String) async {
         tabs.listTimers[taskID] = nil
         guard tabs.watches.values.contains(where: { $0.taskID == taskID }) else { return }
-        // Saved tabs open again only for a watch of a tab, as its `watchTab` opened them.
         let opening = tabs.watches.values.contains { $0.taskID == taskID && !$0.listOnly }
         let listed = (try? await (opening ? bridge.browserTabs(taskID: taskID) : bridge.browserTabList(taskID: taskID)).get()) ?? []
         var watchesChanged = false
         for (id, watch) in tabs.watches where watch.taskID == taskID && watch.listed != listed {
             tabs.watches[id]?.listed = listed
-            // A tab that closed has no more frames or input; the client watches another.
             if let tabID = watch.tabID, !listed.contains(where: { $0.tabId == tabID }) {
                 watch.permit.revoke()
                 tabs.watches[id]?.tabID = nil
@@ -492,8 +414,6 @@ extension RemoteServer {
         audit?.record(device: device, type: "watchTab", task: task, result: result, at: time)
     }
 
-    /// The audit log gets the kind of input and its task, never what was typed, the same line at most once a minute; a
-    /// copy sent to the device (`tabCopied`) likewise, never what was copied.
     private func auditInput(device: String?, task: String, kind: String?, result: String, type: String = "tabInput") {
         let time = now()
         tabs.auditedInputs = tabs.auditedInputs.filter { time.timeIntervalSince($0.value) < Self.inputAuditWindow }

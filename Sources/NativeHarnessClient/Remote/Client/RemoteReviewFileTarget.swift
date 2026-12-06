@@ -1,6 +1,5 @@
 import Foundation
 
-/// Resolves a task-relative card path using host Review metadata, without consulting this Mac's disk.
 struct RemoteReviewFileTarget: Equatable {
     let repository: String
     let path: String

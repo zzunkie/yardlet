@@ -1,14 +1,10 @@
 import SwiftUI
 
-/// Wraps the existing controls without replacing them, so open menus and focus keep their identity.
-/// Composer actions can stay at the trailing edge; approval choices retain their reading order.
 struct ControlRowLayout: Layout {
     var spacing: CGFloat = 7
     var rowSpacing: CGFloat = 4
     var pinsTrailingActions = false
 
-    /// What sums of widths may differ by in floating point and still fit: actions shortened to exactly the room
-    /// left could add up a hair over the row's width and wrap.
     private static let tolerance: CGFloat = 0.01
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -50,17 +46,12 @@ struct ControlRowLayout: Layout {
         var height: CGFloat = 0
     }
 
-    /// Nested provider controls may themselves wrap. Measure them at the same constrained
-    /// width used for placement so narrow composers reserve their actual height.
     private func measuredSizes(_ subviews: Subviews, width: CGFloat) -> [CGSize] {
         var sizes = subviews.map { view in
             let ideal = view.sizeThatFits(.unspecified)
             return ideal.width > width
                 ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
         }
-        // Actions that can shorten (the composer's model control drops its effort, then shortens its name)
-        // take the room the row leaves them before anything wraps: a wrap left the first control, the
-        // composer's "+", alone on a row of its own. Given less than half their width, they wrap instead.
         if pinsTrailingActions, sizes.count > 1, let actions = sizes.last {
             let leading = sizes.dropLast().reduce(0) { $0 + $1.width } + spacing * CGFloat(sizes.count - 1)
             let room = width - leading
@@ -79,9 +70,6 @@ struct ControlRowLayout: Layout {
             let size = sizes[index]
             let itemWidth = min(size.width, width)
             var requiredWidth = itemWidth
-            // When possible, keep the last input control beside the actions instead of
-            // leaving only a send button on a second row, but not by leaving the row before
-            // it one control alone (the composer's "+").
             if pinsTrailingActions, index == sizes.count - 2, row.indices.count != 1, let actions = sizes.last,
                itemWidth + spacing + actions.width <= width {
                 requiredWidth += spacing + actions.width

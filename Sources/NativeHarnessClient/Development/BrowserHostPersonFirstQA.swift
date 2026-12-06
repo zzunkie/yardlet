@@ -3,13 +3,6 @@ import AppKit
 import Foundation
 import YardletAgentTools
 
-/// QA for the person's screen in the browser (docs/BROWSER_HOST.md, section 3, "Tabs that wait on the person";
-/// docs/AGENT_BROWSER_TOOLS.md, section 2, "The tab the person uses"), against the real browser host, run by
-/// `run-check.sh … --ui-fixture-browser-check-only=person-first`:
-/// a dialog or file chooser of a tab the person does not see waits in its tab (no sheet holds the window, nothing is
-/// cancelled), its task and tab are marked and it is announced once, and it shows when the panel shows the tab; while
-/// the person uses a tab, the agent's new tab, tab choice and tools without a tabId leave the panel on it. The agent's
-/// calls go through the Yardlet MCP broker for the task the QA window shows. Checks land in `result.json`.
 @MainActor
 final class BrowserHostPersonFirstQA {
     private let output: URL
@@ -21,7 +14,6 @@ final class BrowserHostPersonFirstQA {
     private var model: AppModel? { BrowserHostQAFixture.model }
     private var token = ""
 
-    /// A page with a file field, a button that asks, and what the page learns of the answers.
     private static let page: String = {
         let html = "<title>Person QA</title><body style='margin:0'>"
             + "<input id=file type=file style='position:fixed;left:10px;top:10px;width:260px;height:30px'>"
@@ -56,9 +48,6 @@ final class BrowserHostPersonFirstQA {
         await finish()
     }
 
-    // MARK: A tab of a task the person is not in
-
-    /// The person is elsewhere (another task's tab, which no panel shows): the page's question waits in its tab.
     private func exerciseAnotherTask(_ view: BrowserHostView) async {
         let other = UUID()
         defer { client.closeTabs(forSession: other) }
@@ -90,10 +79,6 @@ final class BrowserHostPersonFirstQA {
               "page \(answer), the task's wait \(String(describing: model?.browserWaits[other]))")
     }
 
-    // MARK: A tab behind the panel's
-
-    /// The same task, the panel on another tab: the dialog waits, the tab is marked, and it shows over the page when the
-    /// panel shows the tab; going away and coming back keeps it.
     private func exerciseTabBehind(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         guard let front = controller.tab,
               let behind = try? client.newTab(forSession: session, url: Self.page, viewport: .offscreenDefault, select: false) else {
@@ -125,8 +110,6 @@ final class BrowserHostPersonFirstQA {
         _ = await waitUntil(.seconds(5)) { controller.tab === front }
     }
 
-    // MARK: File choosers
-
     @MainActor
     private final class RecordingChooser: BrowserFileChooserPresenting {
         private(set) var presented: Int?
@@ -155,8 +138,6 @@ final class BrowserHostPersonFirstQA {
         }
     }
 
-    /// A chooser the page opened in a tab the panel does not show waits there, uncancelled, and opens over the panel when
-    /// it shows the tab, again after the panel went elsewhere; one the agent's click opened waits in a bar.
     private func exerciseFileChooser(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         let chooser = RecordingChooser()
         let native = controller.fileChooser
@@ -194,7 +175,6 @@ final class BrowserHostPersonFirstQA {
         }
         check("file chooser: the person's file reaches the page", picked == "person-first-upload.txt", "page \(picked)")
 
-        // The agent's click opens a chooser in the tab the panel shows: a bar offers it, the system's panel does not open.
         let snapshot = await call(AgentToolCatalog.snapshot, ["tabId": .string(String(behind.id))])
         let ref = Self.ref(in: snapshot.text, role: "button", name: "Choose File") ?? Self.ref(in: snapshot.text, role: "button", name: "파일 선택")
         let clicked = await call(AgentToolCatalog.click, ["tabId": .string(String(behind.id)), "ref": .string(ref ?? "@e1")])
@@ -210,10 +190,6 @@ final class BrowserHostPersonFirstQA {
         _ = await waitUntil(.seconds(5)) { controller.tab === front }
     }
 
-    // MARK: The tab the person uses
-
-    /// The person uses the panel's tab; the agent opens a tab in front, works without a tabId and selects another: the
-    /// panel stays, the agent's tab is marked; once the person stops, the agent's choice shows again.
     private func exerciseThePersonsTab(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         client.personUseWindow = .seconds(8)
         defer { client.personUseWindow = .seconds(30) }
@@ -231,7 +207,6 @@ final class BrowserHostPersonFirstQA {
               using && controller.tab === person && own !== person && own?.title == "Person QA" && person.currentURL == address && marked,
               "using \(using), panel on \(controller.tab?.id ?? -1), agent's tab \(own?.id ?? -1) marked \(marked); "
                 + opened.text.prefix(240) + " / " + navigated.text.prefix(120))
-        // The person goes on using their tab.
         click(view, at: NSPoint(x: 100, y: 140))
         let onTheirs = await call(AgentToolCatalog.snapshot, ["tabId": .string(String(person.id))])
         check("person's tab: a tool on the tab the person uses says so", onTheirs.text.contains("The person is using this tab"),
@@ -249,12 +224,6 @@ final class BrowserHostPersonFirstQA {
         broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
     }
 
-    // MARK: The tab the agent holds
-
-    /// The agent works in the panel's tab: a glow and a Take control pill lie over the page, the person's click and
-    /// keyboard there neither reach the page nor make the tab theirs; a handoff lifts the hold; Take control gives the
-    /// page back to the person, and the agent's tools then say the person is using it. Captured light and dark, wide
-    /// and narrow, held and taken.
     private func exerciseTheAgentsHold(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         guard let tab = controller.tab, let window = view.window else { return check("agent's hold: the panel shows a tab", false, "none") }
         _ = await call(AgentToolCatalog.snapshot, ["tabId": .string(String(tab.id))])
@@ -314,8 +283,6 @@ final class BrowserHostPersonFirstQA {
               "taken \(taken), focused \(focusedAfter), holding \(controller.isAgentHolding); " + told.text.suffix(240))
     }
 
-    // MARK: Panel and page
-
     private func openPanel() async -> BrowserHostPaneController? {
         let previous = BrowserHostPaneController.current
         NotificationCenter.default.post(name: BrowserHostQAFixture.openBrowserPanel, object: nil)
@@ -349,7 +316,6 @@ final class BrowserHostPersonFirstQA {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: output.appending(path: name))
     }
 
-    /// The person's click in the panel's page, as the view takes it.
     private func click(_ view: BrowserHostView, at point: NSPoint) {
         guard let window = view.window else { return }
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -380,8 +346,6 @@ final class BrowserHostPersonFirstQA {
         }
         return condition()
     }
-
-    // MARK: Record
 
     private func check(_ name: String, _ ok: Bool, _ detail: String) {
         checks.append(.object(["check": .string(name), "ok": .bool(ok), "detail": .string(String(detail.prefix(800)))]))

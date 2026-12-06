@@ -1,14 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// A view that keeps its own back and forward history, as a browser page does. The mouse's back and
-/// forward buttons pressed over it are its own, and the window's Back and Forward do not run.
 @MainActor
 protocol MouseHistoryNavigating: NSView {}
 
-/// The mouse's back and forward buttons (buttons 4 and 5, AppKit's `buttonNumber` 3 and 4), which
-/// both apps read: the Claude app's main view and the Codex app's window send them to Back and Forward,
-/// and the Codex app's browser page to that page's own history.
 enum MouseNavigationButton: Equatable {
     case back, forward
 
@@ -21,10 +16,6 @@ enum MouseNavigationButton: Equatable {
     }
 }
 
-/// The window's Back and Forward on the mouse's buttons. Where the pointer is decides: over a view
-/// with its own history (`MouseHistoryNavigating`) the press goes on to that view; anywhere else in
-/// the window it is the window's, and its release goes back or forward. Neither half of a press the
-/// window takes reaches the view under the pointer, which would read it as a middle click.
 struct MouseNavigationMonitor: NSViewRepresentable {
     var goBack: (() -> Void)?
     var goForward: (() -> Void)?
@@ -67,7 +58,6 @@ final class MouseNavigationMonitorView: NSView {
         monitor = nil
     }
 
-    /// Whether the window took the press.
     func handle(_ event: NSEvent) -> Bool {
         guard let window, event.window === window, let button = MouseNavigationButton(event),
               !Self.keepsOwnHistory(at: event.locationInWindow, in: window) else { return false }

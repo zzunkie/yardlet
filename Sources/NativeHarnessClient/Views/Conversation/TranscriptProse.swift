@@ -1,13 +1,7 @@
 import AppKit
 import SwiftUI
 
-// A message's prose — its paragraphs, headings, lists, quotes, code blocks and rules — drawn as one
-// text, so a drag selects across them and copying gives the words as they read, as in the Claude and
-// Codex apps. Tables and the Codex cards are drawn on their own between such texts.
-
 extension TranscriptMarkdownBlock {
-    /// Drawn in a message's one text: everything but tables and the Codex cards, and lists and quotes
-    /// that hold nothing else.
     var isProse: Bool {
         switch self {
         case .paragraph, .heading, .code, .divider: true
@@ -19,13 +13,11 @@ extension TranscriptMarkdownBlock {
     }
 }
 
-/// A top-level prose block and its path in the message, which find's keys use.
 struct TranscriptProseBlock: Equatable {
     let block: TranscriptMarkdownBlock
     let path: [Int]
 }
 
-/// What the text's look depends on beyond its blocks.
 struct TranscriptProseStyle: Equatable {
     var scale: CGFloat = 1
     var isDark = false
@@ -36,21 +28,13 @@ struct TranscriptProseStyle: Equatable {
 }
 
 extension NSAttributedString.Key {
-    /// What a copy of this range gives instead of its characters: a list marker and its tab give
-    /// "1. ", a rule gives nothing.
     static let transcriptCopyText = NSAttributedString.Key("YardletTranscriptCopyText")
-    /// A paragraph's drawing beyond its text (`TranscriptProseDecoration`), on its first character.
     static let transcriptDecoration = NSAttributedString.Key("YardletTranscriptDecoration")
 }
 
-/// The sizes of a code block's frame and a quote's bar, which the builder leaves room for and the
-/// layout fragment draws in.
 enum TranscriptProseMetrics {
-    /// The language and Copy row above the code, with the rule under it.
     static let codeHeaderHeight: CGFloat = 35
-    /// Around the code inside its frame.
     static let codePadding: CGFloat = 12
-    /// The "View full code" row under a long block's first lines, with the rule above it.
     static let codeFooterHeight: CGFloat = 35
     static let codeCornerRadius: CGFloat = 9
     static let quoteIndent: CGFloat = 13
@@ -58,13 +42,10 @@ enum TranscriptProseMetrics {
     static let listMarkerSpacing: CGFloat = 9
 }
 
-/// What a paragraph's layout fragment draws besides its text.
 final class TranscriptProseDecoration: NSObject {
     struct QuoteBar: Equatable {
         let x: CGFloat
-        /// The quote starts at this paragraph: the bar starts at its first line.
         var startsHere: Bool
-        /// The quote ends at this paragraph: the bar ends at its last line, not its spacing.
         var endsHere: Bool
     }
 
@@ -73,7 +54,6 @@ final class TranscriptProseDecoration: NSObject {
         let isTruncated: Bool
     }
 
-    /// Where the paragraph's frame starts: its list's and quotes' indent.
     let indent: CGFloat
     var quoteBars: [QuoteBar] = []
     var code: Code?
@@ -86,18 +66,14 @@ final class TranscriptProseDecoration: NSObject {
     var isEmpty: Bool { quoteBars.isEmpty && code == nil && !isRule }
 }
 
-/// A top-level block drawn as text, with what find, the code blocks' controls and copying need.
 struct TranscriptProsePiece {
     struct Segment {
         let key: ConversationFindSegmentKey
-        /// In the piece's text.
         let range: NSRange
-        /// The text find searched (`ConversationFindEngine.markdownSegments`), which counts its hits.
         let text: String
     }
 
     struct CodeBlock {
-        /// The code's paragraph, in the piece's text.
         let range: NSRange
         let language: String?
         let path: [Int]
@@ -107,33 +83,24 @@ struct TranscriptProsePiece {
     let text: NSAttributedString
     let segments: [Segment]
     let codeBlocks: [CodeBlock]
-    /// The text's first paragraph is a code block, whose header row goes above its text: TextKit 2
-    /// leaves no room above a text's first paragraph, so the view makes this much.
     var leadingInset: CGFloat = 0
-    /// The last paragraph is a code block whose frame reaches below its text.
     let trailingInset: CGFloat
 }
 
-/// Builds the text of prose blocks, block by block, so a streaming message builds again only the
-/// blocks that changed.
 @MainActor
 struct TranscriptProseBuilder {
     let style: TranscriptProseStyle
-    /// What the items of the message's top-level lists were last built into, kept and replaced as
-    /// this builder builds them.
     var listItems: ListItems? = nil
 
     fileprivate struct Context: Equatable {
         var indent: CGFloat = 0
         var color: NSColor = .labelColor
         var listDepth = 0
-        /// The marker the next paragraph starts with: a list item's first.
         var marker: Marker?
     }
 
     fileprivate struct Marker: Equatable {
         let text: String
-        /// Where the marker starts, so markers of one list end at one column.
         let start: CGFloat
         let contentIndent: CGFloat
         let copyText: String
@@ -144,7 +111,6 @@ struct TranscriptProseBuilder {
         let style: NSMutableParagraphStyle
         let decoration: TranscriptProseDecoration
 
-        /// Another paragraph alike, whose text and style can be changed apart from this one's.
         func copy() -> Paragraph {
             Paragraph(text: NSMutableAttributedString(attributedString: text),
                       style: style.mutableCopy() as! NSMutableParagraphStyle, decoration: decoration)
@@ -156,7 +122,6 @@ struct TranscriptProseBuilder {
         var segments: [(key: ConversationFindSegmentKey, paragraph: Int, range: NSRange, text: String)] = []
         var codeBlocks: [(paragraph: Int, language: String?, path: [Int], isTruncated: Bool)] = []
 
-        /// A list item built earlier, after what is here.
         func append(_ item: ListItems.Item) {
             let first = paragraphs.count
             paragraphs += item.paragraphs.map { $0.copy() }
@@ -165,15 +130,11 @@ struct TranscriptProseBuilder {
         }
     }
 
-    /// The paragraphs each item of a message's top-level lists was last built into, by the item's
-    /// path. A list being written changes in its last item; the items before it, the same values
-    /// under the same marker, take their paragraphs from here instead of being built again.
     final class ListItems {
         fileprivate struct Item {
             let item: TranscriptMarkdownListItem
             let context: Context
             let spacing: CGFloat
-            /// Numbered from the item's first paragraph.
             let paragraphs: [Paragraph]
             let segments: [(key: ConversationFindSegmentKey, paragraph: Int, range: NSRange, text: String)]
             let codeBlocks: [(paragraph: Int, language: String?, path: [Int], isTruncated: Bool)]
@@ -181,12 +142,10 @@ struct TranscriptProseBuilder {
 
         private var earlier: [[Int]: Item] = [:]
         private var built: [[Int]: Item] = [:]
-        /// Each list marker's width in the text's marker font.
         fileprivate var markerWidths: [String: CGFloat] = [:]
 
         init() {}
 
-        /// Starts a build: what the last one built is what this one may keep.
         func begin() {
             earlier = built
             built = [:]
@@ -205,12 +164,9 @@ struct TranscriptProseBuilder {
         }
     }
 
-    // MARK: - Fonts
-
     var bodySize: CGFloat { 14 * style.scale }
     var codeSize: CGFloat { style.codeFont.size(12.5, scale: style.scale) }
 
-    /// Code in the code font: a block at the code size, a span in a line at its line's size.
     private func font(size: CGFloat, weight: NSFont.Weight = .regular, italic: Bool = false,
                       monospaced: Bool = false) -> NSFont {
         var font = monospaced
@@ -228,8 +184,6 @@ struct TranscriptProseBuilder {
         let size: CGFloat
     }
 
-    /// Made once per font and size: a descriptor with features is slow to make into a font, and every list
-    /// item of every message asks for one.
     private static var markerFonts: [MarkerFontKey: NSFont] = [:]
 
     private func markerFont() -> NSFont {
@@ -245,17 +199,10 @@ struct TranscriptProseBuilder {
         return font
     }
 
-    // MARK: - Building
-
-    /// `block` as text, ending in a newline unless it is the message's last.
     func piece(_ block: TranscriptProseBlock, isFirst: Bool, isLast: Bool) -> TranscriptProsePiece {
         let output = Output()
         append(block.block, path: block.path, context: Context(color: style.text?.nsColor ?? .labelColor),
                spacingAfter: isLast ? 0 : ParityTheme.proseBlockSpacing, into: output)
-        // TextKit 2 puts a paragraph's line spacing above its first line too, except for the text's
-        // first paragraph. Every gap between paragraphs gives that much back, and a paragraph with less
-        // line spacing (code, a rule) makes up the rest above itself, so a block can be built without
-        // knowing what follows it.
         let leading = ParityTheme.proseLineSpacing * style.scale
         for (index, paragraph) in output.paragraphs.enumerated() {
             if !(isLast && index == output.paragraphs.count - 1) {
@@ -283,8 +230,6 @@ struct TranscriptProseBuilder {
             text.append(paragraph.text)
             if !isLast || index < output.paragraphs.count - 1 {
                 var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: paragraph.style, .font: font(size: bodySize)]
-                // Blocks copy a blank line apart, as the apps' pages copy their paragraphs; a list's items
-                // and a quote's lines a line apart.
                 if index == output.paragraphs.count - 1 { attributes[.transcriptCopyText] = "\n\n" }
                 text.append(NSAttributedString(string: "\n", attributes: attributes))
             }
@@ -363,7 +308,6 @@ struct TranscriptProseBuilder {
             rule(context: context, spacingAfter: spacingAfter, into: output)
 
         case .table, .pictures, .suggestedTask, .details, .reviewComments, .visualization, .mermaid:
-            // Not prose (`isProse`); a run never holds one.
             break
         }
     }
@@ -371,8 +315,6 @@ struct TranscriptProseBuilder {
     private func paragraphStyle(context: Context, spacingAfter: CGFloat, spacingBefore: CGFloat = 0,
                                 lineSpacing: CGFloat? = nil) -> NSMutableParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
-        // Between words, as `Text` wraps: a new paragraph style has no strategy, and Korean in it
-        // wraps between any two syllables.
         paragraph.lineBreakStrategy = .standard
         paragraph.lineSpacing = lineSpacing ?? ParityTheme.proseLineSpacing * style.scale
         paragraph.paragraphSpacing = spacingAfter
@@ -382,7 +324,6 @@ struct TranscriptProseBuilder {
         return paragraph
     }
 
-    /// A paragraph of inline Markdown, after its list item's marker when it is the item's first.
     private func inline(_ content: TranscriptInlineContent, size: CGFloat, weight: NSFont.Weight, path: [Int], context: Context,
                         spacingAfter: CGFloat, spacingBefore: CGFloat = 0, into output: Output) {
         let text = NSMutableAttributedString()
@@ -402,7 +343,6 @@ struct TranscriptProseBuilder {
             var attributes: [NSAttributedString.Key: Any] = [.font: runFont, .foregroundColor: context.color]
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link { attributes[.link] = link }
-            // A soft or hard break stays in its paragraph, as the line it breaks reads.
             let characters = String(resolved[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
             text.append(NSAttributedString(string: characters, attributes: attributes))
         }
@@ -420,7 +360,6 @@ struct TranscriptProseBuilder {
         ])
     }
 
-    /// A list item whose first block is not a paragraph has its marker on a line of its own.
     private func markerParagraph(context: Context, into output: Output) {
         guard let marker = context.marker else { return }
         let paragraph = paragraphStyle(context: context, spacingAfter: 0)
@@ -448,7 +387,6 @@ struct TranscriptProseBuilder {
             item.checked.map { $0 ? "☑" : "☐" } ?? start.map { "\($0 + offset)." } ?? "•"
         }
         let markerFont = markerFont()
-        // A list being written measures only the markers the message did not have yet.
         let widths = markers.map { marker in
             if let width = listItems?.markerWidths[marker] { return width }
             let width = (marker as NSString).size(withAttributes: [.font: markerFont]).width
@@ -458,8 +396,6 @@ struct TranscriptProseBuilder {
         let column = widths.max() ?? 0
         let contentIndent = context.indent + ceil(column) + TranscriptProseMetrics.listMarkerSpacing
         let itemSpacing = (isLoose ? 15 : 10) * style.scale
-        // A top-level list's items keep what they were built into; a nested or quoted one is built with
-        // the item around it.
         let kept = path.count == 1 ? listItems : nil
         for (offset, item) in items.enumerated() {
             let spacing = offset == items.count - 1 ? spacingAfter : itemSpacing
@@ -496,8 +432,6 @@ struct TranscriptProseBuilder {
         }
     }
 
-    /// A code block: its first lines (`TranscriptCodeWindow`), coloured, in one paragraph its frame
-    /// is drawn around, with room above for its language and Copy and below for "View full code".
     private func code(language: String?, text: String, path: [Int], context: Context, spacingAfter: CGFloat,
                       into output: Output) {
         let window = TranscriptCodeWindow(text)
@@ -507,7 +441,6 @@ struct TranscriptProseBuilder {
         code.enumerateAttribute(.foregroundColor, in: range) { value, run, _ in
             if value == nil { code.addAttribute(.foregroundColor, value: style.text?.nsColor ?? NSColor.labelColor, range: run) }
         }
-        // One paragraph, so its frame is one rectangle; a copy gives its lines back.
         code.mutableString.replaceOccurrences(of: "\n", with: "\u{2028}", options: [], range: range)
         if code.length == 0 {
             code.append(NSAttributedString(string: " ", attributes: [
@@ -532,7 +465,6 @@ struct TranscriptProseBuilder {
         output.codeBlocks.append((index, language, path, window.isTruncated))
     }
 
-    /// A thematic break: a hairline across the text, which copies as nothing.
     private func rule(context: Context, spacingAfter: CGFloat, into output: Output) {
         let paragraph = paragraphStyle(context: context, spacingAfter: spacingAfter, lineSpacing: 0)
         paragraph.minimumLineHeight = 1

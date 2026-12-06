@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Finding a folder's Git checkout on Windows (`GitWorktreeOriginResolver`): the walk up from the folder asks only
-/// about the folder and the folders above it on its own drive, never a path Windows would read from the process's
-/// current folder, which on a runner (and for a build started from a checkout) is another repository.
 final class WindowsGitWalkTests: XCTestCase {
     private final class Asked: @unchecked Sendable {
         private let lock = NSLock()
@@ -24,7 +21,6 @@ final class WindowsGitWalkTests: XCTestCase {
         }
     }
 
-    /// A folder outside Git reads as outside it, though the tests run in this repository's checkout.
     func testAFolderOutsideGitIsNotInTheCurrentFoldersRepository() throws {
         let base = ProcessInfo.processInfo.environment["RUNNER_TEMP"].map { URL(filePath: $0, directoryHint: .isDirectory) }
             ?? FileManager.default.temporaryDirectory

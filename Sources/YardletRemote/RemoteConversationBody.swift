@@ -1,7 +1,5 @@
 import Foundation
 
-/// Optional bodies for the shared conversation cards in a full subscription (§15.31).
-/// These contain display values only, never a host file URL or provider payload.
 public struct RemoteConversationBody: Codable, Equatable, Sendable {
     public var output: String?
     public var detail: String?

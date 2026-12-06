@@ -1,12 +1,6 @@
 import Foundation
 import WinSDK
 
-/// A harness's own sign-in command in a console window of its own, where the Mac runs it in a terminal inside
-/// Yardlet (`AccountLoginController`). Windows opens the console in the person's default terminal (Windows Terminal
-/// where it is the default); the CLI shows its own sign-in there, opens the browser itself, and the person finishes
-/// it there. What npm's shim would start starts instead of the shim (`NPMCommandShim`), in the environment a
-/// harness gets (`RuntimeProcessEnvironment`). The window is the person's: it stays open if Yardlet quits, and
-/// Yardlet only looks at whether it has ended.
 final class WindowsSignInConsole {
     struct Failure: LocalizedError {
         let code: DWORD
@@ -23,9 +17,7 @@ final class WindowsSignInConsole {
         CloseHandle(process)
     }
 
-    /// The command has ended: the person closed the window, or the CLI finished.
     var hasEnded: Bool {
-        // WAIT_OBJECT_0, a cast Swift does not import.
         WaitForSingleObject(process, 0) == 0
     }
 
@@ -38,8 +30,6 @@ final class WindowsSignInConsole {
             ?? (command.executableURL, command.arguments)
         let program = lookup.nativePath(launch.executable)
         var line = Array(WindowsCommandLine.joined([program] + launch.arguments).utf16) + [0]
-        // A Unicode environment block: each `name=value` ended by a zero, and one more zero after the last, sorted
-        // by name as Windows keeps it.
         var block: [UInt16] = []
         for name in environment.keys.sorted(by: { $0.uppercased() < $1.uppercased() }) {
             block += Array("\(name)=\(environment[name] ?? "")".utf16) + [0]
@@ -64,9 +54,7 @@ final class WindowsSignInConsole {
     }
 }
 
-/// The person's default browser.
 enum WindowsBrowser {
-    /// Opens an https address there; false when Windows did not.
     @discardableResult
     static func open(_ url: URL) -> Bool {
         guard url.scheme == "https" else { return false }
@@ -75,7 +63,6 @@ enum WindowsBrowser {
                 ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
             }
         }
-        // ShellExecuteW reports success as a value above 32.
         return Int(bitPattern: result) > 32
     }
 }

@@ -2,9 +2,6 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class PiRPCProcessTransportTests: XCTestCase {
-    /// What an agent writes just before it exits still reaches the task: the answer to the request
-    /// that was waiting and every event after it, then the end of the stream. After that a send
-    /// fails with the agent's exit status and its last words.
     func testWhatTheAgentWritesJustBeforeItExitsIsDelivered() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-pi-exit-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

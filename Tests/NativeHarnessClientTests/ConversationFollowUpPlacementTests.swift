@@ -4,21 +4,11 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletRemote
 
-/// D13: where a message sent while a turn runs appears, as the Codex app shows it: the running turn
-/// takes it (`turn/steer`), so it is part of that turn, drawn in the turn's work where the provider
-/// took it rather than at the turn's top. When the turn ends on its answer and its work folds, a
-/// message the person wrote stays in view where it was sent, as the Claude app leaves it (2026-10-31;
-/// ChatGPT.app 26.1023 folds it with the work, `Tj`), while a message another task sent folds with the
-/// work the answer followed. Every harness follows it by the one rule (`ConversationTurnLayout`): a
-/// Codex steered message, and a Claude Code follow-up the CLI read at the running turn's next step
-/// (`TranscriptEntry.joinsRunningTurn`).
 @MainActor
 final class ConversationFollowUpPlacementTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
     private static let workspace = URL(filePath: "/tmp/yardlet-follow-up", directoryHint: .isDirectory)
-
-    // MARK: - Engine
 
     func testACodexMessageSteeredAfterTheWorkBeganIsInTheWork() throws {
         let presentation = CodexConversationProjection.presentation(
@@ -30,7 +20,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertEqual(turn.answers.map(\.id), ["a1"])
         XCTAssertEqual(turn.workKeptWhenFolded.map(\.id), ["u2"], "the person's message stays in view after the answer")
 
-        // A message another task sent into the turn folds under the answer that followed it.
         let fromTask = TaskMessage(senderID: UUID().uuidString, senderName: "Coordinator", body: "Use Python instead")
         let sentByTask = try XCTUnwrap(CodexConversationProjection.presentation(
             codexThread(finished: true, followUp: fromTask.text(in: .yardlet)),
@@ -39,7 +28,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertNotNil(sentByTask.work.first { $0.id == "u2" }?.taskMessage)
         XCTAssertEqual(sentByTask.workKeptWhenFolded.map(\.id), [], "the answer followed the task's message, so it folds")
 
-        // Messages sent before any work are the turn's request, however many.
         var opening = codexThread(finished: true)
         opening.thread?.turns[0].items.swapAt(1, 3)
         let request = try XCTUnwrap(CodexConversationProjection.presentation(
@@ -57,13 +45,11 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertEqual(presentation.turns.count, 1)
         let turn = try XCTUnwrap(presentation.turns.first)
         XCTAssertEqual(turn.prompt.map(\.id), [entries[0].id.uuidString])
-        // The reply being written closes the turn for now; every message stays in view.
         XCTAssertEqual(turn.work.map(\.id), entries[1..<4].map(\.id.uuidString))
         XCTAssertEqual(turn.answers.map(\.id), [entries[4].id.uuidString])
         XCTAssertEqual(turn.workKeptWhenFolded.map(\.id), entries[1..<4].map(\.id.uuidString),
                        "while it runs, what came after the message it finished stays in view")
 
-        // Once the turn is over, its menu works on the latest message, the one read into it.
         let finished = claudeEntries(finished: true)
         let idle = try XCTUnwrap(TranscriptConversationProjection.presentation(
             from: finished, harness: .claudeCode, status: .ready, latestTurnIsComplete: true
@@ -74,7 +60,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertEqual(idle.workKeptWhenFolded.map(\.id), [finished[1], finished[3], finished[4]].map(\.id.uuidString),
                        "the person's message stays in view, and so does every message Claude wrote")
 
-        // A message the provider did not read into a running turn still starts a turn of its own.
         var sequential = finished
         sequential[3].joinsRunningTurn = nil
         XCTAssertEqual(TranscriptConversationProjection.presentation(
@@ -82,7 +67,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         ).turns.count, 2)
     }
 
-    /// Last turn spans the whole turn, from its request, a message read into it included.
     func testLastTurnStartsAtTheTurnsRequest() throws {
         let edit = { (id: String, path: String) in
             TranscriptEntry(content: .activity(HarnessActivity(
@@ -102,8 +86,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertTrue(diff.text.contains("a.py") && diff.text.contains("b.py"), diff.text)
     }
 
-    /// The saved transcript keeps its shape: the fact is written only for a message read into a
-    /// running turn, and entries saved before it read as before.
     func testTheReadingCacheKeepsItsShape() throws {
         let plain = TranscriptEntry(content: .user(text: "Hi"))
         let plainJSON = String(decoding: try JSONEncoder().encode(plain), as: UTF8.self)
@@ -118,14 +100,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertEqual(builder.entries.map(\.joinsRunningTurn), [nil, true])
     }
 
-    // MARK: - Drawn
-
-    /// While the turn runs, the steered message is in the work after what came before it. Once the
-    /// answer began and the work folds, the message stays where it was and parts the fold: the work
-    /// before it folds under the turn header, the work after it on a line of its own under the
-    /// message, which opens only that work; the header opens all of it. Each message sent into the
-    /// turn parts it so. Claude Code marks none of its messages as working notes, so its folded turn
-    /// keeps every message in view, in the order it was written, and folds only the calls.
     func testTheMessageIsDrawnWhereItWasTakenAndPartsTheFold() throws {
         let directory = try WindowlessRender.directory("conversation-m12f-qa")
         let size = NSSize(width: 760, height: 900)
@@ -173,7 +147,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
                             continue
                         }
                         guard turn.foldsWork else {
-                            // Not folded: everything in the order it happened.
                             XCTAssertNotEqual(stage, .finished, name)
                             let order = try ([request, "Reading the script first."] + followUps.map(\.message)).map(position)
                             XCTAssertEqual(order, order.sorted(), "\(name):\n\(joined)")
@@ -182,8 +155,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
                             }
                             continue
                         }
-                        // Folded: the request, the header's fold, then each message with the fold of
-                        // the work after it under it, then the answer.
                         let stretches = ConversationDrawOrder.stretches(turn, harness: harness).dropFirst()
                         XCTAssertEqual(stretches.compactMap { $0.message?.id }, turn.work.filter(\.isPersonMessage).map(\.id), name)
                         let header = try XCTUnwrap(drawing.elements.firstIndex {
@@ -204,7 +175,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
                         for hidden in ["Reading the script first."] + followUps.map(\.reply) {
                             XCTAssertFalse(joined.contains(hidden), "\(name) folds \(hidden):\n\(joined)")
                         }
-                        // The phone folds the turn the Mac sends it alike (`RemoteTurnFold`).
                         let remote = RemoteConversationProjection.turn(turn, harness: harness, workspaceURL: nil).items
                         let folds = remote.first { $0.kind == .turn }?.foldsWork == true
                         let phone = RemoteTurnFold.rows(remote, folds: folds).map { row -> String in
@@ -233,8 +203,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         }
     }
 
-    /// The fold under the first message opens only the work after it, in place; the header then opens
-    /// all the work, in the order it happened.
     private func openFolds(_ timeline: ConversationTimeline, followUps: [FollowUp], size: NSSize,
                            appearance: WindowlessRender.Appearance, directory: URL) throws {
         let name = "follow-up-\(followUps.count)-finished-codex"
@@ -246,7 +214,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         )
         defer { host.close() }
         host.settle(passes: 10)
-        // The fold under the first message reads the calls it folds, or "Work details" when it folds none.
         let turn = try XCTUnwrap(presentation(.finished, followUps: followUps, harness: .codex).turns.first)
         let fold = ConversationDrawOrder.stretches(turn, harness: .codex)[1]
         XCTAssertTrue(host.hosting.pressButton(labeled: fold.foldTitle(harness: .codex) ?? L10n.string("Work details")), name)
@@ -277,18 +244,12 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertEqual(all, all.sorted(), "\(name), all opened:\n\(joined)")
     }
 
-    // MARK: - Fixtures
-
     private enum Stage: String, CaseIterable {
-        /// The turn works on after the message, with no answer yet.
         case working
-        /// The closing answer streams.
         case answering
         case finished
     }
 
-    /// A message the person steers into the turn, what the provider wrote after reading it, and
-    /// the command it ran after that, before the next message.
     private struct FollowUp {
         let message: String
         let reply: String
@@ -310,15 +271,11 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
             )
     }
 
-    /// A request, working notes, a command, a message steered in, and (once finished) the answer.
     private func codexThread(finished: Bool, followUp: String = "Use Python instead") -> CodexTaskState {
         codexThread(finished ? .finished : .working,
                     followUps: [FollowUp(message: followUp, reply: "Switching to Python.", command: "")])
     }
 
-    /// A request, a working note and a command, then each message steered in with the note written
-    /// after it and, before the next message, a command; then the closing answer, while it streams
-    /// or once finished.
     private func codexThread(_ stage: Stage, followUps: [FollowUp]) -> CodexTaskState {
         var items: [JSONValue] = [
             user("u1", "Port the script to Swift"),
@@ -337,7 +294,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         var turn: [String: JSONValue] = [
             "id": .string("turn-1"), "status": .string(stage == .finished ? "completed" : "inProgress"), "items": .array(items)
         ]
-        // The time Claude Code's entries of the same turn span, a second apart.
         if stage == .finished { turn["durationMs"] = .integer(Int64(2 + 3 * followUps.count) * 1_000) }
         var thread = decoder.thread(from: .object(["id": .string("thread-follow-up")]))!
         thread.turns = [decoder.turn(from: .object(turn), fallbackID: "turn-1")!]
@@ -359,8 +315,6 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
                  "aggregatedOutput": .string("ok\n"), "exitCode": .integer(0)])
     }
 
-    /// The same turn as Claude Code records it: the follow-up the CLI read at the turn's next step
-    /// joins the running turn.
     private func claudeEntries(finished: Bool) -> [TranscriptEntry] {
         claudeEntries(finished ? .finished : .working, followUps: Array(Self.followUps.prefix(1)))
     }

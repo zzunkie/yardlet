@@ -1,8 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// Loads only when the latest limit card appears. The confirmation is the local card's content;
-/// its use callback asks the host, with the account-bound token the confirmation read.
 struct RemoteUsageResetButton: View {
     let load: @MainActor () async -> RemoteUsageReset?
     let use: @MainActor (String) async -> RemoteUsageReset?

@@ -4,9 +4,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The one-time removal of the cookies the profile cookie copy left in the wrong form before 2026-10-25 deletes a
-/// person's cookies: only copied domain cookies the profiles show to be the old copy's may go, each changed database
-/// is in the Trash first, and it runs once (docs/BROWSER_SESSION_ISOLATION.md 8). Databases in a temporary folder only.
 final class BrowserCookieCopyRepairTests: XCTestCase {
     private var folder: URL!
     private var root: URL { folder.appending(path: "Browser") }
@@ -23,11 +20,8 @@ final class BrowserCookieCopyRepairTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// A cookie row: host, name, source type (1 HTTP, 2 script, 3 set through the cookie manager), partition.
     private typealias Row = (host: String, name: String, source: Int, partition: String)
 
-    /// A `Cookies` database with Chromium 154's table (schema 24) and its unique index. Its cookies are HttpOnly but
-    /// those named in `scripted`.
     private func makeDatabase(_ profile: String, _ rows: [Row], scripted: Set<String> = [], journal: Bool = false) throws {
         let directory = root.appending(path: profile)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -50,7 +44,6 @@ final class BrowserCookieCopyRepairTests: XCTestCase {
                 + "0, 1, \(scripted.contains(row.name) ? 0 : 1), 0, 1, 1, 1, -1, 2, 443, 0, \(row.source), 0);"
         }
         XCTAssertEqual(sqlite3_exec(handle, sql, nil, nil, nil), SQLITE_OK)
-        // Chromium truncates its journal after each write.
         if journal { try Data().write(to: directory.appending(path: "Cookies-journal")) }
     }
 
@@ -71,12 +64,12 @@ final class BrowserCookieCopyRepairTests: XCTestCase {
 
     func testRemovesOnlyCopiedDomainCookiesPairedWithAHostOnlyOneAfterBackingUpAndOnce() throws {
         try makeDatabase("Default", [
-            ("accounts.example.com", "signin", 1, ""), (".accounts.example.com", "signin", 3, ""),  // the copy's pair goes
-            ("search.example.com", "pref", 2, ""), (".search.example.com", "pref", 2, ""),          // the site's own pair
-            (".lone.example.com", "copied", 3, ""),                                                  // a copy without a pair
-            ("x.example.com", "both", 3, ""), (".x.example.com", "both", 1, ""),                     // the domain one is the site's
-            ("y.example.com", "carried", 3, ""), (".y.example.com", "carried", 3, ""),               // two copies: the domain one goes
-            ("w.example.net", "chips", 1, "https://a.test"), (".w.example.net", "chips", 3, "")       // another partition
+            ("accounts.example.com", "signin", 1, ""), (".accounts.example.com", "signin", 3, ""),
+            ("search.example.com", "pref", 2, ""), (".search.example.com", "pref", 2, ""),
+            (".lone.example.com", "copied", 3, ""),
+            ("x.example.com", "both", 3, ""), (".x.example.com", "both", 1, ""),
+            ("y.example.com", "carried", 3, ""), (".y.example.com", "carried", 3, ""),
+            ("w.example.net", "chips", 1, "https://a.test"), (".w.example.net", "chips", 3, "")
         ])
         try makeDatabase(task, [("accounts.example.com", "signin", 1, ""), (".accounts.example.com", "signin", 3, "")],
                          journal: true)
@@ -91,14 +84,12 @@ final class BrowserCookieCopyRepairTests: XCTestCase {
         XCTAssertEqual(cookies("Profile 1").count, 2, "only the default profile and task profiles")
         XCTAssertEqual(cookies("Task-not-a-key").count, 2)
 
-        // Each changed database, with its journal, is in the Trash as it was.
         let backups = trash.appending(path: "Yardlet cookie backup \(BrowserCookieCopyRepair.backupTime(now))")
         XCTAssertEqual(cookies("Default", in: backups).count, 11)
         XCTAssertEqual(cookies(task, in: backups).count, 2)
         XCTAssertTrue(FileManager.default.fileExists(atPath: backups.appending(path: "\(task)/Cookies-journal").path(percentEncoded: false)))
         XCTAssertFalse(FileManager.default.fileExists(atPath: backups.appending(path: "Profile 1").path(percentEncoded: false)))
 
-        // The record holds counts only, and the repair does not run again.
         let record = try String(contentsOf: root.appending(path: BrowserCookieCopyRepair.recordName), encoding: .utf8)
         XCTAssertFalse(record.contains("example"))
         try FileManager.default.removeItem(at: root.appending(path: "Default"))
@@ -106,9 +97,6 @@ final class BrowserCookieCopyRepairTests: XCTestCase {
         XCTAssertEqual(BrowserCookieCopyRepair.runOnce(root: root, trash: trash, now: now), .alreadyDone)
         XCTAssertEqual(cookies("Default").count, 2)
 
-        // An earlier round's record lets this round run once: the first (no round), as the copy spread the pairs
-        // again until 2026-10-26, round 2, which left pairs of two copies, and round 3, which compared each profile
-        // alone.
         let third = #"{"ranAt":"2026-10-26T16:13:05Z","removed":{"Default":6},"round":3}"#
         try Data(third.utf8).write(to: root.appending(path: BrowserCookieCopyRepair.recordName))
         XCTAssertEqual(BrowserCookieCopyRepair.runOnce(root: root, trash: trash, now: now),
@@ -123,7 +111,6 @@ final class BrowserCookieCopyRepairTests: XCTestCase {
         XCTAssertEqual(BrowserCookieCopyRepair.runOnce(root: root, trash: trash, now: now), .notFinished)
         XCTAssertEqual(cookies("Default").count, 2)
 
-        // A crashed host's lock stays behind; a Trash it cannot write to keeps the database as it is.
         try FileManager.default.removeItem(atPath: lock)
         try FileManager.default.createSymbolicLink(atPath: lock, withDestinationPath: "host-999999")
         try Data().write(to: trash)
@@ -137,20 +124,16 @@ final class BrowserCookieCopyRepairTests: XCTestCase {
         XCTAssertEqual(cookies("Default"), ["accounts.example.com signin"])
     }
 
-    /// Starting copies and followed sign-ins carried the old copy's domain cookies into every profile, often apart
-    /// from the site's host-only one, and some with none left anywhere: a site's host-only cookie in any profile
-    /// shows the domain one to be the copy's, and on a host that shows it, an HttpOnly copy with no host-only one goes
-    /// too unless a profile holds it as the site's server set it.
     func testJudgesTheOldCopysDomainCookiesAcrossProfiles() throws {
         let other = "Task-" + UUID().uuidString
         try makeDatabase("Default", [
-            (".shop.example.com", "prb", 3, ""),     // the site set it host-only in the task: goes
-            (".shop.example.com", "npw", 3, ""),     // no host-only one anywhere, on a host the old copy changed: goes
-            (".shop.example.com", "_ga", 3, ""),     // a script's: stays
-            (".chat.example.com", "lang", 3, ""),    // the site set it host-only in the other task: goes
-            (".chat.example.com", "d", 3, ""),       // the other task holds it as the server set it: stays
-            (".bank.example.com", "device", 3, ""),  // a host where nothing shows the old copy: stays
-            ("shop.example.com", "cart", 3, "")      // a host-only copy: stays
+            (".shop.example.com", "prb", 3, ""),
+            (".shop.example.com", "npw", 3, ""),
+            (".shop.example.com", "_ga", 3, ""),
+            (".chat.example.com", "lang", 3, ""),
+            (".chat.example.com", "d", 3, ""),
+            (".bank.example.com", "device", 3, ""),
+            ("shop.example.com", "cart", 3, "")
         ], scripted: ["_ga"])
         try makeDatabase(task, [("shop.example.com", "prb", 1, ""), (".shop.example.com", "prb", 3, ""),
                                 (".shop.example.com", "npw", 3, "")])

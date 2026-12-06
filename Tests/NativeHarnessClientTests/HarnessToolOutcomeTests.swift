@@ -61,11 +61,9 @@ final class HarnessToolOutcomeTests: XCTestCase {
             "/repo/calc.py\n\nold_string:\ndef add(a, b):\n    return a - b\n\nnew_string:\ndef add(a, b):\n    return a + b"
         )
         XCTAssertEqual(try input("Grep", #"{"pattern":"TODO","-i":true,"glob":"*.swift"}"#), "TODO\n\nglob: *.swift\n-i: true")
-        // A field the card does not know is still shown, nested values as their JSON.
         let extra = try XCTUnwrap(input("Bash", #"{"command":"make","sandbox":{"network":true}}"#))
         XCTAssertTrue(extra.hasPrefix("make\n\nsandbox:\n{"))
         XCTAssertTrue(extra.contains(#""network" : true"#))
-        // A tool without a known shape keeps its arguments as JSON.
         XCTAssertEqual(try input("mcp__docs__read", #"{"id":"doc-1"}"#), "{\n  \"id\" : \"doc-1\"\n}")
     }
 

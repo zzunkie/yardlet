@@ -1,64 +1,38 @@
 import Foundation
 
-/// An MCP server a harness loads from its own configuration: Claude Code's `.claude.json` and a
-/// project's `.mcp.json`, Codex's `config.toml`, Antigravity's `mcp_config.json`. Yardlet reads these
-/// files only to show what each harness has and to avoid offering a connector twice
-/// (docs/CONNECTORS.md, "Harnesses' own servers"). It keeps the name, the address without its query, and a
-/// stdio server's program name; never a header, an environment value, or a query string, which is
-/// where such entries keep their secrets. Nothing here writes a file.
 struct NativeMCPServer: Equatable, Hashable, Sendable, Identifiable {
     enum Scope: Equatable, Hashable, Sendable {
-        /// Claude Code `mcpServers` at the top of `.claude.json` (`claude mcp add --scope user`).
         case claudeUser
-        /// Claude Code `projects.<folder>.mcpServers` (`--scope local`).
         case claudeLocal(project: String)
-        /// A project's `.mcp.json` (`--scope project`).
         case claudeProject(project: String)
-        /// Codex `[mcp_servers.<name>]`.
         case codex
-        /// Antigravity `mcp_config.json`.
         case antigravity
-        /// An editor or app that is not a Yardlet harness (`NativeMCPApp`).
         case app(NativeMCPApp)
     }
 
     var name: String
-    /// A remote server's address with no query, fragment or user info.
     var url: URL?
-    /// A stdio server's program, by file name alone (`npx`).
     var command: String?
-    /// The program as the settings wrote it, path included; kept only to tell an app's own helper
-    /// apart. Nil for a remote server.
     var launchPath: String?
-    /// For `npx`-style launches, the first argument naming a package (`@browserbasehq/mcp`).
     var package: String?
     var scope: Scope
     var isEnabled: Bool = true
 
     var id: String { "\(scope)|\(name)" }
 
-    /// A program inside an app's bundle (Codex's `node_repl` and computer use, a browser
-    /// extension's host): it works only for that app, so it is not offered elsewhere.
     var isAppHelper: Bool { launchPath?.contains(".app/Contents/") == true }
 
-    /// The program and package it starts, as a program connector would name them, for noticing
-    /// the same server started twice; nil for a remote server or a program without a package.
     var programKey: String? {
         guard let command, let package else { return nil }
         return ConnectorPrograms.key(program: command, package: package)
     }
 
-    /// What a row shows after the name: the host and path, or the program and package.
     var detail: String {
         if let url { return (url.host() ?? "") + (url.path() == "/" ? "" : url.path()) }
         return [command, package].compactMap { $0 }.joined(separator: " ")
     }
 }
 
-/// Server addresses compared the way a duplicate would be noticed: scheme and host in lowercase,
-/// no default port, no trailing slash, and no query or fragment.
-/// A remote server a task's harness loads itself: its name there and its address as written,
-/// without query, fragment or user info.
 struct HarnessRemoteServer: Equatable, Hashable, Sendable {
     var name: String
     var url: URL
@@ -77,10 +51,6 @@ struct HarnessRemoteServer: Equatable, Hashable, Sendable {
 }
 
 enum MCPServerAddress {
-    /// The address without what does not change the server: scheme and host in lowercase, no
-    /// default port, user, query, fragment, or trailing slash. A connector's credential is bound to
-    /// its server's (`ConnectorRecord.credentialDestination`), so a change here asks connectors to
-    /// sign in again.
     static func canonical(_ url: URL) -> String {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
         components.scheme = components.scheme?.lowercased()
@@ -96,7 +66,6 @@ enum MCPServerAddress {
         return components.string ?? url.absoluteString
     }
 
-    /// The address without what may carry a secret, for keeping and showing.
     static func shown(_ text: String) -> URL? {
         guard var components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = components.scheme?.lowercased(), scheme == "https" || scheme == "http",
@@ -110,13 +79,10 @@ enum MCPServerAddress {
     }
 }
 
-/// Claude Code's `.claude.json`, as far as MCP goes.
 struct ClaudeNativeMCPConfig: Equatable, Sendable {
     struct Project: Equatable, Sendable {
         var servers: [NativeMCPServer] = []
-        /// `disabledMcpServers`: names the user turned off in this folder (claude.ai connectors too).
         var disabled: Set<String> = []
-        /// `.mcp.json` approvals kept with the project entry.
         var enabledProjectServers: Set<String> = []
         var enablesAllProjectServers = false
         var disabledProjectServers: Set<String> = []
@@ -124,11 +90,7 @@ struct ClaudeNativeMCPConfig: Equatable, Sendable {
 
     var userServers: [NativeMCPServer] = []
     var projects: [String: Project] = [:]
-    /// claude.ai connectors this login has used (`claudeAiMcpEverConnected`), as the CLI names them
-    /// ("claude.ai Gmail"). Names only; the connectors themselves live in the claude.ai account.
     var claudeAIConnectors: [String] = []
-    /// The claude.ai account this login is signed in to (`oauthAccount`), as the Usage lines name it:
-    /// the address, with a team's organization after it. Nil when signed out.
     var account: String?
 
     static let claudeAIPrefix = "claude.ai "
@@ -161,7 +123,6 @@ struct ClaudeNativeMCPConfig: Equatable, Sendable {
         return config
     }
 
-    /// A project's `.mcp.json`: `{"mcpServers": {...}}`.
     static func projectServers(_ data: Data, project: String) -> [NativeMCPServer] {
         guard let root = try? JSONDecoder().decode(JSONValue.self, from: data) else { return [] }
         return servers(root["mcpServers"], scope: .claudeProject(project: project))
@@ -178,18 +139,12 @@ struct ClaudeNativeMCPConfig: Equatable, Sendable {
     }
 }
 
-/// Codex's `config.toml`, as far as MCP goes: `[mcp_servers.<name>]`, the plugins it enables, and
-/// the ChatGPT apps (connectors) it has settings for.
 struct CodexNativeMCPConfig: Equatable, Sendable {
-    /// A ChatGPT app's settings, `[apps.<id>]`: whether it is on, and the tools it names
-    /// (`[apps.<id>.tools."linear.save_comment"]`), which say whose app it is when no name is cached.
     struct App: Equatable, Sendable {
         var id: String
         var isEnabled = true
         var toolNames: [String] = []
 
-        /// The service its tools are named after (`linear` for `linear.save_comment` or
-        /// `linear_save_comment`), when they agree.
         var serviceFromToolNames: String? {
             let prefixes = Set(toolNames.compactMap { name -> String? in
                 let piece = name.split(whereSeparator: { $0 == "." || $0 == "_" }).first.map(String.init)
@@ -200,12 +155,9 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
     }
 
     var servers: [NativeMCPServer] = []
-    /// `[plugins."<id>"]` not turned off, by ID (`linear@openai-curated`).
     var plugins: [String] = []
     var apps: [App] = []
 
-    /// Reads only table headers and `url`, `command`, `args`, `enabled` lines, which is all MCP
-    /// needs; a value it cannot read is skipped rather than guessed.
     static func parse(_ text: String) -> CodexNativeMCPConfig {
         struct Entry { var url: String?; var command: String?; var package: String?; var enabled = true }
         var servers: [(String, Entry)] = []
@@ -272,7 +224,6 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
         return config
     }
 
-    /// `mcp_servers."a.b"` → ["mcp_servers", "a.b"]: dots split parts except inside quotes.
     private static func tablePath(_ header: String) -> [String] {
         var parts: [String] = []
         var current = ""
@@ -300,7 +251,6 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
         return String(body[..<close])
     }
 
-    /// The package a quoted argument list names, if any (`NativeMCPConfigFiles.packageName`).
     private static func firstPackage(in value: String) -> String? {
         guard value.hasPrefix("[") else { return nil }
         let pieces = value.split(separator: "\"", omittingEmptySubsequences: false).enumerated()
@@ -309,8 +259,6 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
     }
 }
 
-/// Codex's cache of the ChatGPT apps' tools (`{"tools": [{"connector_id", "connector_name", …}]}`),
-/// read for the app names alone.
 enum CodexAppToolsCache {
     private struct File: Decodable {
         struct Tool: Decodable {
@@ -320,7 +268,6 @@ enum CodexAppToolsCache {
         var tools: [Tool]
     }
 
-    /// Connector ID → name, without OpenAI's own built-in apps (`connector_openai_*`).
     static func names(_ data: Data) -> [String: String] {
         guard let file = try? JSONDecoder().decode(File.self, from: data) else { return [:] }
         var names: [String: String] = [:]
@@ -333,9 +280,6 @@ enum CodexAppToolsCache {
     }
 }
 
-/// Apps that keep MCP servers of their own and are not Yardlet harnesses: the Claude app
-/// (`claude_desktop_config.json`), Cursor (`~/.cursor/mcp.json`) and VS Code (`mcp.json` in the
-/// user folder, which may hold comments). Read only, like the harnesses' files.
 enum NativeMCPApp: String, CaseIterable, Equatable, Hashable, Sendable {
     case claudeApp
     case cursor
@@ -361,7 +305,6 @@ enum NativeMCPApp: String, CaseIterable, Equatable, Hashable, Sendable {
         }
     }
 
-    /// VS Code keeps its servers under `servers`; the others under `mcpServers`.
     var serversKey: String {
         switch self {
         case .vscode, .vscodeInsiders: "servers"
@@ -375,7 +318,6 @@ enum NativeMCPApp: String, CaseIterable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Antigravity's `mcp_config.json` (`{"mcpServers": {...}}`, remote servers under `serverUrl`).
 enum AntigravityNativeMCPConfig {
     static func parse(_ data: Data) -> [NativeMCPServer] {
         guard let root = try? JSONDecoder().decode(JSONValue.self, from: data) else { return [] }
@@ -383,9 +325,7 @@ enum AntigravityNativeMCPConfig {
     }
 }
 
-/// Reading the files themselves: size-limited, cached by modification date, never written.
 enum NativeMCPConfigFiles {
-    /// Larger files are not read; a `.claude.json` with long histories stays well under this.
     static let maximumSize = 16 * 1_048_576
 
     static func server(named name: String, entry: JSONValue, scope: NativeMCPServer.Scope) -> NativeMCPServer? {
@@ -406,16 +346,12 @@ enum NativeMCPConfigFiles {
         return server
     }
 
-    /// The npm package a launch names: a scoped name (`@browserbasehq/mcp`) or one with "mcp" in
-    /// it. Any other argument, which may be a key passed on the command line, is never kept.
     static func packageName(in arguments: [String]) -> String? {
         let packages = arguments.filter { argument in
             argument.range(of: #"^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*(@[a-z0-9._^~-]+)?$"#,
                            options: .regularExpression) != nil
                 && (argument.hasPrefix("@") || argument.contains("mcp"))
         }
-        // An installer launch (`npx @smithery/cli install @browserbasehq/mcp-browserbase`) names
-        // the server's package after its own.
         return packages.first { $0.contains("mcp") } ?? packages.first
     }
 
@@ -425,7 +361,6 @@ enum NativeMCPConfigFiles {
 
     private static let cache = Cache()
 
-    /// The file's path and modification date, or nil when it is missing or too large.
     private static func stamp(_ url: URL) -> (path: String, modified: Date?)? {
         let path = url.path(percentEncoded: false)
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
@@ -433,14 +368,11 @@ enum NativeMCPConfigFiles {
         return (path, attributes[.modificationDate] as? Date)
     }
 
-    /// The file's bytes, or nil when it is missing, too large, or unreadable.
     static func data(_ url: URL) -> Data? {
         guard stamp(url) != nil else { return nil }
         return try? Data(contentsOf: url)
     }
 
-    /// The file parsed, reused while its modification date stays. Only the parsed result, which
-    /// holds no secret, is kept; the file's bytes are not.
     private static func parsed<T: Sendable>(_ url: URL, _ parse: (Data) -> T) -> T? {
         guard let stamp = stamp(url) else { return nil }
         if let cached: T = cache.value(for: stamp.path, modified: stamp.modified) { return cached }
@@ -466,13 +398,11 @@ enum NativeMCPConfigFiles {
         parsed(file) { NativeMCPApp.parse($0, app: app) } ?? []
     }
 
-    /// JSON, or JSON with comments and trailing commas as VS Code writes it.
     static func json(_ data: Data) -> JSONValue? {
         if let value = try? JSONDecoder().decode(JSONValue.self, from: data) { return value }
         return try? JSONDecoder().decode(JSONValue.self, from: withoutComments(data))
     }
 
-    /// Drops `//` and `/* */` comments outside strings, and a comma before `}` or `]`.
     static func withoutComments(_ data: Data) -> Data {
         let bytes = [UInt8](data)
         var output: [UInt8] = []
@@ -503,7 +433,6 @@ enum NativeMCPConfigFiles {
                 index += 2
                 continue
             } else if byte == UInt8(ascii: "}") || byte == UInt8(ascii: "]") {
-                // A trailing comma before the close.
                 if let last = output.lastIndex(where: { ![0x20, 0x09, 0x0A, 0x0D].contains($0) }), output[last] == UInt8(ascii: ",") {
                     output.remove(at: last)
                 }
@@ -514,9 +443,6 @@ enum NativeMCPConfigFiles {
         return Data(output)
     }
 
-    /// The ChatGPT apps a Codex home has connected, by connector ID, with the names Codex cached
-    /// beside their tools (`cache/codex_apps_tools/*.json`), the newest file last so its names win.
-    /// Only IDs and names are kept, never a tool's schema; OpenAI's own built-in apps are left out.
     static func codexAppNames(home: URL) -> [String: String] {
         let folder = home.appending(path: "cache/codex_apps_tools", directoryHint: .isDirectory)
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
@@ -548,20 +474,15 @@ enum NativeMCPConfigFiles {
     }
 }
 
-/// One place a harness keeps MCP servers: a Claude Code login's config folder, a Codex home, or
-/// Antigravity's config.
 struct NativeMCPHome: Equatable, Hashable, Sendable, Identifiable {
     enum Kind: Equatable, Hashable, Sendable {
-        /// `file` is the login's `.claude.json`.
         case claude(file: URL)
         case codex(home: URL)
         case antigravity(file: URL)
-        /// An app that is not a harness: its servers can be connected through Yardlet, nothing more.
         case app(NativeMCPApp, file: URL)
     }
 
     var kind: Kind
-    /// The account it belongs to, as the account list names it; nil for the default login.
     var account: String?
 
     var id: String {
@@ -573,7 +494,6 @@ struct NativeMCPHome: Equatable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// The harness it belongs to; nil for an app that is not one.
     var harness: HarnessKind? {
         switch kind {
         case .claude: .claudeCode
@@ -583,8 +503,6 @@ struct NativeMCPHome: Equatable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Claude Code keeps `.claude.json` in `CLAUDE_CONFIG_DIR` when one is set, and in the home
-    /// folder beside `~/.claude` otherwise.
     static func claudeConfigFile(configDirectory: URL, homeURL: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         func path(_ url: URL) -> String {
             var path = url.standardizedFileURL.path(percentEncoded: false)
@@ -597,8 +515,6 @@ struct NativeMCPHome: Equatable, Hashable, Sendable, Identifiable {
         return configDirectory.appending(path: ".claude.json")
     }
 
-    /// The default logins, every saved account, and Session Switch account folders not saved in
-    /// Yardlet (each has its own `.claude.json`), then Antigravity's config files.
     static func all(
         connections: [ProviderConnection],
         locations: HarnessModelSettingsLocations = .live(),
@@ -630,7 +546,6 @@ struct NativeMCPHome: Equatable, Hashable, Sendable, Identifiable {
         for app in NativeMCPApp.allCases {
             homes.append(NativeMCPHome(kind: .app(app, file: app.file(home: homeURL))))
         }
-        // A saved account and a Session Switch folder can be the same folder.
         var seen = Set<String>()
         return homes.filter { home in
             let key: String = switch home.kind {
@@ -642,28 +557,22 @@ struct NativeMCPHome: Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// What one home holds, read now.
 struct NativeMCPInventoryEntry: Equatable, Sendable, Identifiable {
     var home: NativeMCPHome
     var servers: [NativeMCPServer]
-    /// claude.ai connectors (Claude) or plugins (Codex) the account carries, by name.
     var accountConnectors: [String]
-    /// The ChatGPT apps a Codex home has connected, by name ("Gmail", "Google Calendar").
     var apps: [String] = []
 
     var id: String { home.id }
 }
 
 enum NativeMCPInventory {
-    /// Every home's servers. Homes with nothing and files that are missing are left out.
     static func read(_ homes: [NativeMCPHome]) -> [NativeMCPInventoryEntry] {
         homes.compactMap { home in
             switch home.kind {
             case .claude(let file):
                 guard let config = NativeMCPConfigFiles.claude(file) else { return nil }
                 let local = config.projects.keys.sorted().flatMap { config.projects[$0]?.servers ?? [] }
-                // Named by the account it is signed in to rather than by its folder, so one account
-                // reached through two folders reads as one.
                 var home = home
                 home.account = config.account ?? home.account
                 let entry = NativeMCPInventoryEntry(home: home, servers: config.userServers + local,
@@ -686,9 +595,6 @@ enum NativeMCPInventory {
         }
     }
 
-    /// A Codex home's connected ChatGPT apps by name: the names Codex cached, less the apps its
-    /// configuration turned off, then apps the configuration names only by ID, by their tools'
-    /// names (`linear.save_comment` → "linear"). Sorted, each once.
     static func codexApps(_ settings: [CodexNativeMCPConfig.App], names: [String: String]) -> [String] {
         let off = Set(settings.filter { !$0.isEnabled }.map(\.id))
         var found = names.filter { !off.contains($0.key) }.map(\.value)
@@ -700,10 +606,6 @@ enum NativeMCPInventory {
             .filter { seen.insert($0.lowercased()).inserted }
     }
 
-    /// The remote servers a task's harness loads itself, by canonical address: for Claude Code the
-    /// login's user servers, the task folder's local servers less those turned off, and the
-    /// folder's `.mcp.json` servers the user approved; for Codex the home's enabled servers.
-    /// Other harnesses report none here.
     static func loadedRemoteServers(
         harness: HarnessKind,
         configFolder: URL?,
@@ -715,7 +617,6 @@ enum NativeMCPInventory {
                                       originWorkspaceURL: originWorkspaceURL, homeURL: homeURL).map(\.address))
     }
 
-    /// The same servers with the harness's name for each and its address as written.
     static func loadedRemoteServerEntries(
         harness: HarnessKind,
         configFolder: URL?,
@@ -727,7 +628,6 @@ enum NativeMCPInventory {
                       originWorkspaceURL: originWorkspaceURL, homeURL: homeURL).compactMap(HarnessRemoteServer.init)
     }
 
-    /// Every server a task's harness loads itself, remote or a program it starts.
     static func loadedServers(
         harness: HarnessKind,
         configFolder: URL?,
@@ -761,8 +661,6 @@ enum NativeMCPInventory {
         }
     }
 
-    /// `.mcp.json` servers load once approved: in the project entry, the folder's settings, or the
-    /// login's settings (`enabledMcpjsonServers`, `enableAllProjectMcpServers`), unless turned off.
     private static func approvedProjectServers(folder: URL, config: ClaudeNativeMCPConfig, folders: [String],
                                                configFolder: URL) -> [NativeMCPServer] {
         guard let data = NativeMCPConfigFiles.data(folder.appending(path: ".mcp.json")) else { return [] }
@@ -789,15 +687,10 @@ enum NativeMCPInventory {
     }
 }
 
-/// How one program server in another app's or harness's settings starts, read again when the
-/// person asks to run it through Yardlet, and only then: its program, arguments and environment.
-/// Values that refer to something else (`${input:key}`, `${env:NAME}`, `${NAME}`) are not followed;
-/// they are left for the person to fill in. The file is not changed.
 struct NativeMCPLaunch: Equatable, Sendable {
     var command: String
     var arguments: [String]
     var environment: [String: String]
-    /// Environment variables whose value the settings left to something Yardlet does not follow.
     var unresolved: [String] = []
 
     static func from(_ entry: JSONValue) -> NativeMCPLaunch? {
@@ -814,7 +707,6 @@ struct NativeMCPLaunch: Equatable, Sendable {
         return NativeMCPLaunch(command: command, arguments: arguments, environment: environment, unresolved: unresolved.sorted())
     }
 
-    /// The program server named `name` in a home, as its file says now.
     static func read(_ server: NativeMCPServer, in home: NativeMCPHome) -> NativeMCPLaunch? {
         switch home.kind {
         case .claude(let file):
@@ -835,9 +727,6 @@ struct NativeMCPLaunch: Equatable, Sendable {
 }
 
 extension CodexNativeMCPConfig {
-    /// One server's `command`, `args` and `env` from `config.toml`: `[mcp_servers.<name>]` with
-    /// `env = { … }` inline or an `[mcp_servers.<name>.env]` table. Strings, arrays of strings
-    /// (on one line or several) and inline tables of strings are read; anything else is skipped.
     static func launch(_ text: String, server: String) -> NativeMCPLaunch? {
         var command: String?
         var arguments: [String] = []
@@ -884,10 +773,7 @@ extension CodexNativeMCPConfig {
     }
 }
 
-/// The few TOML values MCP settings use: basic and literal strings, arrays of them, and inline
-/// tables of them.
 private enum TOMLValue {
-    /// Brackets and braces balance outside strings.
     static func isComplete(_ text: String) -> Bool {
         var depth = 0
         var quote: Character?
@@ -908,7 +794,6 @@ private enum TOMLValue {
         return depth <= 0
     }
 
-    /// The strings in order, each with where it ended.
     static func strings(in text: String) -> [(value: String, end: String.Index)] {
         var found: [(String, String.Index)] = []
         var index = text.startIndex
@@ -945,8 +830,6 @@ private enum TOMLValue {
         return strings(in: text).map { $0.value }
     }
 
-    /// `{ KEY = "value", "OTHER" = "x" }`: keys and values alternate as strings once bare keys
-    /// are quoted.
     static func table(_ text: String) -> [String: String]? {
         guard text.hasPrefix("{") else { return nil }
         let quotedKeys = text.replacingOccurrences(of: #"([{,]\s*)([A-Za-z_][A-Za-z0-9_-]*)\s*="#, with: "$1\"$2\" =",

@@ -1,10 +1,5 @@
 import Foundation
 
-/// A negotiated Yardlet Harness Protocol version.
-///
-/// Major versions are incompatible. Minor versions only add optional methods,
-/// capabilities, or fields; an adapter must advertise every minor version it
-/// can actually decode rather than relying on an implicit fallback.
 struct HarnessProtocolVersion: Codable, Comparable, CustomStringConvertible, Hashable, Sendable {
     let major: UInt16
     let minor: UInt16
@@ -180,9 +175,6 @@ enum HarnessAdapterManifestValidator {
     }
 }
 
-/// Opt-in bridge for adapters that have migrated to the versioned contract.
-/// Existing `HarnessAdapter` implementations remain source-compatible while
-/// migration proceeds one transport family at a time.
 protocol VersionedHarnessAdapter: HarnessAdapter {
     nonisolated var protocolManifest: HarnessAdapterManifest { get }
 }

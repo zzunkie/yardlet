@@ -1,24 +1,5 @@
 import Foundation
 
-/// An adapter's outgoing events, kept per session: the session's sequence numbers, the newest
-/// `historyLimit` events replayed to a subscriber that attaches late, and the one live
-/// subscriber.
-///
-/// - `emit` numbers an event from 0 within its session, keeps it, and passes it to the
-///   subscriber if there is one. `emit(for:projecting:)` hands the next number to code that
-///   builds the envelope itself, as Codex's frame projector does; a frame that projects to no
-///   event still uses its number.
-/// - `subscribe` returns a stream that first replays the kept events in order and then follows
-///   new ones. It replaces the previous subscriber, whose stream finishes.
-/// - `finish` ends the session's stream and keeps its events and numbering, so a later
-///   subscriber still replays them and new events continue the numbering.
-/// - `close` finishes the session's stream and forgets its events and numbering, so a session
-///   opened again under the same ID starts from 0.
-///
-/// An adapter actor keeps one as a stored property, so every call runs on that actor. The kept
-/// events grow to a quarter past the limit and the oldest are then dropped together, as
-/// `HarnessProtocolEventHistory` does, instead of copying or shifting the whole history for
-/// each event.
 struct HarnessEventChannel: Sendable {
     let historyLimit: Int
     private var sessions: [UUID: Session] = [:]
@@ -40,8 +21,6 @@ struct HarnessEventChannel: Sendable {
         )
     }
 
-    /// Takes the session's next number, then keeps and passes on the envelope `project` builds
-    /// with it. When `project` builds none, the number stays used.
     @discardableResult
     mutating func emit(
         for localSessionID: UUID,
@@ -66,8 +45,6 @@ struct HarnessEventChannel: Sendable {
         return stream.stream
     }
 
-    /// Ends the session's stream after what it has received. The kept events and the numbering
-    /// stay for the next subscriber and the next event.
     mutating func finish(_ localSessionID: UUID) {
         sessions[localSessionID]?.finishSubscriber()
     }
@@ -76,7 +53,6 @@ struct HarnessEventChannel: Sendable {
         sessions.removeValue(forKey: localSessionID)?.subscriber?.finish()
     }
 
-    /// The events a subscriber attaching now receives before new ones, oldest first.
     func replay(for localSessionID: UUID) -> [HarnessEventEnvelope] {
         guard let kept = sessions[localSessionID]?.kept else { return [] }
         return kept.count > historyLimit ? Array(kept.suffix(historyLimit)) : kept
@@ -84,7 +60,6 @@ struct HarnessEventChannel: Sendable {
 
     private struct Session: Sendable {
         var nextSequence: UInt64 = 0
-        /// Up to a quarter more than the limit; `replay` reads only the newest `historyLimit`.
         var kept: [HarnessEventEnvelope] = []
         var subscriber: AsyncStream<HarnessEventEnvelope>.Continuation?
 

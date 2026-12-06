@@ -1,18 +1,12 @@
 import Foundation
 import YardletAgentTools
 
-/// What a drawn view knows of its host, sent in `ui/initialize`'s answer (`hostContext`) and again in part when it
-/// changes (`ui/notifications/host-context-changed`).
 struct MCPAppHostContext: Equatable, Sendable {
     var isDark: Bool
-    /// BCP 47, as the spec asks: `ko-KR` for the `ko_KR` the system names.
     var locale = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
     var timeZone = TimeZone.current.identifier
-    /// The tallest the frame grows before the view scrolls inside it.
     var maximumHeight = 600
 
-    /// Colors, fonts and radii in the spec's names, each a `light-dark()` pair, so a view that follows them reads as
-    /// part of the conversation in either appearance.
     static let styleVariables: [String: String] = [
         "--color-background-primary": "light-dark(#ffffff, #1e1e1e)",
         "--color-background-secondary": "light-dark(#f5f5f7, #262626)",
@@ -50,55 +44,35 @@ struct MCPAppHostContext: Equatable, Sendable {
     }
 }
 
-/// Yardlet's side of one view's JSON-RPC over `postMessage` (MCP Apps, spec 2026-01-26), apart from the web view
-/// that carries it, so the protocol is the same on every platform and is tested without one. The view is someone
-/// else's page: every message is checked, only the methods below are answered, and what it asks of a connector
-/// goes through `Host`, which holds the checks a model's call gets (docs/CONNECTORS.md, "MCP Apps").
 @MainActor
 final class MCPAppBridge {
-    /// What the bridge may ask of Yardlet for one view.
     struct Host {
-        /// The tool as its server listed it (`hostContext.toolInfo`).
         var tool: ToolJSON?
-        /// The call's arguments (`ui/notifications/tool-input`).
         var arguments: ToolJSON
-        /// The call's result (`ui/notifications/tool-result`).
         var result: ToolJSON
         var version: String
-        /// A `tools/call` by the server's own name for the tool: the result, or a refusal.
         var callTool: @MainActor (_ name: String, _ arguments: ToolJSON) async throws -> ToolJSON
-        /// A `resources/read`.
         var readResource: @MainActor (_ uri: String) async throws -> ToolJSON
-        /// Opens an `http` or `https` address as a link in the conversation opens.
         var openLink: @MainActor (URL) -> Void
     }
 
     enum Phase: Equatable {
-        /// Loaded; the view has not sent `ui/initialize`.
         case loading
-        /// Answered `ui/initialize`; waiting for `ui/notifications/initialized`.
         case initializing
-        /// The view has its input and result.
         case ready
         case tornDown
     }
 
     static let protocolVersion = "2026-01-26"
-    /// A message longer than this is not read.
     static let maximumMessageLength = 1024 * 1024
-    /// Calls and reads one view may have under way at once.
     static let maximumRequests = 4
-    /// How long a view has to answer `ui/resource-teardown`.
     static let teardownWait: Duration = .seconds(1)
 
     private(set) var phase: Phase = .loading
     private let host: Host
     private var context: MCPAppHostContext
-    /// Posts a message into the view.
     private let post: @MainActor (ToolJSON) -> Void
-    /// The view's height as it reports it (`ui/notifications/size-changed`).
     var onHeight: (@MainActor (Double) -> Void)?
-    /// The view took its input and result.
     var onReady: (@MainActor () -> Void)?
     private var requestsUnderWay = 0
     private var lastLink: ContinuousClock.Instant?
@@ -111,7 +85,6 @@ final class MCPAppBridge {
         self.post = post
     }
 
-    /// A message the view posted, as the JSON text the page passed on.
     func receive(_ text: String) {
         guard text.utf8.count <= Self.maximumMessageLength,
               let message = try? JSONDecoder().decode(ToolJSON.self, from: Data(text.utf8)) else { return }
@@ -127,7 +100,6 @@ final class MCPAppBridge {
             }
         }
         guard let method = message["method"]?.stringValue else {
-            // An answer: only the teardown request is Yardlet's.
             if let reply = teardownReply, case .integer(reply.id)? = id {
                 teardownReply = nil
                 reply.continuation.resume()
@@ -142,7 +114,6 @@ final class MCPAppBridge {
         request(method, params, id: id)
     }
 
-    /// The appearance changed.
     func setDark(_ isDark: Bool) {
         guard context.isDark != isDark else { return }
         context.isDark = isDark
@@ -152,7 +123,6 @@ final class MCPAppBridge {
         ]))
     }
 
-    /// Tells the view it is about to go and waits a moment for it to answer, so it can keep what it must.
     func tearDown() async {
         guard phase != .tornDown else { return }
         let wasShown = phase == .ready || phase == .initializing
@@ -173,8 +143,6 @@ final class MCPAppBridge {
         }
     }
 
-    // MARK: Messages
-
     private func notification(_ method: String, _ params: ToolJSON) {
         switch method {
         case "ui/notifications/initialized":
@@ -187,8 +155,6 @@ final class MCPAppBridge {
             guard let height = Self.number(params["height"]), height.isFinite, height >= 0 else { return }
             onHeight?(min(height, 100_000))
         default:
-            // `notifications/message` (logs), `ui/notifications/request-teardown` and anything else: nothing of a
-            // view's own words is written anywhere.
             break
         }
     }
@@ -248,7 +214,6 @@ final class MCPAppBridge {
         }
     }
 
-    /// Runs a request that waits on a connector, at most `maximumRequests` at a time.
     private func run(_ id: ToolJSON, _ work: @escaping @MainActor () async throws -> ToolJSON) {
         guard requestsUnderWay < Self.maximumRequests else {
             return fail(id, code: -32000, "The view has \(Self.maximumRequests) requests under way already.")

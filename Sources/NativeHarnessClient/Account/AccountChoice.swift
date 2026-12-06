@@ -1,7 +1,5 @@
 import Foundation
 
-/// One selectable runtime-owned identity. Native choices keep a nil binding;
-/// showing an existing login must never migrate or duplicate its credentials.
 struct AccountChoice: Identifiable, Equatable {
     let harness: HarnessKind
     let connection: ProviderConnection?
@@ -12,10 +10,7 @@ struct AccountChoice: Identifiable, Equatable {
         L10n.string("This sign-in is already listed. Remove the extra connection to keep its folder and tasks.")
     }
 
-    /// The account this choice reported when it was last checked, until it reports again, and after
-    /// it signed out or its sign-in expired.
     var knownLabel: String? = nil
-    /// The organization of `knownLabel`'s account, when it reported one.
     var knownOrganization: String? = nil
 
     init(harness: HarnessKind, connection: ProviderConnection?, snapshot: HarnessAccountSnapshot?,
@@ -35,9 +30,6 @@ struct AccountChoice: Identifiable, Equatable {
 
     var id: String { connection?.id ?? Self.nativeID(for: harness) }
     static func nativeID(for harness: HarnessKind) -> String { "native:\(harness.rawValue)" }
-    /// Prefers the account display name so a harness connection is labelled by the
-    /// account it uses. The binding it selects stays the harness connection. While the
-    /// account is checked again, the one it last reported stands in.
     var title: String {
         reportedLabel ?? knownLabel ?? identity.displayLabel
     }
@@ -46,15 +38,10 @@ struct AccountChoice: Identifiable, Equatable {
         else { return nil }
         return label
     }
-    /// The address a sign-in again fills in: the one the login reports, else the one it last did.
     var signInEmail: String? { reportedLabel ?? knownLabel }
-    /// The title with its organization after it ("jordan@example.test (Personal)"), where one string names
-    /// the account: a message, a tooltip, the composer's account control.
     var fullTitle: String {
         organizationTitle.map { "\(title) (\($0))" } ?? title
     }
-    /// The organization beside the address in an account row: a team's name, or "Personal" for
-    /// the address's own (`AccountIdentityProjection.organizationTitle`).
     var organizationTitle: String? {
         AccountIdentityProjection.organizationTitle(organization, of: signInEmail)
     }
@@ -62,30 +49,18 @@ struct AccountChoice: Identifiable, Equatable {
     var organization: String? {
         reportedLabel == nil && knownLabel != nil ? knownOrganization : snapshot?.accountOrganization
     }
-    /// How a composer's account control names the account a new task starts on: the account,
-    /// or what keeps it from being chosen, or that it is still being checked. A name read from a
-    /// config file on a login its CLI could not vouch for is no account yet: its list row and the
-    /// control's help keep the name, beside this status.
     var composerTitle: String {
         guard canSelect else { return status }
         if snapshot == nil, knownLabel == nil, connection == nil { return L10n.string("Checking account…") }
         if snapshot?.state == .unknown, snapshot?.accountLabel != nil { return status }
         return title
     }
-    /// How this row names itself under an account block: the connection the user
-    /// saved, instead of repeating the account name from the block header. A saved
-    /// name that is the account name itself, or one Yardlet gave it, falls back to the harness, as the
-    /// default row does.
     var connectionTitle: String {
         guard let connection, !connection.hasAutomaticName,
               connection.name.caseInsensitiveCompare(identity.displayLabel) != .orderedSame,
               connection.name.caseInsensitiveCompare(title) != .orderedSame else { return harness.displayName }
         return connection.name
     }
-    /// The folder a saved connection keeps its login in, as short as tells it apart: a folder named
-    /// by a UUID (Session Switch names its account folders so) by its first eight characters, and one
-    /// Yardlet made (`<UUID>/<harness>`, `ProviderConnectionStore.makeAccountHome`) by its UUID's. Nil
-    /// for the default login.
     var folderName: String? {
         guard let path = connection?.homePath, !path.isEmpty else { return nil }
         let url = URL(filePath: path)
@@ -103,8 +78,6 @@ struct AccountChoice: Identifiable, Equatable {
         duplicateOf != nil || snapshot?.state == .paymentRequired ? [] : snapshot?.usage.filter { $0.evidence == .exactQuota } ?? []
     }
     var needsProvider: Bool { harness == .pi && snapshot?.state == .unknown && snapshot?.providerID == nil && connection?.providerID == nil }
-    // A missing saved login does not rule out CLI-owned API keys or external providers.
-    // Preserve runtime authentication semantics; only unavailable bindings block selection.
     var canSelect: Bool {
         duplicateOf == nil && snapshot?.state != .unavailable && snapshot?.state != .actionRequired && snapshot?.state != .paymentRequired
     }
@@ -137,10 +110,6 @@ enum AccountChoiceProjection {
                         knownAccounts: [String: RememberedAccount] = [:]) -> [AccountChoice] {
         harnesses.flatMap { harness in
             let stored = connections.filter { $0.harness == harness }
-            // A default login the runtime reports as signed out is not an account to choose once
-            // saved accounts exist for this harness (Session Switch account folders leave `~/.claude`
-            // without a login, for example). It stays, with its sign-in, when every saved account has
-            // been read and none is signed in, so the list always holds something a task can start on.
             let native = defaults[harness]?.state != .signedOut
                 || stored.allSatisfy { snapshots[$0.id].map { $0.state != .signedIn } ?? false }
                 ? [AccountChoice(harness: harness, connection: nil, snapshot: defaults[harness],
@@ -152,7 +121,6 @@ enum AccountChoiceProjection {
     }
 }
 
-/// The account chip's words, projected from the host's current saved readings without starting a check.
 struct ProviderConnectionDisplay {
     let title: String
     let accessibilityTitle: String

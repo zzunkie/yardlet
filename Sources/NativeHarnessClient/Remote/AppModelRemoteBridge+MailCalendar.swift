@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// What a device follows of the host's mail and calendar (§15.38): whether each is on, and which accounts it holds.
 struct MailCalendarSignature: Equatable {
     var calendar: Bool
     var calendarAccounts: [CalendarAccount]
@@ -10,9 +9,6 @@ struct MailCalendarSignature: Equatable {
     var mailAccounts: [MailAccount]
 }
 
-/// Another Mac's window reads the host's own calendar and mailbox through the accounts and transports they hold
-/// (docs/REMOTE_PROTOCOL.md §15.38): the same requests the host's calendar and mailbox make, from the same code, while
-/// each is on. The client keeps what it reads in memory; the host keeps nothing more for it.
 extension AppModelRemoteBridge {
     func mailCalendarState() -> RemoteMailCalendarState {
         guard let model else { return RemoteMailCalendarState() }
@@ -88,7 +84,6 @@ extension AppModelRemoteBridge {
         } catch let error as RemoteError {
             return .failure(error)
         } catch {
-            // The host's own words, as its calendar shows them; a refused sign-in is the client's to word.
             let failure = CalendarCenter.failure(error)
             return .failure(RemoteError(.unavailable, failure.message, reason: failure.kind == .signInRequired ? .signIn : .failed))
         }
@@ -151,7 +146,6 @@ extension AppModelRemoteBridge {
         } catch let error as RemoteError {
             return .failure(error)
         } catch {
-            // The host's own words, as its mailbox shows them; a refused sign-in is the client's to word.
             if MailboxCenter.isSignInRefusal(error) { return .failure(RemoteError(.unavailable, "Sign in again", reason: .signIn)) }
             return .failure(RemoteError(.unavailable, MailboxCenter.failure(error).message, reason: .failed))
         }

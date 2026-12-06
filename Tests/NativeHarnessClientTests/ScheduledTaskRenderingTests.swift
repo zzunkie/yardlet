@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders scheduled tasks offscreen into `.build/schedules-qa/`, light and dark, without touching
-/// a provider, runtime or app file.
 @MainActor
 final class ScheduledTaskRenderingTests: XCTestCase {
     private var root: URL!
@@ -24,9 +22,7 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         let project: Project
         let releaseTask: SessionRecord
         let schedules: [String: ScheduledTask]
-        /// The run that went to another account, and its task.
         let switchedRun: (task: SessionRecord, account: AccountAssignment)
-        /// What the morning check's runs used this week.
         let morningUsage: TokenUsageAmount
     }
 
@@ -120,7 +116,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         migration.state.stopReason = .finished
         migration.state.lastRunAt = at(-1, 14, 30)
 
-        // The schedules as a relaunch reads them from the file, history and all.
         let repository = InMemoryScheduledTaskRepository(snapshot: ScheduleSnapshot(schedules: [
             morning, standup, release, cleanup, nightly, migration]))
         let model = AppModel(store: store, runtimeSelections: runtimes, preferences: defaults,
@@ -129,9 +124,7 @@ final class ScheduledTaskRenderingTests: XCTestCase {
                              chatWorkspaceHome: root,
                              sessionTitleResolver: { _ in nil }, sessionTitleRetryCount: 0,
                              systemNotificationCenter: ScheduleNotificationRecorder(), restoresIndexOnLaunch: false)
-        // Drawn as at half past ten today, after the morning runs.
         model.scheduledTasks.now = { at(0, 10, 30) }
-        // The morning runs' turns this week, as the transcripts counted them: Claude Opus 5.5, mostly cache reads.
         let morningUsage = TokenUsageAmount(
             freshInput: 1_200, cacheWrite: 310_000, cacheRead: 41_600_000, output: 182_000, requests: 312,
             kindCost: [.freshInput: 0.0048, .cacheWrite: 2.48, .cacheRead: 8.32, .output: 3.64])
@@ -140,7 +133,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         let state = ScheduledTasksWindowState()
         state.isShowing = true
         state.selection = morning.id
-        // Both folded groups open, so the drawing shows each kind of row.
         state.expandedSections = [.off, .finished]
         return Fixture(model: model, state: state, project: project, releaseTask: releaseTask,
                        schedules: ["morning": morning, "standup": standup, "release": release, "nightly": nightly],
@@ -156,7 +148,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
                 content(appearance.colorScheme)
                     .environment(\.colorScheme, appearance.colorScheme)
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
-                    // A sheet's own background, which the window gives a presented sheet.
                     .background(Color(nsColor: .windowBackgroundColor)),
                 size: size, appearance: appearance)
             defer { host.close() }
@@ -174,8 +165,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
     private func shows(_ elements: [WindowlessRender.AccessibilityElement], _ text: String) -> Bool {
         elements.contains { $0.label.contains(text) || $0.value.contains(text) }
     }
-
-    // MARK: - The window
 
     func testDeferredAndExpiredContinuationDetails() async throws {
         let fixture = try await makeFixture()
@@ -250,7 +239,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         XCTAssertTrue(shows(window, L10n.string("Run now")))
         XCTAssertFalse(shows(window, L10n.string("Session schedules")), "No session job, no group")
 
-        // The session jobs Claude Code tasks' CLIs hold, under Yardlet's own schedules; a click opens the task.
         let now = Date()
         let inbox = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: URL(filePath: "/usr/bin/true"),
                                   title: "Customer inbox", status: .ready)
@@ -289,7 +277,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         XCTAssertTrue(shows(release, L10n.string("Imported from the Codex app.")))
         XCTAssertTrue(shows(release, TokenUsageFormat.lastWeek(TokenUsageAmount())), "Counted, and none this week")
 
-        // A Codex schedule's permission, in the words of Codex's own control.
         fixture.state.selection = fixture.schedules["standup"]?.id
         let standup = try render("detail-codex-approve-for-me", size: NSSize(width: 900, height: 640)) { _ in
             ScheduledTasksMain(model: fixture.model, state: fixture.state, actions: ScheduledTaskActions(), projectName: { _ in "" })
@@ -308,7 +295,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         await fixture.model.shutdown()
     }
 
-    /// Many schedules, as agents leave them: recurring ones, one-offs still ahead, one-offs that ran, and a few off.
     private func manySchedules(now: Date, calendar: Calendar) -> [ScheduledTask] {
         let today = calendar.startOfDay(for: now)
         func at(_ days: Int, _ hour: Int, _ minute: Int = 0) -> Date {
@@ -352,7 +338,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         expired.isEnabled = false
         expired.state.stopReason = .expired
         schedules += [paused, failing, expired]
-        // Made in no particular order, as the file keeps them.
         var generator = SystemRandomNumberGenerator()
         return schedules.shuffled(using: &generator)
     }
@@ -375,7 +360,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         XCTAssertEqual(rows.prefix(5), ["Check CI on PR #377", "Release heartbeat", "Check CI on PR #381",
                                         "Check CI on PR #384", "Check CI on PR #386"], "Soonest first, whatever repeats")
         XCTAssertEqual(rows.count, 11, "Only the schedules that will run")
-        // Under the day each runs next, as a run history groups its runs by the day they ran.
         let days = folded.map(\.label).filter { label in ScheduleListSections.Day.allCases.contains { ScheduleText.title(of: $0) == label } }
         XCTAssertEqual(Array(days.prefix(3)), [ScheduleListSections.Day.today, .tomorrow, .nextSevenDays].map(ScheduleText.title(of:)))
         let heartbeat = try XCTUnwrap(folded.first { $0.label == "Release heartbeat" })
@@ -433,8 +417,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         XCTAssertFalse(ownRow.value.contains(L10n.string("Scheduled task")))
     }
 
-    // MARK: - The editor
-
     func testTheEditorForEachTriggerAndForContinuingATask() async throws {
         let fixture = try await makeFixture()
         let now = Date()
@@ -460,7 +442,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         XCTAssertTrue(shows(daily, L10n.string("Add time")))
         XCTAssertFalse(shows(daily, L10n.string("Remove time")), "One time has nothing to remove")
 
-        // Add time twice, remove the first, and the schedule made has the two left.
         var saved: ScheduledTask?
         let host = WindowlessRender.Host(editor(draft) { saved = $0 }.frame(width: size.width, height: size.height),
                                          size: size)
@@ -472,7 +453,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         }
         XCTAssertEqual(saved?.trigger, .daily([ScheduleTime(hour: 10, minute: 0), ScheduleTime(hour: 11, minute: 0)]))
 
-        // At 24 times Add time adds no row.
         var full = draft
         full.times = (0..<24).map { ScheduleTime(hour: $0, minute: 0) }
         let fullHost = WindowlessRender.Host(editor(full).frame(width: size.width, height: size.height), size: size)
@@ -487,7 +467,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         weekly.startsInNewWorktree = true
         _ = try render("editor-weekly", size: size) { _ in editor(weekly) }
 
-        // Five times wrap onto a second line, each with its remove button, and Add time after them.
         var times = weekly
         times.times = [9, 11, 13, 15, 17].map { ScheduleTime(hour: $0, minute: 55) }
         let several = try render("editor-weekly-times", size: size) { _ in editor(times) }
@@ -522,8 +501,6 @@ final class ScheduledTaskRenderingTests: XCTestCase {
         XCTAssertTrue(shows(problem, L10n.string("Write what each run asks.")))
         await fixture.model.shutdown()
     }
-
-    // MARK: - Importing from the other apps
 
     func testTheImportSheetListsBothAppsAndSaysHowToAvoidDoubleRuns() throws {
         let now = Date(timeIntervalSince1970: 1_792_190_000)

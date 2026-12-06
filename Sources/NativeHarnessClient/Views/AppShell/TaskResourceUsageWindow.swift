@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Task Resource Usage: each task's processes with their CPU, memory and process count, the
-/// busiest first, in the native table Activity Monitor uses. A shared Codex App Server is its own
-/// row. It updates as the sampler publishes; clicking a task's row opens the task in the main
-/// window. It only shows; nothing here stops a process.
 struct TaskResourceUsageWindow: View {
     static let sceneID = "task-resource-usage"
 
@@ -66,7 +62,6 @@ struct TaskResourceUsageWindow: View {
             }
             .width(min: 56, ideal: 72, max: 96)
         }
-        // A click opens the task; the selection is let go, so the next click on it opens it again.
         .onChange(of: selection) { _, owner in
             guard let owner else { return }
             selection = nil
@@ -74,8 +69,6 @@ struct TaskResourceUsageWindow: View {
         }
     }
 
-    /// Brings the main window forward, out of the Dock if it was minimized. Returns false when
-    /// there is no main window, closed with Yardlet still running.
     @MainActor
     @discardableResult
     static func bringMainWindowForward() -> Bool {
@@ -87,13 +80,9 @@ struct TaskResourceUsageWindow: View {
         return true
     }
 
-    /// Opens a main window again once it was closed: the main window's `openWindow` action, kept
-    /// by the window each time it appears (`MainWindow`). A Dock click does the same through SwiftUI.
     @MainActor static var reopenMainWindow: (() -> Void)?
 }
 
-/// Window > Task Resource Usage. The window's scene leaves out SwiftUI's own Window menu item, so
-/// this is the one entry there.
 struct TaskResourceUsageCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 

@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a Claude task a schedule wakes offscreen into `.build/claude-scheduled-qa/`, light and
-/// dark.
 @MainActor
 final class ClaudeScheduledTurnRenderingTests: XCTestCase {
     func testScheduledCheckInsDrawAsTheirOwnTurnsUnderTheClaudeAppsWords() throws {
@@ -17,7 +15,6 @@ final class ClaudeScheduledTurnRenderingTests: XCTestCase {
             TranscriptEntry(createdAt: at(4), content: .activity(HarnessActivity(id: "read-1", kind: "Read", title: "Read",
                 detail: "inbox.txt"), state: .completed)),
             TranscriptEntry(createdAt: at(41), content: .assistant(text: "Handled both files and filed them under **Received**.", isStreaming: false)),
-            // A background subagent starts a command of its own after the report: a row above the composer.
             TranscriptEntry(createdAt: at(120), content: .activity(HarnessActivity(id: "toolu_sub", kind: "Task",
                 title: "Run the quick test suite once", isBackground: true,
                 subtask: HarnessSubtaskReference(taskID: "bsub1", taskType: "local_bash", ownedBySubagent: true)), state: .running)),
@@ -59,7 +56,6 @@ final class ClaudeScheduledTurnRenderingTests: XCTestCase {
                            1, texts)
             XCTAssertTrue(texts.contains("Background command \"Sync the inbox\" completed"), texts)
             XCTAssertTrue(texts.contains("The inbox is synced."), texts)
-            // The check-in runs past two lines and folds as a scheduled task's message does.
             XCTAssertEqual(drawing.elements.filter { $0.role == "AXButton" && $0.label == L10n.string("Show more") }.count,
                            1, texts)
         }

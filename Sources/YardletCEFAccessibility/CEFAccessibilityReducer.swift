@@ -1,17 +1,6 @@
 import Foundation
 
-/// Turns CEF's accessibility values (`CefAccessibilityHandler`, written as JSON) into the smaller
-/// shape of Yardlet's browser host contract: the `accessibilityTree` and `accessibilityLocations`
-/// events (BrowserAccessibilityTreeChange and BrowserAccessibilityLocation in the app). The browser
-/// host runs it on every change; Yardlet's tests run it on recorded CEF output.
-///
-/// Kept per node: role, name, value, description, placeholder, states, checked/selected/disabled,
-/// heading level, table and set positions, range values, text selection, link URL, child tree,
-/// children, bounds and offset container, scroll offset. Inline text boxes (one per
-/// line of text, with per-character offsets) are dropped, which is most of CEF's output.
 public enum CEFAccessibilityReducer {
-    /// One `on_accessibility_tree_change` value → the `change` field of `accessibilityTree`, or nil
-    /// when it carries nothing.
     public static func treeChange(_ value: Any) -> [String: Any]? {
         guard let dictionary = value as? [String: Any], let tree = dictionary["ax_tree_id"] as? String else {
             return nil
@@ -29,7 +18,6 @@ public enum CEFAccessibilityReducer {
         return change
     }
 
-    /// One `on_accessibility_location_change` value → the `changes` of `accessibilityLocations`.
     public static func locationChanges(_ value: Any) -> [[String: Any]] {
         let items: [[String: Any]]
         if let list = value as? [[String: Any]] {
@@ -49,14 +37,11 @@ public enum CEFAccessibilityReducer {
         }
     }
 
-    // MARK: Pieces
-
     static let keptStates: Set<String> = [
         "collapsed", "editable", "expanded", "focusable", "horizontal", "ignored", "invisible", "linked",
         "multiline", "multiselectable", "protected", "required", "richlyEditable", "vertical", "visited"
     ]
 
-    /// CEF attribute name → field name in the contract, for integer attributes.
     static let integerAttributes: [String: String] = [
         "hierarchicalLevel": "level",
         "textSelStart": "selectionStart",
@@ -117,7 +102,6 @@ public enum CEFAccessibilityReducer {
             return nil
         }
         var result: [String: Any] = ["id": id, "role": role]
-        // Static text's children are its inline text boxes, which are not kept.
         if role != "staticText", let children = node["child_ids"] as? [Any] {
             let ids = children.compactMap(int)
             if !ids.isEmpty { result["children"] = ids }
@@ -145,7 +129,6 @@ public enum CEFAccessibilityReducer {
         return result
     }
 
-    /// CEF writes the state as a list of names; older builds wrote a dictionary of flags.
     static func stateNames(_ value: Any?) -> [String] {
         if let names = value as? [String] { return names }
         if let flags = value as? [String: Any] { return flags.compactMap { bool($0.value) == true ? $0.key : nil } }
@@ -160,7 +143,6 @@ public enum CEFAccessibilityReducer {
             default: return nil
             }
         }
-        // ax::mojom::CheckedState: 1 false, 2 true, 3 mixed.
         switch int(value) {
         case 1: return "false"
         case 2: return "true"
@@ -169,7 +151,6 @@ public enum CEFAccessibilityReducer {
         }
     }
 
-    /// ax::mojom::HasPopup, written as its number or its name.
     static func hasPopup(_ value: Any?) -> String? {
         if let text = value as? String { return text.isEmpty || text == "false" ? nil : text }
         let names = [1: "true", 2: "menu", 3: "listbox", 4: "tree", 5: "grid", 6: "dialog"]
@@ -178,7 +159,6 @@ public enum CEFAccessibilityReducer {
 
     static func restriction(_ value: Any?) -> String? {
         if let text = value as? String { return text == "disabled" || text == "readOnly" ? text : nil }
-        // ax::mojom::Restriction: 1 read only, 2 disabled.
         switch int(value) {
         case 1: return "readOnly"
         case 2: return "disabled"

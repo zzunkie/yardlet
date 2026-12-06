@@ -1,10 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// A thread Yardlet starts is named from its first request the way the official Codex app names
-/// one: a short turn on an ephemeral read-only thread, then `thread/name/set`. A task is named again
-/// from its recent conversation on request, by the smallest model its harness offers, on a side call
-/// that keeps nothing (`RecentConversationTitle`).
 final class TaskTitleTests: XCTestCase {
     private let request = "Run test_calc.py, find the failing tests, and fix calc.py."
 
@@ -105,8 +101,6 @@ final class TaskTitleTests: XCTestCase {
         XCTAssertNil(CodexThreadTitle.request(from: [.localImage(URL(filePath: "/tmp/screen.png"))]))
         XCTAssertEqual(CodexThreadTitle.request(from: [.text("  Fix it \n")]), "Fix it")
     }
-
-    // MARK: - Rename from Recent Conversation
 
     func testTheSmallestCurrentModelComesFromTheCatalog() {
         func claude(_ rows: [(String, String)]) -> [HarnessModelOption] {
@@ -260,8 +254,6 @@ final class TaskTitleTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("Not logged in"), error.localizedDescription)
         }
     }
-
-    // MARK: - Fixtures
 
     private func item(_ id: String, _ kind: ConversationItemKind) -> ConversationItem {
         ConversationItem(id: id, kind: kind, phase: .completed, source: .transcript(TranscriptEntry(content: .plan(""))))

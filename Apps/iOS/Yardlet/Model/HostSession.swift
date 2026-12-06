@@ -2,23 +2,13 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// One Mac as this phone follows it (docs/REMOTE_PROTOCOL.md): its projects and tasks, the conversations open on
-/// the phone, and every command, each sent through the Mac's own paths. Responses and events are applied in the
-/// order they arrive (`RemoteHostConnection.inbound`), so a subscription's page comes before the changes to it.
-/// After every new connection the list and the open conversations are read again.
-///
-/// The connection is open only while the app is in front: iOS suspends an app in the background, and the Mac
-/// pushes to a phone only while it holds no connection from it (§16), so the session closes it when the app goes
-/// to the background and opens it again when it comes back.
 @MainActor
 @Observable
 final class HostSession: Identifiable {
     enum Connection: Equatable {
         case connecting
         case connected(RemoteClientPath)
-        /// Not reachable now; trying again at `retryAt`.
         case unreachable(retryAt: Date?)
-        /// The Mac removed this phone, or no longer knows it.
         case removed
         case stopped
     }
@@ -27,25 +17,17 @@ final class HostSession: Identifiable {
     let isDemo: Bool
     private(set) var host: RemoteSavedHost
     private(set) var connection: Connection = .stopped
-    /// Why the Mac closed the last connection on purpose: its remote turned off, or Yardlet quit there.
     private(set) var closingReason: String?
     private(set) var hasSnapshot = false
     private(set) var projects: [RemoteProject] = []
-    /// The Mac's listed tasks, most recently active first.
     private(set) var tasks: [RemoteTask] = []
     private(set) var newTask: RemoteNewTask?
     private(set) var followUp: RemoteFollowUpMode?
-    /// The Mac answers a task's settings, slash commands, edit and fork (§15.23).
     private(set) var taskControls = false
-    /// The Mac reads a suggested task's choices for the phone and starts it with the phone's (§15.9).
     private(set) var suggestionOptions = false
-    /// The Mac answers `composerState` and `composerAction` for a task's queue (§15.33).
     private(set) var composerExtensions = false
-    /// The Mac reads and stops a Claude Code subagent (`subtask`, §15.31).
     private(set) var subtasks = false
-    /// What each open task's composer on the Mac says: whether its queue is paused, and its notice (§15.33).
     private(set) var composerStates: [String: RemoteComposerState] = [:]
-    /// Link requests (§12.1) waiting for an answer from any of the Mac's devices, the oldest first (§15.11).
     private(set) var linkRequests: [LinkRequest] = []
     struct Capabilities: Equatable {
         var scheduledTasks = false
@@ -56,54 +38,32 @@ final class HostSession: Identifiable {
         var mailCalendarV2 = false
     }
 
-    /// Capabilities advertised by the connected Mac's snapshot.
     private(set) var capabilities = Capabilities()
-    /// Mail and Calendar availability and device permission on the connected Mac (§15.38); nil until read.
     private(set) var mailCalendarState: RemoteMailCalendarState?
-    /// Cross-platform Mail and Calendar state on the connected Mac (`mailCalendarV2State`); strictly memory-only.
     private(set) var mailCalendarV2State: RemoteMailCalendarV2State?
-    /// Counts the Mac's `mailCalendarChanged` notifications when using `mailCalendarV2`.
     private(set) var mailCalendarV2Changes = 0
-    /// The Mac's Settings page as last read (§15.36); nil until read.
     private(set) var hostSettings: RemoteHostSettings?
-    /// The Mac's Accounts, Harnesses and Connectors state as last read (§15.37); nil until read.
     private(set) var hostAccounts: RemoteAccountsState?
-    /// Why the last read of the Mac's Settings page, or of its Accounts, failed; nil once one is read. The screens
-    /// that wait for a first read show it with Try Again instead of loading for ever.
     private(set) var hostSettingsFailure: String?
     private(set) var hostAccountsFailure: String?
-    /// Counts the Mac's `hostSettingsChanged` notifications (§15.36).
     private(set) var hostSettingsChanges = 0
-    /// Counts the Mac's `hostAccountsChanged` notifications (§15.37).
     private(set) var hostAccountsChanges = 0
-    /// The Mac lists its scheduled tasks, runs one now, and pauses or resumes one (§15.21).
     private(set) var scheduledTasks = false
-    /// Counts the Mac's `schedulesChanged` (§15.21), so a Schedules screen open reads the list again.
     private(set) var schedulesChanges = 0
-    /// The Mac lists a task's outputs and serves its files (§15.22).
     private(set) var taskFiles = false
-    /// Each open task's outputs as the Mac last listed them, newest first (§15.22).
     private(set) var outputs: [String: [RemoteOutput]] = [:]
-    /// The Mac takes a turn's next steps: Codex's questions answered and its plan implemented (§15.31).
     private(set) var nextSteps = false
     private(set) var conversations: [String: ConversationState] = [:]
-    /// Each open task's composer settings as the Mac last answered them (§15.23).
     private(set) var taskSettings: [String: [RemoteSetting]] = [:]
-    /// The Mac's clock minus this phone's, so times read as the Mac wrote them (§2).
     private(set) var clockOffset: TimeInterval = 0
-    /// The last command the Mac refused, in a line for the screen.
     var commandError: String?
-    /// A task's browser tabs on this connection (§15.25): the tab screen's watch, and the open conversation's list.
     let browser = TaskBrowser()
 
-    /// How this phone asks for pushes, once the system gave it a token.
     @ObservationIgnored var pushRegistration: (provider: String, token: String)? {
         didSet { if pushRegistration?.token != oldValue?.token { registerPush() } }
     }
-    /// The push key the Mac made for this phone (§15.6), to keep for the notification service extension.
     @ObservationIgnored var onPushKey: ((_ key: Data, _ keyID: String) -> Void)?
 
-    /// The registration under way, so one ends before the next begins and the Mac keeps the latest target.
     @ObservationIgnored private var registeringPush: Task<Void, Never>?
     @ObservationIgnored private var connector: RemoteHostConnection?
     @ObservationIgnored private let clientKey: RemoteKeyPair
@@ -113,14 +73,9 @@ final class HostSession: Identifiable {
     @ObservationIgnored private var finder: BonjourFinder?
     @ObservationIgnored private var pending: [String: (RemoteResponse) -> Void] = [:]
     @ObservationIgnored private var nextRequest = 0
-    /// Counts connections opened and lost, so what was read on one connection is not acted on over another.
     @ObservationIgnored private var connectionNumber = 0
-    /// Subscriptions, the least recently shown first; a Mac takes 8 per connection (§7).
     @ObservationIgnored private var subscribed: [String] = []
-    /// The Mac answers a subscription in full detail (§15.24), as its list last said. Kept with the saved Mac: a
-    /// conversation open on a new connection is subscribed before the list answers.
     @ObservationIgnored private var fullConversation: Bool
-    /// The detail each conversation was last asked for in.
     @ObservationIgnored private var subscribedDetail: [String: RemoteConversationDetail] = [:]
     @ObservationIgnored static let keptSubscriptions = 6
     @ObservationIgnored private var watchingHostSettingsCount = 0
@@ -151,8 +106,6 @@ final class HostSession: Identifiable {
         return false
     }
 
-    // MARK: - Connecting
-
     func start() {
         guard connector == nil, let target = host.target else { return }
         let connector = RemoteHostConnection(target: target, clientKey: clientKey, hello: hello)
@@ -166,7 +119,6 @@ final class HostSession: Identifiable {
                 self.handle(inbound)
             }
         }
-        // The Mac on this network, found by its key (§11.3): its addresses go first in the race.
         if !isDemo {
             let finder = BonjourFinder(discoveryID: RemoteIdentity.discoveryID(for: target.hostKey)) { addresses in
                 Task { await connector.discovered(addresses) }
@@ -177,7 +129,6 @@ final class HostSession: Identifiable {
         Task { await connector.start() }
     }
 
-    /// Closes the connection; `start` opens a new one.
     func stop() {
         reader?.cancel()
         reader = nil
@@ -190,13 +141,10 @@ final class HostSession: Identifiable {
         if connection != .removed { connection = .stopped }
     }
 
-    /// The person asked to try now, or the network changed.
     func reconnectNow() {
         guard let connector else { return start() }
         Task { await connector.reconnectNow() }
     }
-
-    // MARK: - Reading what arrives
 
     private func handle(_ inbound: RemoteHostConnection.Inbound) {
         switch inbound {
@@ -265,7 +213,6 @@ final class HostSession: Identifiable {
             break
         case .taskSettingsChanged:
             guard let taskID = event.taskId, conversations[taskID] != nil else { return }
-            // `composerChanged` invalidates only the composer's state, not the task's settings (§15.33).
             if event.composerChanged == true {
                 Task { await readComposerState(taskID) }
             } else {
@@ -308,15 +255,11 @@ final class HostSession: Identifiable {
                 Task { _ = await fetchHostAccounts(watching: true) }
             }
         case .linked, .linkRefused, .terminalOutput, .terminalClosed:
-            // Not shown on the phone yet: terminals (§15.29).
-            // `linked` and `linkRefused` go only to the connection that asked (§12.1).
             break
         }
     }
 
-    /// The list again, then each open conversation's latest page: what changed while away.
     private func resync() {
-        // A request still waiting is told again on the new connection (§12.1).
         linkRequests = []
         request(.snapshot) { [weak self] response in
             guard let self, response.ok else { return }
@@ -330,15 +273,12 @@ final class HostSession: Identifiable {
             }
             hasSnapshot = true
             withdrawSettledNotices()
-            // Watched again once the snapshot says how (§15.25).
             browser.rewatch()
             takeFullConversation(response.fullConversation == true)
         }
         for taskID in subscribed { subscribe(taskID) }
     }
 
-    /// What the list says of full detail (§15.24), kept with the saved Mac. A conversation asked for in the other
-    /// detail, before the list answered or from a Mac that changed since, is asked for again in this one.
     private func takeFullConversation(_ full: Bool) {
         if full != fullConversation {
             fullConversation = full
@@ -350,7 +290,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// Pull to refresh: the list read again.
     func refresh() async {
         guard isConnected else {
             reconnectNow()
@@ -367,7 +306,6 @@ final class HostSession: Identifiable {
         takeFullConversation(response.fullConversation == true)
     }
 
-    /// What the snapshot says the Mac answers.
     private func applyFlags(_ snapshot: RemoteResponse) {
         taskControls = snapshot.taskControls == true
         suggestionOptions = snapshot.suggestionOptions == true
@@ -413,7 +351,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// Reads Mail and Calendar readiness and this device's permission from the Mac (§15.38).
     func refreshMailCalendarState() async {
         guard isConnected, !capabilities.mailCalendarV2, capabilities.hostCalendar || capabilities.hostMail else { return }
         let response = await response(to: .mailCalendarState(watching: true))
@@ -421,8 +358,6 @@ final class HostSession: Identifiable {
             mailCalendarState = state
         }
     }
-
-    // MARK: - Mail & Calendar V2
 
     func beginWatchingMailCalendarV2() {
         watchingMailCalendarV2Count += 1
@@ -487,7 +422,6 @@ final class HostSession: Identifiable {
         throw error
     }
 
-    /// Immediately clears cached in-memory Mail and Calendar V2 account lists and marks permission off.
     func revokeMailCalendarV2PermissionLocally() {
         mailCalendarV2StateSeq += 1
         appliedMailCalendarV2StateSeq = mailCalendarV2StateSeq
@@ -500,8 +434,6 @@ final class HostSession: Identifiable {
             mailCalendarV2State = RemoteMailCalendarV2State(permitted: false)
         }
     }
-
-    // MARK: - Host Settings & Accounts (§15.36, §15.37)
 
     func beginWatchingHostSettings() {
         watchingHostSettingsCount += 1
@@ -633,8 +565,6 @@ final class HostSession: Identifiable {
         return nil
     }
 
-    /// Why reading one of the Mac's pages failed. The Mac answers `unavailable` without a reason when it does not
-    /// offer the page, which is not the connection failing: only a request the connection ended reads as unreachable.
     private func readFailure(_ error: RemoteError?) -> String {
         if isConnected, error?.code == .unavailable, error?.reason == nil {
             return String(localized: "\(name) doesn't support this yet. Update Yardlet on \(name).")
@@ -710,15 +640,10 @@ final class HostSession: Identifiable {
         return projects.first { $0.id == id }
     }
 
-    /// A time the Mac wrote, on this phone's clock.
     func date(_ milliseconds: Int64) -> Date {
         Date(timeIntervalSince1970: Double(milliseconds) / 1000 - clockOffset)
     }
 
-    // MARK: - Push
-
-    /// The Mac pushes through its relay, which sends only to a target bound to the Mac's room (§14.5): on each
-    /// connection the phone binds its token there and gives the Mac the target, never the token.
     private func registerPush() {
         guard isConnected, !isDemo, let registration = pushRegistration,
               let relay = PushTargets.relay(for: host), let room = host.room else { return }
@@ -726,8 +651,6 @@ final class HostSession: Identifiable {
         let previous = registeringPush
         registeringPush = Task { [weak self, id] in
             await previous?.value
-            // The connection this was asked on ended while an earlier registration ran (the Mac removed, the app sent to
-            // the background): nothing is registered for it.
             guard let self, connectionNumber == connection, isConnected else { return }
             guard let target = await PushTargets.register(provider: registration.provider, token: registration.token,
                                                           relay: relay, room: room, hostID: id),
@@ -739,26 +662,16 @@ final class HostSession: Identifiable {
         }
     }
 
-    // MARK: - Notifications
-
-    /// Takes back this Mac's notifications of the tasks `matching` picks, and their count on the badge.
     private func withdrawNotices(_ matching: @escaping @Sendable (_ taskID: String) -> Bool) {
         let hostID = id
         Task { await PushNotice.withdraw { $0 == hostID && matching($1) } }
     }
 
-    /// The list read again: notifications of tasks no longer waiting or holding an unread result go, answered, read or
-    /// removed while the phone was away. iOS may never hand the app the background push that withdraws them (§16).
     private func withdrawSettledNotices() {
         let notified = Set(tasks.filter { $0.attention == .waiting || $0.attention == .unread }.map(\.id))
         withdrawNotices { !notified.contains($0) }
     }
 
-    /// Allow Once from an approval's notification (§4.4, §5.2, §6.5). The task's page is read again on this
-    /// connection, and `allowOnce` goes only while that page holds the same ordinary request, pending and offering it,
-    /// with a command short enough to allow unread (`allowsUnread`), over the connection that read it, and while
-    /// `mayAnswer` holds. A longer command is left on its card for the person to read and allow there. An answer that
-    /// does not come back is not sent again.
     func allowOnceFromNotification(taskID: String, requestID: String, mayAnswer: () -> Bool) async {
         guard isConnected else {
             commandError = Self.message(for: RemoteError(.unavailable), host: name)
@@ -787,20 +700,14 @@ final class HostSession: Identifiable {
         await perform(.answerApproval(taskID: taskID, requestID: requestID, answer: .allowOnce))
     }
 
-    /// The longest line a notification says about a request (§5.2 `summary`).
     static let noticeLine = 120
 
-    /// A request a notification may allow without its card being read: its command came whole, on one line and no
-    /// longer than a notification's line, or it has none.
     static func allowsUnread(_ request: RemoteItem) -> Bool {
         let command = (request.command ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return command.isEmpty
             || (request.truncated != true && command.count <= noticeLine && !command.contains(where: \.isNewline))
     }
 
-    // MARK: - Conversations
-
-    /// The conversation of a task shown now, subscribed if it was not.
     func open(_ taskID: String) -> ConversationState {
         let conversation: ConversationState
         if let open = conversations[taskID] {
@@ -813,16 +720,13 @@ final class HostSession: Identifiable {
             subscribe(taskID)
         }
         if isConnected, task(taskID)?.unread == true { send(.markRead(taskID: taskID)) }
-        // Read now: its notification has done its work.
         withdrawNotices { $0 == taskID }
         return conversation
     }
 
-    /// Subscribes to a task's conversation; `then` runs once its page is applied, or the Mac refused it.
     private func subscribe(_ taskID: String, then: ((RemoteResponse) -> Void)? = nil) {
         subscribed.removeAll { $0 == taskID }
         subscribed.append(taskID)
-        // The conversations shown longest ago are let go.
         while subscribed.count > Self.keptSubscriptions {
             let dropped = subscribed.removeFirst()
             conversations[dropped] = nil
@@ -835,8 +739,6 @@ final class HostSession: Identifiable {
         requestPage(taskID, then: then)
     }
 
-    /// Asks for a conversation's latest page and its changes from now on, in full detail from a Mac that answers it
-    /// (§4.2, §15.24): pictures, a running command's output, a subagent's card, a compaction's and a limit's own fields.
     private func requestPage(_ taskID: String, then: ((RemoteResponse) -> Void)? = nil) {
         guard isConnected else {
             then?(.failure("", RemoteError(.unavailable)))
@@ -849,7 +751,6 @@ final class HostSession: Identifiable {
             guard let conversation = self?.conversations[taskID] else { return }
             if response.ok {
                 conversation.load(response.items ?? [], cursor: response.cursor, hasOlder: response.hasOlder == true)
-                // Read once subscribed, so the Mac tells of their changes from now on.
                 Task {
                     await self?.readTaskSettings(taskID)
                     await self?.readComposerState(taskID)
@@ -860,7 +761,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// Earlier turns of a shown conversation (§4.2 `loadOlder`).
     func loadOlder(_ taskID: String) {
         guard let conversation = conversations[taskID], conversation.hasOlder, !conversation.isLoadingOlder,
               let cursor = conversation.cursor else { return }
@@ -876,7 +776,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// What a line holds beyond its words (§15.8), read once.
     func loadDetail(_ taskID: String, itemID: String) {
         guard let conversation = conversations[taskID], conversation.beginLoadingDetail(itemID) else { return }
         request(.itemDetail(taskID: taskID, itemID: itemID)) { [weak self] response in
@@ -892,16 +791,12 @@ final class HostSession: Identifiable {
         }
     }
 
-    // MARK: - Task settings (§15.23)
-
     func readTaskSettings(_ taskID: String, prepare: Bool = false) async {
         guard taskControls else { return }
         let response = await response(to: .taskSettings(taskID: taskID, prepare: prepare))
         if response.ok, let settings = response.settings { taskSettings[taskID] = settings }
     }
 
-    /// Changes a setting through the Mac's control; why the Mac refused it, for the sheet that asked, or nil. `confirmed`
-    /// once the person accepted the Mac's confirmation for the choice on the phone.
     func setTaskSetting(_ taskID: String, setting: String, value: String, confirmed: Bool = false) async -> String? {
         let response = await response(to: .setTaskSetting(taskID: taskID, setting: setting, value: value,
                                                            confirmed: confirmed))
@@ -910,16 +805,12 @@ final class HostSession: Identifiable {
         return nil
     }
 
-    // MARK: - The composer's state and the turn's next steps (§15.33, §15.31)
-
     private func readComposerState(_ taskID: String) async {
         guard composerExtensions else { return }
         let response = await response(to: .composerState(taskID: taskID))
         if response.ok, let state = response.composerState, conversations[taskID] != nil { composerStates[taskID] = state }
     }
 
-    /// A queued message's Retry, Move Up, Move Down or new words (`edit` with `value`), or `resume` for a queue the
-    /// person paused by stopping a turn. The answer carries the composer's state after it.
     @discardableResult
     func composerAction(_ taskID: String, action: String, itemID: String? = nil, value: String? = nil) async -> Bool {
         let response = await response(to: .composerAction(taskID: taskID, action: action, itemID: itemID, value: value))
@@ -931,19 +822,14 @@ final class HostSession: Identifiable {
         return response.ok
     }
 
-    /// What a turn offers next, as the Mac's card does: Retry its error, or Resume once its limit reset (§15.31).
     func nextStep(_ taskID: String, turnID: String, action: RemoteNextStep) {
         Task { await nextStep(taskID, turnID: turnID, action: action, text: nil) }
     }
 
-    // MARK: - Subagents (§15.31)
-
-    /// Why the Mac did not read or stop a subagent, in a line for the sheet that asked.
     struct Refusal: Error {
         let message: String
     }
 
-    /// A Claude Code subagent's conversation, its latest turns, as the Mac's subtask pane reads it.
     func readSubtask(_ taskID: String, activityID: String) async -> Result<RemoteSubtaskTranscript, Refusal> {
         let response = await response(to: .subtask(taskID: taskID, activityID: activityID, stop: false))
         if response.ok { return .success(response.subtask ?? RemoteSubtaskTranscript()) }
@@ -951,8 +837,6 @@ final class HostSession: Identifiable {
             ?? String(localized: "Couldn't load the subagent's conversation.")))
     }
 
-    /// Stops a Claude Code subagent as its card's Stop on the Mac does; why the Mac refused, or nil. The line says
-    /// it stopped when the Mac's next change comes.
     func stopSubtask(_ taskID: String, activityID: String) async -> String? {
         let response = await response(to: .subtask(taskID: taskID, activityID: activityID, stop: true))
         guard !response.ok else { return nil }
@@ -967,8 +851,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    // MARK: - Link requests (§12.1, §15.11)
-
     struct LinkRequest: Identifiable, Equatable {
         let id: String
         let name: String?
@@ -980,18 +862,12 @@ final class HostSession: Identifiable {
         send(.answerLink(requestID: requestID, approve: approve))
     }
 
-    // MARK: - Slash commands, edit and fork (§15.23)
-
-    /// The task's slash commands that may run from the phone, in the Mac's list's order and words; nil when the Mac
-    /// could not say.
     func composerCommands(_ taskID: String) async -> [RemoteComposerCommand]? {
         guard taskControls, isConnected else { return nil }
         let response = await response(to: .composerCommands(taskID: taskID))
         return response.ok ? response.commands ?? [] : nil
     }
 
-    /// Runs a slash command as the Mac's composer does. Whether the Mac took it, and the task it started (`/clear`,
-    /// New chat, Fork chat), which the phone opens as the Mac's window opens it; a refusal shows as a command's does.
     func runComposerCommand(_ taskID: String, name: String, arguments: String? = nil) async -> (ok: Bool, started: String?) {
         let response = await response(to: .runComposerCommand(taskID: taskID, command: name, arguments: arguments))
         guard response.ok else {
@@ -1003,7 +879,6 @@ final class HostSession: Identifiable {
         return (true, response.taskId.flatMap { $0 == taskID ? nil : $0 })
     }
 
-    /// Edit Message and Send: the turn is replaced by the edited message, whose pictures stay with it.
     func editMessage(_ taskID: String, turnID: String, text: String) async -> Bool {
         let response = await response(to: .editMessage(taskID: taskID, turnID: turnID, text: text))
         if !response.ok {
@@ -1013,7 +888,6 @@ final class HostSession: Identifiable {
         return response.ok
     }
 
-    /// Fork from Here: the fork's task ID once the Mac started it, listed before the answer.
     func fork(_ taskID: String, turnID: String) async -> String? {
         let response = await response(to: .forkTask(taskID: taskID, turnID: turnID))
         guard response.ok else {
@@ -1026,17 +900,11 @@ final class HostSession: Identifiable {
         return response.taskId
     }
 
-    /// A refusal in the person's words; one that names no reason takes the words `otherwise` gives its code, as what
-    /// the request was about says more than the code alone.
     static func message(for error: RemoteError?, host: String, otherwise: [RemoteErrorCode: String]) -> String {
         if let error, error.reason == nil, let words = otherwise[error.code] { return words }
         return message(for: error, host: host)
     }
 
-    // MARK: - Next steps (§15.31)
-
-    /// A turn's next step, for the turn the screen showed when the person chose it, and whether the Mac took it. One
-    /// the conversation moved past says so.
     @discardableResult
     func nextStep(_ taskID: String, turnID: String, action: RemoteNextStep, text: String?) async -> Bool {
         let response = await response(to: .nextStep(taskID: taskID, turnID: turnID, action: action, text: text))
@@ -1047,10 +915,6 @@ final class HostSession: Identifiable {
         return response.ok
     }
 
-    // MARK: - Files (§15.20)
-
-    /// Sends a file up in parts (`RemoteFileUpload`, read off the main actor); its upload ID once the Mac holds it all.
-    /// Cancelling the task (the attachment removed) stops it between parts. A refusal shows as a command's does.
     func upload(_ url: URL, mediaType: String) async -> String? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -1070,9 +934,6 @@ final class HostSession: Identifiable {
         return nil
     }
 
-    // MARK: - Files from the Mac (§15.22)
-
-    /// Reads the task's outputs again, as the Mac's Outputs card lists them. A failed read keeps the list shown.
     func loadOutputs(_ taskID: String) async {
         guard taskFiles, isConnected else { return }
         let response = await response(to: .taskOutputs(taskID: taskID))
@@ -1081,9 +942,6 @@ final class HostSession: Identifiable {
         if outputs[taskID] != listed { outputs[taskID] = listed }
     }
 
-    /// Reads one of the task's files in parts into `folder` (`RemoteFileDownload`): an output, or a path its
-    /// conversation names, absolute, from `~/`, or relative to the task's folder. A connection that drops after the
-    /// first part is waited for a while.
     func readFile(_ path: String, of taskID: String, into folder: URL,
                   progress: @escaping @MainActor @Sendable (RemoteFileDownload.Progress) -> Void)
         async -> Result<RemoteFileDownload.File, RemoteFileDownload.Failure> {
@@ -1096,7 +954,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// True once connected again within `limit`.
     private func waitForConnection(within limit: Duration = .seconds(30)) async -> Bool {
         let end = ContinuousClock.now + limit
         while !isConnected {
@@ -1106,10 +963,6 @@ final class HostSession: Identifiable {
         return true
     }
 
-    // MARK: - Commands
-
-    /// Sends a request; `onResponse` runs in the order responses and events arrive. A request sent while no
-    /// connection is open, or cut off by a dropped one, is answered `unavailable` here.
     func request(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
         nextRequest += 1
         let id = "p\(nextRequest)"
@@ -1121,14 +974,12 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// A request whose answer the caller waits for.
     func response(to request: RemoteRequest) async -> RemoteResponse {
         await withCheckedContinuation { continuation in
             self.request(request) { continuation.resume(returning: $0) }
         }
     }
 
-    /// A command whose refusal the screen shows.
     func send(_ request: RemoteRequest) {
         self.request(request) { [weak self] response in
             guard let self, !response.ok else { return }
@@ -1136,7 +987,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// Sends a command and says whether the Mac took it, the refusal shown as `send` shows it.
     @discardableResult
     func perform(_ request: RemoteRequest) async -> Bool {
         let response = await response(to: request)
@@ -1148,8 +998,6 @@ final class HostSession: Identifiable {
         pending.removeValue(forKey: id)?(.failure(id, RemoteError(.unavailable, "Not connected")))
     }
 
-    /// A connection opened or lost: what waits for an answer is answered `unavailable`, and what was read before no
-    /// longer counts as read on this connection (`connectionNumber`).
     private func failPending() {
         connectionNumber += 1
         browser.connectionEnded()
@@ -1158,8 +1006,6 @@ final class HostSession: Identifiable {
         for (id, handler) in waiting { handler(.failure(id, RemoteError(.unavailable, "Not connected"))) }
     }
 
-    /// A refusal in the person's words. The Mac's own words are shown only where they are meant for the person, with
-    /// the reasons `failed` and `form`; otherwise `message` is an English diagnostic for logs (§2, §8).
     static func message(for error: RemoteError?, host: String) -> String {
         if let error, error.reason == .failed || error.reason == .form,
            !error.message.isEmpty, error.message != error.code.rawValue {
@@ -1181,7 +1027,6 @@ final class HostSession: Identifiable {
         }
     }
 
-    /// What a refusal's reason says, whatever its code (§8); nil for the reasons that carry the Mac's own words.
     static func words(for reason: RemoteRefusal, host: String) -> String? {
         switch reason {
         case .harness: String(localized: "\(host) can't use this harness now.")

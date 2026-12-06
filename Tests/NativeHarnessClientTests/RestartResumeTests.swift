@@ -6,16 +6,8 @@ import XCTest
 import YardletRemote
 @testable import NativeHarnessClient
 
-/// Continuing the turns a quit or an update cut off. Claude Code and Codex tasks follow the Claude
-/// app's rules (any quit, a day, four at once), the choice for Codex (always, as the Claude app does)
-/// over the Codex app's update-only 15 minutes, and Yardlet's adjustments of 2026-10-23: the rest
-/// continue in turn rather than when opened, and a quit writes down an unseen continuation again a
-/// few times. Each provider is still asked the way its own app asks it. What the quit writes down,
-/// what the next launch continues and when, the setting that turns it off, each provider's
-/// continuation on the wire, and the quit confirmation that says which tasks continue.
 @MainActor
 final class RestartResumeTests: XCTestCase {
-    // MARK: - What the quit writes down
 
     func testTheQuitRecordsClaudeAndCodexTurnsByTheSameRules() {
         let claude = task(.claudeCode, status: .running)
@@ -97,11 +89,8 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertFalse(RestartResumePreference.isOn(in: defaults))
     }
 
-    // MARK: - What the next launch continues
-
     func testTheLaunchContinuesEveryCutOffTaskMostRecentFirstAndThoseWaitingOnThePersonWhenOpened() {
         let recordedAt = Date(timeIntervalSince1970: 1_000_000)
-        // Claude tasks updated at +0…+4 and Codex tasks at +1.5 and +3.5, so the newest four mix both.
         let claude = (0..<5).map { index in
             task(.claudeCode, status: .ready, updatedAt: recordedAt.addingTimeInterval(Double(index)))
         }
@@ -126,8 +115,6 @@ final class RestartResumeTests: XCTestCase {
             XCTAssertEqual(Set(soon.entries.values.map(\.interruptedAt)), [recordedAt],
                 "Each keeps when its turn was cut off, for a later quit to carry over")
 
-            // Reading the index back at launch moves every cut-off task's time to the launch, in no
-            // particular order; the record's last activity still orders them.
             var recorded = record.entries
             for index in recorded.indices {
                 recorded[index].lastActiveAt = sessions.first { $0.id == recorded[index].sessionID }?.updatedAt
@@ -151,8 +138,6 @@ final class RestartResumeTests: XCTestCase {
             XCTAssertEqual(RestartResumePolicy.plan(for: record, sessions: sessions, now: recordedAt, isOn: false),
                 RestartResumePolicy.Plan(), "The setting off continues nothing")
 
-            // A task whose queue sends a message next goes from launch with it: one that waited on the
-            // person too, and one the record does not name, the next day as well.
             let idle = task(.claudeCode, status: .ready, updatedAt: recordedAt.addingTimeInterval(20))
             let sendingQueue: Set<UUID> = [waiting.id, idle.id]
             let queued = RestartResumePolicy.plan(for: record, sessions: sessions + [idle], sendingQueue: sendingQueue,
@@ -185,8 +170,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertTrue(plan.whenOpened.isEmpty)
     }
 
-    /// A quit before the last launch got to every task writes the rest down again, each still due a
-    /// day after its turn was cut off (2026-10-22 22:50 and 22:52: two updates in a row).
     func testAQuitCarriesOverWhatTheLastLaunchHadNotContinuedYet() {
         let firstQuit = Date(timeIntervalSince1970: 1_000_000)
         let now = firstQuit.addingTimeInterval(120)
@@ -219,7 +202,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(entries[2].unseenContinuations, 1, "The count goes with it")
         XCTAssertTrue(RestartResumePolicy.entries(for: candidates, stillToContinue: stillToContinue, now: now, isOn: false).isEmpty)
 
-        // The next launch counts the day from the first quit for those, and from this one for the rest.
         let record = RestartResumeRecord(trigger: .update, recordedAt: now, entries: entries)
         let ready = [inLine, waitingOnPerson, runningAgain, cutNow].map { session in
             var session = session
@@ -260,12 +242,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(RestartResumeLine().limit, 4, "Four at once, as the Claude app's launch pass")
     }
 
-    // MARK: - Claude Code's session jobs
-
-    /// What CLI 2.1.299 brings back on resuming a conversation (`xi`/`Mi`): each job
-    /// whose call is among the records it resumes, or in the last compaction note, until a recurring
-    /// one is a week old or a one-shot one's time has passed. A deleted, durable or failed one, and one
-    /// a compaction note ended, never.
     func testTheCLIBringsBackTheSessionJobsOfTheRecordsItResumes() throws {
         let now = Date()
         let made = now.addingTimeInterval(-3_600)
@@ -299,10 +275,6 @@ final class RestartResumeTests: XCTestCase {
         ).compactMap { ClaudeSubagentTranscriptReader.parseLine(Data($0.utf8)) }
         XCTAssertEqual(ClaudeSessionJobs.broughtBack(from: records, now: now).map(\.id), ["recent", "ahead", "carried"])
 
-        // A running CLI holds those, and the `/loop` wakeup it armed since it started that has not fired
-        // or been stopped; a stopped turn cancels it. The next run is the CLI's own while it is ahead,
-        // else worked out from the cron: a match put off by the job's share of the gap (half of an hour
-        // for `80000000`, 15 minutes).
         func wakeup(_ call: String, in seconds: TimeInterval, at date: Date) -> [[String: Any]] {
             [jobCall(call, name: "ScheduleWakeup", input: ["delaySeconds": seconds, "prompt": "/loop check", "reason": "r",
                                                           "noop": true], at: date),
@@ -348,8 +320,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertNil(ClaudeCron("* * * *"))
     }
 
-    // MARK: - Each provider's continuation
-
     func testClaudeIsSentTheClaudeAppsOwnWordsAsAnAutomaticMessage() throws {
         let frame = ClaudeProtocol.restartContinuation(sessionID: "s1")
         XCTAssertEqual(frame["type"]?.stringValue, "user")
@@ -360,7 +330,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertNil(frame["uuid"], "Not a queued follow-up")
         XCTAssertNil(frame["priority"])
 
-        // After a lost connection, the Claude app's own words too: "Try again", or its sleep message.
         XCTAssertEqual(ClaudeProtocol.restartContinuation(sessionID: "s1", after: .connection)["message"]?["content"]?
             .stringValue, "Try again")
         XCTAssertEqual(ClaudeProtocol.restartContinuation(sessionID: "s1", after: .sleep)["message"]?["content"]?
@@ -368,9 +337,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(ClaudeProtocol.restartContinuation(sessionID: "s1", after: .connection)["origin"]?["kind"]?
             .stringValue, "auto-continuation")
 
-        // Which ended turns are a lost connection, by Claude Code 2.1.299's own result: its connection
-        // words, an API error without an HTTP status; and 2.1.325's sleep, typed in `api_error` whatever
-        // its words. Nothing else continues: not a stream that stalled, broke or met a server error.
         func result(_ text: String, status: JSONValue? = nil, reason: String? = "api_error", kind: String? = nil) -> JSONValue {
             var object: [String: JSONValue] = ["type": .string("result"), "subtype": .string("success"),
                                                "is_error": .bool(true), "result": .string(text)]
@@ -414,9 +380,6 @@ final class RestartResumeTests: XCTestCase {
         for (frame, cut) in cuts {
             XCTAssertEqual(ClaudeProtocol.turnCut(ofResult: frame), cut, "\(frame)")
         }
-        // Which ended turns a retry may get past, as the Claude app 4.29 offers Try again on them: an API
-        // error with no HTTP status, a 429 or a 5xx. Not a sign-in, a bad request, the turn limit, a stop,
-        // or a failure that was no API error.
         let maxTurns = JSONValue.object(["type": .string("result"), "subtype": .string("error_max_turns"),
                                          "is_error": .bool(true), "terminal_reason": .string("max_turns")])
         let retryable: [(JSONValue, Bool)] = [
@@ -437,7 +400,6 @@ final class RestartResumeTests: XCTestCase {
         for (frame, transient) in retryable {
             XCTAssertEqual(ClaudeProtocol.endsTurnOnTransientError(frame), transient, "\(frame)")
         }
-        // And Codex 0.163's: a request or stream that never reached the server, with no HTTP status.
         func codexError(_ info: JSONValue) -> JSONValue { .object(["message": .string("x"), "codexErrorInfo": info]) }
         XCTAssertTrue(CodexTurnErrorPresentation.isConnectionCut(codexError(.object([
             "responseStreamDisconnected": .object(["httpStatusCode": .null])]))))
@@ -500,8 +462,6 @@ final class RestartResumeTests: XCTestCase {
         }
     }
 
-    // MARK: - Through the app model
-
     func testAClaudeTurnCutByAQuitContinuesAtTheNextLaunchWithANotice() async throws {
         let fixture = try ClaudeFixture()
         let cut = fixture.session(title: "Cut off", status: .running, updatedAt: Date())
@@ -534,7 +494,6 @@ final class RestartResumeTests: XCTestCase {
             return false
         } ?? false, "The continuation is not shown as something the person sent")
 
-        // What the person sends next takes over from the notice.
         await after.send(HarnessUserInput(text: "Also update the docs"), to: try XCTUnwrap(after.store.sessions.first { $0.id == cut.id }))
         XCTAssertTrue(after.restartResumeNoticeSessionIDs.isEmpty)
         await after.shutdown()
@@ -543,7 +502,6 @@ final class RestartResumeTests: XCTestCase {
     func testTheSettingOffContinuesNothing() async throws {
         let fixture = try ClaudeFixture()
         let cut = fixture.session(title: "Cut off", status: .running, updatedAt: Date())
-        // Nor does a task's CLI start again for the session jobs it would bring back.
         let jobs = fixture.session(title: "Inbox", status: .ready, updatedAt: Date())
         try fixture.save(savedRecords(sessionJob(at: Date()), conversation: jobs.providerSessionID!), for: jobs)
         let repository = InMemorySessionRepository(sessions: [cut, jobs])
@@ -553,7 +511,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertNil(RestartResumeRecord.load(from: fixture.defaults))
         await before.shutdown()
 
-        // A record written while it was on is dropped once it is off.
         RestartResumeRecord(trigger: .quit, recordedAt: Date(), entries: [entry(for: cut)]).save(to: fixture.defaults)
         let after = try await fixture.relaunch(repository: repository)
         await after.continueWorkInterruptedByRestart()
@@ -563,10 +520,6 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// Claude Code keeps a session job in its process alone, so a quit stops it until the CLI runs
-    /// again (2026-10-24: a task waking every 15 minutes stayed asleep after two updates until the
-    /// person wrote to it). The next launch starts, after the cut-off turns and with nothing sent, the
-    /// CLI of each idle task whose saved conversation holds a job the CLI brings back.
     func testAnIdleClaudeTaskWithASessionJobStartsAgainAfterTheCutOffTurnsWithNothingSent() async throws {
         let fixture = try ClaudeFixture()
         let now = Date()
@@ -599,12 +552,10 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(after.store.sessions.first { $0.id == jobs.id }?.status, .ready)
         XCTAssertEqual(after.restartResumeNoticeSessionIDs, [cut.id], "Only a continued turn says it was continued")
 
-        // What each running CLI holds, for its rail and the scheduled tasks list, read from its records.
         try await waitUntil { after.sessionJobs(of: jobs.id).map(\.id) == ["inbox"] }
         XCTAssertEqual(after.scheduledSessionJobs.map(\.session.id), [jobs.id])
         XCTAssertTrue(after.sessionJobs(of: cancelled.id).isEmpty, "A task whose CLI is not running holds none")
 
-        // A turn that makes a job shows it once the turn ends; one that ends a job takes it away.
         let cutTransport = try await fixture.transport(for: cut.providerSessionID!)
         try fixture.save(savedRecords([jobCall("made", input: ["cron": "0 9 * * *", "prompt": "Morning", "recurring": true],
                                                at: Date()),
@@ -624,10 +575,6 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// The memory saver: with the setting off nothing ends. On, a memory pressure warning ends the longest idle
-    /// CLIs until half the Claude app's cap run, at most once a minute unless the pressure rises, and critical pressure
-    /// ends every idle one; a task in a turn or on screen keeps its CLI. An ended task stays ready, and its next message resumes the
-    /// same conversation in a new CLI, with only that message sent.
     func testTheMemorySaverEndsIdleCLIsAndTheNextMessageResumesTheConversation() async throws {
         let fixture = try ClaudeFixture()
         let now = Date()
@@ -640,7 +587,6 @@ final class RestartResumeTests: XCTestCase {
         for task in tasks { await model.resume(task) }
         XCTAssertEqual(tasks.filter { model.isAttached($0.id) }.count, 6)
         try await store.updateSession(id: tasks[0].id, status: .running)
-        // The Claude app's cap on a 16 GB Mac is 6, so a warning leaves 3 running.
         let memory: UInt64 = 16 << 30
         func attached() -> [Bool] { tasks.map { model.isAttached($0.id) } }
 
@@ -678,9 +624,6 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The memory saver's picks on a 48 GB Mac (the Claude app's cap 16): at most 10 idle CLIs and 10 idle Codex threads
-    /// off screen, the longest idle going first; a warning leaves 8 CLIs and 5 idle threads, each idle a minute;
-    /// critical pressure takes every idle runtime but one that just ended its turn. A kept runtime never goes.
     func testTheMemorySaverLimitsIdleRuntimesAndGoesFurtherUnderPressure() {
         let now = Date()
         let memory: UInt64 = 48 << 30
@@ -718,17 +661,12 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(HarnessMemorySaver.pressureSweep(.critical, now: now.addingTimeInterval(30), last: last), .critical,
                        "A rise does not wait out the minute")
         XCTAssertEqual(HarnessMemorySaver.pressureSweep(.warning, now: now.addingTimeInterval(60), last: last), .warning)
-        // Critical, then a warning and critical again within the minute: neither sweeps again, as the last sweep stays
-        // the critical one.
         last = (now, .critical)
         XCTAssertNil(HarnessMemorySaver.pressureSweep(.warning, now: now.addingTimeInterval(20), last: last))
         XCTAssertNil(HarnessMemorySaver.pressureSweep(.critical, now: now.addingTimeInterval(30), last: last))
         XCTAssertEqual(HarnessMemorySaver.pressureSweep(.critical, now: now.addingTimeInterval(60), last: last), .critical)
     }
 
-    /// What keeps a task's CLI through the memory saver, also past three hours under critical pressure: an approval it
-    /// waits on, a message waiting to go, a background shell, a session job, a child task still working. An idle task
-    /// beside them ends, and its terminal's shell, which does not keep it, goes on.
     func testTheMemorySaverKeepsTheCLIOfATaskThatStillHasWork() async throws {
         let fixture = try ClaudeFixture()
         let now = Date()
@@ -772,15 +710,6 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// What holds a task off screen, as an account move and the memory saver each read it: what a move waits for, which
-    /// the line above the composer names (also once the task's turn has ended, when the messages and shell output
-    /// Yardlet holds go after the move), and the word the memory saver keeps the runtime for. Each thing alone in a task
-    /// of its own, then piled up on one task from what a list names last, so that each step names what came on top or
-    /// keeps what it named before: the order decides the reason the line shows. Alone, each also says whether Yardlet
-    /// would choose a move of its own for the task, whether a send, a continuation or a session job relaunch
-    /// Yardlet starts waits for it, whether an agent waiting on the task counts it at work, whether a message from
-    /// another task is turned back, and whether an action on the task, a use of its runtime or of its saved
-    /// conversation waits for it.
     func testWhatHoldsATaskForAnAccountMoveAndForTheMemorySaver() async throws {
         struct Holds: Equatable {
             var move: AccountMoveBlocker?
@@ -896,7 +825,6 @@ final class RestartResumeTests: XCTestCase {
                 model.followUps.append(message, to: id)
                 XCTAssertTrue(model.followUps.claim(message.id))
             case "Shell output":
-                // A command that ends during a turn sends its output once the turn has ended.
                 try await store.updateSession(id: id, status: .running)
                 model.runShellCommand("true", in: task)
                 try await waitUntil { model.pendingShellDeliveries[id]?.isEmpty == false }
@@ -953,27 +881,16 @@ final class RestartResumeTests: XCTestCase {
             try await add(thing, to: thing)
             XCTAssertEqual(try holds(thing), expected, thing)
         }
-        // Yardlet chooses a move of its own only for a Claude Code task in no turn and no other change; one it
-        // chooses then waits for the rest, background work say.
         let noMoveChosen: Set = ["Turn", "Approval", "Codex turn", "Account switch", "Conversation change", "Runtime starting",
                                  "Waits for room as a child", "Starts as a child", "Cut-off turn"]
-        // A turn Yardlet starts to send a queued message or shell output waits for one already on its way, an edit
-        // and a change of the conversation or account; the turn itself each send reads its own way.
         let sendsWait: Set = ["Message on its way", "Edit", "Account switch", "Conversation change"]
-        // A turn Yardlet continues on its own (after a restart, a lost connection or a limit's reset) waits for the
-        // turn, an edit and a change of the conversation or account; a CLI started again for its session jobs also for
-        // what waits to go, which starts it.
         let continuationsWait: Set = ["Turn", "Approval", "Edit", "Account switch", "Conversation change"]
         let waitingToGo: Set = ["Queued message", "Message on its way", "Shell output"]
-        // An agent waiting on a task counts it at work while its turn runs, messages wait for it or it starts as a
-        // child; a message from another task is turned back during an edit or a change of the conversation or account.
         let atWork: Set = ["Turn", "Approval", "Queued message", "Message on its way", "Waits for room as a child",
                            "Starts as a child"]
         let changing = "that task is changing (an account switch or an edit); try again shortly."
         let turnedBack = ["Edit": "the person is editing a message in that task.", "Account switch": changing,
                           "Conversation change": changing]
-        // An action on the task is refused during a change of its conversation or account; using its runtime waits
-        // for an account switch, and using its saved conversation for a change of it.
         let refusing: [String: (actions: Bool, runtime: Bool, conversation: Bool)] = [
             "Account switch": (true, true, false), "Conversation change": (true, false, true)]
         for (thing, _) in alone {
@@ -1012,11 +929,6 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// Next-message suggestions follow the tasks the person looks at, as Claude Code's terminal suggests only while it
-    /// has focus. A CLI started for the task on screen or for the person's own message asks; one started for a task off
-    /// screen (another task's message, a continuation) does not, and starts again asking once its task comes on
-    /// screen, with nothing sent: at once when idle, when its turn ends otherwise. A CLI that asks is paused while its
-    /// task is off screen and resumed when it is back.
     func testNextMessageSuggestionsFollowTheTasksOnScreen() async throws {
         let fixture = try ClaudeFixture()
         let tasks = ["Shown", "Idle", "Working", "Own"].map { fixture.session(title: $0, status: .ready, updatedAt: Date()) }
@@ -1024,8 +936,6 @@ final class RestartResumeTests: XCTestCase {
         store.selectedSessionID = tasks[0].id
         let model = fixture.model(store: store)
         model.noteMemorySaverScreen()
-        /// Each CLI started for a task, in order: whether it asked, how many messages were sent to it, whether it was
-        /// stopped, and the pauses it was told.
         func processes(_ task: SessionRecord) async -> [(asked: Bool, sent: Int, stopped: Bool, paused: [Bool])] {
             var found: [(Bool, Int, Bool, [Bool])] = []
             for transport in fixture.transports.all where await transport.configuration?.providerSessionID == task.providerSessionID {
@@ -1075,7 +985,6 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// Claude Code's frames for a turn that calls one tool, then ends.
     private func finishTurn(on transport: FakeClaudeTransport, calling tool: String, input: [String: Any]) async throws {
         let call: [String: Any] = ["type": "tool_use", "id": "toolu_\(tool)", "name": tool, "input": input]
         let answer: [String: Any] = ["type": "tool_result", "tool_use_id": "toolu_\(tool)", "content": "Done."]
@@ -1091,10 +1000,6 @@ final class RestartResumeTests: XCTestCase {
         }
     }
 
-    /// A turn waiting on an approval continues once its task is opened, as the Claude app continues
-    /// it once the person looks. One waiting on a question alone (2026-10-24 04:44: three tasks read
-    /// as unread with no card after an update) waits for the person with that question asked again,
-    /// and the answer goes as their next message, naming the questions: the call that asked is gone.
     func testATurnWaitingOnThePersonContinuesWhenOpenedAndAQuestionIsAskedAgain() async throws {
         let fixture = try ClaudeFixture()
         let other = fixture.session(title: "Other", status: .ready, updatedAt: Date())
@@ -1132,13 +1037,11 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(askingTask.status, .ready)
         XCTAssertEqual(TaskAttentionProjection.waitingRequest(of: askingTask, detail: after.taskAttentionDetails[asking.id]),
                        .input, "It waits for the person's answer, in the sidebar, the Dock and list_tasks")
-        // A quit before the person answers asks it again at the next launch.
         after.recordWorkForRestart(trigger: .quit)
         XCTAssertEqual(RestartResumeRecord.load(from: fixture.defaults)?.entries.first { $0.sessionID == asking.id }?.question,
                        question)
 
         after.store.selectedSessionID = asking.id
-        // Answered from another device as the card answers it, though no harness runs for the task yet.
         XCTAssertFalse(after.isAttached(asking.id))
         let steps = try XCTUnwrap(card.form?.questionSteps.map(\.id))
         let remote = await AppModelRemoteBridge(model: after).perform(.answerQuestion(taskID: asking.id.uuidString,
@@ -1159,7 +1062,6 @@ final class RestartResumeTests: XCTestCase {
 
         after.store.selectedSessionID = waiting.id
         try await waitUntil { after.store.sessions.first { $0.id == waiting.id }?.status == .running }
-        // The task shows running as the continuation starts, a moment before its frame is written.
         try await waitUntil { await fixture.transports.all.count == 2 }
         try await waitUntil { await fixture.transports.all.last?.sentValues.isEmpty == false }
         let sent = await fixture.transports.all.last?.sentValues
@@ -1180,17 +1082,14 @@ final class RestartResumeTests: XCTestCase {
         await after.continueWorkInterruptedByRestart()
         XCTAssertEqual(after.store.sessions.first { $0.id == cut.id }?.status, .running)
 
-        // Continued in the background and quit again before anyone looked: written down again, counted.
         after.recordWorkForRestart(trigger: .update)
         XCTAssertEqual(RestartResumeRecord.load(from: fixture.defaults)?.entries.map(\.unseenContinuations), [1])
 
-        // Once the person has seen it, the count starts over …
         after.store.selectedSessionID = cut.id
         after.recordWorkForRestart(trigger: .update)
         XCTAssertEqual(RestartResumeRecord.load(from: fixture.defaults)?.entries.map(\.sessionID), [cut.id])
         XCTAssertEqual(RestartResumeRecord.load(from: fixture.defaults)?.entries.map(\.unseenContinuations), [nil])
 
-        // … unless they stopped it, even before the provider confirms the stop.
         await after.interrupt(try XCTUnwrap(after.store.sessions.first { $0.id == cut.id }))
         XCTAssertEqual(after.store.sessions.first { $0.id == cut.id }?.status, .running)
         after.recordWorkForRestart(trigger: .update)
@@ -1199,10 +1098,6 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// Every cut-off task continues without anyone opening it (2026-10-23 02:26: an update cut off
-    /// more than four tasks, and a subtask and three tasks of other projects stayed stopped): four
-    /// start at once, each next one once an earlier one's provider shows work or its start window
-    /// passes, and one the person opens first, at once.
     func testCutOffTasksContinueInTurnWithFourStartingAtOnce() async throws {
         let fixture = try ClaudeFixture()
         let now = Date()
@@ -1230,7 +1125,6 @@ final class RestartResumeTests: XCTestCase {
         try await waitUntil { clock.waiting == 4 }
         XCTAssertEqual(clock.requested.first, RestartResumePolicy.startWindow)
 
-        // The person opens the oldest: it continues now, ahead of the line.
         after.store.selectedSessionID = tasks[6].id
         try await waitUntil { await fixture.continuedConversations().count == 5 }
         continued = await fixture.continuedConversations()
@@ -1238,7 +1132,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(after.restartResumeLine.waiting, [tasks[4].id, tasks[5].id])
         XCTAssertEqual(after.restartResumeLine.starting.count, 4, "Opened, it did not take a place in line")
 
-        // The second task's provider shows work: its place goes to the next in line.
         try await fixture.transport(for: conversations[1]).emit(textDelta("Picking up the build."))
         try await waitUntil { await fixture.continuedConversations().count == 6 }
         continued = await fixture.continuedConversations()
@@ -1246,7 +1139,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(after.restartResumeLine.waiting, [tasks[5].id])
         try await waitUntil { clock.waiting == 4 }
 
-        // Another one's provider stays quiet for the whole start window: the last begins anyway.
         clock.elapseOldest()
         try await waitUntil { await fixture.continuedConversations().count == 7 }
         continued = await fixture.continuedConversations()
@@ -1264,9 +1156,6 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// A second quit soon after the first writes down both the tasks Yardlet continued that nobody
-    /// has opened yet and those still waiting their turn (2026-10-22 22:50 and 22:52: two updates
-    /// in a row left three continued tasks, two of one project among them, stopped).
     func testASecondQuitWritesDownTheContinuedAndTheWaitingTasks() async throws {
         let fixture = try ClaudeFixture()
         let now = Date()
@@ -1305,7 +1194,6 @@ final class RestartResumeTests: XCTestCase {
         await second.shutdown()
         XCTAssertEqual(fixture.transports.all.count, 4, "A start window that passes as Yardlet quits begins nothing more")
 
-        // The next launch starts four again, the rest in line, the approval when opened.
         let third = try await fixture.relaunch(repository: repository, selecting: shown.id)
         let thirdClock = ManualSleep()
         third.restartResumeSleep = { try await thirdClock.sleep(for: $0) }
@@ -1317,8 +1205,6 @@ final class RestartResumeTests: XCTestCase {
         await third.shutdown()
     }
 
-    /// Quitting again and again while nobody opens the task continues its turn three times in a row,
-    /// then leaves it stopped.
     func testAnUnseenTurnContinuesAfterThreeQuitsInARowAndThenStaysStopped() async throws {
         let fixture = try ClaudeFixture()
         let cut = fixture.session(title: "Cut off", status: .running, updatedAt: Date())
@@ -1350,7 +1236,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(fixture.transports.all.count, limit, "It stays stopped")
         XCTAssertEqual(last.store.sessions.first { $0.id == cut.id }?.status, .ready)
 
-        // Opened once, the count starts over.
         last.store.selectedSessionID = cut.id
         await last.send(HarnessUserInput(text: "Carry on"), to: try XCTUnwrap(last.store.sessions.first { $0.id == cut.id }))
         last.store.selectedSessionID = shown.id
@@ -1359,10 +1244,6 @@ final class RestartResumeTests: XCTestCase {
         await last.shutdown()
     }
 
-    /// An exit that writes nothing (2026-11-09: Yardlet froze and was force quit, and every task that
-    /// had been mid-turn stayed stopped) continues what ran, as a quit does: from the launch on, the
-    /// record is kept as a quit would write it. A turn continued unseen counts each time, and one that
-    /// ended leaves the record.
     func testAForceQuitContinuesWhatRanAsAQuitWould() async throws {
         let fixture = try ClaudeFixture()
         let cut = fixture.session(title: "Cut off", status: .running, updatedAt: Date())
@@ -1377,14 +1258,12 @@ final class RestartResumeTests: XCTestCase {
             await model.continueWorkInterruptedByRestart()
             XCTAssertEqual(fixture.transports.all.count, launch, "Continued after force quit \(launch)")
             XCTAssertEqual(model.store.sessions.first { $0.id == cut.id }?.status, .running)
-            // Kept once its provider shows work, counted as continued unseen.
             await fixture.transports.all.last?.emit(textDelta("Picking up where I left off."))
             try await waitUntil { keptCounts() == [launch] }
             if launch == 2 {
                 try await finishTurn(on: try XCTUnwrap(fixture.transports.all.last), calling: "Read", input: ["file_path": "README.md"])
                 try await waitUntil { RestartResumeRecord.load(from: fixture.defaults) == nil }
             }
-            // Yardlet is force quit here: `recordWorkForRestart` never runs. (Shut down only to release the fixture.)
             await model.shutdown()
         }
 
@@ -1436,7 +1315,6 @@ final class RestartResumeTests: XCTestCase {
             let continued = try XCTUnwrap(after.store.sessions.first)
             XCTAssertEqual(continued.status, .running)
 
-            // Once seen, the next quit would continue it again, unless the person stops it.
             after.store.selectedSessionID = session.id
             XCTAssertEqual(after.tasksContinuingAfterRestart(), [session.id])
             await after.interrupt(continued)
@@ -1446,14 +1324,10 @@ final class RestartResumeTests: XCTestCase {
             await after.shutdown()
         }
 
-        // A thread waiting on its question (`item/tool/requestUserInput`; Codex keeps the turn running
-        // while it asks) is not continued: the question is asked again on its card, and the answer
-        // starts the next turn as the person's message, as a Claude question is.
         let askingDefaults = try suite()
         let asking = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: executable,
             title: "Asks", status: .running, providerSessionID: "original", environmentScope: .yardlet)
         let askingRepository = InMemorySessionRepository(sessions: [asking])
-        // Each launch has an App Server of its own: the next one holds none of the last one's turns.
         let transport = FakeCodexTransport(responses: codexResponses(latest: "interrupted"))
         let relaunched = FakeCodexTransport(responses: codexResponses(latest: "interrupted"))
         func askingModel(_ store: SessionStore, _ transport: FakeCodexTransport) -> AppModel {
@@ -1514,12 +1388,6 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// An ACP agent's turn a quit cut off (2026-11-06: an Antigravity task's turn an update cut off read as
-    /// completed with no answer, and nothing continued it). The quit writes it down as it does a Claude
-    /// Code turn; the next launch reads the turn as interrupted until it continues; the continuation
-    /// loads the agent's own session again (`session/load`, never a new one) and sends the Claude app's
-    /// words as the next prompt, not as the person's message, since ACP has no continuation of its own
-    /// and neither has the Antigravity app (the adapter's own rule: `ACPAdapterTests`).
     func testAnACPTurnCutByAQuitContinuesWithTheClaudeAppsWordsOnTheLoadedSession() async throws {
         let root = try directory()
         let executable = root.appending(path: "agy")
@@ -1529,7 +1397,6 @@ final class RestartResumeTests: XCTestCase {
         let session = SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable,
             title: "Cut by a quit", status: .running, providerSessionID: "acp-session-1", environmentScope: .native)
         let repository = InMemorySessionRepository(sessions: [session])
-        // What the task showed at the quit: its request, a finished call and one still running.
         let transcripts = UserDefaultsTranscriptRepository(defaults: defaults)
         transcripts.save([
             TranscriptEntry(content: .user(text: "Build the release")),
@@ -1560,21 +1427,17 @@ final class RestartResumeTests: XCTestCase {
             "An ACP agent's turn is written down as a Claude Code turn is")
         await before.shutdown()
 
-        // The next launch reads the index and the saved transcripts back.
         let after = model(SessionStore(repository: repository), restoresIndexOnLaunch: true)
         await after.restoreIndex()
         let cut = try XCTUnwrap(after.store.sessions.first)
         XCTAssertEqual(cut.status, .ready)
         XCTAssertEqual(cut.completionState, .interrupted, "The index read back says the last run ended under the turn")
-        // Until something continues it, the turn ends where it was cut off: not completed. The call still
-        // running at the quit is not in the snapshot read back (`TranscriptBuilder.init(entries:)`).
         let interrupted = try XCTUnwrap(after.conversationTurns(of: cut).last)
         XCTAssertEqual(interrupted.status, .interrupted)
         XCTAssertEqual(interrupted.work.map(\.phase), [.completed])
 
         await after.continueWorkInterruptedByRestart()
         let transport = try XCTUnwrap(transports.all.last)
-        // The prompt goes out from a task of its own, which may not have run yet (`ACPAdapterTests`).
         try await waitUntil { await transport.pendingPromptCount == 1 }
         let requests = await transport.requestValues
         XCTAssertEqual(requests.map { $0["method"]?.stringValue }, ["initialize", "session/load", "session/prompt"],
@@ -1593,7 +1456,6 @@ final class RestartResumeTests: XCTestCase {
         }, ["Build the release"], "The continuation is not shown as something the person sent")
         XCTAssertEqual(try XCTUnwrap(after.conversationTurns(of: continued).last).status, .running)
 
-        // The agent answers and the turn ends as any turn does.
         await transport.emit(.object(["jsonrpc": .string("2.0"), "method": .string("session/update"), "params": .object([
             "sessionId": .string("acp-session-1"),
             "update": .object(["sessionUpdate": .string("agent_message_chunk"),
@@ -1608,8 +1470,6 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// A task cut off with messages waiting (another task's, or the person's queue) starts its next
-    /// turn from the first of them once Yardlet is back, rather than staying stopped until opened.
     func testATaskCutOffWithAWaitingMessageSendsItAfterTheRestart() async throws {
         let root = try directory()
         let executable = root.appending(path: "codex")
@@ -1658,14 +1518,6 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
-    /// Messages Claude Code held unread when the quit ended it go in the order they were sent: the
-    /// first starts the next turn, the rest join it at once, and a message sent after the restart
-    /// comes after them (2026-10-23: after an update, a parent read its child's message sent after
-    /// the restart before the one sent before it, which waited for the turn's end). So too when the
-    /// turn waited on an approval, which the quit ended, and when no record names the task (an idle
-    /// one, a record over a day old, a queue an earlier build left): nothing else sends them
-    /// (2026-11-20: four messages other tasks sent a parent waiting on an approval stayed unsent
-    /// after an update, and kept it from being archived).
     func testMessagesClaudeHeldAtTheQuitGoInTheOrderTheyWereSent() async throws {
         for status in [SessionStatus.running, .waitingForApproval, .ready] {
             let fixture = try ClaudeFixture()
@@ -1706,12 +1558,6 @@ final class RestartResumeTests: XCTestCase {
         }
     }
 
-    // MARK: - After a lost connection
-
-    /// The Mac slept mid-turn and woke offline: Claude Code's retries ran out and it ended the turn on
-    /// its own connection error. The task reads as reconnecting, and once the network is back and the
-    /// Claude app's minute has passed it continues with the Claude app's "Try again". A turn that
-    /// failed on the server's own answer does not, nor does one cut while the setting is off.
     func testATurnALostConnectionCutOffContinuesOnceTheNetworkIsBack() async throws {
         let fixture = try ClaudeFixture()
         let cut = fixture.session(title: "Offline", status: .ready, updatedAt: Date())
@@ -1734,7 +1580,6 @@ final class RestartResumeTests: XCTestCase {
         model.networkPathChanged(isSatisfied: false)
         await cutCLI.emit(failure("API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"))
         await refusedCLI.emit(failure("API Error: 500 Internal server error", status: .number(500)))
-        // Claude Code's error result reaches the task before the cut it reports with it.
         try await waitUntil {
             model.connectionResumes[cut.id] != nil && task(cut)?.status == .failed && task(refused)?.status == .failed
         }
@@ -1746,7 +1591,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(TaskAttentionProjection.state(of: waiting, detail: model.taskAttentionDetails[cut.id]), .active,
                        "It needs nothing from the person")
 
-        // The Claude app's minute passes while still offline: nothing goes.
         try await waitUntil { clock.waiting == 1 }
         XCTAssertGreaterThan(clock.requested.first ?? .zero, .seconds(59))
         clock.elapseAll()
@@ -1754,7 +1598,6 @@ final class RestartResumeTests: XCTestCase {
         let sentOffline = await cutCLI.sentValues.count
         XCTAssertEqual(sentOffline, 1, "Only the request itself")
 
-        // The network is back: the turn continues, as the Claude app continues it.
         model.networkPathChanged(isSatisfied: true)
         try await waitUntil { await cutCLI.sentValues.count == 2 }
         let continuation = await cutCLI.sentValues.last
@@ -1769,7 +1612,6 @@ final class RestartResumeTests: XCTestCase {
                                    "result": .string("Done.")]))
         try await waitUntil { model.connectionResumes[cut.id] == nil && task(cut)?.status == .ready }
 
-        // With the setting off, a cut turn stays as it ended.
         fixture.defaults.set(false, forKey: RestartResumePreference.key)
         await model.send(HarnessUserInput(text: "Now the notes"), to: try XCTUnwrap(task(cut)))
         await cutCLI.emit(failure("API Error: Connection dropped (ECONNRESET)"))
@@ -1778,8 +1620,6 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The same for Codex: a turn that failed on its own connection error continues once the network
-    /// is back, with the Codex app's Resume (an empty turn, `resume_interrupted_task`).
     func testACodexTurnALostConnectionCutOffContinuesWithTheAppsResume() async throws {
         let root = try directory()
         let executable = root.appending(path: "codex")
@@ -1827,14 +1667,11 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - What the person sees
-
     func testTheNoticeAndTheSettingRender() throws {
         let directory = try WindowlessRender.directory("auto-resume-qa")
         let notices = TaskProviderNotices(resumedAfterRestart: true)
         XCTAssertTrue(ProviderNoticeLines.showsAnything(notices))
         XCTAssertFalse(ProviderNoticeLines.showsAnything(TaskProviderNotices()))
-        // A turn a lost connection cut off says only its state word while it waits for the network.
         let reconnecting = TaskProviderNotices(reconnecting: true)
         XCTAssertTrue(ProviderNoticeLines.showsAnything(reconnecting))
         for (name, shown) in [("notice", notices), ("reconnecting", reconnecting)] {
@@ -1854,8 +1691,6 @@ final class RestartResumeTests: XCTestCase {
             for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4)) }
         }
 
-        // Once the network is back the turn continues as one of its own, with no request of the person's,
-        // and the error that ended the last one stays with it.
         let cutAt = Date(timeIntervalSince1970: 1_792_000_000)
         let continued = [
             TranscriptEntry(createdAt: cutAt, content: .user(text: "Build the release", images: nil)),
@@ -1891,8 +1726,6 @@ final class RestartResumeTests: XCTestCase {
         let switches = host.accessibilityElements().filter { $0.role == NSAccessibility.Role.checkBox.rawValue }
         XCTAssertTrue(switches.contains { $0.label == L10n.string("Continue running work after a restart") },
             switches.description)
-        // The memory saver is in Settings › Browser, with Chrome's three levels under its switch, each with its line, at
-        // the sheet's size scrolled to them.
         let browser = WindowlessRender.Host(SettingsCenterView(initialSection: SettingsSection.browser.rawValue,
                                                                notificationCenter: MenuBarQuietNotificationCenter()), size: size)
         defer { browser.close() }
@@ -1925,8 +1758,6 @@ final class RestartResumeTests: XCTestCase {
                                           to: directory.appending(path: "settings-memory-saver-\(appearance.suffix).png"))
         }
 
-        // A question the quit cut off, asked again where its call was, in place of the row the CLI's
-        // refusal written as it quit would draw.
         let start = Date(timeIntervalSince1970: 1_792_000_000)
         let entries = [
             TranscriptEntry(createdAt: start, content: .user(text: "Compare the settings screen with the two apps", images: nil)),
@@ -1956,8 +1787,6 @@ final class RestartResumeTests: XCTestCase {
             XCTAssertTrue(texts.contains("1. Menu usage line (Recommended)"), texts)
             XCTAssertFalse(texts.contains("doesn't want to proceed"), "The cut-off call reads as its question:\n\(texts)")
         }
-        // Answered in the window as any question card is: its route carries the picks to the app model,
-        // which sends them as the person's message (above).
         var answered: [(String, PermissionStructuredAnswer)] = []
         let window = WindowlessRender.Host(
             ConversationTimeline(source: .transcript(entries: entries, harness: .claudeCode, status: .ready,
@@ -1973,8 +1802,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(answered.first?.1, .questions([PermissionQuestionAnswer(
             question: "What should I fix first?", selectedLabels: ["1. Menu usage line (Recommended)"])]))
 
-        // A Codex question the quit cut off: its own card again, in place of the expired one the
-        // stopped runtime left, and answered by the Codex card's route.
         let reducer = CodexTaskReducer()
         var codex = CodexTaskState.empty
         reducer.applySnapshot(.object(["id": .string("thread"), "status": .object(["type": .string("idle")]),
@@ -2021,8 +1848,6 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(codexAnswers.first?.1, .toolUserInput(answers: ["q1": ["main"]]))
     }
 
-    // MARK: - Fixtures
-
     private func task(_ harness: HarnessKind, status: SessionStatus, providerSessionID: String? = "provider",
                       updatedAt: Date = Date()) -> SessionRecord {
         SessionRecord(harness: harness, workspaceURL: URL(filePath: "/tmp/restart-resume"),
@@ -2035,8 +1860,6 @@ final class RestartResumeTests: XCTestCase {
             providerSessionID: session.providerSessionID ?? "", connection: session.connection, wasWaitingForApproval: waiting)
     }
 
-    /// Claude Code's saved records (CLI 2.1.299), each the parent of the next, as one conversation's
-    /// chain.
     private func savedRecords(_ records: [[String: Any]], conversation: String) throws -> [String] {
         var parent: String?
         return try records.map { record in
@@ -2050,8 +1873,6 @@ final class RestartResumeTests: XCTestCase {
         }
     }
 
-    /// The person's request for a recurring session job, Claude's `CronCreate` call, its result and
-    /// Claude's answer.
     private func sessionJob(at date: Date) -> [[String: Any]] {
         let request: [String: Any] = ["role": "user", "content": "Check the inbox every 15 minutes."]
         let answer: [String: Any] = ["role": "assistant", "content": [["type": "text", "text": "Scheduled every 15 minutes."]]]
@@ -2078,8 +1899,6 @@ final class RestartResumeTests: XCTestCase {
         date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
     }
 
-    /// Yardlet's preferences, noting each time the record is set or removed, or the setting read, on the
-    /// main thread.
     private final class MainThreadRecordProbe: UserDefaults, @unchecked Sendable {
         private let lock = NSLock()
         private var touched: [String] = []
@@ -2142,16 +1961,12 @@ final class RestartResumeTests: XCTestCase {
                 "turn/interrupt": [.object([:])]]
     }
 
-    /// A Claude stream frame with a piece of the answer: the provider showing work.
     private func textDelta(_ text: String) -> JSONValue {
         .object(["type": .string("stream_event"), "event": .object([
             "type": .string("content_block_delta"),
             "delta": .object(["type": .string("text_delta"), "text": .string(text)])])])
     }
 
-    /// Stands in for the start window's clock: a wait ends only when the test lets its time pass, or
-    /// when it is cancelled.
-    /// The fake `agy acp` processes a test's launches start, in order, each answering `session/load`.
     private final class ACPTransportLog: @unchecked Sendable {
         private let lock = NSLock()
         private var transports: [FakeACPTransport] = []
@@ -2192,7 +2007,6 @@ final class RestartResumeTests: XCTestCase {
             }
         }
 
-        /// The longest-waiting sleep's time passes.
         func elapseOldest() {
             let waiter = lock.withLock { waiters.isEmpty ? nil : waiters.removeFirst() }
             waiter?.continuation.resume()
@@ -2208,8 +2022,6 @@ final class RestartResumeTests: XCTestCase {
     }
 
 
-    /// Claude tasks on Claude Code's production route (the YHP wrapper over `ClaudeAdapter`) with a
-    /// fake CLI process, an account home of their own, and preferences of their own.
     private final class ClaudeFixture {
         let defaults: UserDefaults
         let root: URL
@@ -2229,7 +2041,6 @@ final class RestartResumeTests: XCTestCase {
                 }
             }
             var all: [FakeClaudeTransport] { lock.withLock { transports } }
-            /// Whether the processes started from now on hold their `initialize` answer: a runtime still starting.
             var holdsInitialize: Bool {
                 get { lock.withLock { holding } }
                 set { lock.withLock { holding = newValue } }
@@ -2264,7 +2075,6 @@ final class RestartResumeTests: XCTestCase {
                 providerSessionID: UUID().uuidString.lowercased(), connection: connection)
         }
 
-        /// Writes the task's saved conversation where its account's CLI keeps it.
         func save(_ records: [String], for session: SessionRecord) throws {
             let folder = root.appending(path: "home/projects/project")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -2294,7 +2104,6 @@ final class RestartResumeTests: XCTestCase {
             return model
         }
 
-        /// The conversations Yardlet asked to continue, in the order their processes started.
         @MainActor
         func continuedConversations() async -> [String] {
             var conversations: [String] = []
@@ -2318,7 +2127,6 @@ final class RestartResumeTests: XCTestCase {
             return try XCTUnwrap(found, "No process for \(conversation)")
         }
 
-        /// The next launch: the index read back, which leaves no turn running, then the app model.
         @MainActor
         func relaunch(repository: InMemorySessionRepository, selecting selection: UUID? = nil) async throws -> AppModel {
             let store = SessionStore(repository: repository)

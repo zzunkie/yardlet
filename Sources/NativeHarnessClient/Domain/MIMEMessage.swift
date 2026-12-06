@@ -1,9 +1,5 @@
 import Foundation
 
-/// RFC 2047 encoded words in a header (`=?UTF-8?B?…?=`, `=?ks_c_5601-1987?Q?…?=`), in any charset
-/// `MIMECharset` reads. Adjacent words are joined without the whitespace between them, and the bytes of
-/// adjacent words in one charset are read together, since mailers split a character between two words.
-/// A word in an unknown charset, or whose bytes are not text in it, stays as it is.
 enum MIMEWords {
     static func decode(_ header: String) -> String {
         guard header.contains("=?") else { return header }
@@ -12,7 +8,6 @@ enum MIMEWords {
         guard !matches.isEmpty else { return header }
         var output = ""
         var last = 0
-        // The words read so far that nothing but whitespace separates: their encoding, bytes and span.
         var run: (encoding: String.Encoding, bytes: [UInt8], start: Int, end: Int)?
         func flush() {
             guard let current = run else { return }
@@ -52,10 +47,6 @@ enum MIMEWords {
     private static let pattern = try! NSRegularExpression(pattern: "=\\?([^?\\s]+)\\?([BbQq])\\?([^?\\s]*)\\?=")
 }
 
-/// The text encodings mail declares in `charset=` and in encoded words, under the names mail really
-/// carries. Korean mail labelled `ks_c_5601-1987`, `euc-kr` or `cp949` is read as Windows code page 949,
-/// the superset Korean mailers write; `gb2312` as GB 18030, `shift_jis` as code page 932 and `iso-8859-1`
-/// as Windows-1252, for the same reason.
 enum MIMECharset {
     static func encoding(named name: String) -> String.Encoding? {
         let key = name.trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t")).lowercased()
@@ -83,8 +74,6 @@ enum MIMECharset {
         #endif
     }
 
-    /// Bytes as text in `charset` (UTF-8 when none is given), leaving out a character cut off at the end;
-    /// else as UTF-8; else as Latin-1, which reads any bytes.
     static func string(_ data: Data, charset: String?) -> String {
         let declared = charset.flatMap(encoding(named:)) ?? .utf8
         for cut in 0...min(3, data.count) {
@@ -94,9 +83,6 @@ enum MIMECharset {
         return String(data: data, encoding: .isoLatin1) ?? ""
     }
 
-    /// Header bytes outside ASCII, which mail should carry as RFC 2047 encoded words but some mailers send
-    /// raw: as UTF-8 (RFC 6532), else in `charset` when the message names one, else as Korean code page
-    /// 949, which older Korean mailers write raw, else as Latin-1, which reads any bytes.
     static func header(_ data: Data, charset: String? = nil) -> String {
         if let text = String(data: data, encoding: .utf8) { return text }
         for encoding in [charset.flatMap(encoding(named:)), korean949] {
@@ -115,43 +101,28 @@ enum MIMECharset {
     private static let japanese: Set = ["shift_jis", "shift-jis", "sjis", "x-sjis", "ms_kanji", "windows-31j", "cp932", "csshiftjis"]
 }
 
-/// One MIME entity: a whole message or one of its parts.
 struct MIMEPart: Sendable {
-    /// The header fields in order, unfolded, as the message wrote them: encoded words are not decoded.
     var headers: [(name: String, value: String)]
-    /// The lowercased `type/subtype`: `text/plain` when the header is missing or unreadable, and
-    /// `message/rfc822` for a part of a `multipart/digest`.
     var contentType: String
-    /// The `Content-Type` parameters by lowercased name, RFC 2231 continuations joined and read in their
-    /// charset.
     var parameters: [String: String]
-    /// The lowercased `Content-Disposition`, such as `attachment` or `inline`.
     var disposition: String?
-    /// `Content-Disposition`'s `filename`, else `Content-Type`'s `name`, with its encoded words decoded.
     var filename: String?
-    /// A multipart's parts, or the one message a `message/rfc822` part holds.
     var children: [MIMEPart]
-    /// The content with its transfer encoding undone. A multipart's is empty: its content is its children.
     var body: Data
 
-    /// The first field of this name; names are case-insensitive.
     func header(_ name: String) -> String? {
         MIMEMessage.value(of: name, in: headers)
     }
 
-    /// A `text/*` part's body in its charset, line breaks as `\n`.
     var text: String? {
         guard contentType.hasPrefix("text/") else { return nil }
         return MIMECharset.string(body, charset: parameters["charset"]).replacingOccurrences(of: "\r\n", with: "\n")
     }
 }
 
-/// Reads a raw RFC 5322 message, as an IMAP server returns it, into its MIME parts.
 enum MIMEMessage {
-    /// How deep parts may nest; a part deeper than this is read as one leaf.
     static let depthLimit = 32
 
-    /// The message and its parts, on a best effort: broken input still gives a part, never an error.
     static func parse(_ raw: Data) -> MIMEPart {
         let bytes = [UInt8](raw)
         return entity(bytes[...], defaultType: "text/plain", depth: 0)
@@ -162,7 +133,6 @@ enum MIMEMessage {
         return entity(headers: headers, content: content, defaultType: defaultType, depth: depth)
     }
 
-    /// A part from its header fields and its still encoded content.
     fileprivate static func entity(headers: [(name: String, value: String)], content: ArraySlice<UInt8>,
                        defaultType: String, depth: Int) -> MIMEPart {
         let type = MIMEHeaderValue(value(of: "Content-Type", in: headers) ?? "")
@@ -200,16 +170,10 @@ enum MIMEMessage {
 }
 
 extension MIMEPart {
-    /// The first `text/plain` body not marked as an attachment: the plain alternative of a
-    /// `multipart/alternative`, inside the first part of a `multipart/mixed` or `related` that holds a
-    /// body, and a forwarded message's only when nothing else holds one.
     var plainText: String? { bodies.plain.map { part(at: $0) }?.text }
 
-    /// The first `text/html` body not marked as an attachment, chosen the same way.
     var html: String? { bodies.html.map { part(at: $0) }?.text }
 
-    /// The parts a person would save: those with a file name (inline images among them), those marked as
-    /// attachments, and forwarded messages, leaving out the parts read as `plainText` and `html`.
     var attachments: [MIMEPart] {
         let chosen = bodies
         var found: [MIMEPart] = []
@@ -226,8 +190,6 @@ extension MIMEPart {
         return found
     }
 
-    /// The body as text: `plainText` when it has any and is not HTML, else `html` read as text, else
-    /// empty (`GmailText.bodyText`).
     var bodyText: String {
         GmailText.bodyText(plain: plainText, html: html) ?? ""
     }
@@ -240,7 +202,6 @@ extension MIMEPart {
         path.reduce(self) { $0.children[$1] }
     }
 
-    /// Where the plain and HTML bodies are in the tree, as child indexes from this part.
     private var bodies: (plain: [Int]?, html: [Int]?) {
         func find(_ part: MIMEPart, _ path: [Int]) -> (plain: [Int]?, html: [Int]?) {
             if part.isMessage { return find(part.children[0], path + [0]) }
@@ -254,8 +215,6 @@ extension MIMEPart {
                     }
                     return found
                 }
-                // Mixed, related, signed and the rest: the first part that holds a body; a forwarded
-                // message only when no other part does.
                 for (index, child) in indexed.filter({ !$0.element.isMessage }) + indexed.filter({ $0.element.isMessage }) {
                     let inner = find(child, path + [index])
                     if inner.plain != nil || inner.html != nil { return inner }
@@ -273,14 +232,9 @@ extension MIMEPart {
     }
 }
 
-/// A list's first words from a partial body, as an IMAP `BODY.PEEK[1]<0.2048>` or `BODY.PEEK[TEXT]<0.2048>`
-/// returns it, which may stop in the middle of base64 or of a multipart.
 enum MIMESnippet {
     static let limit = 200
 
-    /// The partial decoded with its transfer encoding and charset; for the whole TEXT of a multipart
-    /// message, its first plain or HTML part, past the boundaries and part headers. HTML, and a plain part
-    /// that is HTML, is read as text, whitespace collapsed, at most `limit` characters.
     static func text(fromPartial data: Data, transferEncoding: String?, charset: String?, contentType: String?,
                      boundary: String?) -> String {
         var type = contentType ?? (boundary == nil ? "text/plain" : "multipart/mixed")
@@ -302,8 +256,6 @@ enum MIMESnippet {
         return String(visible.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(limit))
     }
 
-    /// HTML without what a cut leaves unreadable: a comment, style, script or head block that never
-    /// closes, a tag cut in the middle, and the invisible entities that pad a newsletter's preview text.
     private static func withoutCutMarkup(_ html: String) -> String {
         var text = html
         func remove(_ pattern: String) {
@@ -318,19 +270,13 @@ enum MIMESnippet {
     }
 }
 
-/// A structured header's value and parameters: `text/plain; charset="euc-kr"`,
-/// `attachment; filename*=UTF-8''%EA%B2%AC.pdf`.
 struct MIMEHeaderValue {
-    /// The lowercased value before the parameters.
     var value: String
-    /// Parameters by lowercased name. An RFC 2231 parameter (`name*=`, `name*0*=`, `name*1=`) is joined
-    /// from its sections and read in the charset its first section names, and wins over a plain one.
     var parameters: [String: String]
 
     init(_ header: String) {
         var segments = Self.segments(header)
         let head = segments.removeFirst().trimmingCharacters(in: .whitespacesAndNewlines)
-        // `text/plain charset=utf-8`, a missing semicolon.
         let token = head.prefix { !$0.isWhitespace && $0 != "(" }
         let rest = head.dropFirst(token.count)
         if rest.contains("=") { segments.insert(String(rest), at: 0) }
@@ -378,13 +324,11 @@ struct MIMEHeaderValue {
         parameters = plain
     }
 
-    /// Whether `value` is a `type/subtype`.
     var isMediaType: Bool {
         let halves = value.split(separator: "/", omittingEmptySubsequences: false)
         return halves.count == 2 && !halves[0].isEmpty && !halves[1].isEmpty
     }
 
-    /// The header split at the semicolons outside quoted strings.
     private static func segments(_ header: String) -> [String] {
         var segments: [String] = []
         var current = ""
@@ -408,8 +352,6 @@ struct MIMEHeaderValue {
         return segments
     }
 
-    /// A quoted string's content, with `\"` and `\\` unescaped; other backslashes stay, as Windows paths
-    /// in unescaped names need.
     private static func unquoted(_ value: String) -> String {
         guard value.hasPrefix("\"") else { return value }
         var result = ""
@@ -432,11 +374,7 @@ struct MIMEHeaderValue {
     }
 }
 
-/// The header block of a message or part.
 private enum MIMEHeaders {
-    /// The unfolded fields, and the content after the blank line that ends them. A line that is neither a
-    /// field nor a continuation starts the content, for a part that left out the blank line. Raw 8-bit
-    /// values are read as `MIMECharset.header` reads them, the part's charset first after UTF-8.
     static func split(_ bytes: ArraySlice<UInt8>) -> (headers: [(name: String, value: String)], content: ArraySlice<UInt8>) {
         var fields: [(name: String, value: [UInt8])] = []
         var index = bytes.startIndex
@@ -473,7 +411,6 @@ private enum MIMEHeaders {
         return (headers, bytes[contentStart..<end])
     }
 
-    /// A field name: printable ASCII without a colon, with any spaces before the colon left out.
     private static func fieldName(_ bytes: ArraySlice<UInt8>) -> String? {
         var name = bytes
         while let last = name.last, last == 0x20 || last == 0x09 { name = name.dropLast() }
@@ -482,11 +419,7 @@ private enum MIMEHeaders {
     }
 }
 
-/// The parts of a multipart's content.
 private enum MIMEMultipart {
-    /// The content between the `--boundary` lines, the line break before each belonging to the boundary.
-    /// A part with no closing boundary after it runs to the end, as in a cut partial body. Without a
-    /// boundary, or when the declared one is not found, the first `--` line is taken as the boundary.
     static func parts(of content: ArraySlice<UInt8>, boundary: String?) -> [ArraySlice<UInt8>] {
         if let boundary, !boundary.isEmpty {
             let found = parts(of: content, delimiter: Array(boundary.utf8))
@@ -541,7 +474,6 @@ private enum MIMEMultipart {
     }
 }
 
-/// Content-Transfer-Encoding and the encodings inside headers, undone on bytes.
 enum MIMETransfer {
     static func decode(_ content: ArraySlice<UInt8>, encoding: String?, prefixLimit: Int = .max) -> ArraySlice<UInt8> {
         let token = encoding?.trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t"))
@@ -553,8 +485,6 @@ enum MIMETransfer {
         }
     }
 
-    /// Base64, skipping whitespace and anything outside the alphabet; missing padding is fine, and the
-    /// bytes of a cut last group that are whole are kept.
     static func base64(_ input: ArraySlice<UInt8>, prefixLimit: Int = .max) -> [UInt8] {
         var output: [UInt8] = []
         output.reserveCapacity(min(input.count / 4 * 3 + 3, prefixLimit))
@@ -572,7 +502,6 @@ enum MIMETransfer {
                         output.append(UInt8(truncatingIfNeeded: accumulator >> UInt32(bits)))
                     }
                 } else if value == base64Padding {
-                    // Padding ends a group; base64 joined after it starts a new one.
                     accumulator = 0
                     bits = 0
                 }
@@ -581,9 +510,6 @@ enum MIMETransfer {
         return output
     }
 
-    /// Quoted-printable: `=XX` in either case, soft line breaks (`=` before CRLF or LF, with or without
-    /// trailing spaces), and the trailing whitespace of a line dropped. An `=` that starts no escape stays;
-    /// an escape cut at the end goes.
     private static func quotedPrintable(_ input: ArraySlice<UInt8>, prefixLimit: Int) -> [UInt8] {
         var output: [UInt8] = []
         output.reserveCapacity(min(input.count, prefixLimit))
@@ -627,12 +553,10 @@ enum MIMETransfer {
         return output
     }
 
-    /// RFC 2047's Q encoding: `_` for a space, `=XX` for a byte.
     static func qEncoding(_ input: ArraySlice<UInt8>) -> [UInt8] {
         escaped(input, marker: 0x3D, underscoreIsSpace: true)
     }
 
-    /// RFC 2231's `%XX`.
     static func percentDecoded(_ input: ArraySlice<UInt8>) -> [UInt8] {
         escaped(input, marker: 0x25, underscoreIsSpace: false)
     }

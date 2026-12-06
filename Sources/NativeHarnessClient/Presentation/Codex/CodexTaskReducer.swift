@@ -375,8 +375,6 @@ struct CodexTaskDecoder: Sendable {
 struct CodexTaskReducer: Sendable {
     private let decoder = CodexTaskDecoder()
 
-    /// Notifications that only extend or replace text on a running card. Their publications wait
-    /// longest for the ones after them (`CodexAdapter.publicationDelay(for:)`).
     static let streamingTextMethods: Set<String> = [
         "item/agentMessage/delta",
         "item/reasoning/summaryPartAdded",
@@ -388,9 +386,6 @@ struct CodexTaskReducer: Sendable {
         "turn/diff/updated"
     ]
 
-    /// Provider notifications the timeline shows inline in a turn. `configWarning` and
-    /// `deprecationNotice` (and a `warning` without a thread) name no thread; the adapter hands
-    /// them to each attached thread with its `threadId`.
     static let noticeMethods: Set<String> = [
         "model/rerouted", "warning", "configWarning", "deprecationNotice"
     ]
@@ -422,14 +417,12 @@ struct CodexTaskReducer: Sendable {
 
         guard let threadID = params["threadId"]?.stringValue else { return false }
         if Self.noticeMethods.contains(method) {
-            // A notice never opens a thread or a turn of its own; before the thread loads it waits.
             if let thread = state.thread, thread.id != threadID { return false }
             return applyNotice(method: method, params: params, in: &state)
         }
         ensureThread(threadID, params: params, state: &state)
         guard state.thread?.id == threadID else { return false }
 
-        // Output on a turn means its response stream is flowing again.
         let resumedStream = Self.streamProgressMethods.contains(method)
             && clearRetryingError(onTurn: params["turnId"]?.stringValue, in: &state)
         return applyThreadNotification(
@@ -441,7 +434,6 @@ struct CodexTaskReducer: Sendable {
         ) || resumedStream
     }
 
-    /// Notifications that show a turn's response stream is producing output again.
     static let streamProgressMethods = streamingTextMethods.union([
         "item/started",
         "item/completed",
@@ -476,8 +468,6 @@ struct CodexTaskReducer: Sendable {
             }
             if method == "turn/completed" {
                 _ = clearRetryingError(onTurn: turn.id, in: &state)
-                // A native review wrapper starts before its worker turn and completes after it.
-                // Its result is the latest turn even when it was inserted into the timeline first.
                 if let index = state.thread?.turns.firstIndex(where: { $0.id == turn.id }),
                    let completed = state.thread?.turns[index], completed.items.contains(where: {
                        if case .exitedReviewMode = $0.content { return true }; return false
@@ -560,7 +550,6 @@ struct CodexTaskReducer: Sendable {
             }
 
         case "item/plan/delta":
-            // Plan mode streams its proposed plan into the `plan` item `item/started` opened.
             guard let turnID = params["turnId"]?.stringValue,
                   let itemID = params["itemId"]?.stringValue,
                   let delta = params["delta"]?.stringValue
@@ -578,12 +567,7 @@ struct CodexTaskReducer: Sendable {
             else { return false }
             return applyPatchUpdate(changes, itemID: itemID, turnID: turnID, state: &state)
 
-        // `item/mcpToolCall/progress` is left out on purpose: the Codex app logs it and does
-        // not show it, so the card shows only the call's status and, when done, its result.
-
         case "turn/diff/updated":
-            // The whole turn's diff so far, for the review panel's Last turn. An unknown turn
-            // gets no phantom turn.
             guard let turnID = params["turnId"]?.stringValue,
                   let diff = params["diff"]?.stringValue,
                   let index = state.thread?.turns.firstIndex(where: { $0.id == turnID }),
@@ -613,16 +597,12 @@ struct CodexTaskReducer: Sendable {
             return true
 
         case "serverRequest/resolved":
-            // The App Server says only that the request closed (`threadId`, `requestId`). The answer
-            // Yardlet sent, or its rejection, stays the card's result.
             guard let requestID = params["requestId"] else { return false }
             let externalID = externalRequestID(requestID)
             guard state.serverRequestsByID[externalID]?.resolution == .pending else { return false }
             return resolveServerRequest(id: externalID, response: params["response"], in: &state)
 
         case "error":
-            // An error for a turn this thread does not hold gets no phantom turn; the task-level
-            // error still reports it.
             guard let turnID = params["turnId"]?.stringValue,
                   let index = state.thread?.turns.firstIndex(where: { $0.id == turnID }),
                   let error = CodexTurnErrorPresentation.notificationError(params),
@@ -632,7 +612,6 @@ struct CodexTaskReducer: Sendable {
                 guard turn.retryingError != error else { return false }
                 turn.retryingError = error
             } else {
-                // `turn/completed` brings the same error; showing it now does not wait on that frame.
                 turn.retryingError = nil
                 turn.error = turn.error ?? error
             }
@@ -711,9 +690,6 @@ struct CodexTaskReducer: Sendable {
         return true
     }
 
-    /// Provider notifications normally finish a declined command. After an app restart the old
-    /// provider request no longer has a live turn to publish that notification, so the explicit
-    /// user decision is the authoritative terminal state for the retained command card.
     private func resolveDeclinedCommand(
         for request: CodexServerRequestState,
         in state: inout CodexTaskState
@@ -735,8 +711,6 @@ struct CodexTaskReducer: Sendable {
         }
     }
 
-    /// Reapply persisted decisions after provider and app-local history are merged. This closes
-    /// the ordering gap where the approval resolution can arrive before its retained command card.
     func reconcileResolvedServerRequestItems(in state: inout CodexTaskState) {
         let resolved = state.serverRequestsByID.values.compactMap { request -> (String, JSONValue?)? in
             guard case let .resolved(result) = request.resolution else { return nil }
@@ -747,7 +721,6 @@ struct CodexTaskReducer: Sendable {
         }
     }
 
-    /// EOF ends the runtime's ability to answer approvals; retain the partial typed history.
     func endRuntime(in state: inout CodexTaskState) {
         for request in state.serverRequestsByID.values where request.resolution == .pending {
             rejectServerRequest(id: request.id, code: CodexPendingServerRequest.expiredRuntimeCode,
@@ -764,16 +737,11 @@ struct CodexTaskReducer: Sendable {
         reconcileTerminalActivityItems(in: &state)
     }
 
-    /// A terminal provider turn cannot still own a running local activity. Keep an activity live
-    /// only while a matching approval is genuinely pending; otherwise close the stale spinner as
-    /// interrupted. This is especially important when the provider omits item history on resume.
     func reconcileTerminalActivityItems(in state: inout CodexTaskState) {
         var settledTurns = CodexSettledTurns()
         reconcileTerminalActivityItems(in: &state, settledTurns: &settledTurns)
     }
 
-    /// `settledTurns` remembers the terminal turns found with no running card. A turn whose items
-    /// are still those has nothing to close, whatever is pending, and is not walked again.
     func reconcileTerminalActivityItems(
         in state: inout CodexTaskState,
         settledTurns: inout CodexSettledTurns
@@ -791,13 +759,11 @@ struct CodexTaskReducer: Sendable {
         for turnIndex in turns.indices where turns[turnIndex].status.isTerminal {
             let turnID = turns[turnIndex].id
             if let known = settledTurns.items[turnID], known == turns[turnIndex].items {
-                // Kept in this state's storage, so the next comparison is immediate rather than item by item.
                 settled[turnID] = turns[turnIndex].items
                 continue
             }
             var stillRunning = false
             for itemIndex in turns[turnIndex].items.indices {
-                // Read in place: a long thread's settled items would otherwise be copied.
                 guard turns[turnIndex].items[itemIndex].lifecycle == .inProgress else { continue }
                 guard !pendingItemIDs.contains(turns[turnIndex].items[itemIndex].id) else {
                     stillRunning = true
@@ -808,12 +774,10 @@ struct CodexTaskReducer: Sendable {
                 if case var .object(raw) = item.raw {
                     raw["status"] = .string("interrupted")
                     item.raw = .object(raw)
-                    // Narrative deltas live in content; their initial raw frame can still be empty.
                     switch item.content {
                     case .agentMessage, .reasoning, .plan:
                         break
                     default:
-                        // The rendered payload keeps command output streamed before the stop.
                         item.content = CodexTaskDecoder().item(
                             from: item.renderedPayload, fallbackID: item.id, lifecycle: .completed
                         ).content
@@ -866,11 +830,6 @@ struct CodexTaskReducer: Sendable {
         state.thread?.turnsNextCursor = page.nextCursor
     }
 
-    /// Merge a fresh newest page of the thread's turns (the provider's first page, oldest first)
-    /// into the turns loaded so far, as a followed thread changes. The page's turns replace their
-    /// loaded copies, and a loaded turn after the oldest of them that the page no longer holds is
-    /// gone. Earlier turns stay with their cursor. A page that shares no turn with the loaded ones
-    /// (more turns arrived than a page holds) starts the turns over from it, with its cursor.
     func mergeNewestTurnPage(_ page: CodexTurnPage, into state: inout CodexTaskState) {
         guard let loaded = state.thread?.turns else { return }
         let pageIDs = Set(page.turns.map(\.id))
@@ -880,10 +839,6 @@ struct CodexTaskReducer: Sendable {
         state.thread?.turnsNextCursor = cursor
     }
 
-    /// Merge the optional bootstrap page returned by `thread/resume` without replacing the
-    /// authoritative thread snapshot. The locked resume response carries the page and its head
-    /// cursors beside `thread`, so keeping them here makes the first history screen page-aware
-    /// even when the provider intentionally excludes turns from the snapshot.
     func mergeResumePage(
         _ page: CodexTurnPage?,
         prependingTurns: Bool = false,
@@ -898,8 +853,6 @@ struct CodexTaskReducer: Sendable {
         state.thread?.itemsBackwardsCursor = itemsBackwardsCursor
     }
 
-    /// Each turn takes its entries at once. A task's saved cards are merged as a page into every
-    /// state it streams, a few hundred cards into turns of as many items.
     func mergeItemPage(_ page: CodexItemPage, into state: inout CodexTaskState) {
         var turnIDs: [String] = []
         var itemsByTurnID: [String: [CodexItemState]] = [:]
@@ -971,8 +924,6 @@ struct CodexTaskReducer: Sendable {
         upsert(item: item, at: turn.items.firstIndex(where: { $0.id == item.id }), in: &turn)
     }
 
-    /// Each of `items` in order, as `upsert(item:in:)` puts it, with the turn's items indexed by ID
-    /// once instead of searched for each.
     private func upsert(items: [CodexItemState], in turn: inout CodexTurnState) {
         var indexByID: [String: Int] = [:]
         for index in turn.items.indices.reversed() { indexByID[turn.items[index].id] = index }
@@ -983,7 +934,6 @@ struct CodexTaskReducer: Sendable {
         }
     }
 
-    /// `index` is the turn's first item with `item`'s ID, if it has one.
     private func upsert(item: CodexItemState, at index: Int?, in turn: inout CodexTurnState) {
         guard let index else {
             turn.items.append(item)
@@ -1004,8 +954,6 @@ struct CodexTaskReducer: Sendable {
         turn.items[index] = merged
     }
 
-    /// The first turn with `id`. IDs are read in place: every streamed fragment looks its turn up,
-    /// and copying each turn of a long thread to compare its ID cost more than the fragment.
     private func turnIndex(_ id: String, in state: CodexTaskState) -> Int? {
         state.thread?.turns.withUnsafeBufferPointer { turns in
             for index in turns.indices where turns[index].id == id { return index }
@@ -1037,8 +985,6 @@ struct CodexTaskReducer: Sendable {
             ))
         }
         guard let index = found else { return }
-        // The turn changes where it lies. A copy taken out shares its items with the turn left
-        // behind, so the copy's first change to them copied every item of the turn, on every call.
         mutation(&state.thread!.turns[index])
     }
 
@@ -1073,8 +1019,6 @@ struct CodexTaskReducer: Sendable {
         }
     }
 
-    /// Places a notice in the turn it names, else in the running turn. With no turn running, it
-    /// waits for the next `turn/started`, so a warning raised while idle still reaches the person.
     private func applyNotice(
         method: String,
         params: JSONValue,
@@ -1109,7 +1053,6 @@ struct CodexTaskReducer: Sendable {
             guard !state.pendingNotices.contains(where: { Self.isSameNotice($0.objectValue ?? [:], fields) })
             else { return false }
             state.pendingNotices.append(.object(fields))
-            // Nothing visible changed, but the caller must keep the state that now holds it.
             return true
         }
         return appendNotice(fields, toTurnAt: index, in: &state)
@@ -1126,7 +1069,6 @@ struct CodexTaskReducer: Sendable {
             if case .notice = item.content { return true }
             return false
         }
-        // The provider can repeat a notice, such as a reroute for each request in a turn.
         guard !notices.contains(where: { Self.isSameNotice($0.raw.objectValue ?? [:], fields) }) else {
             return false
         }
@@ -1143,8 +1085,6 @@ struct CodexTaskReducer: Sendable {
         lhs["kind"] == rhs["kind"] && lhs["message"] == rhs["message"]
     }
 
-    /// Streamed reasoning and command output extend only an item the provider already started. A delta for an unknown or finished item is dropped without creating a
-    /// turn or a card; `item/completed` carries the authoritative value either way.
     private func mutateLiveItem(
         _ itemID: String,
         turnID: String,
@@ -1161,11 +1101,6 @@ struct CodexTaskReducer: Sendable {
         return true
     }
 
-    /// `item/fileChange/patchUpdated` carries the whole patch so far, so it replaces the card's
-    /// changes rather than appending. Codex streams the patch while the model writes it, which
-    /// can be before `item/started`; an update for an unknown item in a known turn therefore opens
-    /// an in-progress file change card, as the Codex app does, and the provider's own item frames
-    /// replace it. A finished card or an item of another kind is left alone.
     private func applyPatchUpdate(
         _ changes: [JSONValue],
         itemID: String,
@@ -1199,8 +1134,6 @@ struct CodexTaskReducer: Sendable {
         }
     }
 
-    /// Appends to the part the provider indexed. A new part may only follow the last one, so a
-    /// gap in the provider's indices is dropped instead of shifting later text into it.
     private static func appendPart(_ delta: String, at index: Int64, to parts: inout [JSONValue]) -> Bool {
         guard index >= 0, index <= Int64(parts.count) else { return false }
         let position = Int(index)
@@ -1248,9 +1181,6 @@ struct CodexTaskReducer: Sendable {
     }
 }
 
-/// Terminal turns a reconciliation found with no running card, by their items. A streaming task
-/// reconciles every presentation it publishes; keeping this per task lets that skip the settled
-/// history it already walked.
 struct CodexSettledTurns: Sendable {
     fileprivate var items: [String: [CodexItemState]] = [:]
 }

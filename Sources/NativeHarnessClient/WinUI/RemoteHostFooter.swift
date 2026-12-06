@@ -1,19 +1,13 @@
 import Foundation
 import Observation
 import UWP
-// WinRT's async operations are not marked Sendable; a dialog's answer comes back on the window's thread.
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
-/// The foot of another computer's sidebar, as the Mac's host window ends its sidebar (`RemoteHostFooter`): the
-/// computer, its name and how it is reached, which opens Try Again while it is not connected and Remove…, which asks
-/// as Connect to a Mac does, then closes the window and forgets the host here. The Mac's host Settings, Connect to Mac
-/// and Archived tasks there are the Mac's alone for now.
 @MainActor
 final class RemoteHostFooter {
     let view = Button()
-    /// Closes the host's window before the host is forgotten.
     var onRemove: () -> Void = {}
 
     private let model: RemoteHostModel
@@ -84,7 +78,6 @@ final class RemoteHostFooter {
         try? AutomationProperties.setName(view, L10n.format("%@, %@", model.name, words))
     }
 
-    /// The question Connect to a Mac asks before it removes a host.
     private func confirmRemoval() {
         let dialog = ContentDialog()
         dialog.title = L10n.format("Remove %@?", model.name)

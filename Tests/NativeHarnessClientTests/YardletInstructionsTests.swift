@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Yardlet instructions reach each harness through its own per-process or per-session route, through the
-/// YHP wrappers the app routes every harness through: the global text then the task's project's,
-/// the same bytes on every launch, and nothing at all when a switch is off or the harness has no
-/// route. No model turn runs; every transport is a fake.
 @MainActor
 final class YardletInstructionsTests: XCTestCase {
     private var root: URL!
@@ -27,8 +23,6 @@ final class YardletInstructionsTests: XCTestCase {
         YardletInstructionsStore(directory: root.appending(path: "instructions", directoryHint: .isDirectory), defaults: defaults)
     }
 
-    // MARK: - Routes
-
     func testFiveHarnessesHaveARouteAndSettingsListsTheRest() {
         XCTAssertEqual(YardletInstructionsRoute.route(for: .claudeCode), .claudeAppendSystemPrompt)
         XCTAssertEqual(YardletInstructionsRoute.route(for: .codex), .codexDeveloperInstructions)
@@ -41,8 +35,6 @@ final class YardletInstructionsTests: XCTestCase {
         XCTAssertEqual(Set(HarnessCatalog.builtIns.map(\.id)),
                        Set(YardletInstructionsRoute.unsupportedHarnesses + [.claudeCode, .codex, .grokBuild, .pi, .antigravityCLI]))
     }
-
-    // MARK: - Claude Code
 
     func testClaudeStartsAndResumesWithTheTextAppendedAndWithoutItWhenOff() async throws {
         let transport = FakeClaudeTransport()
@@ -86,8 +78,6 @@ final class YardletInstructionsTests: XCTestCase {
         let offConfiguration = await offTransport.configuration
         XCTAssertNil(offConfiguration?.appendSystemPrompt)
     }
-
-    // MARK: - Codex
 
     private func routedCodex(_ transport: FakeCodexTransport) -> YHPCodexCompatibilityAdapter {
         YHPCodexCompatibilityAdapter(adapter: CodexAdapter(executableURL: URL(filePath: "/tmp/codex"), transport: transport),
@@ -162,8 +152,6 @@ final class YardletInstructionsTests: XCTestCase {
         XCTAssertNil(CodexProtocol.startThread(id: 1, workspaceURL: workspace).params["developerInstructions"])
         XCTAssertNil(CodexProtocol.resumeThread(id: 1, threadID: "t", workspaceURL: workspace).params["developerInstructions"])
     }
-
-    // MARK: - ACP
 
     private actor RecordingACPTransport: ACPTransport {
         private let channel = AsyncStream<ACPRawFrame>.makeStream()
@@ -245,8 +233,6 @@ final class YardletInstructionsTests: XCTestCase {
         XCTAssertNil(offMeta)
     }
 
-    // MARK: - Pi
-
     func testPiAppendsTheTextAfterItsOwnGlobalFileAndLeavesAProjectFileAlone() async throws {
         let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
         let global = "/Users/someone/.pi/agent/APPEND_SYSTEM.md"
@@ -281,8 +267,6 @@ final class YardletInstructionsTests: XCTestCase {
         XCTAssertEqual(Array(arguments.prefix(2)), ["--mode", "rpc"])
         XCTAssertEqual(Array(arguments.suffix(2)), ["--append-system-prompt", text])
     }
-
-    // MARK: - Store
 
     func testTheStoreStartsEmptyAndCombinesTheGlobalThenTheProjectTextInOneBlock() throws {
         let defaults = SuggestionVolatileDefaults()
@@ -342,8 +326,6 @@ final class YardletInstructionsTests: XCTestCase {
         XCTAssertFalse(store(defaults).isEnabled, "Kept across launches")
         XCTAssertEqual(store(defaults).text, "global", "Turning it off keeps the text")
     }
-
-    // MARK: - AppModel
 
     private actor RecordingInstructionsAdapter: HarnessAdapter, HarnessYardletInstructionsConfiguring {
         nonisolated let kind: HarnessKind

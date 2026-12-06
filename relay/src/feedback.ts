@@ -1,23 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import { EmailMessage } from "cloudflare:email";
 
-/** `POST /v1/feedback`: what a person writes in the app's Feedback window, forwarded once by email to the team's
- * inbox (relay/README.md, "Feedback"). Nothing of it is stored or logged; a submission's object keeps only whether
- * its id is being sent or was sent, for about 7 days. */
-
 const MAX_BODY = 16 * 1024;
 const MAX_MESSAGE = 4000;
 const MAX_REPLY_TO = 254;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** An address for Reply-To: one `@`, a dotted domain, and nothing a header could break on. */
 const ADDRESS = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:".]+$/;
-/** Control characters; the message may hold line breaks and tabs. */
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const MESSAGE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
-/** How long a submission's id is remembered, and how long a send may run before another try may take over. */
 const REMEMBER_MS = 7 * 24 * 60 * 60_000;
 const SENDING_MS = 5 * 60_000;
-/** What a client is told to wait after a rate limit; the limiter's period. */
 const RETRY_AFTER_S = 60;
 
 type Kind = "feedback" | "problem";
@@ -51,8 +43,6 @@ export async function handleFeedback(request: Request, env: Env): Promise<Respon
   const to = env.FEEDBACK_TO;
   if (!env.FEEDBACK_MAIL || !from || !to) return reply(503, "notConfigured");
 
-  // The address is the limiter's key and nothing else: the Rate Limiting binding keeps its counters in memory at
-  // the Cloudflare location and stores no key.
   const address = request.headers.get("cf-connecting-ip") ?? "";
   for (const [limiter, key] of [[env.FEEDBACK_LIMIT, address], [env.FEEDBACK_GLOBAL_LIMIT, "all"]] as const) {
     if (limiter && !(await limiter.limit({ key })).success) {
@@ -75,9 +65,7 @@ export async function handleFeedback(request: Request, env: Env): Promise<Respon
   return reply(202, "accepted");
 }
 
-/** One submission id: whether it is being sent or was sent. */
 export class FeedbackSubmission extends DurableObject<Env> {
-  /** "send" when this call may send the mail; the object then remembers it is sending until `finish` or `release`. */
   async claim(): Promise<"send" | "sent" | "inProgress"> {
     const now = Date.now();
     const status = await this.ctx.storage.get<string>("status");
@@ -93,7 +81,6 @@ export class FeedbackSubmission extends DurableObject<Env> {
     await this.ctx.storage.put("status", "sent");
   }
 
-  /** The mail failed: a retry with the same id sends. */
   async release(): Promise<void> {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -104,7 +91,6 @@ export class FeedbackSubmission extends DurableObject<Env> {
   }
 }
 
-/** The submission when `text` is one the contract allows (relay/README.md, "Feedback"); null otherwise. */
 export function parseFeedback(text: string): Feedback | null {
   let body: unknown;
   try {
@@ -140,7 +126,6 @@ export function parseFeedback(text: string): Feedback | null {
     id,
     kind,
     message: trimmed,
-    // Only a printable US-ASCII address that looks like one becomes Reply-To.
     ...(/^[\x21-\x7e]+$/.test(address) && ADDRESS.test(address) ? { replyTo: address } : {}),
     context: {
       app,
@@ -152,7 +137,6 @@ export function parseFeedback(text: string): Feedback | null {
   };
 }
 
-/** The mail: a plain-text UTF-8 message holding the text, then the context, and nothing else. */
 export function mailText(feedback: Feedback, from: string, to: string): string {
   const context = feedback.context;
   const lines = [
@@ -172,7 +156,6 @@ export function mailText(feedback: Feedback, from: string, to: string): string {
     ...(feedback.replyTo ? [`Reply-To: <${feedback.replyTo}>`] : []),
     `Subject: ${encodedWord(subject)}`,
     `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
-    // One id per submission, so a mail client also folds a copy that somehow arrives twice.
     `Message-ID: <${feedback.id}@${domain}>`,
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=UTF-8",
@@ -191,7 +174,6 @@ function base64(text: string): string {
   return btoa(binary);
 }
 
-/** The body as text when it holds at most `max` bytes; null when it holds more. */
 async function readLimited(request: Request, max: number): Promise<string | null> {
   if (!request.body) return "";
   const reader = request.body.getReader();
@@ -220,12 +202,10 @@ function field(value: unknown, max: number): string | null {
   return typeof value === "string" && graphemes(value) <= max && !CONTROL.test(value) ? value : null;
 }
 
-/** undefined when absent, null when present but not allowed. */
 function optionalField(value: unknown, max: number): string | null | undefined {
   return value === undefined ? undefined : field(value, max);
 }
 
-/** Characters as the app counts them (Swift's `String.count`). */
 function graphemes(text: string): number {
   let n = 0;
   for (const _ of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) n += 1;

@@ -6,7 +6,6 @@ export function isRoom(value: string): boolean {
   return ROOM_PATTERN.test(value);
 }
 
-/** RFC 4648 base32, lowercase, no padding. */
 export function base32(bytes: Uint8Array): string {
   let out = "";
   let value = 0;
@@ -44,7 +43,6 @@ export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }
 
-/** The room of a Mac relay key: base32 of the first 20 bytes of SHA-256(public key). */
 export async function roomForKey(publicKey: Uint8Array): Promise<string> {
   return base32((await sha256(publicKey)).subarray(0, 20));
 }
@@ -63,7 +61,6 @@ export function hostChallengeMessage(room: string, nonce: string): Uint8Array {
   return encoder.encode(`yardlet-relay-host/1\n${room}\n${nonce}`);
 }
 
-/** Checks that `key` owns `room` and signed the challenge `nonce`. */
 export async function verifyHostAuth(room: string, nonce: string, key: string, sig: string): Promise<boolean> {
   const publicKey = fromBase64Url(key);
   const signature = fromBase64Url(sig);

@@ -1,28 +1,15 @@
 import SwiftUI
 
-/// What the Agents card asks of the task's window.
 @MainActor
 struct SessionRailAgentActions {
-    /// Opens an agent's conversation beside the task, or goes to a child task.
     var open: (SessionRailAgents.Agent) -> Void = { _ in }
-    /// Whether this window can open the agent conversation.
     var canOpen: (SessionRailAgents.Agent) -> Bool = { _ in true }
-    /// Stops a running agent the way its card in the conversation does.
     var stop: ((SessionRailAgents.Agent) -> Void)? = nil
     var isStopping: (SessionRailAgents.Agent) -> Bool = { _ in false }
-    /// The conversation's own answers, for the requests a subagent waits on (they route to the
-    /// subagent by request, as at the end of the conversation's turn).
     var requests: ConversationActions = ConversationActions()
-    /// A child task's own conversation's answers, for what it waits on the person for.
     var childRequests: (UUID) -> ConversationActions = { _ in ConversationActions() }
 }
 
-/// The agents working for the task (`SessionRailAgents`): the Codex app's "Subagents" and "Created
-/// chats" in one card. A row names the agent, its harness and model, and how it is: working (with
-/// how long), waiting on the person, or how it ended, the ended ones quieter. What a subagent or a
-/// child task waits on the person for waits under its row and is answered there as in the
-/// conversation it belongs to. A row opens the agent's conversation beside the task; a child task's
-/// row goes to that task.
 struct SessionRailAgentsCard: View {
     let agents: SessionRailAgents
     let actions: SessionRailAgentActions?
@@ -71,7 +58,6 @@ struct SessionRailAgentRow: View {
                     .font(.parity(.caption, scale: interfaceScale))
             }
             if !agent.questions.isEmpty {
-                // The answer goes into the child's running turn, or as its next message once it ended.
                 CodexQuestionOptions(questions: agent.questions,
                                      onAnswer: answers.answerQuestionWhileWorking ?? answers.answerQuestion)
                     .font(.parity(.caption, scale: interfaceScale))
@@ -81,8 +67,6 @@ struct SessionRailAgentRow: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// A child task's requests are its own conversation's; a subagent's are answered by the task's.
-    /// A row that waits on nothing asks for neither.
     private var requestActions: ConversationActions {
         guard let actions, !agent.requests.isEmpty || !agent.questions.isEmpty else { return ConversationActions() }
         if case let .childTask(id) = agent.kind { return actions.childRequests(id) }
@@ -97,7 +81,6 @@ struct SessionRailAgentRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 16 * interfaceScale)
                 .accessibilityHidden(true)
-            // The harness and model beside the name where both fit; the name alone where they do not.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: ParitySpace.s8) {
                     name.fixedSize()

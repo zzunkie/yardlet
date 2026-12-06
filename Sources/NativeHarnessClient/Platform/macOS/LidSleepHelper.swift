@@ -3,34 +3,21 @@ import Observation
 import ServiceManagement
 import YardletLidSleep
 
-/// Yardlet's lid helper as Settings and `RunningWorkActivity` see it: whether macOS lets it run, and
-/// whether it says the Mac stays awake with the lid closed now.
 @MainActor @Observable final class LidSleepHelper {
     enum Status: Equatable {
-        /// This copy of Yardlet has no helper: a development run, a local build signed ad hoc, or a QA
-        /// copy under another identifier.
         case unavailable
-        /// Not registered with macOS.
         case off
-        /// Registered, waiting for the person to allow it in System Settings › General › Login Items
-        /// & Extensions.
         case needsApproval
         case ready
     }
 
     private(set) var status: Status
-    /// False until the initial asynchronous status read finishes (so launch does not block the main
-    /// thread on `SMAppService.status`, and `RunningWorkActivity` waits before reconciling).
     private(set) var hasLoadedStatus: Bool
-    /// The helper answered that the Mac stays awake with the lid closed.
     private(set) var isKeepingAwake = false
-    /// Called when `isKeepingAwake` changes.
     @ObservationIgnored var keepingAwakeChanged: (@MainActor () -> Void)?
-    /// Called when `status` first loads or changes on a background refresh.
     @ObservationIgnored var statusChanged: (@MainActor () -> Void)?
     @ObservationIgnored private let backend: any LidSleepHelperBackend
     @ObservationIgnored private var wanted = false
-    /// Counts the status reads, so a read that ends off the main thread after a later one leaves the later one's.
     @ObservationIgnored private var statusReads = 0
 
     init(backend: any LidSleepHelperBackend, readsStatusOnInit: Bool = false) {
@@ -53,9 +40,6 @@ import YardletLidSleep
         return LidSleepHelper(backend: backend, readsStatusOnInit: backend.isInstalled)
     }
 
-    /// Reads the registration again off the main thread and calls `changed` when it changed:
-    /// `SMAppService.status` waits for macOS's service manager to answer, a quarter of a second at times,
-    /// and Yardlet asks at launch and each time it comes to the front.
     func refreshStatus(changed: (@MainActor () -> Void)? = nil) {
         statusReads += 1
         let read = statusReads
@@ -72,29 +56,23 @@ import YardletLidSleep
         }
     }
 
-    /// Registers the helper. When the person just turned the setting on, System Settings opens where
-    /// they allow it; Yardlet opening with the setting on registers it quietly again.
     func turnOn(opensSettings: Bool) {
         guard status != .unavailable else { return }
         hasLoadedStatus = true
         if status == .off {
             backend.register()
-            // Read here, since what follows depends on it.
             statusReads += 1
             status = backend.status()
         }
         if opensSettings, status == .needsApproval { backend.openSystemSettings() }
     }
 
-    /// Ends the connection, which already lets the Mac sleep again, and removes the helper.
     func turnOff() {
         wanted = false
         backend.disconnect()
         helperAnswered(false)
         guard status != .unavailable else { return }
         if !hasLoadedStatus {
-            // The initial async read has not finished yet (for example a desktop Mac tidying up
-            // at launch without retaining `self`): read off the main thread and unregister if active.
             statusReads += 1
             let read = statusReads
             let backend = self.backend
@@ -114,7 +92,6 @@ import YardletLidSleep
 
     func openSystemSettings() { backend.openSystemSettings() }
 
-    /// Tells the helper whether tasks are working, when that changed.
     func keepAwake(_ keepsAwake: Bool) {
         let keepsAwake = keepsAwake && status == .ready
         guard keepsAwake != wanted else { return }
@@ -122,10 +99,6 @@ import YardletLidSleep
         backend.send(keepsAwake: keepsAwake)
     }
 
-    /// Says again that tasks are working, every minute while they do: the helper lets go of a
-    /// "working" not said again within its lease (`LidSleepGuard.lease`), so a Yardlet that stopped
-    /// running cannot keep a closed Mac awake. The answer also catches a helper that let go for the
-    /// battery or the heat and holds again, or that started again.
     func renew() {
         guard wanted else { return }
         backend.send(keepsAwake: true)
@@ -139,13 +112,9 @@ import YardletLidSleep
     }
 }
 
-/// What `LidSleepHelper` needs of macOS: the registration (`SMAppService`) and the helper's
-/// connection (XPC). Tests put a fake in its place.
 @MainActor protocol LidSleepHelperBackend: AnyObject {
-    /// Gets each answer of the helper, and false when its connection ends.
     var answered: (@MainActor (Bool) -> Void)? { get set }
     func status() -> LidSleepHelper.Status
-    /// `status()`, read off the main thread where it waits for the system.
     func readStatus() async -> LidSleepHelper.Status
     func register()
     func unregister(done: @escaping @MainActor () -> Void)
@@ -158,20 +127,15 @@ extension LidSleepHelperBackend {
     func readStatus() async -> LidSleepHelper.Status { status() }
 }
 
-/// The helper registered with `SMAppService.daemon` and reached over its Mach service. The
-/// connection stays open while tasks work, since the helper lets go when it ends, and closes when
-/// they stop, so the helper can exit.
 @MainActor final class ServiceManagementLidSleepHelper: LidSleepHelperBackend {
     var answered: (@MainActor (Bool) -> Void)?
     private let label: String?
-    /// The helper's code requirement (`LidSleepHelperIdentity.peerRequirement`).
     private let requirement: String?
     private let service: SMAppService?
     private let plistName: String?
     private var connection: NSXPCConnection?
     private var wanted = false
 
-    /// Whether this bundle carries a LaunchDaemon plist to register (checked locally without XPC).
     var isInstalled: Bool { plistName != nil }
 
     init(bundle: Bundle = .main) {
@@ -206,8 +170,6 @@ extension LidSleepHelperBackend {
         }.value
     }
 
-    /// macOS reads a helper this bundle carries but never registered as not found, as it reads one the bundle does
-    /// not carry; `init` has already found the property list, so here it is one to register.
     private nonisolated static func status(of service: SMAppService) -> LidSleepHelper.Status {
         switch service.status {
         case .enabled: return .ready
@@ -217,7 +179,6 @@ extension LidSleepHelperBackend {
         }
     }
 
-    /// A refusal shows in the status that follows (needs approval, or still off).
     func register() { try? service?.register() }
 
     func unregister(done: @escaping @MainActor () -> Void) {
@@ -252,11 +213,8 @@ extension LidSleepHelperBackend {
     private func connect(_ label: String, requirement: String) -> NSXPCConnection {
         let connection = NSXPCConnection(machServiceName: label, options: .privileged)
         connection.remoteObjectInterface = NSXPCInterface(with: LidSleepHelperProtocol.self)
-        // The helper is signed as part of this bundle, with its label as its identifier.
         connection.setCodeSigningRequirement(requirement)
         let id = ObjectIdentifier(connection)
-        // The helper ended under the connection (it is started again on the next message): what
-        // Yardlet wants is sent again.
         connection.interruptionHandler = { [weak self] in
             Task { @MainActor in self?.ended(id, again: true) }
         }

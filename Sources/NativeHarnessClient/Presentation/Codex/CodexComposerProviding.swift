@@ -1,7 +1,5 @@
 import Foundation
 
-/// The selected App Server `UserInput` union. Keeping the wire cases typed prevents the shared
-/// composer from silently flattening images, skills, mentions, or future input variants into text.
 enum CodexUserInput: Codable, Equatable, Sendable {
     case text(String, textElements: [CodexTextElement] = [])
     case image(URL, detail: CodexImageDetail? = nil)
@@ -24,10 +22,6 @@ enum CodexUserInput: Codable, Equatable, Sendable {
     }
 
     init(from decoder: Decoder) throws {
-        // Decode the complete JSON envelope first. A keyed container's superDecoder can lose
-        // unknown sibling keys on some Foundation codecs, which would violate the forward-
-        // compatibility contract for queued drafts. Retaining the JSON value also lets unknown
-        // future variants round-trip byte-for-byte at the semantic JSON level.
         let raw = try JSONValue(from: decoder)
         guard case let .object(object) = raw,
               let type = object["type"]?.stringValue else {
@@ -94,9 +88,6 @@ enum CodexUserInput: Codable, Equatable, Sendable {
     }
 
     func encode(to encoder: Encoder) throws {
-        // Forward-compatible inputs must remain lossless when a queued draft is persisted.
-        // Encoding an unknown envelope as `{type: "unknown", raw: ...}` would make a later
-        // resume submit a different wire shape, so write the retained provider payload directly.
         if case let .unknown(raw) = self {
             try raw.encode(to: encoder)
             return
@@ -131,8 +122,6 @@ enum CodexUserInput: Codable, Equatable, Sendable {
             try container.encode(name, forKey: .name)
             try container.encode(path, forKey: .path)
         case .unknown:
-            // Handled above so the compiler keeps this switch exhaustive if another case is
-            // added later.
             break
         }
     }
@@ -251,9 +240,6 @@ enum CodexImageDetail: String, Codable, Equatable, Sendable {
     case original
 }
 
-/// The native picker only admits inputs that have an exact App Server envelope. Remote URLs are
-/// still representable by `CodexUserInput.image`/`audio`, but the local picker intentionally does
-/// not fetch or transmit them on the user's behalf.
 enum CodexLocalAttachmentKind: Equatable, Sendable {
     case image
     case audio
@@ -342,7 +328,6 @@ struct CodexComposerDraft: Codable, Equatable, Sendable {
         }.joined(separator: "\n")
     }
 
-    /// The images the message carries, in the order a harness sends them.
     var imageURLs: [URL] { inputs.compactMap(Self.imageURL(of:)) }
 
     static func imageURL(of input: CodexUserInput) -> URL? {
@@ -362,8 +347,6 @@ struct CodexComposerDraft: Codable, Equatable, Sendable {
 }
 
 extension CodexUserInput {
-    /// Decode one provider-owned user-input envelope without inventing a fallback wire shape.
-    /// Unknown future variants retain their exact JSON envelope; malformed known variants return nil.
     static func decode(_ value: JSONValue) -> CodexUserInput? {
         guard let data = try? JSONEncoder().encode(value) else { return nil }
         return try? JSONDecoder().decode(CodexUserInput.self, from: data)
@@ -371,11 +354,8 @@ extension CodexUserInput {
 }
 
 extension CodexUserMessageItem {
-    /// A compact, human-readable projection for the conversation surface. Provider input
-    /// envelopes remain typed in storage and on the wire; only their visible labels are flattened.
     var displayText: String {
         let inputs = content.compactMap(CodexUserInput.decode)
-        // The Codex app shows its implement request as the choice that sent it.
         if inputs.count == 1, case let .text(value, _) = inputs[0], CodexPlanImplementation.isRequest(value) {
             return L10n.string("Yes, implement this plan")
         }
@@ -384,9 +364,6 @@ extension CodexUserMessageItem {
             .joined(separator: "\n")
     }
 
-    /// The message as its bubble shows it: the text with its skill and mention labels, and the images
-    /// previewed beside that text. Image envelopes are read directly, so an inline image is not
-    /// re-encoded through the generic input decoder every time the timeline draws.
     var sentContent: (text: String, images: [TranscriptImageAttachment]) {
         var labels: [String] = []
         var images: [TranscriptImageAttachment] = []
@@ -432,7 +409,6 @@ extension CodexUserMessageItem {
 }
 
 extension CodexUserInput {
-    /// The image a sent message previews for this input, when it is one.
     var sentImage: TranscriptImageAttachment? {
         switch self {
         case let .localImage(url, _):
@@ -447,9 +423,6 @@ extension CodexUserInput {
 
 extension CodexTurnState {
     var hasNativeUserMessage: Bool { items.contains { if case .userMessage = $0.content { true } else { false } } }
-    /// The app-owned draft used by editing. It is deliberately derived only from
-    /// decodable provider input envelopes; unknown historical input remains visible but cannot be
-    /// silently rewritten into a different request.
     var userInputDraft: CodexComposerDraft? {
         guard let userItem = items.first(where: { item in
             if case .userMessage = item.content { return true }
@@ -510,8 +483,6 @@ protocol CodexTimelineItemRepository {
     func remove(for sessionID: UUID)
 }
 
-/// Where the cards were kept before they had files (`FileCodexTimelineItemRepository`); the app
-/// only reads it to move them.
 struct UserDefaultsCodexTimelineItemRepository: CodexTimelineItemRepository {
     let defaults: UserDefaults
     let keyPrefix: String
@@ -539,10 +510,6 @@ struct UserDefaultsCodexTimelineItemRepository: CodexTimelineItemRepository {
     }
 }
 
-/// Each Codex task's saved cards, one JSON file per task beside the other `~/.yardlet` records.
-/// Cards carry generated images, command output and tool results; one task's reached 15 MB. In
-/// UserDefaults they made the app's preferences file 38–97 MB (2026-10-24), which cfprefsd wrote
-/// out whole again for every card saved.
 struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
     let directoryURL: URL
 
@@ -570,9 +537,6 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Moves the cards `legacy` still holds into their tasks' files, as they were saved, and
-    /// removes each from `legacy` once its file is written. A file already there is newer and
-    /// stays. Run at every launch; once moved, there is nothing left to move.
     func moveCards(from legacy: UserDefaultsCodexTimelineItemRepository) {
         for (key, value) in legacy.defaults.dictionaryRepresentation() where key.hasPrefix(legacy.keyPrefix) {
             guard let sessionID = UUID(uuidString: String(key.dropFirst(legacy.keyPrefix.count))),
@@ -591,7 +555,6 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
             try data.write(to: fileURL(for: sessionID), options: .atomic)
             return true
         } catch {
-            // The provider remains authoritative; an unavailable card file must not break a task.
             return false
         }
     }
@@ -602,8 +565,6 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
 }
 
 protocol CodexPendingServerRequestValidating: Actor {
-    /// Returns only request IDs that still have a live provider RPC context and can therefore be
-    /// answered. Persisted cards are not sufficient to recreate that context after a process exit.
     func answerablePendingServerRequestIDs(
         _ requests: [CodexPendingServerRequest],
         for session: HarnessSessionHandle

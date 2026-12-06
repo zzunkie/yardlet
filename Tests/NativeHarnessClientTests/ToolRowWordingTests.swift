@@ -3,17 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Tool rows in each provider's own words (2026-10-15): a Codex command
-/// as the Codex app words it from what the App Server parsed it into (`commandActions`), its shell
-/// wrapper taken off; a Claude Code call as the Claude app's Code screen words it; and the summary
-/// of a run of calls in each one's words. English and Korean are both read from the catalogs; the
-/// Korean is each app's own.
 @MainActor
 final class ToolRowWordingTests: XCTestCase {
     private let en: ConversationLineWording.Localize = { L10n.string($0, languageCode: "en") }
     private let ko: ConversationLineWording.Localize = { L10n.string($0, languageCode: "ko") }
-
-    // MARK: - Codex rows
 
     func testCodexReadsAFileByItsName() {
         let read = ConversationCommandAction.read(name: "Parser.swift", path: "/repo/Sources/Parser.swift",
@@ -24,7 +17,6 @@ final class ToolRowWordingTests: XCTestCase {
                        ConversationLineWords(leading: "Parser.swift", verb: "읽음"))
         XCTAssertEqual(ConversationLineWording.codex(read, phase: .running, localize: en).text, "Reading Parser.swift")
         XCTAssertEqual(ConversationLineWording.codex(read, phase: .running, localize: ko).text, "Parser.swift 읽는 중")
-        // A failed or stopped read is still a finished one to the Codex app.
         XCTAssertEqual(ConversationLineWording.codex(read, phase: .failed, localize: en).text, "Read Parser.swift")
         XCTAssertEqual(ConversationLineWording.codex(.read(name: " ./a.swift ", path: nil, command: "cat ./a.swift"),
                                                      phase: .completed, localize: en).text, "Read a.swift")
@@ -62,8 +54,6 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(ConversationLineWording.codex(here, phase: .completed, localize: ko).text, "파일 목록 확인함")
     }
 
-    /// An unrecognized command reads as its inner command on one line: "Ran …", "Running …",
-    /// "Stopped …". A failed one ran, as the Codex app words it; its exit code is in its details.
     func testCodexRunsAnUnknownCommand() {
         let unknown = ConversationCommandAction.unknown(command: "python3 - <<'PY'\nprint(1)\nPY")
         XCTAssertEqual(ConversationLineWording.codex(unknown, phase: .completed, localize: en),
@@ -78,7 +68,6 @@ final class ToolRowWordingTests: XCTestCase {
                        "Stopped python3 - <<'PY' print(1) PY")
         XCTAssertEqual(ConversationLineWording.codex(unknown, phase: .failed, localize: en).text,
                        "Ran python3 - <<'PY' print(1) PY")
-        // A long script reads as its first 400 characters on one line, then "…".
         let script = "python3 - <<'PY'\n" + String(repeating: "x  =\t1\n", count: 50_000) + "PY"
         XCTAssertEqual(ConversationLineWording.codex(.unknown(command: script), phase: .completed, localize: en),
                        ConversationLineWords(verb: "Ran", trailing: String(("python3 - <<'PY' "
@@ -89,7 +78,6 @@ final class ToolRowWordingTests: XCTestCase {
                        "명령 실행 중")
     }
 
-    /// The App Server's `commandActions`, in order: a command it split reads one line each.
     func testCodexCommandActionsReadAsOneLineEach() {
         let actions = ConversationCommandAction.actions(from: [
             .object(["type": .string("read"), "command": .string("cat a.swift"), "name": .string("a.swift"),
@@ -113,8 +101,6 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(ConversationLineWording.command(command, phase: .completed, harness: .codex, localize: en).map(\.text),
                        ["Read a.swift", "Read b.swift"])
 
-        // A command the person declined never ran: it reads as denied, by its whole command, as its
-        // card reads.
         var declined = command
         declined.status = "declined"
         XCTAssertEqual(ConversationLineWording.command(declined, phase: .failed, harness: .codex, localize: en).map(\.text),
@@ -125,8 +111,6 @@ final class ToolRowWordingTests: XCTestCase {
                         .replacingOccurrences(of: "<verb>", with: "").replacingOccurrences(of: "</verb>", with: ""),
                        ko("Denied"), "The row's word is the card's")
     }
-
-    // MARK: - The wrapper
 
     func testTheWrapperComesOffOnlyInItsExactShape() {
         let wrapped: [(String, String)] = [
@@ -144,21 +128,21 @@ final class ToolRowWordingTests: XCTestCase {
             XCTAssertEqual(CodexShellCommand.displayed(command), inner, command)
         }
         let lookAlikes = [
-            "/bin/zsh -c 'echo hi'",            // not a login shell's -lc
-            "/bin/sh -lc 'echo hi'",            // not one of the four shells
-            "/usr/local/bin/zsh -lc 'echo hi'", // another zsh
-            "/bin/zsh  -lc 'echo hi'",          // two spaces
-            "/bin/zsh -lcx 'echo hi'",          // another flag
-            "/bin/zsh -lc 'echo hi' extra",     // a second word
-            "/bin/zsh -lc 'echo hi'; rm -rf x", // more after it
-            "/bin/zsh -lc echo hi",             // two words
-            "/bin/zsh -lc 'echo hi",            // unclosed
-            "/bin/zsh -lc \"echo $HOME\"",      // an expansion
-            "/bin/zsh -lc \"echo `date`\"",     // a substitution
-            "/bin/zsh -lc a|b",                 // a pipe
-            "/bin/zsh -lc ''",                  // nothing inside
-            "/bin/zsh -lc ",                    // no word
-            "echo /bin/zsh -lc 'echo hi'",      // not at the start
+            "/bin/zsh -c 'echo hi'",
+            "/bin/sh -lc 'echo hi'",
+            "/usr/local/bin/zsh -lc 'echo hi'",
+            "/bin/zsh  -lc 'echo hi'",
+            "/bin/zsh -lcx 'echo hi'",
+            "/bin/zsh -lc 'echo hi' extra",
+            "/bin/zsh -lc 'echo hi'; rm -rf x",
+            "/bin/zsh -lc echo hi",
+            "/bin/zsh -lc 'echo hi",
+            "/bin/zsh -lc \"echo $HOME\"",
+            "/bin/zsh -lc \"echo `date`\"",
+            "/bin/zsh -lc a|b",
+            "/bin/zsh -lc ''",
+            "/bin/zsh -lc ",
+            "echo /bin/zsh -lc 'echo hi'",
             "swift test"
         ]
         for command in lookAlikes {
@@ -167,8 +151,6 @@ final class ToolRowWordingTests: XCTestCase {
         }
     }
 
-    /// A command the App Server sent no actions for (declined, or from before it parsed them) reads
-    /// as its inner command too, and a look-alike as it is.
     func testACommandWithoutActionsReadsItsInnerCommand() {
         func words(_ command: String) -> String {
             ConversationLineWording.command(ConversationCommand(command: command, status: "completed"),
@@ -176,17 +158,11 @@ final class ToolRowWordingTests: XCTestCase {
         }
         XCTAssertEqual(words("/bin/zsh -lc 'swift build'"), "Ran swift build")
         XCTAssertEqual(words("/bin/zsh -c 'swift build'"), "Ran /bin/zsh -c 'swift build'")
-        // A script given arguments after it is not the wrapper: it reads as it is.
         XCTAssertEqual(words(#"/bin/zsh -lc 'echo "$1"' _ hi"#), #"Ran /bin/zsh -lc 'echo "$1"' _ hi"#)
-        // A command the model wrapped in a login shell itself comes off it the same way.
         XCTAssertEqual(ConversationLineWording.codex(.unknown(command: "bash -lc 'cd Sources && make'"),
                                                      phase: .completed, localize: en).text, "Ran cd Sources && make")
     }
 
-    // MARK: - "Run in terminal"
-
-    /// The terminal gets the command exactly as it ran, wrapper and all, while the line reads its
-    /// inner command; opened, the line shows the whole command, its output and exit code.
     func testRunInTerminalHandsOffTheCommandAsItRan() throws {
         let original = #"/bin/zsh -lc "rg -n 'TODO' Sources | head -5""#
         let command = ConversationCommand(command: original, workingDirectory: "/tmp/yardlet", status: "failed",
@@ -212,16 +188,12 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(ran, [original])
     }
 
-    // MARK: - Claude Code's rows
-
-    /// Each tool as Claude Code words it, read from the input text Yardlet's Claude projector writes.
     func testClaudeWordsEachTool() {
         let cases: [(String, [String: Any], ConversationItemPhase, String, String)] = [
             ("Read", ["file_path": "/repo/Sources/Parser.swift", "offset": 10], .completed,
              "Read Parser.swift", "읽음 Parser.swift"),
             ("Read", ["file_path": "/repo/Sources/Parser.swift"], .running, "Reading Parser.swift", "읽는 중 Parser.swift"),
             ("Read", ["file_path": "/repo/missing.swift"], .failed, "Failed to read missing.swift", "읽기 실패 missing.swift"),
-            // A call the person's stop ended reads as a finished one, marked as the Claude app marks it.
             ("Read", ["file_path": "/repo/Sources/Parser.swift"], .stopped, "Read Parser.swift Stopped",
              "읽음 Parser.swift 중지됨"),
             ("Write", ["file_path": "/repo/notes.md"], .completed, "Created notes.md", "생성됨 notes.md"),
@@ -262,8 +234,6 @@ final class ToolRowWordingTests: XCTestCase {
         }
     }
 
-    /// Bash reads its description, its verb conjugated, or "Ran" and the command without one. One the
-    /// person's stop ended reads its description as written, marked "Stopped" as the Claude app marks it.
     func testClaudeShellCallsReadTheirDescription() {
         func words(_ input: [String: Any], _ phase: ConversationItemPhase, _ localize: @escaping ConversationLineWording.Localize)
             -> String {
@@ -289,7 +259,6 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(words(bare, .running, en), "Running swift build")
         XCTAssertEqual(words(bare, .failed, en), "Failed to run swift build")
         XCTAssertEqual(words(bare, .stopped, en), "Ran swift build Stopped")
-        // A command's last paragraph that looks like fields is still the command.
         let yaml: [String: Any] = ["command": "cat <<EOF\n\ndescription: not a field\nEOF"]
         XCTAssertEqual(words(yaml, .completed, en), "Ran cat <<EOF")
     }
@@ -320,8 +289,6 @@ final class ToolRowWordingTests: XCTestCase {
         }
     }
 
-    // MARK: - Summaries
-
     func testCodexSummaryNamesWhatWasDoneInItsOrder() {
         let work = [
             Self.codexCommand("c1", [.read(name: "a.swift", path: "/r/a.swift", command: "cat a.swift")]),
@@ -348,7 +315,6 @@ final class ToolRowWordingTests: XCTestCase {
                                                      harness: .codex, localize: ko), "작업함")
     }
 
-    /// While a command in the run works, the Codex group reads that command's line.
     func testCodexGroupReadsItsRunningCommand() {
         let running = [
             Self.codexCommand("c1", [.read(name: "a.swift", path: nil, command: "cat a.swift")]),
@@ -365,8 +331,6 @@ final class ToolRowWordingTests: XCTestCase {
                                                       localize: en).text, "Read files, ran a command")
     }
 
-    /// Claude Code counts each kind, files by distinct path, most first; past three kinds it names
-    /// two and counts the rest as tools.
     func testClaudeSummaryCountsEachKindMostFirst() {
         let work = [
             Self.claudeItem("Read", ["file_path": "/r/a.swift"], phase: .completed),
@@ -397,7 +361,6 @@ final class ToolRowWordingTests: XCTestCase {
                        "Edited a file, ran an agent, updated the plan")
     }
 
-    /// Any other harness keeps Yardlet's words, in the order the calls came.
     func testOtherHarnessesKeepTheirSummary() {
         let work = [
             Self.tool("t1", .activity("read")),
@@ -409,8 +372,6 @@ final class ToolRowWordingTests: XCTestCase {
         let command = ConversationCommand(command: "/bin/zsh -lc 'ls'", status: "completed")
         XCTAssertEqual(ConversationLineWording.command(command, phase: .completed, harness: .openCode, localize: en)
             .map(\.text), ["Ran /bin/zsh -lc 'ls'"])
-        // An ACP title that already says what its kind does reads without the kind; one that names only
-        // what the call works on keeps the kind before it.
         let titles = [("read", "Read `/repo/README.md`", "Read `/repo/README.md`"),
                       ("read", "Reading README.md", "Reading README.md"),
                       ("execute", "Execute `echo hi`", "Execute `echo hi`"),
@@ -426,10 +387,6 @@ final class ToolRowWordingTests: XCTestCase {
         }
     }
 
-    // MARK: - Renders
-
-    /// Codex and Claude Code rows and summaries, light and dark, into `.build/tool-wording-qa/`: a
-    /// finished run folded into its summary and opened, and a running one.
     func testTheRowsRender() throws {
         let folder = try WindowlessRender.directory("tool-wording-qa")
         let size = NSSize(width: 760, height: 980)
@@ -441,9 +398,6 @@ final class ToolRowWordingTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
-    /// A Claude Code call as Yardlet's Claude projector reads its `tool_use` block, then projects it.
     static func claudeItem(_ name: String, _ input: [String: Any], phase: ConversationItemPhase) -> ConversationItem {
         let arguments = try! JSONDecoder().decode(JSONValue.self, from: JSONSerialization.data(withJSONObject: input))
         let block: JSONValue = .object(["type": .string("tool_use"), "id": .string("toolu-\(name)-\(UUID().uuidString)"),
@@ -461,7 +415,6 @@ final class ToolRowWordingTests: XCTestCase {
         )
     }
 
-    /// A Codex command as the App Server sends it: the parts it parsed, inside the login shell.
     static func codexCommand(_ id: String, _ actions: [ConversationCommandAction],
                              phase: ConversationItemPhase = .completed) -> ConversationItem {
         let script = actions.map { action in
@@ -518,8 +471,6 @@ final class ToolRowWordingTests: XCTestCase {
                        "yardlet: browser navigate 사용함")
         XCTAssertEqual(ConversationLineWording.toolAccessibilityLabel(nav), "yardlet: browser navigate")
 
-        // Antigravity's ACP title for a call without a summary is "Run <tool name>", kind "other"; the live
-        // row, the phone and `read_task` all word it from here.
         let run = ConversationTool(kind: .activity("other"), name: "Run mcp_yardlet_f31bd028_list_tasks")
         XCTAssertEqual(ConversationLineWording.tool(run, phase: .completed, harness: .antigravityCLI,
                                                     workspaceURL: nil, localize: en).text,
@@ -534,13 +485,11 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertNil(ConversationLineWording.mcpLabel("Run mcp_server"), "no server and tool apart")
         XCTAssertNil(ConversationLineWording.mcpLabel("mcp_tests"))
         XCTAssertNil(ConversationLineWording.mcpLabel("mcp_---"))
-        // A call of a kind that is no MCP call keeps its title, even one that reads like a server's tool.
         for (kind, title) in [("execute", "Run mcp_server"), ("read", "mcp_tests"), ("read", "mcp_my_tests")] {
             let call = ConversationTool(kind: .activity(kind), name: title)
             XCTAssertFalse(ConversationLineWording.tool(call, phase: .completed, harness: .antigravityCLI,
                                                         workspaceURL: nil, localize: en).text.hasPrefix("Used"), title)
         }
-        // The phone and `read_task` read the same words.
         var turn = ConversationTurn(id: "turn", status: .completed, timing: ConversationTurnTiming())
         turn.work = [ConversationItem(id: "run", kind: .tool(run), phase: .completed,
                                       source: .transcript(TranscriptEntry(content: .plan(""))))]
@@ -549,7 +498,6 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(remoteTitle, ConversationLineWording.tool(run, phase: .completed, harness: .antigravityCLI,
                                                                  workspaceURL: nil).text)
         XCTAssertEqual(remoteTitle?.contains("yardlet: list tasks"), true)
-        // History read back from the CLI's log names the tool in the call's kind.
         let line = #"{"type":"PLANNER_RESPONSE","step_index":3,"tool_calls":[{"name":"mcp_yardlet_f31bd028_list_tasks","args":{}}]}"#
         let restored = AntigravityTranscriptParser.entries(conversationID: "c", jsonl: Data(line.utf8)).compactMap {
             if case let .activity(activity, _) = $0.content { activity } else { nil }
@@ -560,7 +508,6 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(ConversationLineWording.tool(restoredTool, phase: .completed, harness: .antigravityCLI,
                                                     workspaceURL: nil, localize: en).text,
                        "Used yardlet: list tasks")
-        // A `run_agent` call reads as the agent's card.
         XCTAssertTrue(ConversationAgentRunProjection.isRunAgentCall(
             HarnessActivity(id: "c", kind: "other", title: "Run mcp_yardlet_f31bd028_run_agent")))
         XCTAssertTrue(AppModel.isSessionToolCall(
@@ -568,7 +515,6 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertFalse(AppModel.isSessionToolCall(
             HarnessActivity(id: "c", kind: "other", title: "Run mcp_yardlet_f31bd028_read_task"), named: "list_tasks"))
 
-        // Non-MCP read/search/image rows starting with `yardlet_` stay untouched.
         let readFile = ConversationTool(kind: .activity("read"), name: "yardlet_config.json")
         XCTAssertEqual(ConversationLineWording.tool(readFile, phase: .completed, harness: .antigravityCLI,
                                                     workspaceURL: nil, localize: en).text,
@@ -586,8 +532,6 @@ final class ToolRowWordingTests: XCTestCase {
                        "Read README.md")
     }
 
-    // MARK: - update_steps wording and saysFailure
-
     func testUpdateStepsWordingAndSaysFailure() {
         let steps = ConversationTool(kind: .activity("other"), name: "Run update_steps")
         XCTAssertEqual(ConversationLineWording.tool(steps, phase: .running, harness: .antigravityCLI,
@@ -604,11 +548,9 @@ final class ToolRowWordingTests: XCTestCase {
                                                     workspaceURL: nil, localize: en).text,
                        "Updated todos")
 
-        // saysFailure returns true for failed update_steps, preventing double failure marks.
         XCTAssertTrue(ConversationLineWording.saysFailure(steps, phase: .failed, harness: .antigravityCLI))
         XCTAssertFalse(ConversationLineWording.saysFailure(steps, phase: .completed, harness: .antigravityCLI))
 
-        // Unrelated tools with names ending in "update_steps" do not match.
         for (kind, name) in [("read", "Read update_steps"), ("execute", "Execute rg update_steps"), ("edit", "Edit update_steps")] {
             let tool = ConversationTool(kind: .activity(kind), name: name)
             XCTAssertNotEqual(ConversationLineWording.tool(tool, phase: .completed, harness: .antigravityCLI,
@@ -628,7 +570,6 @@ private extension ConversationItem {
     }
 }
 
-/// The rows to look at: each provider's finished run opened under its summary, and a running run.
 private struct ToolWordingShowcase: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -708,7 +649,6 @@ private struct ToolWordingShowcase: View {
 }
 
 private extension NSView {
-    /// Presses every accessibility element labelled `label`, as an assistive app would.
     func pressElements(labelled label: String) -> Int {
         WindowlessRender.withAccessibilityTree {
             var found: [AnyObject] = []

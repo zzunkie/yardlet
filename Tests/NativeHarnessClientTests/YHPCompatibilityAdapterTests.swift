@@ -128,8 +128,6 @@ final class YHPCompatibilityAdapterTests: XCTestCase {
         )
         XCTAssertTrue(legacyClaude is ClaudeAdapter)
 
-        // Antigravity CLI runs only over ACP: from the version that serves `agy acp`, and when no
-        // version was read. A version before it starts nothing and says to update.
         let agy = FileManager.default.temporaryDirectory.appending(path: "yardlet-routing-agy-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: agy.path(percentEncoded: false), contents: Data())
         defer { try? FileManager.default.removeItem(at: agy) }
@@ -140,7 +138,6 @@ final class YHPCompatibilityAdapterTests: XCTestCase {
             XCTAssertTrue(adapter is ACPAdapter, version ?? "unread")
         }
 
-        // The refusal is not kept: after an update the next request reads the version again and runs over ACP.
         let reads = OSAllocatedUnfairLock(initialState: 0)
         let registry = HarnessRegistry(routingPolicy: .legacy, versions: RuntimeVersionCache(defaults: nil, read: { _ in
             reads.withLock { reads in
@@ -157,7 +154,6 @@ final class YHPCompatibilityAdapterTests: XCTestCase {
         } catch {
             XCTAssertEqual(error.localizedDescription, AntigravityTransport.updateMessage(version: "1.4.10"))
         }
-        // The version cache keeps a version until the file changes; this file changes as an update would.
         FileManager.default.createFile(atPath: agy.path(percentEncoded: false), contents: Data("updated".utf8))
         let updated = await registry.adapter(for: .antigravityCLI, executableURL: agy)
         XCTAssertTrue(updated is ACPAdapter)

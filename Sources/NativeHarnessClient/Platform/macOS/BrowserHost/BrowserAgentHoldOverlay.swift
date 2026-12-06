@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// Over a page the agent holds (`BrowserHostPaneController.isAgentHolding`): an accent aura inside the page's edges and,
-/// at the bottom, a small pill that says the agent is using the tab, with Take control. Only the pill takes the pointer;
-/// the page under it keeps the person's input out by itself, so a press there still focuses the pane and the panel.
 struct BrowserAgentHoldOverlay: View {
-    /// Counts the presses and keys the page kept out: the edge and the pill answer each with a brief flash.
     let heldPresses: Int
     let takeControl: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,7 +21,6 @@ struct BrowserAgentHoldOverlay: View {
             withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { isShown = true }
         }
         .task(id: heldPresses) {
-            // Back to 0 when the panel shows another held tab: a flash cut short there must not stay on.
             guard heldPresses > 0 else { isAnswering = false; return }
             withAnimation(ParityMotion.easeOut(reduceMotion: reduceMotion)) { isAnswering = true }
             try? await Task.sleep(for: .milliseconds(700))
@@ -88,10 +83,6 @@ struct BrowserAgentHoldOverlay: View {
     }
 }
 
-/// The aura inside the held page's edges: a wide soft glow, a tighter one and a crisp accent edge, all inside the
-/// page's bounds. While `moves`, the glow breathes and a lighter band travels around the edge; both run as render
-/// animations of this view's own layers, so neither the pane nor this view's body is asked again each frame. A held
-/// press brings the glow up to full strength and widens the edge for a moment.
 private struct BrowserAgentHoldEdge: View {
     let isAnswering: Bool
     let moves: Bool
@@ -103,8 +94,6 @@ private struct BrowserAgentHoldEdge: View {
         let dark = colorScheme == .dark
         let accent = ParityTheme.accent
         ZStack {
-            // At rest the glow is at full strength, and the breath dims it: when `moves` goes off, the target changes
-            // back to 1 with no animation, which ends the repeating one.
             aura(dark: dark)
                 .animation(moves ? .easeInOut(duration: 2.2).repeatForever(autoreverses: true) : nil) {
                     $0.opacity(moves && isBreathing ? 0.6 : 1)
@@ -126,7 +115,6 @@ private struct BrowserAgentHoldEdge: View {
         }
     }
 
-    /// The glow, drawn once into its own layer: what animates over it is that layer's opacity, not the blur.
     private func aura(dark: Bool) -> some View {
         let accent = ParityTheme.accent
         return ZStack {
@@ -136,11 +124,9 @@ private struct BrowserAgentHoldEdge: View {
         .drawingGroup()
     }
 
-    /// An accent edge with a lighter band in it, turning once every eight seconds while `moves`.
     private func sweep(accent: Color, dark: Bool) -> some View {
         let light = accent.mix(with: .white, by: dark ? 0.55 : 0.4)
         return GeometryReader { proxy in
-            // The page's diagonal and a point more, so the circle's antialiased rim never reaches a corner.
             let side = (proxy.size.width * proxy.size.width + proxy.size.height * proxy.size.height).squareRoot() + 2
             Circle()
                 .fill(AngularGradient(colors: [accent, accent, light, accent, accent], center: .center))

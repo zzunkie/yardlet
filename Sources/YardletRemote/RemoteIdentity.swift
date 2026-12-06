@@ -1,8 +1,6 @@
 import Crypto
 import Foundation
 
-/// The Mac's two v2 keys (docs/REMOTE_PROTOCOL.md §11.2): the X25519 key phones authenticate it by,
-/// and the Ed25519 key that opens its room on the relay. Kept in the Keychain by the app.
 public struct RemoteIdentity: Equatable, Sendable {
     public let noise: RemoteKeyPair
     public let relayPrivateKey: Data
@@ -22,10 +20,8 @@ public struct RemoteIdentity: Equatable, Sendable {
         (try? Curve25519.Signing.PrivateKey(rawRepresentation: relayPrivateKey))?.publicKey.rawRepresentation ?? Data()
     }
 
-    /// The Mac's room on the relay: derived from the relay key, so only its holder can open it.
     public var room: String { Self.room(for: relayPublicKey) }
 
-    /// What Bonjour advertises in place of the Mac's name.
     public var discoveryID: String { Self.discoveryID(for: noise.publicKey) }
 
     public func signRelayChallenge(room: String, nonce: String) throws -> Data {
@@ -45,7 +41,6 @@ public struct RemoteIdentity: Equatable, Sendable {
         Data("yardlet-relay-host/1\n\(room)\n\(nonce)".utf8)
     }
 
-    /// The two keys as one secret blob, for the Keychain.
     public var stored: Data {
         (try? JSONEncoder().encode(Stored(version: 1, noise: RemoteEncoding.base64url(noise.privateKey),
                                           relay: RemoteEncoding.base64url(relayPrivateKey)))) ?? Data()
@@ -65,7 +60,6 @@ public struct RemoteIdentity: Equatable, Sendable {
     }
 }
 
-/// Where the Mac's identity lives: the Keychain for the app, memory for tests and the fixture.
 public protocol RemoteIdentityStoring: Sendable {
     func load() throws -> RemoteIdentity?
     func save(_ identity: RemoteIdentity) throws
@@ -89,7 +83,6 @@ public final class RemoteMemoryIdentityStore: RemoteIdentityStoring, @unchecked 
 }
 
 extension RemoteIdentityStoring {
-    /// The stored identity, or a new one saved now.
     public func loadOrCreate() throws -> RemoteIdentity {
         if let identity = try load() { return identity }
         let identity = RemoteIdentity.generate()
@@ -98,7 +91,6 @@ extension RemoteIdentityStoring {
     }
 }
 
-/// Binary as the protocol writes it (§11.2).
 public enum RemoteEncoding {
     public static func base64url(_ data: Data) -> String {
         data.base64EncodedString()
@@ -114,7 +106,6 @@ public enum RemoteEncoding {
         return Data(base64Encoded: base64)
     }
 
-    /// RFC 4648 base32 in lowercase, without padding.
     public static func base32(_ data: Data) -> String {
         let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
         var result = ""
@@ -150,8 +141,6 @@ public enum RemoteEncoding {
     }
 }
 
-/// A push payload sealed for one device (§16): ChaCha20-Poly1305 with the device's push key, a
-/// random nonce and fixed associated data, so only that phone opens it.
 public enum RemotePushSeal {
     public static let associatedData = Data("yardlet-push/1".utf8)
 
@@ -175,7 +164,6 @@ public enum RemotePushSeal {
         return try ChaChaPoly.open(box, using: SymmetricKey(data: key), authenticating: associatedData)
     }
 
-    /// A task's push collapse key (FCM's `collapse_key`, APNs' `apns-collapse-id`): its first 16 hex characters of SHA-256.
     public static func collapseKey(taskID: String) -> String {
         RemoteEncoding.hex(Data(SHA256.hash(data: Data(taskID.utf8))).prefix(8))
     }

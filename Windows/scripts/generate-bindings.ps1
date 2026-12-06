@@ -1,14 +1,3 @@
-# Generates the WinUI bindings of the Windows app into Windows/Bindings/Generated, which git ignores
-# (docs/PLATFORM_PORTABILITY.md, "The Windows app"): swift-winrt at the commit Windows/Bindings/
-# swift-winrt.json pins projects the types Windows/Bindings/projections.json includes and every type
-# their members reach.
-#
-# The inputs are Microsoft's NuGet packages at the versions and SHA-512 hashes projections.json pins,
-# restored as packages.config lists them, which restores each package named and none it depends on: the
-# Windows App SDK's components (Foundation, InteractiveExperiences, WinUI), the Windows SDK's and
-# WebView2's metadata (.winmd); from Foundation, the x64 bootstrapper with its import library and header,
-# and from the Windows App SDK's Runtime package the header with the release's version, which
-# Bindings/Package.swift links as CWindowsAppSDK, and the runtime's x64 packages, which the app carries. Building swift-winrt needs Visual Studio's C++ tools.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -31,9 +20,6 @@ function Import-DeveloperEnvironment {
     }
 }
 
-# swift-winrt publishes its builds to a package feed that needs signing in, so it is built from source:
-# the pinned commit, with the patches in Bindings/swift-winrt-patches applied in name order (fixes the
-# app needs before swift-winrt takes them).
 $patches = @(Get-ChildItem (Join-Path $bindings 'swift-winrt-patches') -Filter *.patch -ErrorAction SilentlyContinue | Sort-Object Name)
 $patchKey = if ($patches) {
     $joined = ($patches | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash }) -join ''
@@ -44,7 +30,6 @@ if (-not (Test-Path $tool)) {
     $source = Join-Path $work 'generator-source'
     if (Test-Path $source) { Remove-Item -Recurse -Force $source }
     git init -q $source
-    # The files as swift-winrt keeps them, CRLF and LF alike, so its patches apply.
     git -C $source config core.autocrlf false
     git -C $source remote add origin $generator.repository
     git -C $source fetch -q --depth 1 origin $commit
@@ -57,8 +42,6 @@ if (-not (Test-Path $tool)) {
     }
     git -C $source submodule update -q --init --depth 1
     Import-DeveloperEnvironment
-    # The generator's own folder, without the repository's tests; CMake 4 wants the minimum version
-    # stated at the top, which the folder's file leaves to the repository's.
     $wrapper = Join-Path $work 'generator-project'
     New-Item -ItemType Directory -Force $wrapper | Out-Null
     @(
@@ -74,7 +57,6 @@ if (-not (Test-Path $tool)) {
 }
 Write-Output "swift-winrt $commit$(if ($patches) { ' with ' + (($patches | ForEach-Object Name) -join ', ') })"
 
-# Microsoft's packages, as a native project restores them.
 $nuget = (Get-Command nuget -ErrorAction SilentlyContinue).Source
 if (-not $nuget) {
     $nuget = Join-Path $work 'nuget.exe'
@@ -101,8 +83,6 @@ foreach ($package in $projections.packages) {
 }
 $foundation = Get-Package 'Microsoft.WindowsAppSDK.Foundation'
 
-# The metadata: the Windows App SDK components' (InteractiveExperiences' for its newest target), the
-# Windows SDK's contracts, WebView2's.
 $inputs = @()
 $inputs += Get-ChildItem (Join-Path $foundation 'metadata') -Filter *.winmd
 $inputs += Get-ChildItem (Join-Path (Get-Package 'Microsoft.WindowsAppSDK.InteractiveExperiences') 'metadata\10.0.18362.0') -Filter *.winmd
@@ -128,10 +108,6 @@ foreach ($module in Get-ChildItem (Join-Path $output 'Sources') -Directory) {
 }
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $generated 'CWinRT\Package.swift')
 
-# The bootstrapper: its header, its x64 import library and DLL from Foundation, and the release's
-# version from the Runtime package. Beside them, the Runtime package's x64 packages of the Windows App Runtime
-# (its framework, Main, Singleton and DDLM) with Microsoft's inventory of them, which place-bootstrapper.ps1 puts
-# beside the executable.
 $bootstrap = Join-Path $generated 'CWindowsAppSDK'
 New-Item -ItemType Directory -Force "$bootstrap\include", "$bootstrap\lib", "$bootstrap\bin", "$bootstrap\runtime" | Out-Null
 Copy-Item (Join-Path $foundation 'include\MddBootstrap.h') "$bootstrap\include"
@@ -139,10 +115,6 @@ Copy-Item (Join-Path (Get-Package 'Microsoft.WindowsAppSDK.Runtime') 'include\Wi
 Copy-Item (Join-Path $foundation 'lib\native\x64\Microsoft.WindowsAppRuntime.Bootstrap.lib') "$bootstrap\lib"
 Copy-Item (Join-Path $foundation 'runtimes\win-x64\native\Microsoft.WindowsAppRuntime.Bootstrap.dll') "$bootstrap\bin"
 Copy-Item (Join-Path (Get-Package 'Microsoft.WindowsAppSDK.Runtime') 'tools\MSIX\win10-x64\*') "$bootstrap\runtime"
-# Each package's identity as it installs, read from its own manifest into MSIX.identities, in MSIX.inventory's form
-# (<file>=<package full name>): the inventory names the DDLM and the Singleton by a pattern rather than as they install
-# (the DDLM embeds its version in its name and the Singleton has its own major version). The publisher ID comes
-# from the inventory.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $publisherIDs = @{}
 foreach ($line in Get-Content "$bootstrap\runtime\MSIX.inventory") {
@@ -180,7 +152,6 @@ module CWindowsAppSDK {
 '// The bootstrapper is linked from its import library; this file gives the C target a source.' |
     Set-Content "$bootstrap\CWindowsAppSDK.c" -Encoding ascii
 
-# What was generated, by module and namespace, for the run's annotations.
 foreach ($module in Get-ChildItem $generated -Directory | Where-Object Name -notin 'CWinRT', 'CWindowsAppSDK') {
     $files = Get-ChildItem $module.FullName -Recurse -Filter *.swift
     $bytes = ($files | Measure-Object Length -Sum).Sum

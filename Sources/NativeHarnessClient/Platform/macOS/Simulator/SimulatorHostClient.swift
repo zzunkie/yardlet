@@ -1,17 +1,9 @@
 import Foundation
 import YardletSimulatorHostProtocol
 
-/// Yardlet's side of the simulator host for one Xcode: starts the helper when a device is first attached, waits for
-/// its answers, and starts it again after it ended (the helper ends a minute after it lets go of its last device). An
-/// Xcode the helper does not support yet is remembered, and the helper is not started again for it.
-///
-/// The order of use: `attach(_:)` a booted device, then `showFrames(of:in:pixelWidth:pixelHeight:)` for each panel
-/// that shows it, input and `screenshot(of:format:)` as needed, and `detach(_:)`. Which devices exist, booting them
-/// and which task may drive one are decided before this.
 @MainActor
 final class SimulatorHostClient {
     enum Failure: Error, Equatable, CustomStringConvertible {
-        /// This Xcode lacks parts the helper uses; `missing` names them.
         case unsupportedXcode(version: String, missing: [String])
         case device(String)
         case request(String)
@@ -27,7 +19,6 @@ final class SimulatorHostClient {
     }
 
     let developerDirectory: URL
-    /// Every event but frames and answers, for the panels: `screenChanged`, `detached`, `commandFailed`.
     var onEvent: ((SimulatorHostEvent) -> Void)?
     private(set) var xcodeVersion: String?
     private(set) var capabilities: [String] = []
@@ -52,10 +43,8 @@ final class SimulatorHostClient {
         self.idleExit = idleExit
     }
 
-    /// The running helper's process ID, if one runs.
     var helperProcessID: Int32? { process?.isRunning == true ? process?.processIdentifier : nil }
 
-    /// Starts showing and driving a booted device. Attaching it again starts from the device's screen as it is now.
     func attach(_ device: UUID) async throws -> SimulatorScreen {
         let helper = try running()
         return try await withCheckedThrowingContinuation { continuation in
@@ -69,8 +58,6 @@ final class SimulatorHostClient {
         process?.send(.detach(device: device))
     }
 
-    /// Sends the device's frames to the display, fit within the panel's size in pixels, until
-    /// `stopShowingFrames(of:in:)`. Called again with another size, it changes the size.
     func showFrames(of device: UUID, in display: SimulatorFrameDisplay, pixelWidth: Int, pixelHeight: Int) {
         guard let process else { return }
         let subscription = subscriptions[ObjectIdentifier(display)] ?? {
@@ -95,7 +82,6 @@ final class SimulatorHostClient {
         return image
     }
 
-    /// The accessibility elements of the app in front, in points, and whether the helper stopped at its limit.
     func accessibilityTree(of device: UUID) async throws -> (elements: [SimulatorAccessibilityElement], truncated: Bool) {
         let request = nextRequest
         let answer = try await ask(request) { .accessibilityTree(request: request, device: device) }
@@ -117,15 +103,12 @@ final class SimulatorHostClient {
         process?.send(.key(device: device, usage: usage, phase: phase))
     }
 
-    /// Types on the hardware keyboard, which the device reads with its own keyboard layout (a Korean layout turns
-    /// Latin keys into Hangul).
     func type(_ text: SimulatorKeyboardText, on device: UUID) {
         process?.send(.typeText(device: device, text: text))
     }
 
     struct Diagnosis: Equatable {
         var processID: Int32
-        /// The process macOS holds responsible for the helper: the helper itself, so it has none of Yardlet's permissions.
         var responsibleProcessID: Int32?
         var sandboxed: Bool?
         var screenCaptureAccess: Bool
@@ -133,8 +116,6 @@ final class SimulatorHostClient {
         var networkReachable: Bool
     }
 
-    /// For QA: how the helper runs. It should be responsible for itself and sandboxed, and hold no screen recording
-    /// permission, no read of the home folder and no network.
     func diagnose() async throws -> Diagnosis {
         let request = nextRequest
         let answer = try await ask(request) { .diagnose(request: request) }
@@ -150,12 +131,9 @@ final class SimulatorHostClient {
         process?.terminate()
     }
 
-    // MARK: Helper
-
     private func running() throws -> SimulatorHostProcess {
         if let unsupported { throw unsupported }
         if let process, process.isRunning { return process }
-        // The last helper ended and its end has not reached here yet: what waited on it fails now.
         if process != nil { helperExited("it ended") }
         let started = try SimulatorHostProcess(
             executable: executable, developerDirectory: developerDirectory, log: log, idleExit: idleExit,

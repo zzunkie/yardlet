@@ -37,9 +37,6 @@ enum PiRPCProtocol {
         prompt(id: id, text: text, images: [])
     }
 
-    /// The RPC `prompt` command takes `images` beside `message`, each one pi's own
-    /// `ImageContent` (`{type, data, mimeType}`). A prompt without images keeps the field out,
-    /// so an ordinary text turn is byte-identical to what it was before attachments existed.
     static func prompt(
         id: String,
         text: String,
@@ -194,19 +191,14 @@ struct PiRPCEventProjector: Sendable {
             kind: name,
             title: name,
             detail: command(from: value) ?? resultText(from: value) ?? fallback?.detail,
-            // `tool_execution_end` reports the failure on the result frame itself.
             outcome: value["isError"]?.boolValue == true
                 || value["result"]?["isError"]?.boolValue == true ? .failed : nil,
-            // The start frame carries `args` and the end frame carries the result. Keeping them
-            // in one slot let the output overwrite the command that produced it.
             input: inputText(from: value) ?? fallback?.input,
             output: resultText(from: value) ?? detailOutput(from: details) ?? fallback?.output,
             diff: diff(from: details) ?? fallback?.diff
         )
     }
 
-    /// Reads the token counts, cost, and context usage from a `get_session_stats` reply.
-    /// Only fields the runtime actually returned are published.
     func usage(from value: JSONValue) -> HarnessProtocolUsage? {
         let tokens = value["tokens"] ?? value["usage"] ?? value
         let context = value["contextUsage"] ?? value["context"] ?? value
@@ -233,8 +225,6 @@ struct PiRPCEventProjector: Sendable {
             context["maxTokens"] ?? context["contextWindow"] ?? context["limit"]
                 ?? value["contextWindow"]
         )
-        // Pi's `ContextUsage` is `{tokens, contextWindow, percent}`; `tokens` is null right after a
-        // compaction, until the next response.
         let contextUsedTokens = unsigned(
             context["usedTokens"] ?? context["used"] ?? (value["contextUsage"] != nil ? context["tokens"] : nil)
                 ?? value["contextTokens"]
@@ -320,8 +310,6 @@ struct PiRPCEventProjector: Sendable {
         return chunks.isEmpty ? nil : chunks.joined(separator: "\n")
     }
 
-    /// Pi attaches structured tool results under `result.details`. Yardlet renders a file change
-    /// as a diff when the provider described one and otherwise keeps the payload as output.
     private func diff(from details: JSONValue?) -> HarnessActivityDiff? {
         guard let details else { return nil }
         let candidate = details["diff"] ?? details

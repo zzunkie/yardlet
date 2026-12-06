@@ -1,13 +1,11 @@
 import Foundation
 import YardletAgentTools
 
-/// Formats approval cards for tools that run locally.
 enum LocalConnectorApproval {
     static func request(toolName: String?, input: JSONValue, mailDraft: MailDraftPreview? = nil,
                         labels: ConnectorToolLabels = .shared) -> (title: String, detail: String)? {
         guard let toolName, let label = labels.label(forClaudeTool: toolName),
               let service = label.localService, service.approvalRequiredTools.contains(label.tool) else { return nil }
-        // The account the call names, for a tool its service's accounts share.
         let named = label.account(named: input[ConnectorToolNaming.accountArgument]?.stringValue)
         let account = named ?? service.name
         switch service {

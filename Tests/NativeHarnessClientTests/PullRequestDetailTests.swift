@@ -2,18 +2,11 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The rail's pull request: `gh pr view --json` read into each
-/// check, the merge state and reviews; the commands Yardlet would run; that no write runs without the
-/// person, a merge not without their confirmation; and auto-fix, which sends nothing unless the
-/// person turned it on for that task. All through a fake `gh`; nothing starts a process.
 @MainActor
 final class PullRequestDetailTests: XCTestCase {
     nonisolated static let url = URL(string: "https://github.com/example-org/yardlet/pull/341")!
     static let folder = URL(filePath: "/tmp/pr-detail-qa", directoryHint: .isDirectory)
 
-    /// The shape `gh pr view <url> --json …` gives (gh 2.86, checked read-only against a real pull
-    /// request): a failed job, a re-run of it cancelled earlier, one still running, a pass, a skip and a
-    /// commit status.
     nonisolated static func viewJSON(head: String = "265cce6ecf84184ae968aa03ac34727f26b48773", state: String = "OPEN",
                          mergeState: String = "BLOCKED", mergeable: String = "MERGEABLE", lintStatus: String = "IN_PROGRESS",
                          lintConclusion: String = "", autoMerge: String = "null", testConclusion: String = "FAILURE") -> String {
@@ -50,8 +43,6 @@ final class PullRequestDetailTests: XCTestCase {
         GitHubCLIOutput(status: status, output: Data(text.utf8), errorText: error)
     }
 
-    // MARK: - Parsing
-
     func testViewOutputReadsChecksFailingFirstReviewsAndTheMergeState() throws {
         let detail = try XCTUnwrap(GitHubPullRequestDetailParser.parse(Data(Self.viewJSON().utf8)))
         XCTAssertEqual(detail.number, 341)
@@ -62,7 +53,6 @@ final class PullRequestDetailTests: XCTestCase {
         XCTAssertEqual(detail.headSHA, "265cce6ecf84184ae968aa03ac34727f26b48773")
         XCTAssertEqual(detail.checks.map(\.name), ["test", "lint", "build", "vercel", "deploy-preview"])
         XCTAssertEqual(detail.checks.map(\.bucket), [.failing, .pending, .passing, .passing, .skipped])
-        // The re-run that started last stands for "test".
         XCTAssertEqual(detail.checks[0].state, "FAILURE")
         XCTAssertEqual(detail.checks[0].runID, "38870363420")
         XCTAssertEqual(detail.checks[0].duration ?? 0, 525, accuracy: 0.5)
@@ -78,7 +68,6 @@ final class PullRequestDetailTests: XCTestCase {
         XCTAssertEqual(detail.reviews.map(\.author), ["reviewer", "bot"])
         XCTAssertEqual(detail.reviews.map(\.decision), [.changesRequested, .commented])
         XCTAssertNil(detail.autoMerge)
-        // The badge and sidebar row read the same sum.
         XCTAssertEqual(detail.summary.checks, .failing)
         XCTAssertEqual(detail.summary.review, .changesRequested)
     }
@@ -146,8 +135,6 @@ final class PullRequestDetailTests: XCTestCase {
                        "gh로 로그인하면 검사와 리뷰가 보입니다.")
     }
 
-    // MARK: - The center
-
     private func center(_ answers: AnswerBox, cli: inout FakeGitHubCLI?) -> PullRequestDetailCenter {
         let fake = FakeGitHubCLI { arguments, _ in
             if arguments.starts(with: ["repo", "view"]) {
@@ -158,7 +145,6 @@ final class PullRequestDetailTests: XCTestCase {
         }
         cli = fake
         let center = PullRequestDetailCenter()
-        // No loop: the tests drive every look.
         center.start(GitHubPullRequestDetailClient(cli: fake), looking: false)
         return center
     }
@@ -175,23 +161,19 @@ final class PullRequestDetailTests: XCTestCase {
         XCTAssertTrue(reads.allSatisfy { $0.starts(with: ["pr", "view"]) || $0.starts(with: ["repo", "view"]) }, "\(reads)")
         XCTAssertEqual(reads.first, ["pr", "view", Self.url.absoluteString, "--json", GitHubPullRequestDetailParser.fields])
 
-        // Asking for a merge only asks the person.
         center.requestMerge(taskID: task, .merge(.squash))
         XCTAssertEqual(center.state(for: task)?.pendingMerge, .merge(.squash))
         let afterRequest = await fake!.calls.map(\.arguments)
         XCTAssertFalse(afterRequest.contains { $0.starts(with: ["pr", "merge"]) })
-        // Cancelled, nothing ran.
         center.cancelMerge(taskID: task)
         await center.confirmMerge(taskID: task)
         let afterCancel = await fake!.calls.map(\.arguments)
         XCTAssertFalse(afterCancel.contains { $0.starts(with: ["pr", "merge"]) })
-        // Confirmed, the merge names the head commit the person saw.
         center.requestMerge(taskID: task, .merge(.squash))
         await center.confirmMerge(taskID: task)
         let merges = await fake!.calls.map(\.arguments).filter { $0.starts(with: ["pr", "merge"]) }
         XCTAssertEqual(merges, [["pr", "merge", Self.url.absoluteString, "--squash", "--match-head-commit", detail.headSHA!]])
 
-        // Re-running failed jobs runs each failed run once, then reads again.
         await center.rerunFailed(taskID: task, checks: detail.failedChecks)
         let reruns = await fake!.calls.map(\.arguments).filter { $0.starts(with: ["run", "rerun"]) }
         XCTAssertEqual(reruns, [["run", "rerun", "38870363420", "--failed"]])
@@ -214,7 +196,6 @@ final class PullRequestDetailTests: XCTestCase {
         XCTAssertEqual(center.state(for: task)?.logs[check.id], .loaded("Run tests\nerror: expected 2, got 3"))
         let calls = await fake.calls.map(\.arguments)
         XCTAssertTrue(calls.contains(["run", "view", "38870363420", "--log-failed"]))
-        // "Fix CI" carries the excerpt into the composer's draft.
         let draft = PullRequestAutoFixPolicy.draft(for: try XCTUnwrap(center.state(for: task)?.detail),
                                                    logs: [check.id: "error: expected 2, got 3"])
         XCTAssertTrue(draft.hasPrefix("Fix the failing CI checks on feat/session-rail (pull request #341): test."))
@@ -222,8 +203,6 @@ final class PullRequestDetailTests: XCTestCase {
         center.closeLog(taskID: task, check: check)
         XCTAssertNil(center.state(for: task)?.logs[check.id])
     }
-
-    // MARK: - Auto-fix
 
     func testAutoFixDecidesNothingUnlessThePersonTurnedItOn() throws {
         let failing = try XCTUnwrap(GitHubPullRequestDetailParser.parse(Data(Self.viewJSON(lintStatus: "COMPLETED",
@@ -251,7 +230,6 @@ final class PullRequestDetailTests: XCTestCase {
             Read the failed logs with `gh run view 38870363420 --log-failed`, fix the cause, and push the fix to this branch.
             """)
         XCTAssertEqual(PullRequestAutoFixPolicy.decide(record: on, detail: failing, taskIsIdle: false), .wait(eventKey: key))
-        // Once sent, the same failure never sends again; a new push's failure does.
         on.recordSent(key, at: Date())
         XCTAssertEqual(PullRequestAutoFixPolicy.decide(record: on, detail: failing, taskIsIdle: true), .none)
         let pushed = try XCTUnwrap(GitHubPullRequestDetailParser.parse(Data(Self.viewJSON(
@@ -259,13 +237,11 @@ final class PullRequestDetailTests: XCTestCase {
         guard case .send = PullRequestAutoFixPolicy.decide(record: on, detail: pushed, taskIsIdle: true) else {
             return XCTFail("a new head commit's failure is a new failure")
         }
-        // Merged: nothing more.
         let merged = try XCTUnwrap(GitHubPullRequestDetailParser.parse(Data(Self.viewJSON(
             state: "MERGED", lintStatus: "COMPLETED", lintConclusion: "SUCCESS").utf8)))
         XCTAssertEqual(PullRequestAutoFixPolicy.decide(record: on, detail: merged, taskIsIdle: true), .none)
     }
 
-    /// The question shows once per task while the setting asks (the default), and never with "Don't ask".
     func testTheQuestionShowsUntilTheTaskIsAnswered() throws {
         let open = try XCTUnwrap(GitHubPullRequestDetailParser.parse(Data(Self.viewJSON().utf8)))
         XCTAssertEqual(PullRequestAutoFixPrompt.current(in: UserDefaults(suiteName: testDefaultsSuite("PullRequestDetailTests"))!), .ask)
@@ -299,7 +275,6 @@ final class PullRequestDetailTests: XCTestCase {
         await center.refresh(task)
         XCTAssertTrue(sent.isEmpty, "auto-fix off sends nothing")
 
-        // On while the task works: it waits for the turn.
         idle = false
         center.setAutoFix(true, taskID: task)
         await center.evaluateAutoFix(task)
@@ -308,31 +283,25 @@ final class PullRequestDetailTests: XCTestCase {
         await center.evaluateAutoFix(task)
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.0, task)
-        // Asked again with the same failure: nothing more.
         await center.refresh(task)
         await center.evaluateAutoFix(task)
         XCTAssertEqual(sent.count, 1)
         XCTAssertNotNil(center.autoFix.record(for: task)?.lastSentAt)
-        // A new push fails: one more.
         answers.value = Self.output(Self.viewJSON(head: "f00d", lintStatus: "COMPLETED", lintConclusion: "SUCCESS"))
         await center.refresh(task)
         XCTAssertEqual(sent.count, 2)
-        // Turned off: the next failure sends nothing.
         center.setAutoFix(false, taskID: task)
         answers.value = Self.output(Self.viewJSON(head: "beef", lintStatus: "COMPLETED", lintConclusion: "SUCCESS"))
         await center.refresh(task)
         XCTAssertEqual(sent.count, 2)
-        // A delivery that did not go is tried again next time.
         center.setAutoFix(true, taskID: task)
         center.deliver = { _, _ in false }
         await center.evaluateAutoFix(task)
         XCTAssertFalse(center.autoFix.record(for: task)?.sentEvents.contains { $0.hasPrefix("beef|") } ?? true)
-        // Nothing the center did was a write.
         let calls = await fake!.calls.map(\.arguments)
         XCTAssertFalse(calls.contains { $0.starts(with: ["pr", "merge"]) || $0.starts(with: ["run", "rerun"]) })
     }
 
-    /// An auto-fix task off screen is looked at from its record: its pull request and folder.
     func testAnAutoFixTaskOffScreenIsLookedAtFromItsRecord() async throws {
         let answers = AnswerBox(Self.output(Self.viewJSON(lintStatus: "COMPLETED", lintConclusion: "SUCCESS")))
         var fake: FakeGitHubCLI?
@@ -377,8 +346,6 @@ final class PullRequestDetailTests: XCTestCase {
         XCTAssertEqual(record.sentEvents.last, "e29")
     }
 
-    /// `YARDLET_LIVE_GH_PR="<folder>|<pull request URL>"` reads one real pull request with the
-    /// person's own `gh`, read only. Skipped otherwise.
     func testLiveReadOfOnePullRequest() async throws {
         guard let value = ProcessInfo.processInfo.environment["YARDLET_LIVE_GH_PR"] else {
             throw XCTSkip("Set YARDLET_LIVE_GH_PR to read one pull request with gh.")

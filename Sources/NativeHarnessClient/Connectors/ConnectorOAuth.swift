@@ -4,7 +4,6 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// An authorization server as its RFC 8414 (or OpenID) metadata describes it.
 struct OAuthAuthorizationServer: Equatable, Sendable {
     var issuer: String?
     var authorizationEndpoint: URL
@@ -13,25 +12,15 @@ struct OAuthAuthorizationServer: Equatable, Sendable {
     var tokenEndpointAuthMethods: [String]?
 }
 
-/// What discovery found for one MCP server: where to sign in, the resource to name, and the
-/// scope to ask for.
 struct OAuthPlan: Equatable, Sendable {
     var server: OAuthAuthorizationServer
-    /// RFC 8707 resource indicator: the protected resource metadata's `resource`, or the server URL.
-    /// Nil for a plain API sign-in (Google's REST APIs), which names no resource.
     var resource: String?
     var scope: String?
 }
 
-/// The question Yardlet asks before it opens a sign-in page on another site than the MCP
-/// server's. What the person allows on that page goes to the server, so the person should know the
-/// server is sending them to another service's sign-in.
 struct ConnectorSignInConfirmation: Equatable, Sendable {
-    /// The connector's name as Settings shows it.
     var connector: String
-    /// The MCP server's host, with its port when it names one.
     var serverHost: String
-    /// The sign-in page's host, as the browser's address bar shows it.
     var signInHost: String
 
     var title: String { L10n.format("Sign in through %@?", signInHost) }
@@ -43,7 +32,6 @@ struct ConnectorSignInConfirmation: Equatable, Sendable {
 }
 
 extension ConnectorSignInConfirmation {
-    /// The question for a sign-in at `signInPage`, or nil when the page is on the server's own site.
     init?(connector: String, serverURL: URL, signInPage: URL) {
         let server = serverURL.host(percentEncoded: false)?.lowercased() ?? ""
         let signIn = signInPage.host(percentEncoded: false)?.lowercased() ?? ""
@@ -56,32 +44,23 @@ extension ConnectorSignInConfirmation {
     }
 }
 
-/// The OAuth client Yardlet registered for one sign-in.
 struct OAuthClient: Equatable, Sendable {
     var id: String
     var secret: String?
-    /// `none`, `client_secret_post`, or `client_secret_basic`.
     var authMethod: String
 }
 
 enum ConnectorOAuthError: Error, Equatable, LocalizedError {
     case noAuthorizationServer
-    /// The server's protected resource metadata names a resource other than the server (RFC 9728
-    /// §3.3), so it is not used.
     case resourceMismatch(String)
     case noDynamicRegistration
     case registrationFailed(String)
     case authorizationDenied(String)
-    /// The person declined on the sign-in page (`access_denied`, Google's and Slack's Cancel).
     case declined
     case stateMismatch
     case missingCode
     case tokenRequestFailed(String)
-    /// The authorization server refused the grant (`invalid_grant`): a refresh token that was
-    /// revoked or has expired, or a spent code. Only a new sign-in helps.
     case invalidGrant(String)
-    /// The token endpoint failed for now (5xx, 429, `temporarily_unavailable`, `server_error`, or
-    /// an answer that was not a token). The grant may still be good; trying again later can work.
     case serverUnavailable(String)
     case timedOut
     case cannotOpenBrowser
@@ -116,12 +95,7 @@ enum ConnectorOAuthError: Error, Equatable, LocalizedError {
     }
 }
 
-/// OAuth for MCP servers as the MCP authorization specification lays it out: protected resource
-/// metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration
-/// (RFC 7591), and the authorization code flow with PKCE for a native app on a loopback redirect
-/// (RFC 8252), naming the MCP server as the resource (RFC 8707).
 enum ConnectorOAuth {
-    // MARK: Discovery
 
     static func discover(
         serverURL: URL,
@@ -139,7 +113,6 @@ enum ConnectorOAuth {
         if let resource, !Self.resource(resource, covers: serverURL) {
             throw ConnectorOAuthError.resourceMismatch(resource)
         }
-        // Servers from before protected resource metadata act as their own authorization server.
         let issuers = resourceMetadata?["authorization_servers"]?.arrayValue?.compactMap(\.stringValue)
             .compactMap(URL.init(string:)) ?? []
         let issuer = issuers.first ?? origin(of: serverURL)
@@ -155,9 +128,6 @@ enum ConnectorOAuth {
         )
     }
 
-    /// Whether protected resource metadata naming `resource` is the server's (RFC 9728 §3.3): the same
-    /// scheme, host and port, and the server's path at or under the resource's. Many servers name their
-    /// origin rather than the exact address, so the MCP SDKs compare them this way too.
     static func resource(_ resource: String, covers serverURL: URL) -> Bool {
         guard let named = URLComponents(string: resource),
               let server = URLComponents(url: serverURL, resolvingAgainstBaseURL: false),
@@ -169,17 +139,6 @@ enum ConnectorOAuth {
         return directory(server.percentEncodedPath).hasPrefix(directory(named.percentEncodedPath))
     }
 
-    /// Whether two hosts are one site, so a sign-in on one for the other needs no question
-    /// (`ConnectorSignInConfirmation`): `mcp.linear.app` and `linear.app` are, `mcp.example.com` and
-    /// `github.com` are not.
-    ///
-    /// Foundation has no public suffix list, and shipping one means keeping it current, so the
-    /// site is approximated: the last two labels, or three under a two-letter country code whose
-    /// second level is a common public one (`co.uk`, `co.kr`, `com.au`). Hosts under a shared
-    /// hosting suffix where anyone can run a server (`vercel.app`), IP addresses and single-label
-    /// hosts (`localhost`) are a site only with themselves. Mistakes here should be in asking
-    /// too often; a shared hosting suffix or a country's second level missing from these lists is
-    /// how it asks too rarely.
     static func sameSite(_ first: String, _ second: String) -> Bool {
         func normalized(_ host: String) -> String {
             var host = host.lowercased()
@@ -192,8 +151,6 @@ enum ConnectorOAuth {
         return site == self.site(of: second)
     }
 
-    /// The approximate registrable domain of a lowercase host, or nil for a host that is only a
-    /// site with itself.
     private static func site(of host: String) -> String? {
         let labels = host.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard labels.count >= 2, !labels.contains(where: \.isEmpty), !host.contains(":"),
@@ -223,8 +180,6 @@ enum ConnectorOAuth {
         }
     }
 
-    /// The challenge's metadata address, then the well-known one with the server's path, then
-    /// the well-known one at the root.
     static func protectedResourceMetadataURLs(serverURL: URL, challenge: BearerChallenge?) -> [URL] {
         var urls: [URL] = []
         if let named = challenge?.resourceMetadata { urls.append(named) }
@@ -237,7 +192,6 @@ enum ConnectorOAuth {
         return urls.filter { seen.insert($0).inserted }
     }
 
-    /// RFC 8414 and OpenID discovery addresses in the order the MCP specification gives.
     static func authorizationServerMetadataURLs(issuer: URL) -> [URL] {
         guard let origin = origin(of: issuer) else { return [] }
         var path = issuer.path(percentEncoded: true)
@@ -269,9 +223,6 @@ enum ConnectorOAuth {
         return nil
     }
 
-    /// Whether an address a server names as its sign-in page is one to open in the person's browser: a web
-    /// page over https, or over plain http on this Mac. The browser is asked to open it as it stands, so
-    /// any other scheme would be handed to whichever app takes that scheme.
     static func isSignInPage(_ url: URL) -> Bool {
         guard let host = url.host()?.lowercased(), !host.isEmpty else { return false }
         switch url.scheme?.lowercased() {
@@ -281,15 +232,12 @@ enum ConnectorOAuth {
         }
     }
 
-    // MARK: Registration
-
     static func register(
         with server: OAuthAuthorizationServer,
         redirectURI: URL,
         http: any ConnectorHTTPTransport
     ) async throws -> OAuthClient {
         guard let endpoint = server.registrationEndpoint else { throw ConnectorOAuthError.noDynamicRegistration }
-        // A public client with PKCE, unless the server takes only confidential ones.
         let methods = server.tokenEndpointAuthMethods ?? ["none"]
         let requested = methods.contains("none") ? "none"
             : methods.contains("client_secret_post") ? "client_secret_post" : "client_secret_basic"
@@ -316,26 +264,18 @@ enum ConnectorOAuth {
         return OAuthClient(id: clientID, secret: secret, authMethod: method)
     }
 
-    /// The loopback port a registered client's redirect uses. A client the user registers with a
-    /// service names its redirect URI exactly (Slack, Google web clients), so it cannot be the
-    /// random port a dynamically registered client gets.
     static let registeredClientRedirectPort: UInt16 = 47823
 
-    /// `http://127.0.0.1:47823/callback`, which the user enters in the service's app settings.
     static var registeredClientRedirectURI: URL {
         URL(string: "http://127.0.0.1:\(registeredClientRedirectPort)/callback")!
     }
 
-    /// A client the user registered: public with PKCE when there is no secret, otherwise the
-    /// secret goes the way the server takes it, in the form unless it takes only Basic.
     static func registeredClient(id: String, secret: String?, server: OAuthAuthorizationServer) -> OAuthClient {
         guard let secret, !secret.isEmpty else { return OAuthClient(id: id, secret: nil, authMethod: "none") }
         let methods = server.tokenEndpointAuthMethods ?? []
         let method = methods.isEmpty || methods.contains("client_secret_post") ? "client_secret_post" : "client_secret_basic"
         return OAuthClient(id: id, secret: secret, authMethod: method)
     }
-
-    // MARK: Authorization
 
     static func authorizationURL(
         plan: OAuthPlan,
@@ -361,12 +301,10 @@ enum ConnectorOAuth {
         items += extraParameters.sorted { $0.key < $1.key }.filter { !taken.contains($0.key) }
             .map { URLQueryItem(name: $0.key, value: $0.value) }
         components.queryItems = items
-        // `+` in a query value is a space to many servers.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return components.url!
     }
 
-    /// The code from the loopback redirect, after checking it answers this request.
     static func code(fromCallback callback: URL, expectedState: String) throws -> String {
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
@@ -381,8 +319,6 @@ enum ConnectorOAuth {
         guard let code = value("code"), !code.isEmpty else { throw ConnectorOAuthError.missingCode }
         return code
     }
-
-    // MARK: Tokens
 
     static func exchange(
         code: String,
@@ -470,7 +406,6 @@ enum ConnectorOAuth {
         }
         var issued = credential
         issued.accessToken = accessToken
-        // A server that rotates refresh tokens sends a new one; one that does not keeps the old.
         if let refreshToken = body["refresh_token"]?.stringValue { issued.refreshToken = refreshToken }
         issued.expiresAt = expiresIn(body["expires_in"]).map { now.addingTimeInterval($0) }
         if let scope = body["scope"]?.stringValue { issued.scope = scope }
@@ -486,9 +421,6 @@ enum ConnectorOAuth {
         }
     }
 
-    // MARK: PKCE and values
-
-    /// 32 random bytes, base64url: a PKCE verifier or a `state`.
     static func randomToken() -> String {
         var generator = SystemRandomNumberGenerator()
         var bytes = Data()
@@ -507,7 +439,6 @@ enum ConnectorOAuth {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    /// Lowercase scheme and host, no fragment: the MCP specification's canonical server URI.
     static func canonicalResource(_ url: URL) -> String {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
         components.scheme = components.scheme?.lowercased()
@@ -548,9 +479,6 @@ enum ConnectorOAuth {
         return excerpt.isEmpty ? "HTTP \(status)" : "HTTP \(status): \(excerpt)"
     }
 
-    /// A token answer worth trying again: the server's own trouble or a rate limit, the
-    /// `temporarily_unavailable` and `server_error` codes some servers send here too, or a success
-    /// that carried no token. Any other refusal stands.
     private static func isTemporary(status: Int, code: String?) -> Bool {
         status >= 500 || status == 429 || status == 408 || (200..<300).contains(status)
             || code == "temporarily_unavailable" || code == "server_error"

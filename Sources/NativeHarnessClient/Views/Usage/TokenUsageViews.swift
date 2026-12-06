@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The usage views' colours. Bars of one series are the accent. The four token kinds are one blue
-/// ramp ordered by price per token, cheapest the quietest: light to dark on a light canvas, dark
-/// to light on a dark one (both validated as ordinal ramps against their surface).
 enum TokenUsageColors {
     static func kind(_ kind: TokenUsageKind) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -24,18 +21,11 @@ enum TokenUsageColors {
     }
 }
 
-// MARK: - Day bars
-
-/// Days as bars, oldest left: each day's API-equivalent cost, or its tokens where no day has a
-/// price. The last `highlighted` days are the accent and the earlier ones quieter, so a range
-/// reads against the month around it. Each bar names its day and amounts on hover.
 struct TokenUsageDayBars: View {
     let days: [TokenUsageDay]
     var highlighted: Int
     var height: CGFloat
-    /// The first day's date and "Today" under the bars, and the tallest bar's amount over them.
     var showsAxis = false
-    /// What the bars are, under them on the left, with "Today" on the right.
     var caption: String? = nil
     var scale: CGFloat = 1
 
@@ -103,11 +93,6 @@ struct TokenUsageDayBars: View {
     }
 }
 
-// MARK: - Limits with their pace
-
-/// Limit windows on the grid every limit uses, each with what is left and, quieter, when it
-/// resets, or when it runs out first at the last hour's pace. A heading row names an account over
-/// its windows; one grid for every account keeps their bars in line.
 struct TokenUsageLimitRows: View {
     struct Row: Identifiable {
         let id: String
@@ -115,7 +100,6 @@ struct TokenUsageLimitRows: View {
         var harness: HarnessKind? = nil
         var window: AccountLimitWindow? = nil
         var runsOutAt: Date? = nil
-        /// A line naming the account and its harness over the windows after it.
         var isHeading = false
     }
 
@@ -123,7 +107,6 @@ struct TokenUsageLimitRows: View {
     var fontSize: CGFloat = ParityType.caption.size
     var scale: CGFloat = 1
     var now = Date()
-    /// Home's few words: the pace without "at this pace", and no reset; both stay in the tooltip.
     var isCompact = false
 
     var body: some View {
@@ -185,7 +168,6 @@ struct TokenUsageLimitRows: View {
         return text
     }
 
-    /// Every account's windows under a heading naming the account, as Settings › Usage lists them.
     static func accounts(_ lines: [TokenUsageLimitLine]) -> [Row] {
         lines.flatMap { line in
             [Row(id: line.id, name: line.account, harness: line.harness, isHeading: true)]
@@ -196,8 +178,6 @@ struct TokenUsageLimitRows: View {
         }
     }
 
-    /// The `limit` windows closest to running out, each named by its account's address and its
-    /// harness's mark, as the Home band lists them.
     static func closest(_ lines: [TokenUsageLimitLine], limit: Int) -> [Row] {
         let all = lines.flatMap { line in
             line.windows.map { metric in
@@ -216,13 +196,7 @@ struct TokenUsageLimitRows: View {
     }
 }
 
-// MARK: - Home band
-
-/// Usage on Home, over the projects: today's tokens and their API-equivalent cost, the last two
-/// weeks as bars, and the limits closest to running out with the pace they are used at. The
-/// header opens Settings › Usage.
 struct TokenUsageHomeBand: View {
-    /// Read in the body, so a new count redraws the band and nothing around it.
     let overview: () -> TokenUsageOverview
     let columns: Int
     let onOpen: () -> Void
@@ -304,18 +278,10 @@ struct TokenUsageHomeBand: View {
     }
 }
 
-// MARK: - Settings › Usage
-
-/// Settings › Usage: the plan limits as the stock apps' usage pages show them, then what this
-/// Mac's transcripts say about tokens, by day, by kind and by model, project, task or account.
 struct TokenUsagePage: View {
-    /// Read in the body, so a new count redraws the page and nothing around it. Its days are empty
-    /// while nothing is counted.
     let overview: () -> TokenUsageOverview
-    /// Counting is on; the first read of the transcripts may still be under way.
     let isCounting: () -> Bool
     let limitsCheckedAt: () -> Date?
-    /// The switch that turns counting on and off, as Settings draws its rows.
     let switchRow: AnyView
     @State var range: TokenUsageRange = .week
     @State var grouping: TokenUsageGrouping = .project
@@ -338,8 +304,6 @@ struct TokenUsagePage: View {
         }
     }
 
-    // MARK: Limits
-
     private func limits(_ overview: TokenUsageOverview) -> some View {
         VStack(alignment: .leading, spacing: ParitySpace.s12) {
             HStack(alignment: .firstTextBaseline) {
@@ -353,8 +317,6 @@ struct TokenUsagePage: View {
             TokenUsageLimitRows(rows: TokenUsageLimitRows.accounts(overview.limits))
         }
     }
-
-    // MARK: Tokens
 
     private func tokens(_ overview: TokenUsageOverview) -> some View {
         let amount = overview.amount(over: range)
@@ -400,8 +362,6 @@ struct TokenUsagePage: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The range's tokens and cost split by kind: two bars over the same four colours, then each
-    /// kind's tokens and cost with their shares.
     private func kinds(_ amount: TokenUsageAmount) -> some View {
         let total = Double(max(amount.total, 1))
         let cost = max(amount.cost ?? 0, 0.000_001)
@@ -461,8 +421,6 @@ struct TokenUsagePage: View {
         }
         .frame(height: 10)
     }
-
-    // MARK: Breakdown
 
     private func breakdown(_ rows: [TokenUsageRow], total: TokenUsageAmount) -> some View {
         let shown = showsAllRows ? rows : Array(rows.prefix(6))
@@ -532,8 +490,6 @@ struct TokenUsagePage: View {
     }
 }
 
-/// The bars of "Where it went", on one axis: cost while any row has a price, where a row without one has no bar
-/// (its tokens and "No price" say what it used), else tokens.
 struct TokenUsageBreakdownBars {
     private let usesCost: Bool
     private let peak: Double
@@ -545,7 +501,6 @@ struct TokenUsageBreakdownBars {
         peak = max(values.max() ?? 0, 0.000_001)
     }
 
-    /// The row's bar as a share of the longest, or nil for none.
     func share(_ row: TokenUsageRow) -> Double? {
         if usesCost { return row.amount.cost.map { $0 / peak } }
         return Double(row.amount.total) / peak

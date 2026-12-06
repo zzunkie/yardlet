@@ -1,35 +1,14 @@
 import Foundation
 
-/// The one line under a running turn that says what the provider is doing now (decision of
-/// 2026-10-16: tool lines piled up too much, the progress line was unclear, and a running call
-/// should not open), as the Codex app's activity header shows only its current item
-/// ("Running swift test", "Thinking") and the Claude app's working line its state and time
-/// ("Working… · 12s"). It tells thinking, running a call and waiting on the person apart; it counts
-/// the turn's calls and how long the turn has run, which the turn header does not read while the
-/// turn runs.
-///
-/// The calls of the turn's last run, while one of them runs, are this line's: they are not also
-/// listed above it, and they open under it on a click. Every other run stays folded on its summary
-/// line (`ConversationWorkDisclosure`), so a running turn reads as its words, folded summaries and
-/// this one line. Requests waiting on the person stay pinned under the turn, as before. What the
-/// person opened or folded under the line stays so when its run settles into the listed work
-/// (`ConversationDisclosureChoices`).
 struct ConversationLiveWork: Equatable {
     enum Activity: Equatable {
-        /// The provider is working with no call running: its answer or its next step.
         case working
-        /// The provider is thinking (Claude Code's thinking stream, Codex's reasoning).
         case thinking
-        /// A call runs, in its line's own words ("Running swift test", "Reading Parser.swift").
         case running(ConversationLineWords)
-        /// A request waits for the person to allow it.
         case waitingForApproval
-        /// A question or plan waits for the person's answer.
         case waitingForAnswer
-        /// The provider's stream is reconnecting or retrying, in its own words.
         case reconnecting(String)
 
-        /// What the line says.
         var text: String {
             switch self {
             case .working: L10n.string("Working")
@@ -41,7 +20,6 @@ struct ConversationLiveWork: Equatable {
             }
         }
 
-        /// The provider is the one at work: the line shimmers, as both apps' working lines do.
         var isProviderWorking: Bool {
             switch self {
             case .working, .thinking, .running: true
@@ -49,13 +27,10 @@ struct ConversationLiveWork: Equatable {
             }
         }
 
-        /// The person is the one who has to act.
         var isWaitingOnPerson: Bool {
             self == .waitingForApproval || self == .waitingForAnswer
         }
 
-        /// The mark the line leads with, one for each kind of state so that thinking, a running
-        /// call and waiting on the person read apart before their words do.
         var mark: Mark {
             switch self {
             case .thinking: .thinking
@@ -73,28 +48,17 @@ struct ConversationLiveWork: Equatable {
         case reconnecting
     }
 
-    /// The thought currently streaming in the turn, shown as a compact muted excerpt under the live
-    /// line while the line stays folded.
     struct ThinkingPreview: Equatable, Sendable {
         let itemID: String
-        /// The thought's full text as last projected; the live line prefers `ConversationStreamedText`
-        /// so streaming fragments update only the excerpt without redrawing the turn.
         let text: String
     }
 
     let activity: Activity
-    /// The turn's calls so far.
     let steps: Int
-    /// The calls the line stands for and opens into: the turn's last run while one of its calls runs.
     let items: [ConversationItem]
-    /// Summary of completed calls already folded into `items`, kept visible above the live line so
-    /// completed work does not vanish when a multi-step run grows past one call.
     var completedSummary: String? = nil
-    /// The active streaming thought, when the provider is thinking with words to preview.
     var thinkingPreview: ThinkingPreview? = nil
 
-    /// The live line of a running turn; nil for a turn that is not running.
-    /// `stepsBefore` counts the calls of the turn's parts drawn before this one (`ConversationTurnRows`).
     static func make(_ turn: ConversationTurn, harness: HarnessKind, workspaceURL: URL?,
                      stepsBefore: Int = 0) -> ConversationLiveWork? {
         guard turn.status == .running else { return nil }
@@ -111,14 +75,12 @@ struct ConversationLiveWork: Equatable {
         )
     }
 
-    /// The runs listed above the live line: all of the turn's runs but the one the line stands for.
     static func listedRuns(_ turn: ConversationTurn) -> [ConversationWorkGrouping.Run] {
         let runs = ConversationWorkGrouping.runs(turn.work)
         guard turn.status == .running, !liveRun(runs).isEmpty else { return runs }
         return Array(runs.dropLast())
     }
 
-    /// The calls of the last run when one of them runs, or the thinking that streams now.
     private static func liveRun(_ runs: [ConversationWorkGrouping.Run]) -> [ConversationItem] {
         switch runs.last {
         case let .single(item)? where item.phase == .running && ConversationWorkSummary.category(of: item) != nil:
@@ -135,8 +97,6 @@ struct ConversationLiveWork: Equatable {
     private static func activity(
         _ turn: ConversationTurn, liveItems: [ConversationItem], harness: HarnessKind, workspaceURL: URL?
     ) -> Activity {
-        // The oldest request waiting is the one the person answers first, in front of the dock
-        // (`ConversationRequestDock`): the line names what it asks for, an approval or an answer.
         if let oldest = turn.requests.first {
             return oldest.form == nil ? .waitingForApproval : .waitingForAnswer
         }
@@ -155,7 +115,6 @@ struct ConversationLiveWork: Equatable {
         return false
     }
 
-    /// Combined non-empty text of a reasoning item (summary before detail).
     static func thoughtText(of item: ConversationItem) -> String? {
         guard case let .reasoning(summary, detail, _) = item.kind else { return nil }
         let parts = [summary, detail]
@@ -164,9 +123,6 @@ struct ConversationLiveWork: Equatable {
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 
-    /// Compact tail excerpt of a streaming thought: scans backwards from the end so work per
-    /// streaming chunk stays O(1) regardless of total thought length. Wide CJK/Hangul characters
-    /// count as two display units so Korean thoughts stay within the preview's three-line cap.
     static func thinkingExcerpt(from text: String, maxLines: Int = 3, maxCharacters: Int = 180) -> String? {
         guard maxLines > 0, maxCharacters > 0, !text.isEmpty else { return nil }
         var collectedLines: [Substring] = []
@@ -175,7 +131,6 @@ struct ConversationLiveWork: Equatable {
         var cursor = text.endIndex
 
         while cursor > text.startIndex, collectedLines.count < maxLines {
-            // Skip trailing newlines.
             while cursor > text.startIndex {
                 let prev = text.index(before: cursor)
                 if text[prev].isNewline { cursor = prev } else { break }
@@ -185,7 +140,6 @@ struct ConversationLiveWork: Equatable {
             let remainingUnits = maxCharacters - usedUnits - (collectedLines.isEmpty ? 0 : 1)
             guard remainingUnits > 0 else { break }
 
-            // Walk backwards through this line, stopping at a newline or once the display-unit budget is exceeded.
             let lineEnd = cursor
             var trimmedEnd = lineEnd
             var foundNonWhitespace = false
@@ -215,7 +169,6 @@ struct ConversationLiveWork: Equatable {
             }
 
             if !foundNonWhitespace {
-                // Whitespace-only line; continue scanning earlier lines.
                 cursor = lineStart
                 continue
             }
@@ -300,7 +253,6 @@ struct ConversationLiveWork: Equatable {
         return ThinkingPreview(itemID: candidate.id, text: text)
     }
 
-    /// The running call's words, as its own line reads them.
     static func words(for item: ConversationItem, harness: HarnessKind, workspaceURL: URL?) -> ConversationLineWords? {
         switch item.kind {
         case let .command(command):
@@ -314,8 +266,6 @@ struct ConversationLiveWork: Equatable {
         }
     }
 
-    /// "Running swift test · 5 steps · 1m 5s": the line's words after the activity, the step count
-    /// and the elapsed time.
     static func detail(steps: Int, elapsed: String?) -> String {
         var parts: [String] = []
         if steps > 0 { parts.append(steps == 1 ? L10n.string("1 step") : L10n.format("%lld steps", steps)) }

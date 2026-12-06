@@ -1,18 +1,11 @@
 import Foundation
 
-/// A task-owned handoff from a typed Codex item to a native work surface.
-///
-/// The provider may describe a path or command, but it never gets to choose a filesystem root or
-/// execute a command implicitly. The shared shell receives only metadata plus a verified,
-/// workspace-relative URL for file navigation.
 struct CodexChangeHandoff: Equatable, Identifiable, Sendable {
     let id: String
     let turnID: String
     let itemID: String
     let relativePath: String
-    /// The change's kind (`add`, `update`, `delete`).
     let status: String
-    /// The patch reached the files (its item completed); not one declined, failed or still waiting.
     let isApplied: Bool
     let verifiedURL: URL?
     let line: Int64?
@@ -56,9 +49,6 @@ enum CodexEditorHandoffProjection {
     }
 }
 
-/// A provider-item handoff that can be copied for inspection without dispatching a new
-/// provider request or opening a task-owned process. The payload is a projection of the
-/// already-hydrated item state, so it cannot grant a tool, credential, or filesystem access.
 struct CodexItemHandoff: Equatable, Identifiable, Sendable {
     let id: String
     let turnID: String
@@ -75,7 +65,6 @@ struct CodexWorkSurfaceProjection: Sendable {
         state.thread?.turns.flatMap { changes(in: $0, workspaceURL: workspaceURL) } ?? []
     }
 
-    /// One turn's part of `changes(from:workspaceURL:)`.
     static func changes(in turn: CodexTurnState, workspaceURL: URL) -> [CodexChangeHandoff] {
         let root = workspaceURL.standardizedFileURL
         return turn.items.flatMap { item -> [CodexChangeHandoff] in
@@ -220,10 +209,6 @@ struct CodexWorkSurfaceProjection: Sendable {
         )
     }
 
-    /// Each child's `agentsStates` entry, the child's own status and the message it ended with: the
-    /// receivers in their order, then any other child the provider reported. A child with no
-    /// message, or a blank one, is its status alone. The call's own status is not part of it. Nil
-    /// when the provider reported no child. The subagent card's output and the copied details.
     static func childResults(_ collaboration: CodexCollaborationItem) -> String? {
         let states = collaboration.agentStates
         let receivers = collaboration.receiverThreadIDs.filter { states[$0] != nil }
@@ -252,29 +237,21 @@ struct CodexWorkSurfaceProjection: Sendable {
         return String(data: data, encoding: .utf8)
     }
 
-    /// App Server paths are absolute, so an absolute path inside the task's folder is the task's
-    /// own file; anything else stays unverified. The same check as the file change card's.
     private static func verifiedURL(for path: String, relativeTo root: URL) -> URL? {
         CodexFileChangeCardProjection.fileURL(for: path, workspaceURL: root)
     }
 }
 
-/// The review panel's Last turn for a Codex task: the most recent turn's changes.
 struct CodexLastTurnDiff: Equatable, Sendable {
     let turnID: String
-    /// A git-style unified diff; empty when the turn changed no file.
     let text: String
     let isRunning: Bool
     var isTruncated: Bool = false
 
-    /// Changes whenever the diff does, so the panel reloads only then.
     var revision: String { "\(turnID):\(text.utf8.count):\(text.hashValue)" }
 }
 
 extension CodexWorkSurfaceProjection {
-    /// The live turn's own diff when Codex sent one (`turn/diff/updated`); otherwise, as after
-    /// reopening a task, the applied file changes of that turn in order. A file changed twice in
-    /// the turn then appears twice, where the live diff shows it once.
     static func lastTurnDiff(from state: CodexTaskState, workspaceURL: URL) -> CodexLastTurnDiff? {
         guard let turn = state.thread?.turns.last else { return nil }
         let text: String
@@ -290,7 +267,6 @@ extension CodexWorkSurfaceProjection {
         return CodexLastTurnDiff(turnID: turn.id, text: text, isRunning: !turn.status.isTerminal)
     }
 
-    /// A declined or failed patch never reached the files.
     private static func wasApplied(_ status: String) -> Bool {
         !["declined", "failed", "rejected"].contains(status.lowercased())
     }

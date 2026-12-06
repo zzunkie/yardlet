@@ -1,7 +1,6 @@
 import Foundation
 
 extension RemoteServer {
-    /// Registered in the same actor turn as the current permission check, with no await between them.
     func fileWritePermit(on connectionID: UUID, requestID: UUID) -> RemoteFileWritePermit? {
         guard permissionError(.fileWrites, on: connectionID) == nil else { return nil }
         let permit = RemoteFileWritePermit()

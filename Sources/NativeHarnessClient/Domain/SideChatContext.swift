@@ -1,7 +1,5 @@
 import Foundation
 
-/// A reading snapshot and, when available, the provider's immutable native fork boundary.
-/// Only providers without a native fork receive the text snapshot as their first input.
 struct SideChatContext: Codable, Hashable, Sendable {
     struct Message: Codable, Hashable, Sendable {
         let role: String
@@ -22,17 +20,13 @@ struct SideChatContext: Codable, Hashable, Sendable {
         let conversation = entries.compactMap { entry -> Message? in
             switch entry.content {
             case let .user(text, images):
-                // Name the request's images, as its text alone would leave them out, in English as other
-                // words Yardlet sends the model are (`UsageLimitContinuation`).
                 let names = (images ?? []).map { $0.name ?? "Image" }
-                // A bash-mode command reads as `! command` and its output, not as its tags.
                 let text = ClaudeBashMessage.readableText(of: text) ?? text
                 return Message(role: "user", text: ([text].filter { !$0.isEmpty } + names).joined(separator: "\n"))
             case .assistant(let text, _): return Message(role: "assistant", text: text)
             case .plan(let text): return Message(role: "assistant-plan", text: text)
             case .activity(let activity, _):
                 return Message(role: "tool-summary", text: [activity.title, activity.detail].compactMap { $0 }.joined(separator: "\n"))
-            // Reasoning is the provider's private thinking, not shared conversation context.
             case .reasoning, .permission, .error, .compaction, .usageLimit: return nil
             }
         }
@@ -55,7 +49,6 @@ struct SideChatContext: Codable, Hashable, Sendable {
         self.nativeForkSource = nativeForkSource
     }
 
-    /// The messages as entries, which carry no time: they were said before the side chat began.
     var readingEntries: [TranscriptEntry] {
         let at = TranscriptEntry.unrecordedTime
         return messages.map { message in

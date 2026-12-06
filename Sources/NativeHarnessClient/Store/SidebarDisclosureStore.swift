@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-/// Which sidebar projects are collapsed and how far each has been opened with "Show more", kept
-/// as the Codex app keeps them: collapsing is remembered across launches (the app stores it per
-/// project in local storage), "Show more" lasts until the project is collapsed or the app quits.
-/// A project nobody collapsed is expanded.
 @MainActor
 @Observable
 final class SidebarDisclosureStore {
@@ -15,14 +11,11 @@ final class SidebarDisclosureStore {
 
     @ObservationIgnored private let defaults: UserDefaults?
 
-    /// - Parameter defaults: where collapsing is kept; nil keeps it only while the store lives (another Mac's window,
-    ///   which leaves nothing of its host's projects on this Mac).
     init(defaults: UserDefaults? = .yardlet) {
         self.defaults = defaults
         collapsedKeys = Set(defaults?.stringArray(forKey: Self.collapsedProjectsKey) ?? [])
     }
 
-    /// The state the sidebar layout reads, with the Codex app's row limit.
     var disclosure: SidebarDisclosure {
         SidebarDisclosure(
             collapsedKeys: collapsedKeys,
@@ -39,7 +32,6 @@ final class SidebarDisclosureStore {
         if isCollapsed(key) { expand(key) } else { collapse(key) }
     }
 
-    /// Collapsing also forgets "Show more", as the Codex app does.
     func collapse(_ key: String) {
         revealedPages[key] = nil
         guard collapsedKeys.insert(key).inserted else { return }
@@ -51,7 +43,6 @@ final class SidebarDisclosureStore {
         persist()
     }
 
-    /// Lists ten more of the project's rows.
     func showMore(_ key: String) {
         revealedPages[key, default: 0] += 1
     }

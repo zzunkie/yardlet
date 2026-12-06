@@ -63,8 +63,6 @@ final class CodexWorkSurfaceProjectionTests: XCTestCase {
         XCTAssertEqual(changes.first?.column, 7)
         XCTAssertEqual(changes.first?.locationLabel, "Sources/App.swift:42:7")
 
-        // Existing directory URLs can carry a trailing slash. The verified handoff must not
-        // turn that into a false "outside workspace" warning in the installed work surface.
         let existingDirectoryChanges = CodexWorkSurfaceProjection.changes(
             from: state,
             workspaceURL: URL(filePath: "/tmp")
@@ -76,8 +74,6 @@ final class CodexWorkSurfaceProjectionTests: XCTestCase {
         )
     }
 
-    /// App Server and recorded Codex rollouts name files by absolute path. One inside the task's
-    /// folder is the task's file, shown relative; an outside one stays unverified.
     func testAbsoluteAppServerPathsInsideTheTaskFolderAreVerified() {
         let workspace = URL(filePath: "/tmp/codex-workspace")
         let update: JSONValue = .object(["type": .string("update"), "move_path": .null])

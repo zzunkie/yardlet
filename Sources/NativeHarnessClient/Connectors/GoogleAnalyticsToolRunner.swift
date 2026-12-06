@@ -1,10 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Runs one Google Analytics tool call against the Analytics Admin and Data APIs (v1beta) and
-/// answers with compact JSON text. Report rows come back as lists of values under their headers.
-/// Arguments are checked before any request; Google's errors and a sign-in that ended are thrown to
-/// the connector center.
 struct GoogleAnalyticsToolRunner {
     let admin: GoogleREST
     let data: GoogleREST
@@ -13,7 +9,6 @@ struct GoogleAnalyticsToolRunner {
     private typealias Arguments = ConnectorToolArguments
     private typealias Catalog = GoogleAnalyticsToolCatalog
 
-    /// An answer is cut here, as Drive's are.
     static let answerLimit = 100_000
 
     func call(_ name: String, _ arguments: ToolJSON) async throws -> AgentToolResult {
@@ -42,7 +37,6 @@ struct GoogleAnalyticsToolRunner {
         }
     }
 
-    /// `properties/123`, from 123 or properties/123.
     private func property(_ arguments: [String: ToolJSON]) throws -> String {
         let value = try Arguments.required(arguments, "property_id")
         let number = value.hasPrefix("properties/") ? String(value.dropFirst("properties/".count)) : value
@@ -114,7 +108,6 @@ struct GoogleAnalyticsToolRunner {
         return Self.rows(answer)
     }
 
-    /// The report as headers and rows of plain values, with its totals, row count, and quota.
     static func rows(_ answer: ToolJSON) -> ToolJSON {
         let dimensions = (answer["dimensionHeaders"]?.arrayValue ?? []).compactMap { $0["name"] }
         let metrics = (answer["metricHeaders"]?.arrayValue ?? []).compactMap { $0["name"] }

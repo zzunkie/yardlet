@@ -20,15 +20,10 @@ export interface Identity {
   name: string;
 }
 
-/** The relay signs this as its provider `state`, so the flow keeps nothing until the account is known. */
 export interface FlowState {
-  /** provider */
   p: Provider;
-  /** the app's PKCE code challenge */
   c: string;
-  /** the app's own state */
   s: string;
-  /** expiry, ms since the epoch */
   e: number;
 }
 
@@ -78,7 +73,6 @@ export async function signState(secret: string, payload: FlowState): Promise<str
   return `${body}.${toBase64Url(new Uint8Array(mac))}`;
 }
 
-/** The signed state if it is genuine, unexpired and for `provider`. */
 export async function readState(secret: string, state: string, provider: Provider): Promise<FlowState | null> {
   const [body, mac, extra] = state.split(".");
   const signature = mac === undefined ? null : fromBase64Url(mac);
@@ -97,12 +91,10 @@ export function stateExpiry(): number {
   return Date.now() + STATE_TTL_MS;
 }
 
-/** `base32(SHA-256("yardlet-account/1\n" + provider + "\n" + subject)[0..<20])` */
 export async function accountIdFor(provider: Provider, subject: string): Promise<string> {
   return base32((await sha256(encoder.encode(`yardlet-account/1\n${provider}\n${subject}`))).subarray(0, 20));
 }
 
-/** Exchanges the provider's code and reads the user's stable number and display name. */
 export async function fetchIdentity(config: ProviderConfig, code: string): Promise<Identity | null> {
   try {
     return config.provider === "github" ? await githubIdentity(config, code) : await googleIdentity(config, code);

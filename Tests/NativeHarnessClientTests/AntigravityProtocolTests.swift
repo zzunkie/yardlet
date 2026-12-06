@@ -2,10 +2,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Antigravity CLI's model list as Yardlet's menus fold it (`AntigravityModelCatalog`): `agy models`, and
-/// the models an `agy acp` session lists, name each effort of a model as a model of its own.
 final class AntigravityProtocolTests: XCTestCase {
-    /// `agy models` 1.4.0 lists effort variants as models of their own.
     private static let listedModels: [ProviderCapabilityChoice] = [
         ("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
         ("gemini-3.8-flash-medium", "Gemini 3.8 Flash (Medium)"),
@@ -24,7 +21,6 @@ final class AntigravityProtocolTests: XCTestCase {
         XCTAssertEqual(catalog.models.first?.efforts.map(\.value), ["low", "medium", "high"])
         XCTAssertEqual(catalog.models.first?.efforts.map(\.modelID),
                        ["gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high"])
-        // A lone variant keeps its own name and takes no effort (`/effort` says "adjustable": false).
         XCTAssertEqual(catalog.model(for: "gpt-oss-120b-medium")?.efforts, [])
         XCTAssertEqual(catalog.model(for: "gemini-3.8-flash-low")?.id, "gemini-3.8-flash")
         XCTAssertEqual(catalog.effort(carriedBy: "gemini-3.8-flash-low"), "low")

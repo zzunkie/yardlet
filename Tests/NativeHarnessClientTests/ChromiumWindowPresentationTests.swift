@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Chromium's passkey dialog is a window of the browser host. The person must see it and be able to
-/// close it whether they pressed the button themselves or the agent did while they were elsewhere.
 final class ChromiumWindowPresentationTests: XCTestCase {
     func testYardletInFrontHandsTheDialogTheKeyboard() {
         var presentation = ChromiumWindowPresentation()

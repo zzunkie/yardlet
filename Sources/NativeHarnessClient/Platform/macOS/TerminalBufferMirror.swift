@@ -1,8 +1,6 @@
 import AppKit
 @preconcurrency import SwiftTerm
 
-/// The headless session's emulator. A later view adopts this exact state, including alternate
-/// screen, parser state and scrollback. The host remains the only terminal-query responder.
 @MainActor
 final class TerminalBufferMirror: @MainActor TerminalDelegate {
     weak var display: TerminalView?
@@ -13,7 +11,6 @@ final class TerminalBufferMirror: @MainActor TerminalDelegate {
         return Terminal(delegate: self, options: options)
     }()
 
-    /// The shell hid the cursor (DECTCEM), which the emulator does not publish; a repaint carries it (`TerminalRepaint`).
     private(set) var cursorHidden = false
 
     func send(source: Terminal, data: ArraySlice<UInt8>) { sendBytes?(data) }

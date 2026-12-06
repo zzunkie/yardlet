@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Settings › Usage drawn for review into `.build/token-usage-qa/`: the sheet as it opens (820×620)
-/// and the whole page in one tall image, in both appearances, from `TokenUsageFixture`.
 @MainActor
 final class TokenUsageRenderingTests: XCTestCase {
     func testSettingsUsagePage() throws {

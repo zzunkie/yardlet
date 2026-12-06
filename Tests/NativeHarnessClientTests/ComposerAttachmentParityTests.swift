@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The composer's `+` and `@` follow the protocol, not the harness name. These
-/// pin the wire shape each harness receives, the ACP negotiation, and what happens on a harness
-/// that cannot carry an attachment at all.
 final class ComposerAttachmentParityTests: XCTestCase {
     private func makeImage(_ name: String, bytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47]) throws -> URL {
         let root = FileManager.default.temporaryDirectory
@@ -29,8 +26,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
         )
         return url
     }
-
-    // MARK: - Neutral input
 
     func testMentionsBecomePathLinesAndUnsupportedInputsAreReportedNotDropped() throws {
         let image = try makeImage("shot.png")
@@ -61,8 +56,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
         XCTAssertEqual(input.transcriptImages, [])
         XCTAssertFalse(input.hasAttachments)
     }
-
-    // MARK: - Wire shapes
 
     func testTextOnlySubmissionsKeepEachHarnessWireShape() {
         let claude = ClaudeProtocol.userMessage(text: "hello", images: [], sessionID: "session-1")
@@ -160,7 +153,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
             blocks.last?["data"]?.stringValue,
             try Data(contentsOf: image).base64EncodedString()
         )
-        // The negotiated answer, not the family default, is what the probe reports afterwards.
         let advertisedRuntime = try await advertisingAdapter.probeRuntime()
         XCTAssertTrue(advertisedRuntime.capabilities.acceptsImages)
 
@@ -235,8 +227,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    // MARK: - Harnesses that cannot carry an attachment
-
     func testAHarnessWithoutImageInputRefusesTheAttachmentInsteadOfSendingTextOnly() async throws {
         let adapter = TextOnlyStubAdapter(kind: .cursorAgent)
         let handle = HarnessSessionHandle(
@@ -269,13 +259,10 @@ final class ComposerAttachmentParityTests: XCTestCase {
         let sent = await adapter.sentPrompts
         XCTAssertTrue(sent.isEmpty)
 
-        // Text-only input on the same adapter is the send it always was.
         try await adapter.send(HarnessUserInput(text: "hello"), to: handle)
         let afterText = await adapter.sentPrompts
         XCTAssertEqual(afterText, ["hello"])
     }
-
-    // MARK: - Protocol boundary
 
     func testYHPCarriesAnAttachmentToTheLegacyAdapterAndWithholdsImagesWhenTheRuntimeDoesNot()
         async throws {
@@ -317,8 +304,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
         let carryingRuntime = try await adapter.probeRuntime()
         XCTAssertTrue(carryingRuntime.capabilities.acceptsImages)
 
-        // The manifest says the family can carry an image; the wrapped runtime says whether this
-        // agent does. A silent agent must not be reported as image-capable.
         let silent = RecordingImageAdapter(kind: .kimiCode, acceptsImages: false)
         let silentAdapter = YHPCompatibilityAdapter(
             adapter: silent,
@@ -327,8 +312,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
         let silentRuntime = try await silentAdapter.probeRuntime()
         XCTAssertFalse(silentRuntime.capabilities.acceptsImages)
     }
-
-    // MARK: - Composer gate
 
     func testComposerAttachmentControlsFollowTheProtocolNotTheHarnessName() {
         for harness in [HarnessKind.codex, .claudeCode, .pi, .museCode] {
@@ -346,7 +329,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
                 .negotiated,
                 "\(harness) negotiates image input with its agent"
             )
-            // Before the agent answers, the control stays: the answer is the agent's to give.
             XCTAssertTrue(HarnessComposerInputPolicy(harness: harness).showsAttachmentControl)
             XCTAssertTrue(HarnessComposerInputPolicy(harness: harness).showsMentionControl)
         }
@@ -356,14 +338,12 @@ final class ComposerAttachmentParityTests: XCTestCase {
             XCTAssertFalse(policy.showsAttachmentControl)
             XCTAssertFalse(policy.showsMentionControl)
         }
-        // Only Codex has an audio envelope, so only its picker may return one.
         XCTAssertTrue(HarnessComposerInputPolicy(harness: .codex).acceptsAudioAttachments)
         XCTAssertFalse(HarnessComposerInputPolicy(harness: .claudeCode).acceptsAudioAttachments)
     }
 
     func testTheNegotiatedImageAnswerReachesTheSessionCapabilityStateAndDecidesThePlusButton()
         async throws {
-        // Before the agent answers, the control stays and `@` stays with it.
         let unasked = HarnessComposerInputPolicy(harness: .kimiCode, negotiatedImageInput: nil)
         XCTAssertTrue(unasked.showsAttachmentControl)
         XCTAssertTrue(unasked.showsMentionControl)
@@ -394,7 +374,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
             "A mention travels as a path line, so a settled no does not take `@`"
         )
 
-        // An attachment the composer still holds is reported, never quietly dropped.
         let image = try makeImage("shot.png")
         let draft = CodexComposerDraft(inputs: [.text("ship it"), .localImage(image, detail: .auto)])
         guard case let .refuse(notice) = refusing.submission(for: draft) else {
@@ -428,7 +407,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
             return XCTFail("Expected an agent that advertised images to carry the attachment")
         }
 
-        // A family that carries images by transport ignores a negotiated answer entirely.
         XCTAssertTrue(
             HarnessComposerInputPolicy(harness: .claudeCode, negotiatedImageInput: false)
                 .showsAttachmentControl
@@ -490,7 +468,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
             )
         )
 
-        // The same draft is a normal turn on a harness whose protocol carries the image.
         guard case let .send(input) = HarnessComposerInputPolicy(harness: .claudeCode)
             .submission(for: draft) else {
             return XCTFail("Expected Claude Code to carry the image attachment")
@@ -498,14 +475,12 @@ final class ComposerAttachmentParityTests: XCTestCase {
         XCTAssertEqual(input.text, "ship it")
         XCTAssertEqual(input.images.map(\.mimeType), ["image/png"])
 
-        // Text alone still sends on a harness that has no attachment surface at all.
         guard case let .send(textOnly) = HarnessComposerInputPolicy(harness: .cursorAgent)
             .submission(for: CodexComposerDraft(inputs: [.text("ship it")])) else {
             return XCTFail("Expected a text-only draft to send everywhere")
         }
         XCTAssertEqual(textOnly.promptText, "ship it")
 
-        // A mention is preserved as a path line rather than refused.
         guard case let .send(mentioned) = HarnessComposerInputPolicy(harness: .cursorAgent)
             .submission(for: CodexComposerDraft(inputs: [
                 .text("ship it"),
@@ -517,7 +492,6 @@ final class ComposerAttachmentParityTests: XCTestCase {
     }
 }
 
-/// An adapter that never overrode the neutral send, so it exercises the default projection.
 private actor TextOnlyStubAdapter: HarnessAdapter {
     nonisolated let kind: HarnessKind
     private(set) var sentPrompts: [String] = []
@@ -576,7 +550,6 @@ private actor TextOnlyStubAdapter: HarnessAdapter {
     func close(_ session: HarnessSessionHandle) async {}
 }
 
-/// An adapter whose protocol carries attachments, used to observe what crosses YHP.
 private actor RecordingImageAdapter: HarnessAdapter {
     nonisolated let kind: HarnessKind
     private let acceptsImages: Bool

@@ -1,16 +1,10 @@
 import SwiftUI
 
-/// An MCP elicitation's form on the request card (`CodexMCPElicitationForm`): each field under the
-/// server's title and description, with what it takes (required, a format, a range, a length or a
-/// count of choices) and, once something is entered, why it cannot be sent yet. Submit stays off
-/// until every required field is filled in and every field is valid (`ConversationRequest.route`).
-/// An answered form shows what was sent, read-only, and no default as if it had been sent.
 struct CodexMCPElicitationFormView: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let form: CodexMCPElicitationForm
     @Binding var input: [String: CodexMCPElicitationFieldValue]
     let isAnswerable: Bool
-    /// The choice under the pointer, drawn as a question's option is (`ConversationQuestionStepsView.rowFill`).
     @State private var hovered: String?
 
     var body: some View {
@@ -30,7 +24,6 @@ struct CodexMCPElicitationFormView: View {
         .disabled(!isAnswerable)
     }
 
-    /// A field of an answered form: its title and the value sent, or that none was.
     private func sentRow(_ field: CodexMCPElicitationForm.Field) -> some View {
         let sent = form.sentText(of: field)
         return VStack(alignment: .leading, spacing: 2) {
@@ -47,7 +40,6 @@ struct CodexMCPElicitationFormView: View {
 
     @ViewBuilder
     private func fieldView(_ field: CodexMCPElicitationForm.Field) -> some View {
-        // The field's name and what it is for, then its control and what it takes.
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
             VStack(alignment: .leading, spacing: 2) {
                 if case .boolean = field.kind {
@@ -139,8 +131,6 @@ struct CodexMCPElicitationFormView: View {
             }
         }
     }
-
-    // MARK: - Values
 
     private func text(_ field: CodexMCPElicitationForm.Field) -> Binding<String> {
         Binding {

@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a running turn without a provider into `.build/composer-stream-qa/`, light and dark.
 @MainActor
 final class RunningTurnRenderingTests: XCTestCase {
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -19,7 +18,6 @@ final class RunningTurnRenderingTests: XCTestCase {
                         input: command + "\n\ndescription: " + description, output: output)
     }
 
-    /// Reads, a search and an edit, then commands, the last still running.
     static func mixedEntries(last: TranscriptEntryContent? = nil) -> [TranscriptEntry] {
         var contents: [TranscriptEntryContent] = [
             .user(text: "Find out why the parser tests sometimes fail and fix it"),
@@ -58,14 +56,12 @@ final class RunningTurnRenderingTests: XCTestCase {
         }
         let labels = light.map(\.label)
         let texts = light.map { [$0.label, $0.value].joined(separator: " ") }.joined(separator: "\n")
-        // The running command is the live line's, with the turn's steps; it is not also listed above.
         let running = ConversationLineWording.command(
             ConversationCommand(command: "swift test --filter ParserTests", status: "",
                                 description: "Run the parser tests"), phase: .running, harness: .claudeCode)[0].text
         XCTAssertTrue(labels.contains { $0.hasPrefix(running) && $0.contains(L10n.format("%lld steps", Int64(6))) },
                       texts)
         XCTAssertEqual(labels.filter { $0 == running }.count, 0, "Not listed above the live line: \(texts)")
-        // Nothing is open: no call's output or detail shows while the turn runs.
         XCTAssertFalse(texts.contains("Test Suite 'ParserTests' started"), texts)
         XCTAssertFalse(texts.contains(" M Parser.swift"), texts)
         XCTAssertFalse(light.contains { $0.value == L10n.string("Expanded") }, texts)
@@ -111,7 +107,6 @@ final class RunningTurnRenderingTests: XCTestCase {
         XCTAssertEqual(ConversationLiveWork.make(turn, harness: .codex, workspaceURL: nil)?.activity, .working)
         XCTAssertEqual(ConversationLiveWork.listedRuns(turn).count, 2)
 
-        // The line names what the oldest request waits for, the one in front of the dock.
         let source = ConversationRequestSource.transcript(TranscriptEntry(content: .plan("")))
         let approval = ConversationRequest(id: "approval", title: "Bash", state: .pending, source: source)
         let question = ConversationRequest(
@@ -130,7 +125,6 @@ final class RunningTurnRenderingTests: XCTestCase {
     }
 
     func testLiveThinkingPreviewAndCompletedSummaryAcrossMultiStepRun() throws {
-        // Excerpt extraction: short text, tail tracking past maxLines, and long single-line tail clipping.
         XCTAssertNil(ConversationLiveWork.thinkingExcerpt(from: "   \n\n  "))
         XCTAssertEqual(ConversationLiveWork.thinkingExcerpt(from: "Checking Parser.swift"), "Checking Parser.swift")
         let multiLine = "Line 1\n\nLine 2\nLine 3\nLine 4\nLine 5"
@@ -141,21 +135,17 @@ final class RunningTurnRenderingTests: XCTestCase {
         XCTAssertTrue(clipped.hasSuffix("token60"), clipped)
         XCTAssertLessThanOrEqual(clipped.count, 81)
 
-        // Wide Korean single-line thought stays tightly bounded so 3-line wrapping keeps the tail visible.
         let koreanLong = String(repeating: "파서 상태를 확인하면서 스트리밍 출력을 검토하고 있습니다. ", count: 8) + "마지막 단계입니다."
         let koreanExcerpt = try XCTUnwrap(ConversationLiveWork.thinkingExcerpt(from: koreanLong))
         XCTAssertTrue(koreanExcerpt.hasPrefix("…"), koreanExcerpt)
         XCTAssertTrue(koreanExcerpt.hasSuffix("마지막 단계입니다."), koreanExcerpt)
         XCTAssertLessThanOrEqual(koreanExcerpt.count, 105)
 
-        // Bounded O(1) tail scan on a very large thought string.
         let hugeThought = String(repeating: "Earlier reasoning paragraph that must not be scanned.\n", count: 4_000)
             + "Final line A\nFinal line B\nFinal line C"
         XCTAssertEqual(ConversationLiveWork.thinkingExcerpt(from: hugeThought),
                        "Final line A\nFinal line B\nFinal line C")
 
-        // Antigravity-style multi-step run with no intermediate commentary: completed calls stay
-        // summarized above the live line while a new thought streams with a compact preview below it.
         let entries: [TranscriptEntry] = [
             TranscriptEntry(createdAt: Self.start, content: .user(text: "Fix the parser")),
             TranscriptEntry(createdAt: Self.start.addingTimeInterval(1),

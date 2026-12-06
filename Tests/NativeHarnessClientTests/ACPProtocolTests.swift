@@ -31,7 +31,6 @@ final class ACPProtocolTests: XCTestCase {
         XCTAssertNil(cancel["id"])
     }
 
-    /// Only an object under `sessionCapabilities.fork` offers `session/fork`, as for `close`.
     func testSessionForkIsOfferedOnlyByAnObject() {
         func offers(_ fork: JSONValue?) -> Bool {
             var sessionCapabilities: [String: JSONValue] = ["close": .object([:])]
@@ -199,7 +198,6 @@ final class ACPProtocolTests: XCTestCase {
             "title": .string("Run update_steps"),
             "rawInput": .object(["command": .string("ls")])
         ])))
-        // Suffix matches that are NOT "Run update_steps" must not match.
         XCTAssertFalse(ACPEventProjector.isUpdateStepsByTitle("Read update_steps"))
         XCTAssertFalse(ACPEventProjector.isUpdateStepsByTitle("Execute rg update_steps"))
         XCTAssertFalse(ACPEventProjector.isUpdateStepsByTitle("Edit update_steps"))
@@ -247,14 +245,12 @@ final class ACPProtocolTests: XCTestCase {
     }
 
     func testPlanFromUpdateStepsSkipsBlankTitlesAndHandlesUnicodeLineBreaks() {
-        // Empty and whitespace-only titles are skipped, not emitted as "[pending] ".
         XCTAssertNil(ACPEventProjector.planFromUpdateSteps(.object([
             "steps": .array([
                 .object(["title": .string(""), "status": .string("pending")]),
                 .object(["title": .string("   "), "status": .string("done")])
             ])
         ])), "All-blank titles should produce nil")
-        // Mixed: blank title skipped, valid title kept.
         let mixed = ACPEventProjector.planFromUpdateSteps(.object([
             "steps": .array([
                 .object(["title": .string(""), "status": .string("pending")]),
@@ -262,17 +258,14 @@ final class ACPProtocolTests: XCTestCase {
             ])
         ]))
         XCTAssertEqual(mixed, "[completed] Build")
-        // \r\n becomes a single space, not two.
         let crlf = ACPEventProjector.planFromUpdateSteps(.object([
             "steps": .array([.object(["title": .string("Build\r\nthe project"), "status": .string("pending")])])
         ]))
         XCTAssertEqual(crlf, "[pending] Build the project")
-        // Unicode line breaks: NEL (\u{0085}), LS (\u{2028}), PS (\u{2029}).
         let unicode = ACPEventProjector.planFromUpdateSteps(.object([
             "steps": .array([.object(["title": .string("A\u{0085}B\u{2028}C\u{2029}D"), "status": .string("done")])])
         ]))
         XCTAssertEqual(unicode, "[completed] A B C D")
-        // Brackets in a title are preserved as content.
         let brackets = ACPEventProjector.planFromUpdateSteps(.object([
             "steps": .array([.object(["title": .string("Fix [bug] in parser"), "status": .string("in_progress")])])
         ]))

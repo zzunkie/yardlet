@@ -1,50 +1,32 @@
 import AppKit
 import SwiftUI
 
-/// What the sidebar's account button opens, after the Claude app's user menu (`UserMenuItems`:
-/// the person, Settings ⌘, then Usage) and the Codex app's profile menu (`codex.profileDropdown`:
-/// Settings with its shortcut, then Usage with what is left). Yardlet's own app-wide places follow:
-/// the Settings sections reached from elsewhere, archived tasks, task resource usage, importing
-/// conversations, and installing a staged update. Each opens what its app menu or command palette
-/// item opens, with the same shortcut.
 struct SidebarAccountMenu: Equatable {
     enum Destination: Hashable, Sendable {
         case settings
-        /// A Settings section: Accounts, Connectors, Remote, Harnesses.
         case settingsSection(SettingsSection)
-        /// Settings › Harness Accounts, showing a harness's accounts (a Usage line).
         case accountUsage(HarnessKind)
-        /// Settings › Harness Accounts, where each account's usage is, while no account has a reading to
-        /// list here.
         case usage
-        /// Settings › Harness Accounts, opened directly to its Add Account flow.
         case addAccount
         case archivedTasks
         case taskResourceUsage
         case importConversation
         case importFromOtherApps
-        /// A pass over the Claude app's and Codex's lists now (`AppModel.followSessionListsNow`).
         case refreshFromOtherApps
         case installUpdate
-        /// Sparkle's Check for Updates…, in a build that updates with it.
         case checkForUpdates
-        /// "Waiting to Update", a dimmed line while an update waits for tasks to finish.
         case updateWaiting
-        /// Cancel Update: stop waiting for tasks to finish.
         case cancelUpdateWait
     }
 
     struct Item: Equatable, Identifiable {
         let destination: Destination
         let title: String
-        /// The SF Symbol before the title; nil for a Usage line, which shows its harness's mark.
         var systemName: String?
         var harness: HarnessKind?
         var help: String?
-        /// The smaller line under the title (a Usage line's harnesses and limits).
         var subtitle: String?
         var shortcut: KeyboardShortcut?
-        /// False for a line that only says what is happening.
         var isEnabled = true
 
         var id: String { "\(destination)|\(title)" }
@@ -58,7 +40,6 @@ struct SidebarAccountMenu: Equatable {
     }
 
     struct Section: Equatable, Identifiable {
-        /// A heading over the section's items (Usage); nil for a plain group.
         var title: String?
         let items: [Item]
 
@@ -67,15 +48,8 @@ struct SidebarAccountMenu: Equatable {
 
     let sections: [Section]
 
-    /// Every item, in the order the menu lists them.
     var items: [Item] { sections.flatMap(\.items) }
 
-    /// The menu for a window offering `settingsSections` (`SettingsSection.available`), with one
-    /// Usage line per account Yardlet has a reading for (`MenuBarMenuProjection.usage`, the menu bar
-    /// item's lines; nothing is checked to make them), else one Usage item, as the Codex menu always
-    /// has one. The update lines are the app menu's (`YardletUpdateMenu`): Install Update…, or
-    /// Check for Updates… in a build that updates with Sparkle, and while an update waits for tasks to
-    /// finish, the wait's lines.
     static func make(
         settingsSections: [SettingsSection],
         usage: [MenuBarMenu.UsageAccount] = [],
@@ -86,8 +60,6 @@ struct SidebarAccountMenu: Equatable {
     ) -> SidebarAccountMenu {
         var settings = [Item(destination: .settings, title: L10n.string("Settings…"), systemName: "gearshape",
                              shortcut: MacShortcut.settings.binding)]
-        // The sections reached from elsewhere, the harness accounts first as the sidebar's Connections
-        // opens them; the ones a window offers.
         for section in [SettingsSection.accounts, .connectors, .remote, .harnesses]
         where settingsSections.contains(section) {
             settings.append(Item(destination: .settingsSection(section), title: section.title,
@@ -95,7 +67,6 @@ struct SidebarAccountMenu: Equatable {
         }
         var sections = [Section(items: settings)]
         if settingsSections.contains(.accounts) {
-            // Today's count opens Settings › Usage, while it counts.
             let today = usageToday.flatMap { line in settingsSections.contains(.usage)
                 ? [Item(destination: .settingsSection(.usage), title: line, systemName: "chart.bar.xaxis")] : nil } ?? []
             let addAccount = Item(destination: .addAccount, title: L10n.string("Add account…"),
@@ -146,32 +117,18 @@ struct SidebarAccountMenu: Equatable {
     }
 }
 
-/// What the sidebar needs to show its footer and act on the account menu. The window passes the
-/// person on this Mac (`SidebarAccountIdentity.current()`); left out, as in a test's sidebar, the
-/// account button says "Settings" and names nobody.
 struct SidebarAccountMenuContext {
     var identity = SidebarAccountIdentity(fullName: nil, userName: nil)
-    /// The Settings sections the window offers (`SettingsSection.available`).
     var settingsSections: [SettingsSection] = SettingsSection.available(hasAccounts: true, hasConnectors: false)
-    /// The Usage lines, read when the menu opens.
     var usage: () -> [MenuBarMenu.UsageAccount] = { [] }
-    /// Today's token count, first under Usage while Settings › Usage counts it.
     var usageToday: () -> String? = { nil }
-    /// Checks the accounts the Usage lines show (`AppModel.checkUsageAccounts`), started as the
-    /// menu opens; the open menu takes the answers.
     var checkUsage: @MainActor () async -> Void = {}
-    /// Whether an update waits for tasks to finish, read when the menu opens.
     var updateIsWaiting: () -> Bool = { false }
-    /// Whether this build updates with Sparkle (Check for Updates… instead of Install Update…).
     var checksForUpdates = false
-    /// Whether a refresh from the Claude app and Codex is running, read when the menu opens.
     var refreshing: () -> Bool = { false }
-    /// A staged build ready to install, for the strip over the button (`SidebarUpdateStrip`), read as
-    /// the sidebar draws, so the sidebar follows it.
     var update: () -> MenuBarMenu.UpdateLine? = { nil }
     var onSelect: (SidebarAccountMenu.Destination) -> Void = { _ in }
 
-    /// The menu as it is now.
     func menu() -> SidebarAccountMenu {
         SidebarAccountMenu.make(settingsSections: settingsSections, usage: usage(),
                                 usageToday: usageToday(), updateIsWaiting: updateIsWaiting(), checksForUpdates: checksForUpdates,
@@ -179,9 +136,6 @@ struct SidebarAccountMenuContext {
     }
 }
 
-/// The account menu as an AppKit menu: the items with their symbols and shortcuts, a Usage heading over
-/// the account lines with each harness's mark.
-/// Choosing an item calls back once the menu has closed.
 @MainActor
 final class SidebarAccountMenuController: NSObject {
     let menu: NSMenu
@@ -197,7 +151,6 @@ final class SidebarAccountMenuController: NSObject {
         menu.items = items()
     }
 
-    /// Shows newer contents in the menu, open or not (`NSMenu.update(to:)`).
     func update(to content: SidebarAccountMenu) {
         self.content = content
         menu.update(to: items())
@@ -234,13 +187,10 @@ final class SidebarAccountMenuController: NSObject {
 
     @objc func choose(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? SidebarAccountMenuChoice else { return }
-        // After the menu's tracking ends, so a sheet or window it opens comes up in front.
         let onSelect = onSelect
         DispatchQueue.main.async { onSelect(choice.destination) }
     }
 
-    /// Opens the menu above `view`, its left edge on the view's, as the Claude and Codex menus
-    /// open up from the bottom of the sidebar. Returns once the menu closes.
     func popUp(above view: NSView) {
         let gap: CGFloat = 6
         let height = menu.size.height
@@ -249,13 +199,11 @@ final class SidebarAccountMenuController: NSObject {
     }
 }
 
-/// An item's destination, carried by its `NSMenuItem`.
 final class SidebarAccountMenuChoice: NSObject {
     let destination: SidebarAccountMenu.Destination
     init(_ destination: SidebarAccountMenu.Destination) { self.destination = destination }
 }
 
-/// The view the menu opens from, so it opens above the button wherever the sidebar is.
 @MainActor
 final class SidebarAccountMenuAnchor {
     weak var view: NSView?
@@ -275,10 +223,6 @@ private struct SidebarAccountMenuAnchorView: NSViewRepresentable {
     }
 }
 
-/// The sidebar's bottom row: the person on this Mac, which opens `SidebarAccountMenu` above it as the Claude
-/// and Codex apps' profile buttons do, then two icons, Settings, which opens the Settings window, and
-/// Feedback, which opens Send Feedback (`PrivateFeedbackSheet`). Each is its own click target; the name is
-/// cut short before either icon gives way, and Feedback is left out where nothing can open it.
 struct SidebarFooter: View {
     let context: SidebarAccountMenuContext
     @Environment(\.yardletSendFeedback) private var sendFeedback
@@ -297,15 +241,8 @@ struct SidebarFooter: View {
     }
 }
 
-/// Who the sidebar's account button names: the person signed in to this Mac. Yardlet has no
-/// account of its own and holds several provider accounts at once, each task on its own, so the
-/// button names the one person all of them belong to rather than one provider's account. It is read
-/// from macOS, never from a provider.
 struct SidebarAccountIdentity: Equatable, Sendable {
-    /// The full name, else the short user name, else "Settings" as the Codex app's footer says
-    /// when it has no profile (`codex.profileFooter.settingsFallback`).
     let name: String
-    /// The name's first letter, for the round mark before it; empty without a name.
     let initial: String
 
     init(fullName: String?, userName: String?) {
@@ -319,9 +256,6 @@ struct SidebarAccountIdentity: Equatable, Sendable {
         }
     }
 
-    /// The person signed in to this Mac. A visual fixture (`--ui-fixture…`) or a test run names a
-    /// made-up person instead, so their windows, renders and screenshots never show whose Mac drew
-    /// them.
     static func current() -> SidebarAccountIdentity {
 #if DEBUG
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--ui-fixture") }) || NSClassFromString("XCTestCase") != nil {
@@ -332,21 +266,16 @@ struct SidebarAccountIdentity: Equatable, Sendable {
     }
 
 #if DEBUG
-    /// The person fixtures and renders show.
     static let fixture = SidebarAccountIdentity(fullName: "Jordan Park", userName: "jordan")
 #endif
 }
 
-/// The person's initial and name, opening the menu of app-wide places above it.
 struct SidebarAccountButton: View {
     let context: SidebarAccountMenuContext
     @State private var isHovering = false
     @State private var anchor = SidebarAccountMenuAnchor()
 
-    /// The row's height; the Claude app's footer button is at least 28 pt (`--df-footer-btn-size`),
-    /// the old footer rows here 32.
     static let height: CGFloat = 32
-    /// The round mark with the name's initial (the Claude app's 20 pt mark in its 24 pt slot).
     static let markSize: CGFloat = 20
 
     var body: some View {
@@ -364,8 +293,6 @@ struct SidebarAccountButton: View {
     private func open() {
         guard let view = anchor.view else { return }
         let controller = SidebarAccountMenuController(content: context.menu(), onSelect: context.onSelect)
-        // Runs while the menu tracks (the main queue is served in its run loop mode); once the menu
-        // has closed the controller is gone and nothing is shown.
         Task { [weak controller, context] in
             await context.checkUsage()
             controller?.update(to: context.menu())
@@ -374,8 +301,6 @@ struct SidebarAccountButton: View {
     }
 }
 
-/// The account button's face: the initial in a round mark in the sidebar's gutter, the name, and a
-/// caret, as the Claude app's `df-user-menu-btn` (secondary name, muted caret).
 struct SidebarAccountButtonLabel: View {
     let identity: SidebarAccountIdentity
     var isHovering = false
@@ -402,7 +327,6 @@ struct SidebarAccountButtonLabel: View {
     }
 }
 
-/// The initial in a round, quiet mark; a person glyph without one.
 struct SidebarAccountMark: View {
     let initial: String
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -426,7 +350,6 @@ struct SidebarAccountMark: View {
     }
 }
 
-/// Feedback's speech bubble, beside the account button or a remote Mac's host name.
 struct SidebarFeedbackButton: View {
     var height: CGFloat = SidebarAccountButton.height
     let action: () -> Void
@@ -437,8 +360,6 @@ struct SidebarFeedbackButton: View {
     }
 }
 
-/// A symbol alone at the end of the footer, its title as its tooltip and accessibility label. It keeps
-/// its width, at least 28 pt, so it stays its own target at the sidebar's narrowest.
 struct SidebarIconButton: View {
     let systemName: String
     let title: String
@@ -475,12 +396,6 @@ struct SidebarIconButtonLabel: View {
     }
 }
 
-/// "Restart to update" over the account button while a staged build is ready to install, as the
-/// Claude app puts "Relaunch to update" over its account button once an update has downloaded
-/// (`df-update-strip`: a filled pill as high as the footer button, the title in primary text at medium
-/// weight, an arrow at the end that darkens on hover, "Relaunch to update · v1.2.3" as its tooltip).
-/// It opens what Install Update… opens. While the update waits for tasks it reads "Waiting to Update"
-/// and does nothing, as the app menu's line does.
 struct SidebarUpdateStrip: View {
     let line: MenuBarMenu.UpdateLine
     let onRestart: () -> Void
@@ -503,7 +418,6 @@ struct SidebarUpdateStrip: View {
     }
 }
 
-/// The strip's face: the title on the sidebar's hover fill, the selected fill under the pointer.
 struct SidebarUpdateStripLabel: View {
     let line: MenuBarMenu.UpdateLine
     var isHovering = false

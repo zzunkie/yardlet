@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders the composer's "+" menu and Settings → Connectors offscreen into
-/// `.build/plus-connectors-qa/after`, light and dark.
 @MainActor
 final class PlusConnectorsQARenderingTests: XCTestCase {
     private var roots: [URL] = []
@@ -51,7 +49,6 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
                                                            openConnectors: {})
 
     private func menuCard<Content: View>(_ content: Content) -> some View {
-        // A popover's card: its shadow is the card's, not the text's.
         content
             .background {
                 RoundedRectangle(cornerRadius: 10)
@@ -60,8 +57,6 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
             }
             .overlay { RoundedRectangle(cornerRadius: 10).stroke(ParityTheme.separator) }
     }
-
-    // MARK: The "+" menu
 
     func testThePlusMenuFollowsTheClaudeAppsOrder() {
         let entries = ComposerPlusMenu.entries(carriesImages: true, connectors: Self.menuList, actions: Self.noActions)
@@ -75,7 +70,6 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
             XCTFail("Connectors opens its list")
         }
 
-        // Without image input the first row adds files; without commands or connectors those rows go.
         let bare = ComposerPlusMenu.entries(carriesImages: false, connectors: nil,
                                             actions: .init(addFiles: {}, addFolder: {}, openCommands: nil,
                                                            openConnectors: nil))
@@ -149,8 +143,6 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
         }
     }
 
-    // MARK: Settings → Connectors
-
     private func page<Content: View>(_ content: Content) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
@@ -185,7 +177,6 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
             XCTAssertTrue(emptySpoken.contains { $0.contains(text) }, "No \(text): \(emptySpoken)")
         }
 
-        // Figma's desktop server is not running here, so connecting it fails with a reason.
         let figma = ConnectorRecord(name: "Figma", slug: "figma", serverURL: URL(string: "http://127.0.0.1:3845/mcp")!,
                                     authorization: .none, status: .notConnected, presetID: "figma-desktop")
         let connected = try center([figma] + ConnectorsRenderingTests.records)
@@ -215,8 +206,6 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
         XCTAssertFalse(spoken.contains { $0.contains("mcp.example.test/mcp") },
                        "The read-only list of each harness's own servers and their addresses is gone")
     }
-
-    // MARK: Adding
 
     func testTheAddSheetDrawsEachKindOfService() throws {
         let directory = try WindowlessRender.directory(Self.directory)
@@ -256,16 +245,13 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
         let slack = try XCTUnwrap(ConnectorPreset.preset(id: "slack"))
         let gmail = try XCTUnwrap(ConnectorPreset.preset(id: "gmail"))
         let cases = [
-            // As it opens: one-click services, keys, the OAuth-app heading folded, and a URL.
             Case(name: "add-directory", expected: [L10n.string("Connect in one click"), L10n.string("Paste a key or token"),
                                                    L10n.string("Needs an OAuth app of your own"), L10n.string("Collapsed"),
                                                    L10n.string("Added")]),
-            // The heading opened: the Google note with the claude.ai switch, then Slack and Google.
             Case(name: "add-directory-own-apps", showsOwnApps: true,
                  expected: [L10n.string("Gmail, Google Calendar, and Google Drive can't be connected with a plain Google sign-in."),
                             L10n.string("Use claude.ai account connectors"), "Slack", L10n.string("Google · Gmail, Calendar, Drive"),
                             L10n.string("Set up…")]),
-            // A key in the directory row itself.
             Case(name: "add-key-github-inline", expandedRow: github.id,
                  expected: [L10n.string("Paste a personal access token"), L10n.string("Create a token on GitHub")]),
             Case(name: "add-key-github", start: .preset(github),
@@ -273,16 +259,13 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
                             L10n.string("Create a token on GitHub"), L10n.string("All services")]),
             Case(name: "add-key-browserbase", start: .preset(browserbase),
                  expected: [L10n.string("Paste your API key"), L10n.string("Find your API key")]),
-            // Slack's setup assistant since 2026-10-19: Yardlet's manifest, the client ID, the sign-in.
             Case(name: "add-oauth-app-slack", start: .preset(slack),
                  expected: [L10n.string("Set up Slack"), L10n.string("Create the Yardlet app in Slack"),
                             L10n.string("Create in Slack"), L10n.format("Copy %@", L10n.string("Manifest")),
                             L10n.string("Slack client ID"), L10n.string("Sign in to Slack")]),
-            // Google's: one OAuth app for Gmail, Calendar, and Drive, then accounts.
             Case(name: "add-oauth-app-gmail", start: .preset(gmail),
                  expected: [L10n.string("Agent tools"), L10n.string("Create a Personal Mode client"),
                             L10n.string("OAuth client ID"), L10n.string("Sign in with Google")]),
-            // Mercury, read only: its row says so under its name.
             Case(name: "add-directory-mercury", query: "Mercury", expected: ["Mercury", L10n.string("Read-only")]),
             Case(name: "add-custom-url", expandedRow: ConnectorAddSheet.customID,
                  expected: [L10n.string("Add by URL"), L10n.string("Sign-in details (optional)"), L10n.string("Add and connect")])
@@ -332,7 +315,6 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
                  expected: [L10n.string("No service in the directory has that name. Add it by its address below."),
                             L10n.string("Another MCP server")],
                  absent: [L10n.string("Connect in one click")]),
-            // A build with Yardlet's GitHub app: GitHub signs in with one click instead of a token.
             Case(name: "add-github-signin", googleBuiltIn: false, gitHubApp: true, query: "git",
                  expected: ["GitHub", L10n.string("Sign in with GitHub"), L10n.string("Connect in one click")],
                  absent: [L10n.string("Paste a key or token")]),

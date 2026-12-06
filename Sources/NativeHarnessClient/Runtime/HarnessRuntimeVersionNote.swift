@@ -1,7 +1,5 @@
 import Foundation
 
-/// Read-only standing of a selected harness runtime for the Account Center. It only runs
-/// `<runtime> --version`; it never opens a home, reads an account, or starts a thread.
 struct HarnessRuntimeVersionNote: Equatable, Sendable {
     enum Standing: Equatable, Sendable {
         case verified
@@ -13,8 +11,6 @@ struct HarnessRuntimeVersionNote: Equatable, Sendable {
     let standing: Standing
     let minimum: String
 
-    /// The harnesses whose runtime version Yardlet reports. Both keep a minimum floor instead of
-    /// exact pins, so the Account Center says whether the selected version is one Yardlet verified.
     static func compatibility(for harness: HarnessKind) -> (any HarnessRuntimeCompatibility)? {
         switch harness {
         case .codex: CodexRuntimeCompatibility.restorationBaseline

@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the composers and their model menus into `.build/model-visibility-qa`, light and dark,
-/// in a window never put on screen.
 @MainActor
 final class ComposerModelVisibilityRenderingTests: XCTestCase {
     private let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -91,7 +89,6 @@ final class ComposerModelVisibilityRenderingTests: XCTestCase {
         XCTAssertEqual(codex.effort?.choices.map(\.value), ["low", "medium", "high", "xhigh", "max", "ultra"])
         XCTAssertEqual(codexMultiSpeed.speed?.choices.map(\.value), ["default", "priority", "ultrafast"])
         XCTAssertEqual(codexMultiSpeed.speed?.currentValue, "ultrafast")
-        // The effort list scrolls, which ImageRenderer does not draw, so the menus draw in the window too.
         for (name, menu) in [("menu-claude", claude), ("menu-codex", codex), ("menu-codex-ultrafast", codexMultiSpeed)] {
             try render(name: name, size: NSSize(width: 284, height: 320)) {
                 HarnessIntelligencePicker(modelSelector: menu.model, reasoningSelector: menu.effort,
@@ -131,8 +128,6 @@ final class ComposerModelVisibilityRenderingTests: XCTestCase {
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .background(ParityTheme.canvas)
             let hosting = NSHostingView(rootView: view)
-            // Never ordered on screen: a borderless backing window lets AppKit-backed fields and
-            // scroll views draw, which ImageRenderer replaces with placeholders.
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                                   backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

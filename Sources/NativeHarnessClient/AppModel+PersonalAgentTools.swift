@@ -1,12 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-// The session tools that read the person's personal agents (docs/PERSONAL_AGENTS.md, "Agents reading
-// the dots"): `list_personal_agents`, `read_personal_agent` and `read_personal_agent_thread`. They read
-// through the app's watch (`PersonalAgentWatch.reading`), the reader of the account a window last opened
-// the dots with, so they use the same login and runtime and add no credential path. They only read:
-// nothing is sent, answered, uploaded or marked read, and no turn starts. A thread is read only when the
-// transport itself listed it for that dot and account, in the dot's Activity or its bound threads.
 extension AppModel {
     func callPersonalAgentTool(named name: String, arguments: JSONValue,
                                defaults: UserDefaults = .yardlet) async -> AgentToolResult {
@@ -31,7 +25,6 @@ extension AppModel {
         }
     }
 
-    /// The person's own words for what went wrong, for an agent to act on.
     private static func personalAgentFailure(_ error: Error) -> AgentToolResult {
         switch error as? PersonalAgentFailure {
         case .signInRequired?, .accountChanged?, .runtimeUnavailable?, .stopped?:
@@ -48,8 +41,6 @@ extension AppModel {
             return .failure("Dots answered in a way Yardlet cannot read.", .unreachable, retry: .later)
         }
     }
-
-    // MARK: list_personal_agents
 
     private func listPersonalAgents(_ reader: any PersonalAgentClient, accountChoiceID: String) async throws -> AgentToolResult {
         let agents = try await reader.agents()
@@ -88,7 +79,6 @@ extension AppModel {
         return .text(SessionToolText.json(listing))
     }
 
-    /// A part's read, kept apart so one failing part leaves the others; a login that ended ends them all.
     nonisolated private static func attempt<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> Result<T, Error> {
         do { return .success(try await body()) } catch let failure as PersonalAgentFailure
             where [.signInRequired, .accountChanged, .runtimeUnavailable, .stopped].contains(failure) {
@@ -97,8 +87,6 @@ extension AppModel {
             return .failure(error)
         }
     }
-
-    // MARK: read_personal_agent
 
     private func readPersonalAgent(_ arguments: JSONValue, reader: any PersonalAgentClient) async throws -> AgentToolResult {
         let agent = try await personalAgent(arguments, reader: reader)
@@ -110,7 +98,6 @@ extension AppModel {
             messages = Array(messages[..<end])
         }
         let lines = messages.map { Self.line(for: $0, agent: agent, in: page.messages) }
-        // The newest messages first; older ones of the page wait for the cursor.
         var shown: [String] = [], total = 0
         for line in lines.reversed() {
             guard shown.isEmpty || total + line.count + 1 <= SessionToolPolicy.readCharacterLimit else { break }
@@ -129,7 +116,6 @@ extension AppModel {
 
     static let personalAgentMessageLimit = 4_000
 
-    /// One message on its own lines: time, sender, text, attachments and replies.
     private static func line(for message: PersonalAgentMessage, agent: PersonalAgent, in page: [PersonalAgentMessage]) -> String {
         let sender = switch message.author {
         case .person: "Person"
@@ -158,8 +144,6 @@ extension AppModel {
         return line
     }
 
-    // MARK: read_personal_agent_thread
-
     private func readPersonalAgentThread(_ arguments: JSONValue, reader: any PersonalAgentClient) async throws -> AgentToolResult {
         let agent = try await personalAgent(arguments, reader: reader)
         guard let threadID = arguments["thread_id"]?.stringValue?.trimmingCharacters(in: .whitespaces), !threadID.isEmpty else {
@@ -174,7 +158,6 @@ extension AppModel {
         var history = PersonalAgentActivityHistory(threadID: threadID)
         history.begin(thread)
         let added = try history.apply(turns: turns, after: nil)
-        // Each turn's first page of items, a few at a time; a turn that cannot be read is said so.
         let pages = await withTaskGroup(of: (String, Result<CodexItemPage, Error>).self) { group in
             for turnID in added {
                 group.addTask {
@@ -227,9 +210,6 @@ extension AppModel {
         return .text(head + "\n\n" + body)
     }
 
-    /// Whether `threadID` is one of the dot's bound threads, read with the bound-thread reads; otherwise
-    /// it is looked for in the dot's Activity, a few pages back, so the Activity reads admit it. Neither
-    /// widens what the transport admits: it checks each read against what it listed itself.
     private static func isBoundThread(_ threadID: String, of agent: PersonalAgent,
                                       reader: any PersonalAgentClient) async throws -> Bool {
         if try await reader.boundThreads(for: agent).contains(where: { $0.id == threadID }) { return true }
@@ -243,7 +223,6 @@ extension AppModel {
         throw PersonalAgentFailure.accessDenied
     }
 
-    /// The agent an `agent` argument names: its reference, or its name when one agent has it.
     private func personalAgent(_ arguments: JSONValue, reader: any PersonalAgentClient) async throws -> PersonalAgent {
         guard let reference = arguments["agent"]?.stringValue?.trimmingCharacters(in: .whitespaces), !reference.isEmpty else {
             throw PersonalAgentToolRefusal.missing("agent")
@@ -256,7 +235,6 @@ extension AppModel {
     }
 }
 
-/// A refusal of the call's own arguments, answered as such.
 private enum PersonalAgentToolRefusal: Error {
     case missing(String)
     case unknownAgent(Int)
@@ -277,8 +255,6 @@ private enum PersonalAgentToolRefusal: Error {
     }
 }
 
-/// Where the next read starts: the provider's page (nil for the newest) and, when one read of it did not
-/// fit, the first message or turn already shown from it. Opaque to the model.
 struct PersonalAgentToolCursor: Codable, Equatable {
     var page: String?
     var before: String?
@@ -288,7 +264,6 @@ struct PersonalAgentToolCursor: Codable, Equatable {
         self.before = before
     }
 
-    /// Nil for no cursor; a value that is not one of these cursors is refused.
     fileprivate init?(_ text: String?) throws {
         guard let text = text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
         var base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -331,7 +306,6 @@ private struct PersonalAgentToolEntry: Encodable {
 
     struct Thread: Encodable {
         var threadId: String
-        /// `conversation` for one of the dot's conversation roots, `task` for a Codex task one started.
         var kind: String
         var current: Bool?
         var parentThreadId: String?
@@ -339,7 +313,6 @@ private struct PersonalAgentToolEntry: Encodable {
         var status: String?
         var createdAt: String?
         var updatedAt: String?
-        /// `cloud`, a computer's name, or `another computer` for one the dot's list does not hold.
         var ranOn: String?
         var folder: String?
         var unreadable: Bool?
@@ -367,7 +340,6 @@ private struct PersonalAgentToolEntry: Encodable {
     var name: String
     var primary: Bool?
     var paused: Bool?
-    /// Messages from the agent not yet seen in Yardlet: `message`, or `asks for input`.
     var unread: String?
     var activity: [Activity]?
     var moreActivity: Bool?

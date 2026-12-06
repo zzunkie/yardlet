@@ -43,11 +43,6 @@ final class AdditionalHarnessLiveTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// Antigravity CLI over ACP, as Yardlet runs it from 1.4.11: a new task, an approval the agent
-    /// asks for, a Yardlet tool reached through `yardlet-mcp` and the app's socket, the conversation
-    /// continued by another process, and `/usage`, with three short turns on the account already
-    /// signed in. It runs `agy acp` with a temporary `--gemini-dir`, so nothing is added to the
-    /// person's conversations, and leaves the sign-in as it is.
     @MainActor
     func testLiveAntigravityACPAsksCallsYardletToolsAndContinues() async throws {
         guard let binaryPath = ProcessInfo.processInfo.environment["NHC_ANTIGRAVITY_LIVE_BINARY"] else {
@@ -64,8 +59,6 @@ final class AdditionalHarnessLiveTests: XCTestCase {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         let arguments = ["acp", "--gemini-dir", geminiDirectory.path(percentEncoded: false)]
 
-        // Yardlet's tools, as a task gets them: `yardlet-mcp` reaching the broker over a socket.
-        // A socket path has to stay short, so it gets a folder of its own.
         let socketDirectory = FileManager.default.temporaryDirectory.appending(path: "yag-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: socketDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: socketDirectory) }
@@ -88,7 +81,6 @@ final class AdditionalHarnessLiveTests: XCTestCase {
         let handle = try await adapter.createSession(CreateHarnessSessionRequest(
             localSessionID: localID, workspaceURL: workspace, initialPrompt: nil))
         let capabilities = try await adapter.providerCapabilities(for: handle)
-        // Default, the session modes the CLI gives this account, and Bypass permissions; never the CLI's own Plan.
         let permissionModes = capabilities.selectors.first { $0.id == AntigravityPermissionMode.optionID }?.choices.map(\.value) ?? []
         XCTAssertEqual(permissionModes.first, AntigravityPermissionMode.standard)
         XCTAssertEqual(permissionModes.last, AntigravityPermissionMode.bypass)
@@ -109,7 +101,6 @@ final class AdditionalHarnessLiveTests: XCTestCase {
         await session.stop()
         await adapter.close(handle)
 
-        // Another process continues the same conversation.
         let resumedAdapter = ACPAdapter(kind: .antigravityCLI, executableURL: executable, launchArguments: arguments)
         let resumed = try await resumedAdapter.resumeSession(providerSessionID: handle.providerSessionID,
                                                              localSessionID: localID, workspaceURL: workspace)
@@ -121,16 +112,11 @@ final class AdditionalHarnessLiveTests: XCTestCase {
         await resumedSession.stop()
         await resumedAdapter.close(resumed)
 
-        // The plan limits, without a turn.
         let metrics = await HarnessAccountBroker().antigravityUsage(executableURL: executable)
         XCTAssertFalse(metrics.isEmpty)
         XCTAssertTrue(metrics.allSatisfy { $0.id.hasPrefix("antigravity:") && $0.usedFraction != nil })
     }
 
-    /// "Send now in Antigravity tasks" on a real `agy acp`: a message left while the agent runs a command reaches the
-    /// same turn before its next model call, and the stream reports it where it joined. One short turn on the
-    /// account already signed in, with a temporary `--gemini-dir`, so the plugin goes there and nothing is
-    /// added to the person's own Antigravity folder.
     func testLiveAntigravitySteersTheRunningTurn() async throws {
         guard let binaryPath = ProcessInfo.processInfo.environment["NHC_ANTIGRAVITY_LIVE_BINARY"] else {
             throw XCTSkip("Set NHC_ANTIGRAVITY_LIVE_BINARY for the bounded Antigravity live steer smoke (one short turn)")
@@ -248,11 +234,6 @@ final class AdditionalHarnessLiveTests: XCTestCase {
         await adapter.close(resumed)
     }
 
-    /// `muse serve` has no `--provider echo` (1.4.0 selects its provider from its own
-    /// configuration, and `session/start.providerId` is recorded metadata only), so the
-    /// model-free boundary is the handshake, an empty session, and the model catalog. The real
-    /// adapter runs behind the product YHP route in a throwaway home with outbound IP traffic
-    /// denied by the kernel sandbox; no turn is started and the user's Muse home is untouched.
     func testLiveMuseAttachesInAnIsolatedHomeWithoutAModelTurn() async throws {
         guard let binaryPath = ProcessInfo.processInfo.environment["NHC_MUSE_LIVE_BINARY"],
               !binaryPath.isEmpty else {
@@ -319,13 +300,11 @@ final class AdditionalHarnessLiveTests: XCTestCase {
             })
             XCTAssertFalse(handle.providerSessionID.isEmpty)
 
-            // `model/list` answers even when the throwaway home has no provider login.
             let capabilities = try await adapter.providerCapabilities(for: handle)
             XCTAssertEqual(capabilities.errors, [])
             XCTAssertTrue(capabilities.selectors.contains { $0.id == "approvalMode" })
             XCTAssertTrue(capabilities.selectors.contains { $0.id == "reasoningEffort" })
 
-            // The host resolved its Muse home inside the throwaway root.
             XCTAssertTrue(FileManager.default.fileExists(
                 atPath: homeURL.appending(path: ".local/share/muse").path(percentEncoded: false)
             ))
@@ -435,7 +414,6 @@ final class AdditionalHarnessLiveTests: XCTestCase {
     }
 }
 
-/// The task suggestion tools' answers in a live run: it keeps which tools were called.
 private final class LiveSuggestionRecorder: TaskSuggestionToolHandling, @unchecked Sendable {
     private let lock = NSLock()
     private var called: [String] = []
@@ -448,8 +426,6 @@ private final class LiveSuggestionRecorder: TaskSuggestionToolHandling, @uncheck
     }
 }
 
-/// One live ACP session's events, read by a single consumer that allows every approval the agent
-/// asks for, so each turn can wait for its own completion.
 private actor LiveApprovingSession {
     struct Turn {
         let text: String

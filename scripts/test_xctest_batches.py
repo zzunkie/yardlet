@@ -39,8 +39,6 @@ class XCTestBatchesTests(unittest.TestCase):
         self.assertGreaterEqual(min(len(b) for b in batches[:-1]), xctest_batches.SMALLEST_BATCH)
 
     def test_lpt_plan_schedules_slow_batches_first_and_eliminates_straggler_tail(self):
-        # Mirror the skewed distribution in CI: slow tests late in the alphabet (`Streaming*`)
-        # alongside fast tests and a cluster of slow `Conversation*` tests.
         selected = []
         durations = {}
         times = {}
@@ -72,7 +70,6 @@ class XCTestBatchesTests(unittest.TestCase):
         lpt_max, lpt_min = simulate(lpt, durations, workers=4)
         self.assertLess(lpt_max, cold_max)
         self.assertLess(lpt_max - lpt_min, 20.0)
-        # Slowest batch must come before tiny fast batches.
         first_dur = sum(durations[t] for t in lpt[0])
         last_dur = sum(durations[t] for t in lpt[-1])
         self.assertGreater(first_dur, last_dur)
@@ -84,7 +81,6 @@ class XCTestBatchesTests(unittest.TestCase):
                 "NativeHarnessClientTests.FirstTests/testA": ("passed", 12.345),
                 "NativeHarnessClientTests.SecondTests/testB": ("passed", 0.500),
             })
-            # Filtered second run updates testB and crashes testA with 0.0s (should keep prior 12.345s).
             xctest_batches.write_times(path, {
                 "NativeHarnessClientTests.FirstTests/testA": ("failed", 0.0),
                 "NativeHarnessClientTests.SecondTests/testB": ("passed", 0.750),
@@ -129,9 +125,6 @@ class XCTestBatchesTests(unittest.TestCase):
         self.assertEqual(run.selector(batch), "T.WholeA,T.PartialB/p1")
 
     def test_a_silent_batch_is_named_then_ended_with_what_its_test_started(self):
-        # A fake xctest: a test named `hang…` starts a child in a process group of its own, as
-        # Foundation's `Process` does, that holds the output pipe open, so the batch ends only when
-        # everything in its session is ended.
         with tempfile.TemporaryDirectory() as tmp:
             fake = os.path.join(tmp, "xctest")
             with open(fake, "w") as file:

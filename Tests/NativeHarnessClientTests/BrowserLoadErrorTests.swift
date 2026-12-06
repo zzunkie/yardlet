@@ -2,9 +2,6 @@ import AppKit
 import XCTest
 @testable import NativeHarnessClient
 
-/// "Unavailable" and the error card belong to the tab on screen and to the move that failed, and go
-/// once a page commits (2026-10-23, a report of "Unavailable" staying while moving between pages).
-/// The host's events are played to the panel's controller as Chromium sends them.
 @MainActor
 final class BrowserLoadErrorTests: XCTestCase {
     private final class FakeConnection: BrowserHostConnection {
@@ -36,7 +33,6 @@ final class BrowserLoadErrorTests: XCTestCase {
 
     private func send(_ event: BrowserHostEvent) { connection.eventHandler?(event) }
 
-    /// A page that loaded.
     private func page(_ tab: BrowserTab, _ url: String) {
         send(.loading(tab: tab.id, isLoading: true, canGoBack: true, canGoForward: false))
         send(.address(tab: tab.id, url: url))
@@ -44,28 +40,21 @@ final class BrowserLoadErrorTests: XCTestCase {
         send(.loading(tab: tab.id, isLoading: false, canGoBack: true, canGoForward: false))
     }
 
-    /// An error shows from the moment its failed address commits until a page commits elsewhere, in the
-    /// order CEF 154 reports them (seen in the QA bundle's load-errors check).
     func testAnErrorShowsFromItsCommitUntilAPageCommitsElsewhere() throws {
         let (controller, tab, _) = try makePane()
 
-        // An error arriving once nothing loads belongs to a move already replaced: dropped.
         page(tab, "https://app.test/second")
         send(.loadError(tab: tab.id, url: "https://app.test/first", code: -2, message: "net::ERR_FAILED"))
         send(.address(tab: tab.id, url: "https://app.test/first"))
         XCTAssertNil(controller.errorMessage)
         XCTAssertNil(controller.notice)
 
-        // A move that fails before committing (a refused scheme, a 204) leaves the page that works, with
-        // a notice and no card over it.
         send(.loading(tab: tab.id, isLoading: true, canGoBack: true, canGoForward: false))
         send(.loadError(tab: tab.id, url: "x-other://open", code: -302, message: "net::ERR_UNKNOWN_URL_SCHEME"))
         send(.loading(tab: tab.id, isLoading: false, canGoBack: true, canGoForward: false))
         XCTAssertNil(controller.errorMessage)
         XCTAssertEqual(controller.notice, L10n.format("Could not open %@.", "x-other://open"))
 
-        // A refused port: no address change, the error page's load end without a status, then the error
-        // page's own load, aborted, which before 2026-10-23 cleared the real failure.
         let failed = "http://127.0.0.1:9/"
         send(.loading(tab: tab.id, isLoading: true, canGoBack: true, canGoForward: false))
         send(.loadError(tab: tab.id, url: failed, code: -312, message: "net::ERR_UNSAFE_PORT"))
@@ -80,8 +69,6 @@ final class BrowserLoadErrorTests: XCTestCase {
         send(.loadEnd(tab: tab.id, url: failed, status: 200))
         XCTAssertNil(controller.errorMessage, "the server answers again")
 
-        // The error page commits at its address; the same page (a fragment, a trailing slash) keeps it,
-        // and a page committing elsewhere clears it, also history.pushState, which does not load.
         send(.loading(tab: tab.id, isLoading: true, canGoBack: true, canGoForward: false))
         send(.loadError(tab: tab.id, url: "http://localhost:5173/chats", code: -102, message: "net::ERR_CONNECTION_REFUSED"))
         XCTAssertNil(controller.errorMessage, "not before the failed page commits")
@@ -93,7 +80,6 @@ final class BrowserLoadErrorTests: XCTestCase {
         send(.address(tab: tab.id, url: "http://localhost:5173/chats/2"))
         XCTAssertNil(controller.errorMessage, "pushState to another address")
 
-        // The address first, then its error.
         send(.loading(tab: tab.id, isLoading: true, canGoBack: true, canGoForward: false))
         send(.address(tab: tab.id, url: "http://localhost:5173/fail"))
         send(.loadError(tab: tab.id, url: "http://localhost:5173/fail", code: -102, message: "net::ERR_CONNECTION_REFUSED"))

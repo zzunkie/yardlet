@@ -1,10 +1,5 @@
 import SwiftUI
 
-// The menus and indicators `ComposerSessionControls` opens and draws, shared by every harness.
-
-/// The context ring beside the model menu, the Claude app's Code composer ring (`KF` in `s1`): 12 pt,
-/// a 2 pt arc from twelve o'clock, warning from 75% and critical from 90%. Hovering names the
-/// numbers ("Context 45.2k / 200k (23%)"); clicking opens the context window above it.
 struct ComposerContextUsageIndicator: View {
     let summary: ComposerContextSummary
     var usage: HarnessProtocolUsage? = nil
@@ -42,7 +37,6 @@ struct ComposerContextUsageIndicator: View {
     }
 }
 
-/// The ring itself: the share of the window, coloured by severity.
 struct ComposerContextRing: View {
     let summary: ComposerContextSummary
     var isActive = false
@@ -54,8 +48,6 @@ struct ComposerContextRing: View {
                 .fill(isActive ? ParityTheme.selectedFill : .clear)
                 .frame(width: 24, height: 24)
             ZStack {
-                // The Claude app's track is its strong border colour, so an empty ring reads as a
-                // gauge and not as a spinner that has not started.
                 Circle()
                     .stroke(Color.primary.opacity(0.22), lineWidth: 2)
                 Circle()
@@ -71,20 +63,14 @@ struct ComposerContextRing: View {
     }
 }
 
-/// The context window the ring opens, the Claude app's (`d1`/`f1`): "Context window" with its numbers,
-/// a bar, then — where the harness breaks the window down — a meter of what fills it and its legend,
-/// and how far auto-compact is with "Compact session" from half full. Below, the token counts and
-/// cost the harness reported for its turns (D5).
 struct ComposerContextUsageDetails: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     struct Compact {
         var isAvailable: Bool
-        /// Why "Compact session" waits, while it does.
         var unavailableReason: String?
         var run: () -> Void
     }
 
-    /// The task's own context limit.
     struct Limit {
         var slot: ComposerContextLimitSlot
         var choose: (String) -> Void
@@ -101,8 +87,6 @@ struct ComposerContextUsageDetails: View {
     var breakdowns: [ComposerUsageBreakdown] = []
     var compact: Compact? = nil
     var limit: Limit? = nil
-    /// Inside the session rail's Context card (the Claude app's `presentation: "inline"`): the card's
-    /// width and background rather than the window's.
     var isInline = false
 
     var body: some View {
@@ -248,8 +232,6 @@ struct ComposerContextUsageDetails: View {
             .font(.yardlet(.caption, scale: interfaceScale))
             .foregroundStyle(.secondary)
             .lineLimit(1)
-        // A menu, as Default names the limit it stands for and four segments would not fit the rail. A menu is
-        // as wide as its longest item, so where it leaves the name no room the name goes above it.
         let menu = Picker(selector.name, selection: Binding(get: { selector.currentValue }, set: { limit.choose($0) })) {
             ForEach(selector.choices) { choice in
                 Text(choice.name).tag(choice.value)
@@ -281,7 +263,6 @@ struct ComposerContextUsageDetails: View {
         }
     }
 
-    /// Yardlet's colours on the Claude app's steps: the usual tint, orange from 75%, red from 90%.
     static func tint(_ severity: ComposerContextSummary.Severity) -> Color {
         switch severity {
         case .normal: .secondary
@@ -321,7 +302,6 @@ struct ComposerContextUsageDetails: View {
     }
 }
 
-/// The heading of every harness's permissions menu: what the next turn runs with.
 struct ComposerPermissionHeader: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let value: String
@@ -343,7 +323,6 @@ struct ComposerPermissionHeader: View {
     }
 }
 
-/// Under a menu whose choices apply only to a running session.
 struct ComposerDetachedNotice: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     var body: some View {
@@ -359,14 +338,6 @@ struct ComposerDetachedNotice: View {
     }
 }
 
-/// The composer's model menu for every harness, in the Codex app's frame (26.1016): the model at the
-/// top opens the model list in place; under it, the effort is a stepped slider — the Codex app's
-/// Power slider, the Claude app's "Faster … Smarter" effort control — and the speed a switch. The
-/// choices, their names, and what they do are the harness's own.
-///
-/// Keys: ← → step the effort, Return closes, and in the model list 1–9 choose a model as the Claude
-/// app's menu numbers its models. It takes only the selectors and what choosing does, so any popover
-/// that sets a model and effort can show it.
 struct HarnessIntelligencePicker: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     private enum PickerView {
@@ -380,12 +351,9 @@ struct HarnessIntelligencePicker: View {
     let onSetOption: (String, String) -> Void
     let onDismiss: () -> Void
     var speedSelector: ProviderCapabilitySelector? = nil
-    /// Open at the model list rather than the effort, as the Model slash command does.
     var opensModelList = false
 
-    /// Nil until the reader moves between the two views, so each opening starts where it asked.
     @State private var pickerView: PickerView?
-    /// The effort just chosen, shown until the harness reports it.
     @State private var pendingEffort: String?
     @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -441,7 +409,6 @@ struct HarnessIntelligencePicker: View {
         }
         .onChange(of: reasoningSelector?.currentValue) { _, _ in pendingEffort = nil }
         .task(id: pendingEffort) {
-            // A choice the harness never reports goes back to what it reports.
             guard pendingEffort != nil else { return }
             try? await Task.sleep(for: .seconds(3))
             pendingEffort = nil
@@ -527,7 +494,6 @@ struct HarnessIntelligencePicker: View {
                                     .font(.system(size: 10 * interfaceScale, weight: .bold))
                                     .foregroundStyle(ParityTheme.accent)
                             } else if index < 9 {
-                                // The Claude app's menu numbers its models; the number chooses one.
                                 Text("\(index + 1)")
                                     .font(.yardlet(.caption, scale: interfaceScale))
                                     .monospacedDigit()
@@ -548,9 +514,6 @@ struct HarnessIntelligencePicker: View {
         }
     }
 
-    /// Speed control at the bottom of the model menu: an Off/On switch when the model offers one
-    /// tier (Claude Code Fast or a single Codex tier), or a tier picker when it offers several
-    /// (such as Fast and Ultrafast). The menu stays open so the change is visible at once.
     @ViewBuilder
     private func speedRow(_ speed: ProviderCapabilitySelector) -> some View {
         if speed.isBinarySpeedSwitch {
@@ -696,14 +659,9 @@ struct HarnessIntelligencePicker: View {
     }
 }
 
-/// The effort as a stepped slider: the harness's levels from least to most, a stop for each that
-/// a click chooses, dragging between them, and the level's name above. A "Default" the harness
-/// offers (Claude Code's own default) is not a step on the scale and sits before it. Each stop is a
-/// button named for its level, so every level is one press away for VoiceOver too.
 struct IntelligenceEffortSlider: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let selector: ProviderCapabilitySelector
-    /// The level to show: the harness's, or one just chosen.
     let shownValue: String
     let isEnabled: Bool
     let onPick: (String) -> Void
@@ -769,7 +727,6 @@ struct IntelligenceEffortSlider: View {
         .accessibilityLabel(L10n.string("Reasoning effort"))
     }
 
-    /// The Claude app's Max in its accent: the most the model does.
     private var isMaximum: Bool {
         guard let index = shownIndex else { return false }
         return levels.count > 2 && index == levels.count - 1
@@ -816,7 +773,6 @@ struct IntelligenceEffortSlider: View {
                         .frame(width: max(x(index) - inset, 4), height: 4)
                         .position(x: inset + max(x(index) - inset, 4) / 2, y: midY)
                 }
-                // A dot for each step not reached yet; the filled part needs none.
                 ForEach(0..<count, id: \.self) { index in
                     if shownIndex.map({ index > $0 }) ?? true {
                         Circle()
@@ -834,7 +790,6 @@ struct IntelligenceEffortSlider: View {
                         .position(x: x(index), y: midY)
                         .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.82), value: index)
                 }
-                // A button for each stop over its share of the track: a click chooses it.
                 HStack(spacing: 0) {
                     ForEach(Array(levels.enumerated()), id: \.element.id) { index, level in
                         let isSelected = index == selectedIndex
@@ -875,11 +830,6 @@ struct IntelligenceEffortSlider: View {
     }
 }
 
-/// The rows of one of the model menu's lists. The list's height comes from its rows: a popover
-/// takes its content's ideal height, and a scroll view whose rows have not been laid out yet
-/// offers none, so a list left to the scroll view stayed empty when the menu's choices arrived
-/// after it opened. Every row is laid out, so each is in the accessibility tree; a list longer
-/// than `maxHeight` scrolls.
 private struct IntelligencePickerList<Rows: View>: View {
     let rowCount: Int
     let maxHeight: CGFloat
@@ -900,7 +850,6 @@ private struct IntelligencePickerList<Rows: View>: View {
 }
 
 enum IntelligencePickerRowMetrics {
-    /// Each row's height; a list's height is a multiple of it.
     static let height: CGFloat = 32
 }
 

@@ -18,8 +18,6 @@ final class TaskAttentionTests: XCTestCase {
             updatedAt: Date(timeIntervalSince1970: time), hasUnreadUpdate: unread, isParentRead: parentRead)
     }
 
-    // MARK: - The one definition
-
     func testAttentionStatesFollowTheCodexApp() {
         func state(_ session: SessionRecord, _ detail: TaskAttentionDetail? = nil, busy: Bool = false) -> TaskAttentionState {
             TaskAttentionProjection.state(of: session, detail: detail, isShellBusy: busy)
@@ -36,8 +34,6 @@ final class TaskAttentionTests: XCTestCase {
         XCTAssertEqual(state(task("Shell, unread", at: 0, status: .completed, unread: true), busy: true), .unread)
         XCTAssertEqual(state(task("Read", at: 0, status: .completed)), .idle)
         XCTAssertEqual(state(task("Failed, read", at: 0, status: .failed)), .idle)
-        // A result the task's parent read for the person leaves attention (the Dock badge, ⌥⌘A, the activity
-        // view, the phone); the sidebar's mark stays until the person opens it.
         let parentRead = task("Read by its parent", at: 0, status: .completed, unread: true, parentRead: true)
         XCTAssertEqual(state(parentRead), .idle)
         XCTAssertEqual(state(parentRead, busy: true), .active)
@@ -49,8 +45,6 @@ final class TaskAttentionTests: XCTestCase {
                        [true, true, false, false])
         XCTAssertEqual([TaskAttentionState.idle, .active, .waiting, .unread].sorted(), [.waiting, .unread, .active, .idle])
     }
-
-    // MARK: - What the latest turn waits on
 
     func testTheDetailReadsOnlyTheLatestTurnOfATranscript() {
         let approval = PermissionRequest(id: "a", title: "Run command", detail: nil, command: "rm -rf build")
@@ -94,9 +88,6 @@ final class TaskAttentionTests: XCTestCase {
             TranscriptEntry(content: .user(text: UsageLimitContinuation.afterAccountSwitch)),
         ]).usageLimit, "Continuing after the limit starts a new turn")
 
-        // What the home reads apart from the detail: when the turn started and the tasks it suggested,
-        // and the last finished message's first line without Markdown's marks (a message still
-        // streaming is not read).
         let start = Date(timeIntervalSince1970: 100)
         let entries = [
             TranscriptEntry(content: .user(text: "Earlier")),
@@ -114,7 +105,6 @@ final class TaskAttentionTests: XCTestCase {
         XCTAssertEqual(TaskAttentionDetail.reading(entries), .none, "Nothing the window reads changed")
         XCTAssertEqual(TaskAttentionDetail.answerLine(entries), "Done: see the PR")
         XCTAssertNil(TaskAttentionDetail.answerLine(Array(entries.prefix(3))), "An earlier turn's answer is not this turn's")
-        // Every block mark goes; a line with no inline mark is read as it is, one with marks is parsed.
         XCTAssertEqual(TaskAttentionDetail.firstLine("\n\n> - 2. Fixed  the parser\n## Next"), "Fixed the parser")
         XCTAssertEqual(TaskAttentionDetail.firstLine("```swift\nlet a = 1\n```"), "let a = 1")
         XCTAssertEqual(TaskAttentionDetail.firstLine("Tom &amp; Jerry: `a_b`"), "Tom & Jerry: a_b")
@@ -208,8 +198,6 @@ final class TaskAttentionTests: XCTestCase {
         XCTAssertEqual(model.attentionBadgeCount, 2, "The Dock badge counts the Codex question as waiting too")
     }
 
-    // MARK: - The activity view
-
     func testTheActivityListHoldsWaitingUnreadAndWorkingTasksInTheOrderOfNextTaskNeedingAttention() {
         let oldApproval = task("Old approval", at: 10, status: .waitingForApproval, folder: "/tmp/a")
         let newQuestion = task("New question", at: 30, status: .running, folder: "/tmp/b", harness: .codex)
@@ -229,7 +217,6 @@ final class TaskAttentionTests: XCTestCase {
         XCTAssertEqual(TaskAttentionProjection.count(in: sessions), 3, "Without the turn's question it reads as running")
         XCTAssertEqual(TaskAttentionProjection.count(in: [read, running, failedRead]), 0)
 
-        // ⌥⌘A walks the same list, skipping what is shown, and stops before the tasks only working.
         var shown: UUID?
         var visited: [String] = []
         while let next = TaskAttentionProjection.nextSession(in: sessions.filter { !visited.contains($0.title) },
@@ -252,7 +239,6 @@ final class TaskAttentionTests: XCTestCase {
         let kept = TaskAttentionProjection.places(of: [approval, unread, running, idle])
         XCTAssertEqual(Set(kept.keys), [approval.id, unread.id, running.id])
 
-        // The person answers the approval and reads the unread task; the running one finishes.
         approval.status = .running
         approval.updatedAt = Date(timeIntervalSince1970: 90)
         unread.hasUnreadUpdate = false
@@ -263,7 +249,6 @@ final class TaskAttentionTests: XCTestCase {
         XCTAssertEqual(list.map(\.title), ["Approval", "New question", "Unread", "Running"],
                        "Listed tasks keep their places; a new one takes its place in attention order")
 
-        // Archived or deleted, a task leaves; once the view is closed, read tasks leave too.
         XCTAssertEqual(TaskAttentionProjection.activityList(in: [approval, running, idle], kept: kept).map(\.title),
                        ["Approval", "Running"])
         XCTAssertEqual(TaskAttentionProjection.activityList(in: [approval, unread, running, idle]).map(\.title),

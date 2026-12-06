@@ -3,29 +3,12 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// M12f (D12): every harness's conversation in one look, the Codex timeline's: its turn and item
-/// spacing, its sent bubble in the conversation font (which follows the interface size), one "Show
-/// more" length, a provider's working notes captioned "Commentary", and "Thinking" under a turn
-/// that has not written yet.
-///
-/// The same conversation drawn as a Codex thread and as a Claude Code and an OpenCode (ACP)
-/// transcript must draw the same pixels; only what the provider itself offers differs (a turn menu
-/// where the provider has one, a running turn's live time where the provider reports it). Review
-/// images go to `.build/conversation-m12f-qa/`.
 @MainActor
 final class ConversationOneLookTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
     private static let workspace = URL(filePath: "/tmp/yardlet-one-look", directoryHint: .isDirectory)
 
-    // MARK: - The same conversation in every harness
-
-    /// One finished turn — a request, thinking, two messages to the person and an answer — draws the
-    /// same pixels whichever harness it came from, at both widths and in both appearances. A transcript
-    /// harness marks no message as working notes, so the Codex thread it matches says both messages
-    /// to the person too. Codex and Claude Code
-    /// both offer their turn's actions on its messages, out of sight until hovered; OpenCode offers
-    /// none, so it is compared with Claude Code without them.
     func testOneFinishedTurnDrawsTheSamePixelsInEveryHarness() throws {
         let directory = try WindowlessRender.directory("conversation-m12f-qa")
         for width in [720, 1_100] {
@@ -58,12 +41,10 @@ final class ConversationOneLookTests: XCTestCase {
                     ConversationDrawing.differingBytes(claudeWithoutMenu.capture.bitmap, opencode.capture.bitmap), 0,
                     "Claude Code and OpenCode draw the same turn differently (\(label))"
                 )
-                // The same elements, the provider's name aside.
                 XCTAssertEqual(named(codex.elements), named(claude.elements), label)
                 XCTAssertEqual(named(claudeWithoutMenu.elements), named(opencode.elements), label)
             }
         }
-        // The turn said two messages, so its last one offers to copy both, beside its own copy.
         for appearance in WindowlessRender.Appearance.allCases {
             let revealed = try ConversationDrawing.draw(
                 transcript(.claudeCode, finishedEntries(), status: .ready).environment(\.revealsSentMessageActions, true),
@@ -76,10 +57,6 @@ final class ConversationOneLookTests: XCTestCase {
         }
     }
 
-    /// A running turn that has not written yet reads "Thinking", for every harness. Once it writes,
-    /// Codex's working notes read "Commentary" with no harness label, and a transcript harness's message
-    /// reads as said to the person, as its provider marks no working notes. The two transcript harnesses
-    /// draw it in the same pixels; Codex adds the live time it reports.
     func testARunningTurnReadsTheSameInEveryHarness() throws {
         let directory = try WindowlessRender.directory("conversation-m12f-qa")
         let size = NSSize(width: 760, height: 520)
@@ -100,8 +77,6 @@ final class ConversationOneLookTests: XCTestCase {
                 try WindowlessRender.writePNG(drawing.capture.bitmap,
                                               to: directory.appending(path: "running-\(stage)-\(name)-light.png"))
                 let texts = drawing.elements.map(\.description).joined(separator: "\n")
-                // The live line reads "Thinking", then the turn's steps and time where the header
-                // does not read them (2026-10-16, `ConversationLiveWork`).
                 let thinking = drawing.elements.contains {
                     $0.value == L10n.string("Thinking") || $0.value.hasPrefix(L10n.string("Thinking") + ", ")
                 }
@@ -112,7 +87,6 @@ final class ConversationOneLookTests: XCTestCase {
             }
         }
 
-        // A transcript message streams as it stays, with no "Commentary" over it.
         let streamingEntries = [
             TranscriptEntry(createdAt: start, content: .user(text: sentText)),
             TranscriptEntry(createdAt: start.addingTimeInterval(1),
@@ -124,11 +98,6 @@ final class ConversationOneLookTests: XCTestCase {
                        "A streaming transcript message is not working notes")
     }
 
-    /// A turn's error is what the turn ended on, so its card reads after everything the turn wrote, for
-    /// every harness, while the turn still streams as well (a Codex error was drawn under the turn's
-    /// header, above the work it streamed). The card offers Retry on a turn that has ended, for every
-    /// error but a missing sign-in: Codex's busy server and its other failures, not its sign-in failure;
-    /// Claude Code's API error, transient or not, not its missing login, which keeps the harness's settings.
     func testATurnsErrorComesAfterWhatTheTurnWroteAndOffersRetryOnceTheTurnEnded() throws {
         let directory = try WindowlessRender.directory("conversation-m12f-qa")
         let size = NSSize(width: 760, height: 520)
@@ -160,7 +129,6 @@ final class ConversationOneLookTests: XCTestCase {
             ("codex-busy", AnyView(ConversationTimeline(
                 source: .codex(failedThread("serverOverloaded"), workspaceURL: Self.workspace, historySelection: nil),
                 actions: actions)), L10n.string("Server is busy."), true),
-            // The final `error` notification reaches the turn before `turn/completed` does.
             ("codex-streaming", AnyView(ConversationTimeline(
                 source: .codex(failedThread("serverOverloaded", status: "inProgress"), workspaceURL: Self.workspace,
                                historySelection: nil),
@@ -193,8 +161,6 @@ final class ConversationOneLookTests: XCTestCase {
                 guard let written, let card else { return XCTFail("\(name): the turn's words and its error card\n\(texts)") }
                 XCTAssertLessThan(written, card, "\(name):\n\(texts)")
                 XCTAssertEqual(retry != nil, retries, "\(name):\n\(texts)")
-                // A transcript error keeps the harness's settings beside Retry, where a missing or
-                // misconfigured CLI is fixed; a Codex turn error has no transcript entry to offer them on.
                 let settings = drawing.elements.contains {
                     $0.role == "AXButton" && $0.label == L10n.string("Harness settings")
                 }
@@ -204,8 +170,6 @@ final class ConversationOneLookTests: XCTestCase {
         }
     }
 
-    /// The sent bubble follows the interface size setting for every harness, Codex included (it was
-    /// a fixed 13 pt in the Codex timeline).
     func testTheSentMessageFollowsTheInterfaceSize() throws {
         func drawnHeight(_ view: some View, scale: CGFloat) throws -> Int {
             let drawing = try ConversationDrawing.draw(
@@ -218,16 +182,12 @@ final class ConversationOneLookTests: XCTestCase {
                                                         historySelection: nil))
         let claude = transcript(.claudeCode, [TranscriptEntry(createdAt: start, content: .user(text: sentText))],
                                 status: .ready)
-        // The Codex turn adds its header under the message (its menu and status), which follows the
-        // interface size too, so the Codex turn grows by at least what the Claude Code message does.
         let codexGrowth = try drawnHeight(codex, scale: 1.3) - drawnHeight(codex, scale: 1)
         let claudeGrowth = try drawnHeight(claude, scale: 1.3) - drawnHeight(claude, scale: 1)
         XCTAssertGreaterThan(claudeGrowth, 0, "the Claude Code sent message ignores the interface size")
         XCTAssertGreaterThanOrEqual(codexGrowth, claudeGrowth, "the Codex sent message ignores the interface size")
     }
 
-    /// A long answer shows its first 5,000 characters and "Show more" in every harness (the shared
-    /// transcript showed 32,000).
     func testALongAnswerFoldsAtTheSameLengthInEveryHarness() throws {
         let answer = (1...140).map { "Line \($0) of a long answer that keeps going past the fold." }.joined(separator: " ")
         XCTAssertGreaterThan(answer.count, ConversationLayout.messageCharacterLimit)
@@ -255,11 +215,6 @@ final class ConversationOneLookTests: XCTestCase {
         }
     }
 
-    // MARK: - Review renders
-
-    /// The three harnesses' richer conversations, as a person reviews them: the Codex visual fixture,
-    /// a Claude Code task waiting on its requests, and the OpenCode task of the harness fixture, at
-    /// 720 and 1,100 wide in both appearances (`.build/conversation-m12f-qa/<harness>-<appearance>-<width>.png`).
     func testReviewRenders() throws {
 #if DEBUG
         let directory = try WindowlessRender.directory("conversation-m12f-qa")
@@ -303,11 +258,8 @@ final class ConversationOneLookTests: XCTestCase {
 #endif
     }
 
-    // MARK: - Fixtures
-
     private let sentText = "Fix the failing build and tell me what broke"
 
-    /// A request, thinking, working notes and an answer, over two seconds.
     private func finishedEntries() -> [TranscriptEntry] {
         [
             TranscriptEntry(createdAt: start, content: .user(text: sentText)),
@@ -390,7 +342,6 @@ final class ConversationOneLookTests: XCTestCase {
         )
     }
 
-    /// Claude Code's turn menu: its edit, file restore and fork of the latest turn.
     private func claudeActions() -> ConversationActions {
         var actions = ConversationActions(rewind: ConversationRewindActions(
             beginCodexEdit: { _ in }, beginClaudeEdit: { _ in }, cancelEdit: {}, loadFilePoints: { [] },
@@ -400,7 +351,6 @@ final class ConversationOneLookTests: XCTestCase {
         return actions
     }
 
-    /// The elements with every harness's name read as one.
     private func named(_ elements: [WindowlessRender.AccessibilityElement]) -> [String] {
         let names = Set(HarnessCatalog.builtIns.map(\.displayName))
         return elements.map { element in
@@ -411,7 +361,6 @@ final class ConversationOneLookTests: XCTestCase {
         }
     }
 
-    /// The rows of `bitmap` that hold anything but the canvas: the height of what was drawn.
     private func nonCanvasRows(_ bitmap: NSBitmapImageRep) throws -> Int {
         let background = try XCTUnwrap(bitmap.colorAt(x: 0, y: 0))
         var rows = 0

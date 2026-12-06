@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Codex file changes and turn diffs as the review panel reads them. The change shapes follow the
-/// App Server schema (`FileUpdateChange`) and recorded Codex rollouts: hunks alone for an update,
-/// the whole text for an added or deleted file, absolute paths.
 final class CodexTurnDiffTests: XCTestCase {
     private let workspace = URL(filePath: "/Users/me/project", directoryHint: .isDirectory)
 
@@ -67,8 +64,6 @@ final class CodexTurnDiffTests: XCTestCase {
         XCTAssertEqual(CodexFileChangeDiff.lineCounts(for: change("/x", .object(["type": .string("add")]), "a\nb\n")).additions, 2)
         XCTAssertNil(CodexFileChangeDiff.unifiedDiff(for: .object(["diff": .string("@@")]), workspaceURL: workspace))
     }
-
-    // MARK: - Last turn
 
     private let reducer = CodexTaskReducer()
     private var sequence: UInt64 = 0
@@ -154,7 +149,6 @@ final class CodexTurnDiffTests: XCTestCase {
         XCTAssertFalse(ReviewLastTurn.notOffered.isOffered)
         XCTAssertTrue(ReviewLastTurn.offered(nil).isOffered)
         XCTAssertNil(ReviewLastTurn.offered(nil).diff)
-        // The chosen scope and its selected file are kept with the task, like the other scopes.
         var preferences = DiffReviewPreferences()
         preferences.scope = .lastTurn
         preferences.selectedPath = "a.swift"
@@ -172,7 +166,6 @@ final class CodexTurnDiffTests: XCTestCase {
         XCTAssertEqual(cut.additionCount, 2)
     }
 
-    /// A file row counts without building the diff; the counts must stay the parser's.
     func testLineCountsMatchWhatTheParserCountsInTheUnifiedDiff() {
         let update: JSONValue = .object(["type": .string("update"), "move_path": .null])
         let changes = [

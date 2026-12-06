@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A throwaway repository and worktree folder under the temporary directory — never the user's
-/// `~/.yardlet` or a real checkout — and Git run without the user's configuration or hooks.
 struct WorktreeFixture {
     let root: URL
     let layout: TaskWorktreeLayout
@@ -31,7 +29,6 @@ struct WorktreeFixture {
 
     func remove() { try? FileManager.default.removeItem(at: root) }
 
-    /// A repository with one commit on `main`, holding `README.md` and `app/main.txt`.
     func makeRepository(named name: String = "Sample Repo") throws -> URL {
         let repository = root.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: repository.appending(path: "app"), withIntermediateDirectories: true)
@@ -96,8 +93,6 @@ final class TaskWorktreeTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: - Naming and layout
-
     func testNamesAreShortReadableAndValidBranchNames() throws {
         XCTAssertEqual(TaskWorktreeNaming.slug(from: "Fix the login bug in the parser!"), "fix-the-login-bug",
                        "The first five words, without a dangling filler word")
@@ -138,8 +133,6 @@ final class TaskWorktreeTests: XCTestCase {
         )
     }
 
-    // MARK: - Creating
-
     func testCreatesALinkedWorktreeOnANewBranchFromHEADOutsideTheRepository() async throws {
         let repository = try fixture.makeRepository()
         try fixture.write("uncommitted\n", to: "README.md", in: repository)
@@ -161,7 +154,6 @@ final class TaskWorktreeTests: XCTestCase {
                        "The original checkout is left as it was")
         XCTAssertTrue(fixture.exists(fixture.layout.rootURL.appending(path: ".metadata_never_index")))
 
-        // What the task records comes from Git's own files, as for any worktree.
         let origin = GitWorktreeOriginResolver.resolve(workspaceURL: worktree.workspaceURL)
         XCTAssertEqual(origin.originWorkspacePath, ProjectSidebarPresentation.normalizedPath(for: repository))
         XCTAssertEqual(origin.worktreeName, "fix-the-login-bug")
@@ -171,7 +163,6 @@ final class TaskWorktreeTests: XCTestCase {
         XCTAssertEqual(second.branch, "yardlet/fix-the-login-bug-2")
         XCTAssertEqual(second.worktreeURL.lastPathComponent, "fix-the-login-bug-2")
 
-        // A worktree made from a worktree still belongs to, and is named after, the repository.
         let nested = try await service.create(from: worktree.workspaceURL, prompt: "Follow-up")
         XCTAssertEqual(nested.worktreeURL.deletingLastPathComponent().lastPathComponent, "sample-repo")
         XCTAssertEqual(GitWorktreeOriginResolver.resolve(workspaceURL: nested.workspaceURL).originWorkspacePath,
@@ -214,7 +205,6 @@ final class TaskWorktreeTests: XCTestCase {
         try fixture.git(["init", "-q", "-b", "main"], in: empty)
         await assertThrows(TaskWorktreeError.noCommits) { _ = try await service.create(from: empty, prompt: "x") }
 
-        // An untracked folder has no counterpart in a worktree made from HEAD.
         let repository = try fixture.makeRepository()
         let untracked = repository.appending(path: "scratch", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: untracked, withIntermediateDirectories: true)
@@ -224,7 +214,6 @@ final class TaskWorktreeTests: XCTestCase {
         XCTAssertFalse(try fixture.branchExists("yardlet/scratch-work", in: repository))
         XCTAssertFalse(fixture.exists(fixture.layout.worktreeURL(repositoryFolder: "sample-repo", name: "scratch-work")))
 
-        // Git refuses the branch (a `yardlet` branch blocks every `yardlet/` name); its message is shown.
         try fixture.git(["branch", "yardlet"], in: repository)
         do {
             _ = try await service.create(from: repository, prompt: "Blocked")
@@ -242,9 +231,6 @@ final class TaskWorktreeTests: XCTestCase {
                        "An empty repository folder is not left behind")
     }
 
-    /// Homebrew puts `git-lfs` beside its Git, and a GUI launch's PATH has neither folder. A checkout
-    /// in a repository with LFS files starts the filter by name; unfound, Git says "the remote end
-    /// hung up unexpectedly". Here a required filter lives only beside the Git that runs.
     func testGitFindsTheFilterProgramsInstalledBesideIt() async throws {
         let repository = try fixture.makeRepository()
         try fixture.write("*.dat filter=fixture\n", to: ".gitattributes", in: repository)
@@ -268,9 +254,6 @@ final class TaskWorktreeTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: worktree.worktreeURL.appending(path: "asset.dat"), encoding: .utf8), "payload\n")
     }
 
-    /// A checkout needs no download, as in both apps: Git LFS's filter stays out of it, the files
-    /// whose content this Mac has are filled from it, as the Claude app fills them, and the rest stay
-    /// pointers and are counted for the notice. Needs Git LFS where Homebrew or a manual install puts it.
     func testLargeFilesComeFromThisMacAndTheRestStayPointers() async throws {
         guard let lfs = ["/opt/homebrew/bin/git-lfs", "/usr/local/bin/git-lfs"]
             .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
@@ -285,7 +268,6 @@ final class TaskWorktreeTests: XCTestCase {
         try fixture.write(String(repeating: "kept here ", count: 500), to: "kept.bin", in: repository)
         try fixture.write(String(repeating: "never fetched ", count: 300), to: "missing.bin", in: repository)
         try fixture.commit("Large files", in: repository)
-        // The content of one was never downloaded to this Mac.
         let pointer = try fixture.git(["cat-file", "-p", "HEAD:missing.bin"], in: repository)
         let oid = try XCTUnwrap(pointer.split(separator: "\n").first { $0.hasPrefix("oid sha256:") }?.dropFirst(11))
         try FileManager.default.removeItem(at: repository.appending(
@@ -319,7 +301,6 @@ final class TaskWorktreeTests: XCTestCase {
 
     func testACheckoutCutOffByTheTimeoutIsTakenBack() async throws {
         let repository = try fixture.makeRepository()
-        // Real Git, except that `worktree add` hangs once it has done its work.
         let script = fixture.root.appending(path: "hanging-add-git")
         try Data("""
             #!/bin/sh
@@ -343,13 +324,10 @@ final class TaskWorktreeTests: XCTestCase {
             .components(separatedBy: "\n").filter { $0.hasPrefix("worktree ") }.count, 1)
     }
 
-    // MARK: - Archive clean-up
-
     func testACleanWorktreeIsRemovedAndItsBranchKept() async throws {
         let repository = try fixture.makeRepository()
         let service = fixture.service()
         let worktree = try await service.create(from: repository, prompt: "Clean")
-        // Ignored build output is not work.
         try fixture.write("artifact", to: ".build/out.o", in: worktree.worktreeURL)
 
         let result = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
@@ -413,7 +391,6 @@ final class TaskWorktreeTests: XCTestCase {
     func testWorktreesYardletDidNotMakeAreNeverTouched() async throws {
         let repository = try fixture.makeRepository()
         let service = fixture.service()
-        // The user's own worktree, somewhere else.
         let own = fixture.root.appending(path: "my-worktree", directoryHint: .isDirectory)
         try fixture.git(["worktree", "add", "-q", "-b", "yardlet/mine", own.path(percentEncoded: false)], in: repository)
         let ownResult = await service.cleanUp(workspaceURL: own, recordedBranch: "yardlet/mine")
@@ -423,7 +400,6 @@ final class TaskWorktreeTests: XCTestCase {
         XCTAssertEqual(checkoutResult, .untouched)
         XCTAssertTrue(fixture.exists(repository))
 
-        // A plain folder or a whole checkout that happens to sit in Yardlet's folder is not a worktree.
         let plain = fixture.layout.worktreeURL(repositoryFolder: "sample-repo", name: "plain")
         try fixture.write("keep\n", to: "file.txt", in: plain)
         let plainResult = await service.cleanUp(workspaceURL: plain, recordedBranch: nil)
@@ -449,8 +425,6 @@ final class TaskWorktreeTests: XCTestCase {
         XCTAssertFalse(message.isEmpty)
         XCTAssertTrue(fixture.exists(worktree.worktreeURL.appending(path: "README.md")))
     }
-
-    // MARK: - Unarchive
 
     func testARemovedWorktreeIsRecreatedFromItsBranchInTheSamePlace() async throws {
         let repository = try fixture.makeRepository()
@@ -504,7 +478,6 @@ final class TaskWorktreeTests: XCTestCase {
         XCTAssertEqual(elsewhere, .notNeeded, "Only Yardlet's own worktrees are ever recreated")
     }
 
-    /// Homebrew's Git is preferred when present, Apple's otherwise; both must agree on every step.
     func testTheRoundTripWorksWithEachGitOnThisMac() async throws {
         let gits = Set((GitExecutableLocator.standardPaths + ["/usr/bin/git"])
             .filter { FileManager.default.isExecutableFile(atPath: $0) })

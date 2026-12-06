@@ -4,12 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Yardlet's connectors as the one place to connect services for every harness and account
-/// (docs/CONNECTORS.md): the directory and its sign-ins (dynamic registration, a client the user
-/// registered, a token, a key in the address), the per-task switch, leaving out a connector the
-/// harness loads itself, reading each harness's own configuration read-only, the import
-/// suggestions, the claude.ai switch on Claude processes, and connector names on tool rows.
-/// Every server here is a local fake; nothing reaches the network.
 @MainActor
 final class ConnectorDirectoryTests: XCTestCase {
     private var directories: [URL] = []
@@ -52,10 +46,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         return (center, try XCTUnwrap(center.record(record.id)))
     }
 
-    // MARK: - Directory
-
-    /// Each entry is the service's own public endpoint with the sign-in its live metadata showed
-    /// on 2026-10-16, 2026-10-21, 2026-10-27 and 2026-10-29 (docs/CONNECTORS.md, "Directory").
     func testTheDirectoryHasEachServicesOfficialEndpointAndSignIn() throws {
         func preset(_ id: String) throws -> ConnectorPreset { try XCTUnwrap(ConnectorPreset.preset(id: id), id) }
         XCTAssertEqual(ConnectorPreset.all.map(\.id), [
@@ -95,13 +85,10 @@ final class ConnectorDirectoryTests: XCTestCase {
         }
         XCTAssertFalse(ConnectorPreset.all.contains { $0.serverURL.host() == "mcp.vercel.com" || $0.serverURL.host() == "mcp.canva.com" },
                        "Vercel and Canva admit only clients they approved")
-        // Each icon is a symbol this macOS draws.
         for item in ConnectorPreset.all {
             XCTAssertNotNil(NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil), "\(item.id): \(item.symbol)")
         }
         XCTAssertEqual(try preset("slack").signIn, .registeredClient)
-        // Zoom's product servers register no client (2026-10-27): a Zoom app of the person's own,
-        // asked only for each server's read scopes.
         for id in ["zoom-meetings", "zoom-team-chat", "zoom-docs"] {
             let zoom = try preset(id)
             XCTAssertEqual(zoom.signIn, .registeredClient, id)
@@ -121,19 +108,14 @@ final class ConnectorDirectoryTests: XCTestCase {
             XCTAssertEqual(google.scope, scopes.map { "https://www.googleapis.com/auth/" + $0 }.joined(separator: " "), id)
             XCTAssertEqual(google.localService?.presetID, id)
         }
-        // Mercury reads only: the server lists payment, transfer, category, and note scopes too, and
-        // the sign-in asks for none of them (docs.mercury.com/docs/connecting-mercury-mcp).
         XCTAssertEqual(try preset("mercury").serverURL.absoluteString, "https://mcp.mercury.com/mcp")
         XCTAssertEqual(try preset("mercury").scope, "read offline_access")
-        // Ramp, Brex, and Apollo.io list payment, card, bank account, sending, and purchase scopes too
-        // (2026-10-29); each asks for a few read scopes from its list and nothing that writes.
         XCTAssertEqual(try preset("ramp").scope, "transactions:read business:read cards:read")
         XCTAssertEqual(try preset("brex").scope, "openid offline_access users.readonly expenses.card.readonly accounts.cash.readonly")
         XCTAssertEqual(try preset("apollo-io").scope, "read_user_profile app_scopes people_match organizations_enrich contacts_search")
         for id in ["mercury", "ramp", "brex", "apollo-io"] {
             XCTAssertEqual(ConnectorSetupGuide.summary(try preset(id)), L10n.string("Read-only"), id)
         }
-        // The rest ask for what their server lists (docs/CONNECTORS.md, "Connection types", step 5).
         XCTAssertEqual(ConnectorPreset.all.filter { $0.signIn == .oauth && $0.scope != nil }.map(\.id).sorted(),
                        ["apollo-io", "brex", "mercury", "ramp"])
         XCTAssertEqual(try preset("github").signIn, .token)
@@ -141,8 +123,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(try preset("browserbase").tokenQueryParameter, "browserbaseApiKey")
         XCTAssertEqual(try preset("openai-docs").signIn, ConnectorPreset.SignIn.none)
         XCTAssertEqual(try preset("figma-desktop").serverURL.host(), "127.0.0.1", "Figma's remote server admits only its catalog")
-        // The Mac's own data and Xcode are served from this Mac (docs/CONNECTORS.md, "Apple"); App Store
-        // Connect is Apple's API; a mail account is its own IMAP server (docs/CONNECTORS.md, "Mail over IMAP").
         for (id, signIn) in [("apple-calendar", ConnectorPreset.SignIn.macPermission), ("apple-reminders", .macPermission),
                              ("apple-contacts", .macPermission), ("xcode", .localApp), ("app-store-connect", .appStoreConnectKey),
                              ("imap-mail", .mailPassword)] {
@@ -160,9 +140,6 @@ final class ConnectorDirectoryTests: XCTestCase {
                        "browserbase")
     }
 
-    /// Discovery against metadata shaped as the live servers sent it: Slack's protected resource
-    /// metadata only at the root and no registration endpoint, Google's issuer with a trailing
-    /// slash, Clobe's registration with public clients.
     func testDiscoveryReadsTheLiveMetadataShapes() async throws {
         let server = RecordedMetadataServer()
         let slack = try await ConnectorOAuth.discover(
@@ -195,19 +172,12 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(clobe.resource, "https://api.clobe.ai/mcp")
     }
 
-    // MARK: - Sign-in paths
-
-    /// A Google-style server: tools listed to anyone, calls only with a token, no dynamic
-    /// registration. A connector with the user's client signs in before it counts as connected,
-    /// on the fixed redirect port, with the preset's scope and offline access.
     func testARegisteredClientSignsInBeforeConnectingAndKeepsItsClientOnDisconnect() async throws {
         let server = FakeConnectorServer(supportsRegistration: false, authMethods: ["client_secret_post", "client_secret_basic"],
                                          listsToolsToAnyone: true)
         let agent = FakeUserAgent()
         let credentials = InMemoryConnectorCredentialStore()
         let center = makeCenter(server: server, agent: agent, credentials: credentials)
-        // Shaped as Google's own MCP servers are (Google's scope and offline access); the directory's
-        // Google services are Yardlet's own servers now, so the entry is the test's.
         let calendar = ConnectorPreset(id: "google-style", name: "Google Calendar", serverURL: FakeConnectorServer.mcpURL,
                                        signIn: .registeredClient,
                                        scope: "https://www.googleapis.com/auth/calendar.events.readonly",
@@ -248,7 +218,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(call?.isError, false)
         XCTAssertEqual(server.requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer access-1")
 
-        // Disconnecting forgets the token and keeps the client, so connecting signs in at once.
         center.disconnect(record.id)
         await center.waitForPendingDeletions()
         XCTAssertEqual(try credentials.load(record.id), client)
@@ -257,14 +226,11 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(center.record(record.id)?.status, .connected)
         XCTAssertEqual(agent.loopbackPorts.count, 2)
 
-        // Removing deletes everything.
         center.remove(record.id)
         await center.waitForPendingDeletions()
         XCTAssertNil(try credentials.load(record.id))
     }
 
-    /// A service that lists its tools to anyone (Google's MCP servers do) is not "connected" before the user's
-    /// client is there: connecting says what is missing and sends nothing.
     func testAServiceThatNeedsAClientDoesNotConnectWithoutOne() async throws {
         let server = FakeConnectorServer(supportsRegistration: false, listsToolsToAnyone: true)
         let center = makeCenter(server: server)
@@ -281,9 +247,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertFalse(github.needsSetupBeforeConnecting, "A token is enough")
     }
 
-    /// "Reconnect" starts an OAuth sign-in over, and one cancelled on the server's page leaves the
-    /// earlier sign-in as it was; a pasted token is kept, since only the user can replace it. A
-    /// server that lists its tools to anyone and refuses only calls signs in on "Reconnect" too.
     func testReconnectSignsInAgainAndKeepsAPastedToken() async throws {
         let server = FakeConnectorServer()
         server.validTokens.insert("pasted")
@@ -337,7 +300,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(call?.isError, false)
     }
 
-    /// A Slack app with PKCE turned on is a public client: no secret in the token request.
     func testARegisteredPublicClientSendsNoSecret() async throws {
         let server = FakeConnectorServer(supportsRegistration: false, authMethods: ["client_secret_post"])
         let credentials = InMemoryConnectorCredentialStore()
@@ -358,8 +320,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertNil(server.requests.last { $0.url?.path() == "/token" }?.value(forHTTPHeaderField: "Authorization"))
     }
 
-    /// Browserbase takes its key in the address. The key goes in each request's query and in the
-    /// keychain, never in the saved record or a header.
     func testAKeyInTheAddressStaysOutOfTheRecord() async throws {
         let server = FakeConnectorServer(queryTokenName: "browserbaseApiKey")
         server.validTokens.insert("bb-key-1")
@@ -385,7 +345,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertTrue(saved.contains("browserbaseApiKey"), "The parameter's name is not a secret")
     }
 
-    /// A no-sign-in preset (OpenAI's docs) connects as such.
     func testAPresetWithoutSignInConnectsDirectly() async throws {
         let server = FakeConnectorServer(requiresToken: false)
         let center = makeCenter(server: server, agent: nil)
@@ -398,8 +357,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(center.record(record.id)?.status, .connected)
         XCTAssertNil(server.requests.first { $0.value(forHTTPHeaderField: "Authorization") != nil })
     }
-
-    // MARK: - Per task
 
     func testAConnectorTurnedOffInATaskLeavesThatTaskOnlyAndIsRemembered() async throws {
         let directory = try temporaryDirectory()
@@ -424,7 +381,6 @@ final class ConnectorDirectoryTests: XCTestCase {
                                                      for: ConnectorToolContext(taskID: taskB))
         XCTAssertEqual(allowed?.text, "you")
 
-        // Kept with the connectors, and read back by the next run.
         center.finishSaving()
         let reloaded = FileConnectorRepository(fileURL: file)
         XCTAssertEqual(reloaded.loadTaskChoices(), [taskA: [record.id]])
@@ -439,7 +395,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("offInTasks"))
     }
 
-    /// Through the Yardlet MCP server: the task's own list and calls follow its switch and scope.
     func testTheBrokerAppliesEachTasksSwitchAndScope() async throws {
         let (center, record) = try await connectedCenter()
         let broker = AgentToolBroker(
@@ -466,7 +421,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         let turnedOff = try await names(off, scope: codex)
         XCTAssertEqual(turnedOff, [])
 
-        // The harness loads a server at the same address itself: Yardlet leaves its copy out.
         let native = ConnectorTaskScope(harness: .claudeCode,
                                         nativeServerURLs: [MCPServerAddress.canonical(URL(string: "https://MCP.example.test/mcp/")!)])
         let duplicated = UUID()
@@ -481,10 +435,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertTrue(call.text.contains("its own Example server"), call.text)
     }
 
-    /// A connected Yardlet connector stands in for Claude Code's own server at the same address:
-    /// the task gets Yardlet's tools and the process is told to leave the harness's copy out, so
-    /// one sign-in serves every account. Other harnesses, and a connector not connected now, keep
-    /// the harness's own server as before.
     func testAConnectedConnectorStandsInForClaudeCodesOwnServer() async throws {
         let (center, record) = try await connectedCenter()
         let broker = AgentToolBroker(
@@ -495,8 +445,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         )
         broker.connectors = center
         broker.codeModeSetting = { .off }
-        // The folder registers the same server twice under its own names, as written in its file,
-        // and a read-only endpoint on the same host that Yardlet does not serve.
         let servers = [
             HarnessRemoteServer(name: "example", url: URL(string: "https://MCP.example.test/mcp/")!),
             HarnessRemoteServer(name: "example-server", url: URL(string: "https://mcp.example.test/mcp")!),
@@ -527,13 +475,11 @@ final class ConnectorDirectoryTests: XCTestCase {
                                                      arguments: .object([:])))
         XCTAssertFalse(call.isError, call.text)
 
-        // Codex cannot leave a server out of one thread here: it keeps its own, Yardlet's stays out.
         let codex = scope(.codex)
         XCTAssertEqual(codex.yardletServedURLs, [])
         XCTAssertEqual(center.state(of: record, inTask: UUID(), scope: codex), .harnessHasIt)
         XCTAssertNil(try XCTUnwrap(broker.agentToolServer(for: UUID(), workspaceRoots: [], connectorScope: codex)).claudeSettings)
 
-        // Signed out in Yardlet: the next Claude launch keeps the harness's own server.
         center.disconnect(record.id)
         let fallback = scope(.claudeCode)
         XCTAssertEqual(fallback.yardletServedURLs, [])
@@ -541,8 +487,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(fallback.leftOutNativeServers, [], "Nothing for the launch to leave out")
     }
 
-    /// The servers Claude Code leaves out go as one `--settings` document for that process, ahead
-    /// of `--mcp-config` (which takes several values and so comes last); none, no flag.
     func testTheLeftOutServersGoToTheProcessAsItsOwnSettings() {
         let base = ClaudeLaunchConfiguration(providerSessionID: "s", workspaceURL: URL(filePath: "/tmp"),
                                              resumesExistingSession: false, agentToolConfigPath: "/private/claude.json")
@@ -556,8 +500,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(arguments.suffix(2), ["--mcp-config", "/private/claude.json"])
     }
 
-    /// The harness's own server that Yardlet's connector stands in for says so, in plain words; the
-    /// harness reports it failed ("blocked"), but it is not an error and needs nothing.
     func testAStoodInServerReadsAsUsingYardletsConnector() throws {
         let linear = ConnectorRecord(name: "Linear", slug: "linear", serverURL: URL(string: "https://mcp.linear.app/mcp")!,
                                      authorization: .oauth, status: .connected, tools: [.object(["name": .string("a")])],
@@ -574,8 +516,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(list.rows.map(\.isSwitchable), [false, true, false])
     }
 
-    /// The composer list: Yardlet's rows carry this task's state, switch, and "Reconnect"; the
-    /// harness's own servers are read-only.
     func testTheComposerListShowsEachConnectorsStateInTheTask() throws {
         let linear = ConnectorRecord(name: "Linear", slug: "linear", serverURL: URL(string: "https://mcp.linear.app/mcp")!,
                                      authorization: .oauth, status: .connected, tools: [.object(["name": .string("a")])],
@@ -598,8 +538,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(list.rows[2].statusText, L10n.string("Off for this task"))
         XCTAssertEqual(list.rows.first?.presetID, "slack")
     }
-
-    // MARK: - Native configuration, read-only
 
     func testClaudeConfigKeepsNamesAndAddressesButNoSecret() throws {
         let config = ClaudeNativeMCPConfig.parse(Data(Self.claudeFixture.utf8))
@@ -633,8 +571,6 @@ final class ConnectorDirectoryTests: XCTestCase {
                      "An argument that may be a key is never kept")
     }
 
-    /// The servers a task's harness loads itself, from fixture homes: Claude's user servers, the
-    /// folder's local ones less those turned off, its approved `.mcp.json` ones; Codex's enabled ones.
     func testTheServersATaskLoadsComeFromItsAccountAndFolder() throws {
         let root = try temporaryDirectory()
         let account = root.appending(path: "account", directoryHint: .isDirectory)
@@ -665,12 +601,10 @@ final class ConnectorDirectoryTests: XCTestCase {
                        ["https://api.clobe.ai/mcp", "https://docs.example.test/mcp"])
         XCTAssertEqual(NativeMCPInventory.loadedRemoteServers(harness: .openCode, configFolder: codexHome, workspaceURL: workspace), [])
 
-        // The default login's `.claude.json` sits beside `~/.claude`; an account folder holds its own.
         XCTAssertEqual(NativeMCPHome.claudeConfigFile(configDirectory: root.appending(path: ".claude"), homeURL: root),
                        root.appending(path: ".claude.json"))
         XCTAssertEqual(NativeMCPHome.claudeConfigFile(configDirectory: account, homeURL: root), account.appending(path: ".claude.json"))
 
-        // A session's scope reads the same files for its account.
         let connection = ProviderConnection(id: "a", name: "developer@example.test", harness: .claudeCode, providerID: nil,
                                             homePath: account.path(percentEncoded: false), credentialSelector: nil)
         let session = SessionRecord(harness: .claudeCode, workspaceURL: workspace, runtimeExecutableURL: URL(filePath: "/bin/true"),
@@ -681,8 +615,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertTrue(scope.nativeServerURLs.contains("https://mcp.linear.app/mcp"))
     }
 
-    /// Every home's servers, and what they suggest connecting through Yardlet: each service once,
-    /// in the directory's order, less what is added, the Yardlet server, and claude.ai's own.
     func testImportSuggestionsComeFromEveryHarnessAndAccount() throws {
         let root = try temporaryDirectory()
         let claudeFile = root.appending(path: "claude.json")
@@ -713,10 +645,6 @@ final class ConnectorDirectoryTests: XCTestCase {
                        "A server the directory does not know is offered as it is, without its query")
     }
 
-    // MARK: - Per-process injection
-
-    /// Claude Code processes Yardlet starts leave the account's claude.ai connectors out unless the
-    /// setting is on, through the CLI's own variable; nothing else changes.
     func testClaudeProcessesLeaveClaudeAIConnectorsOutUnlessTurnedOn() throws {
         let suite = testDefaultsSuite("connector-directory")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -734,8 +662,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual(on.filter { $0.key != "ENABLE_CLAUDEAI_MCP_SERVERS" }, off.filter { $0.key != "ENABLE_CLAUDEAI_MCP_SERVERS" })
     }
 
-    /// Every harness gets the one Yardlet server per process; the launch carries the task's token
-    /// and never a connector's credential, so any account's process gets the same connectors.
     func testEachProcessGetsTheYardletServerAndNoConnectorSecret() async throws {
         let (center, _) = try await connectedCenter()
         let broker = AgentToolBroker(
@@ -765,8 +691,6 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     }
 
-    // MARK: - Tool rows
-
     func testAConnectorsToolReadsAsTheConnectorsOnItsRow() throws {
         let linear = ConnectorRecord(name: "Linear", slug: "linear", serverURL: URL(string: "https://mcp.linear.app/mcp")!,
                                      status: .connected, tools: [.object(["name": .string("create_issue")])], presetID: "linear")
@@ -791,10 +715,6 @@ final class ConnectorDirectoryTests: XCTestCase {
                        ConversationLineWords.filling(L10n.string("claude.used"), ["Linear: create issue"]).text)
     }
 
-    // MARK: - Fixtures
-
-    /// A `.claude.json` with fake values where real ones keep secrets: a header, a query, a
-    /// command-line key, an environment value.
     static let claudeFixture = #"""
     {
       "mcpServers": {
@@ -820,7 +740,6 @@ final class ConnectorDirectoryTests: XCTestCase {
     }
     """#
 
-    /// A Codex `config.toml` with fake values: an environment table and a tokened query.
     static let codexFixture = #"""
     model = "gpt-5"
     [plugins."linear@openai-curated"]
@@ -853,8 +772,6 @@ final class ConnectorDirectoryTests: XCTestCase {
     }
 }
 
-/// Discovery documents as the live servers sent them on 2026-10-16 (trimmed to the fields
-/// discovery reads); everything else is 404.
 final class RecordedMetadataServer: ConnectorHTTPTransport, @unchecked Sendable {
     private static let documents: [String: String] = [
         "https://mcp.slack.com/.well-known/oauth-protected-resource":

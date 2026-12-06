@@ -1,26 +1,20 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Input requests in a dot's messages: which answers each kind offers, and the inspect, claim and
-/// single-dispatch order every answer follows. All requests here are synthetic.
 @MainActor
 final class DotsInputRequestTests: XCTestCase {
     func testEachKindOffersOnlyItsOwnAnswers() throws {
-        // An ordinary form is submitted only with every field valid.
         let form = try kind(params(schema: #"{"type":"object","properties":{"name":{"type":"string","minLength":1},"count":{"type":"integer","minimum":1,"maximum":5}},"required":["name","count"]}"#))
         guard case let .form(fields, .ordinary) = form else { return XCTFail("An ordinary form: \(form)") }
         XCTAssertNil(DotsInputResult.submit(fields, ["name": .text("Example")]))
         XCTAssertEqual(DotsInputResult.submit(fields, ["name": .text("Example"), "count": .text("2")])?.json,
                        try value(#"{"action":"accept","content":{"name":"Example","count":2},"_meta":null}"#))
 
-        // An empty form that says what it asks is a plain approval, with nothing to remember it by.
         guard case let .approval(generic) = try kind(params(message: "Confirm this operation")) else { return XCTFail() }
         XCTAssertEqual(generic.allow()?.json, try value(#"{"action":"accept","content":{},"_meta":null}"#))
         XCTAssertNil(generic.allow(.session), "A scope the request did not offer is never sent")
         XCTAssertEqual(generic.deny, .decline)
         XCTAssertEqual(generic.cancel, .cancel)
-        // A blank one, an approval kind Yardlet does not know and tool metadata the schema does not
-        // take are shown but not answered as an empty form.
         for (params, reason) in [
             (try params(message: "  "), DotsUnsupportedRequest.Reason.unrecognized),
             (try params(meta: #"{"codex_approval_kind":"new_kind"}"#), .unknownApproval),
@@ -31,7 +25,6 @@ final class DotsInputRequestTests: XCTestCase {
             (try params(meta: #"{"openai/location":{}}"#), .location),
             (try params(mode: "openaiForm", schema: #"{"type":"object","properties":{"photo":{"type":"string","x-openai-input":"image"}}}"#), .openAIForm),
             (try params(schema: #"{"type":"object","properties":{"name":{"type":"string"}}}"#, meta: #"{"openai/confirmation":{}}"#), .form),
-            // A special kind is read before the form modes: neither OpenAI form takes one as a plain form.
             (try params(mode: "openaiForm", schema: #"{"type":"object","properties":{"name":{"type":"string"}}}"#,
                         meta: #"{"codex_approval_kind":"browser_auth"}"#), .unrecognized),
             (try params(mode: "openai/form", schema: #"{"type":"object","properties":{"name":{"type":"string"}}}"#,
@@ -50,14 +43,12 @@ final class DotsInputRequestTests: XCTestCase {
         guard case let .form(_, .legacyOpenAIForm) = try kind(params(mode: "openai/form",
             schema: #"{"type":"object","properties":{"name":{"type":"string"}}}"#)) else { return XCTFail("The strict subset") }
 
-        // A tool call the person denies is cancelled, saying the person chose it; only offered scopes are kept.
         guard case let .approval(tool) = try kind(params(meta: #"{"codex_approval_kind":"mcp_tool_call","connector_id":"connector_example","tool_name":"send_item","tool_params":{"item":"example"},"persist":["session","always"]}"#))
         else { return XCTFail() }
         XCTAssertEqual(tool.deny.json, try value(#"{"action":"cancel","content":null,"_meta":{"codex_approval_cancellation_reason":"user"}}"#))
         XCTAssertNil(tool.cancel)
         XCTAssertEqual(tool.allow(.always)?.json, try value(#"{"action":"accept","content":{},"_meta":{"persist":"always"}}"#))
 
-        // A database change runs once: allowed only with a canonical, bound summary, and never remembered.
         let summary = #"{"approval_version":1,"binding_name":"db","column":"status","deployment_id":"dep","new_value":"done","old_value":"open","primary_key_column":"id","primary_key_value":"7","project_id":"proj","table_name":"tasks"}"#
         guard case let .approval(change) = try kind(sites("sites.execute_database_update", summary)) else { return XCTFail() }
         XCTAssertTrue(change.isExecutionBound)
@@ -68,7 +59,6 @@ final class DotsInputRequestTests: XCTestCase {
         for (tool, text) in [
             ("sites.execute_database_update", summary.replacingOccurrences(of: ",", with: ", ")),
             ("sites.execute_database_delete", summary),
-            // Numbers beyond the safe range, down to the smallest 64-bit integer, are refused, not trapped on.
             ("sites.execute_database_delete", #"{"approval_version":1,"binding_name":"db","deployment_id":"dep","operation":"delete","primary_key_column":"id","primary_key_value":"-9223372036854775808","project_id":"proj","table_name":"tasks","values":{"id":-9223372036854775808}}"#),
             ("sites.execute_database_update", summary.replacingOccurrences(of: #""approval_version":1"#, with: #""approval_version":-9223372036854775808"#)),
             ("sites.execute_database_insert", #"{"approval_version":1,"binding_name":"db","deployment_id":"dep","operation":"insert","primary_key_column":"id","primary_key_value":"7","project_id":"proj","table_name":"tasks","values":{"id":"7","name":"Café"}}"#)
@@ -85,11 +75,9 @@ final class DotsInputRequestTests: XCTestCase {
             XCTAssertFalse(bound.approveDisabled, "\(tool) \(text)")
         }
 
-        // The message's request identity must agree with its parameters.
         XCTAssertNil(DotsInputRequest(try value(#"{"request_id":"r","thread_id":"t","params":{"threadId":"other","message":"x"}}"#)))
         XCTAssertNil(DotsInputRequest(try value(#"{"request_id":"r","thread_id":"t","turn_id":" ","params":{"threadId":"t"}}"#)))
 
-        // Option questions: nonblank options, a recorded choice inside them, a reply's nonnegative choice.
         XCTAssertEqual(DotsOptionPicker(metadata: try value(#"{"option_picker":{"options":["A","B"],"selected":1}}"#))?.selected, 1)
         XCTAssertNil(DotsOptionPicker(metadata: try value(#"{"option_picker":{"options":["A"," "]}}"#)))
         XCTAssertNil(DotsOptionPicker(metadata: try value(#"{"option_picker":{"options":["A"],"selected":1}}"#)))
@@ -116,7 +104,6 @@ final class DotsInputRequestTests: XCTestCase {
         let stored = try String(contentsOf: try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: nil).first { $0.pathExtension == "json" }), encoding: .utf8)
         XCTAssertFalse(stored.contains("\"q\""), "The record holds no request identity or answer content")
-        // A store that cannot be written refuses, and the answer is then never sent.
         let blocked = directory.appending(path: "blocked")
         try Data().write(to: blocked)
         XCTAssertThrowsError(try DotsResponseJournalFiles(directory: blocked).claim(key))
@@ -129,7 +116,6 @@ final class DotsInputRequestTests: XCTestCase {
         await center.connect(sourceKey: "home") { reader }
         let item = try await answerable(center, "tool")
 
-        // A request whose parameters changed since the message, or with no fingerprint, is not answered.
         await reader.inspect("tool", params: try value(#"{"threadId":"thread","mode":"form","message":"Changed"}"#))
         await center.respond(to: item, with: deny(item))
         await reader.inspect("tool", fingerprint: nil)
@@ -139,7 +125,6 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertTrue(answers.isEmpty)
         XCTAssertNil(try journal.record(for: item.key))
 
-        // Known not sent: the claim is released and the request can be answered.
         await reader.inspect("tool")
         await reader.failNextAnswer(.notDispatched(.network))
         await center.checkInputRequest(item)
@@ -147,7 +132,6 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertNil(try journal.record(for: item.key))
         XCTAssertEqual(item.attempt, .notSent(.network))
         XCTAssertEqual(item.phase, .answerable)
-        // Perhaps sent: the claim stays, and neither checking nor a restart sends it again.
         await reader.failNextAnswer(.uncertain(.deliveryUnknown))
         await center.respond(to: item, with: deny(item))
         answers = await reader.answers
@@ -165,7 +149,6 @@ final class DotsInputRequestTests: XCTestCase {
         await restarted.respond(to: reopened, with: deny(reopened))
         answers = await reader.answers
         XCTAssertEqual(answers.count, 1)
-        // The provider closing it closes the card; the claim stays.
         await reader.inspect("tool", status: "resolved")
         await restarted.checkInputRequest(reopened)
         XCTAssertEqual(reopened.phase, .closed(.resolved))
@@ -190,7 +173,6 @@ final class DotsInputRequestTests: XCTestCase {
         await first.checkInputRequest(shown)
         await first.respond(to: shown, with: try XCTUnwrap(approval(shown).allow()))
         XCTAssertEqual(shown.phase, .closed(.allowed))
-        // The other window still shows it waiting; its answer finds the claim and is not sent.
         await second.respond(to: other, with: .decline)
         let answers = await reader.answers
         XCTAssertEqual(answers.map(\.result.action), [.accept])
@@ -212,7 +194,6 @@ final class DotsInputRequestTests: XCTestCase {
         let state = try XCTUnwrap(center.conversation)
         state.draft.editor.text = "An unrelated draft"
 
-        // A read of the displayed range that fails is no check of the question.
         await reader.failReads(true)
         await center.chooseOption(1, in: "question")
         XCTAssertEqual(state.optionReply.problem, .unchecked)
@@ -223,7 +204,6 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertEqual([pending.text, pending.replyToMessageID], ["Publish it", "question"])
         XCTAssertEqual(pending.optionSelection, 1)
         XCTAssertEqual(state.draft.editor.text, "An unrelated draft")
-        // Another choice waits for the first; only the same request is sent again.
         await center.chooseOption(0, in: "question")
         await center.retryOptionReply()
         let sends = await reader.sends
@@ -233,7 +213,6 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertEqual(state.draft.editor.text, "An unrelated draft")
         XCTAssertTrue(center.isAnswered(question, in: state))
 
-        // A question answered or changed meanwhile is not answered again.
         var answered = question
         answered.metadata = try value(#"{"option_picker":{"options":["Keep it","Publish it"],"selected":0}}"#)
         await reader.setMessages([answered])
@@ -245,8 +224,6 @@ final class DotsInputRequestTests: XCTestCase {
         await center.disconnect()
     }
 
-    /// A read that comes back after the person moved to another dot ends with it, so the request is not
-    /// left checking when they return; what it read is not shown on the other dot.
     func testAReadThatOutlivesNavigationEndsAndTheRequestCanBeReadAgain() async throws {
         let reader = InputRequestReader(messages: [message("tool", try toolRequest())])
         let center = PersonalAgentCenter()
@@ -261,7 +238,6 @@ final class DotsInputRequestTests: XCTestCase {
         await center.select(reader.agent.id)
         XCTAssertTrue(center.conversation?.requests["tool"] === item)
         try await waitUntil { item.phase == .answerable }
-        // A lost login read while another dot of the same connection is shown still ends that login.
         await reader.holdNextInspect()
         await reader.failInspect(.signInRequired)
         let checking = Task { await center.checkInputRequest(item) }
@@ -274,8 +250,6 @@ final class DotsInputRequestTests: XCTestCase {
         await center.disconnect()
     }
 
-    /// An answer that ends after the window moved to another account keeps or releases its own claim,
-    /// and its login failure does not clear the account now shown.
     func testALateAnswerFailureDoesNotEndTheNextAccountsLogin() async throws {
         for (failure, keepsClaim) in [(DotsResponseFailure.uncertain(.accountChanged), true),
                                       (.notDispatched(.signInRequired), false)] {
@@ -299,8 +273,6 @@ final class DotsInputRequestTests: XCTestCase {
         }
     }
 
-    /// Sending the waiting answer again checks the question as choosing did, and settles by reading
-    /// when the first attempt already arrived.
     func testRetryingAnOptionAnswerChecksTheQuestionAndSettlesByReading() async throws {
         var question = PersonalAgentMessage(id: "question", author: .agent, text: "What next?", createdAt: nil,
                                             isDeleted: false, attachments: [])
@@ -328,7 +300,6 @@ final class DotsInputRequestTests: XCTestCase {
         var sends = await reader.sends
         XCTAssertEqual(sends.count, 1, "A changed, answered or deleted question is never answered again")
 
-        // An answer that arrived though its reply was lost is settled by the read before any resend.
         await reader.setMessages([question])
         await center.refreshConversation()
         state.optionReply.discard(requestID: pending.requestID)
@@ -341,8 +312,6 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertEqual(sends.map(\.requestID), [pending.requestID, arrived.requestID])
         await center.disconnect()
 
-        // An answer that cannot be saved is not sent, and saving again, which sends nothing, lets the
-        // question take one.
         let folder = FileManager.default.temporaryDirectory.appending(path: "option-answers-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer {
@@ -370,9 +339,6 @@ final class DotsInputRequestTests: XCTestCase {
         await stored.disconnect()
     }
 
-    /// An option question read only in a reply thread is answered there: choosing reads that thread
-    /// afresh back to the question, an answer read only there counts, and a waiting answer keeps the
-    /// thread it was read in across a restart, in a record earlier builds keep as a backup.
     func testAnOptionQuestionInAReplyThreadIsCheckedAgainstAFreshReadOfThatThread() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "thread-answers-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -394,7 +360,6 @@ final class DotsInputRequestTests: XCTestCase {
         try await waitUntil { thread.hasRead }
         XCTAssertEqual(thread.messages.map(\.id), ["root", "question"])
 
-        // A thread that cannot be read again is no check of the question, whatever was read before.
         await reader.failReplies(true)
         await center.chooseOption(1, in: "question")
         XCTAssertEqual(state.optionReply.problem, .unchecked)
@@ -418,7 +383,6 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertEqual(restarted.pending, pending)
         XCTAssertEqual(restarted.threadRootID, "root")
 
-        // The first attempt arrived, as only the thread shows: the retry's fresh read settles it.
         var answer = PersonalAgentMessage(id: "answer", author: .person, text: "Tuesday", createdAt: nil, isDeleted: false,
                                           attachments: [], requestID: pending.requestID)
         answer.replyToMessageID = "question"
@@ -428,15 +392,12 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertNil(state.optionReply.pending)
         sends = await reader.sends
         XCTAssertEqual(sends.count, 1, "An answer the thread shows is not sent again")
-        // That answer, read only in the thread, closes the question to another choice.
         XCTAssertTrue(center.isAnswered(question, in: state))
         await center.chooseOption(0, in: "question")
         XCTAssertEqual(state.optionReply.problem, .changed)
         sends = await reader.sends
         XCTAssertEqual(sends.count, 1)
 
-        // A request in the room that a thread read shows deleted loses its card and shows deleted in the
-        // room too; a later room read of the old copy does not bring either back.
         var ask = message("ask", try request(params()))
         ask.replyToMessageID = "root"
         await reader.setMessages([root, ask])
@@ -453,8 +414,6 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertEqual(state.visibleMessages.first { $0.id == "ask" }?.isDeleted, true)
         await center.disconnect()
     }
-
-    // MARK: - Fixtures
 
     private func value(_ text: String) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
@@ -508,12 +467,9 @@ final class DotsInputRequestTests: XCTestCase {
     private func deny(_ item: PersonalAgentInputRequest) -> DotsInputResult { (try? approval(item))?.deny ?? .decline }
 }
 
-/// One dot whose messages carry input requests; inspections answer from the message unless told
-/// otherwise, and answers are recorded, never applied anywhere.
 private actor InputRequestReader: PersonalAgentClient {
     struct Answer { let result: DotsInputResult; let fingerprint: String; let messageID: String }
     let agent: PersonalAgent
-    /// A second dot of the same account, with no messages.
     let other: PersonalAgent
     private var history: [PersonalAgentMessage]
     private var holdsInspect = false
@@ -544,7 +500,6 @@ private actor InputRequestReader: PersonalAgentClient {
     func holdNextAnswer() { holdsAnswer = true }
     func hasHeldAnswer() -> Bool { heldAnswer != nil }
     func releaseAnswer() { heldAnswer?.resume(); heldAnswer = nil }
-    /// The next send reaches the room but its reply is lost.
     func loseNextSendAfterArrival() { sendArrivesButIsLost = true }
 
     func inspect(_ id: String, params: JSONValue? = nil, status: String = "pending", fingerprint: String? = "fingerprint") {
@@ -554,7 +509,6 @@ private actor InputRequestReader: PersonalAgentClient {
     func failReads(_ value: Bool) { readsFail = value }
     func loseNextSend() { losesSend = true }
     func setMessages(_ messages: [PersonalAgentMessage]) { history = messages }
-    /// Messages read only in reply threads; a thread's page is these and the room's replies to its root.
     private var threadOnly: [PersonalAgentMessage] = []
     private var repliesFail = false
     func setThread(_ messages: [PersonalAgentMessage]) { threadOnly = messages }
@@ -619,7 +573,6 @@ private actor InputRequestReader: PersonalAgentClient {
     func activity(for agent: PersonalAgent, cursor: String?) async throws -> PersonalAgentActivityPage { .init(items: [], cursor: nil) }
     func schedules(for agent: PersonalAgent) async throws -> [PersonalAgentSchedule] { [] }
     func computers(for agent: PersonalAgent) async throws -> [PersonalAgentComputer] { [] }
-    // These renders open no Activity task.
     func activityThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState {
         throw PersonalAgentFailure.accessDenied
     }

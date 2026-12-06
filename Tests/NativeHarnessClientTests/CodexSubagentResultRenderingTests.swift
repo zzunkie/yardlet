@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A Codex `wait` call's subagent card, opened, with the results its children reported: one done,
-/// one failed, one still running. The images go to `.build/codex-subagent-result-qa`.
 @MainActor
 final class CodexSubagentResultRenderingTests: XCTestCase {
     func testOpenedCardShowsEveryChildResultInBothAppearances() throws {
@@ -55,8 +53,6 @@ final class CodexSubagentResultRenderingTests: XCTestCase {
         }
     }
 
-    /// Presses the card's disclosure triangle, as VoiceOver's press does. Reading the tree first
-    /// turns on the tree SwiftUI builds only for an assistive app.
     private func openDisclosure(in root: NSView) -> Bool {
         func find(_ node: AnyObject) -> AnyObject? {
             for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {

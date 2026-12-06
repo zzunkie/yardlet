@@ -18,8 +18,6 @@ extension AppModelRemoteBridge {
             case .preview:
                 guard let pointID else { return .failure(RemoteError(.badRequest)) }
                 let preview = try await model.previewClaudeFiles(pointID: pointID, in: session)
-                // The provider can report files outside the task. Refuse the whole restore rather than
-                // concealing a file the person would be changing.
                 guard safeFiles(preview.result.filesChanged, session: session) else {
                     return .failure(RemoteError(.notAllowed))
                 }
@@ -43,7 +41,6 @@ extension AppModelRemoteBridge {
         } catch let error as RemoteError {
             return .failure(error)
         } catch {
-            // Provider errors can contain storage paths or credentials.
             return .failure(RemoteError(.unavailable))
         }
     }

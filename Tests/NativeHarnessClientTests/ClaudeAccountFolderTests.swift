@@ -1,9 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude account folders that share one conversation folder (the Session Switch layout): plan
-/// usage from the CLI, continuing a task under another signed-in account, and moving every task of
-/// an account to another folder of it before it leaves the list.
 @MainActor final class ClaudeAccountFolderTests: XCTestCase {
     private var roots: [URL] = []
 
@@ -134,8 +131,6 @@ import XCTest
         let afterRefusal = await adapters.resumedIDs()
         XCTAssertEqual(afterRefusal, [providerID], "A refused switch leaves the attached session alone")
 
-        // An account chosen during a turn takes the task once the turn ends, and a message sent
-        // meanwhile goes there. Until then nothing restarts; cancelled, the task stays.
         func turn(_ status: SessionStatus) async throws {
             await adapters.emit(.sessionStatusChanged(status), in: task.id)
             try await waitUntil { model.store.sessions.first?.status == status }
@@ -156,7 +151,6 @@ import XCTest
         XCTAssertEqual(model.store.sessions.first?.connection, connection(next), "A turn is not cut off")
         let duringTurn = await adapters.resumedIDs()
         XCTAssertEqual(duringTurn, [providerID])
-        // The message starts the next turn on the new account at once.
         await adapters.emit(.sessionStatusChanged(.ready), in: task.id)
         try await waitUntil { await adapters.sent() == [[], [], ["After the move"]] }
         XCTAssertEqual(model.store.sessions.first?.connection, connection(first))
@@ -164,7 +158,6 @@ import XCTest
         let afterTurn = await adapters.resumedIDs()
         XCTAssertEqual(afterTurn, [providerID, providerID], "The task resumes its own session under the account chosen")
 
-        // A refusal when the turn ends says why, and what was sent for the other account waits.
         let moved = try XCTUnwrap(model.store.sessions.first)
         await model.chooseAccount(connection(signedOut), for: moved)
         await model.send(HarnessUserInput(text: "Held"), to: moved)
@@ -176,9 +169,6 @@ import XCTest
         XCTAssertEqual(afterRefusedMove, [[], [], ["After the move"]])
     }
 
-    /// A context limit reaches a running task's CLI by giving the task its runtime back on the same
-    /// conversation, as Choose account does: at once when idle, when the turn ends otherwise, with no
-    /// message sent and no turn cut off. A limit taken back in time restarts nothing.
     func testAContextLimitRestartsOnlyAnIdleTaskOnItsOwnConversation() async throws {
         let root = try directory()
         let cli = try script(root, "exit 0")
@@ -201,7 +191,6 @@ import XCTest
             try await waitUntil { model.store.sessions.first?.status == status }
         }
 
-        // Only a task with a conversation to resume offers one, on the harness that takes it.
         XCTAssertEqual(model.composerProviderCapabilities(for: task)?.offersContextLimit, true)
         let sideChat = try await model.store.createSession(harness: .claudeCode, workspaceURL: root,
             runtimeExecutableURL: cli, title: "Side chat", titleOrigin: .automatic, selectsSession: false, isTemporary: true)
@@ -209,8 +198,6 @@ import XCTest
         try await model.store.discardSession(id: sideChat.id)
         XCTAssertNotEqual(model.composerProviderCapabilities(for: ComposerUnificationFixtures.session(.openCode))?.offersContextLimit, true)
 
-        // Default stands for the limit in Settings as it changes. Nothing of it is kept with the task, and
-        // the runtime is not restarted for it: the CLI reads it when it next starts.
         model.followClaudeContextLimit()
         XCTAssertNil(model.composerProviderCapabilities(for: task)?.defaultContextLimit)
         defaults.set("600000", forKey: ClaudeContextLimitPreference.key)
@@ -257,8 +244,6 @@ import XCTest
         let sent = await adapters.sent()
         XCTAssertEqual(sent.joined().count, 0)
 
-        // Under a limit Claude Code reports the limit as the window: the ring shows it, a turn's result
-        // does not take it back, and the model keeps its own window for other tasks.
         let underLimit = HarnessProtocolUsage(inputTokens: nil, cachedInputTokens: nil, outputTokens: nil,
             reasoningTokens: nil, totalCostUSD: nil, contextWindowTokens: 200_000, contextUsedTokens: 50_000,
             extensionValues: [:], contextBreakdown: HarnessContextBreakdown(categories: [], windowTokens: 200_000,
@@ -274,17 +259,11 @@ import XCTest
         XCTAssertEqual(model.providerUsageBySessionID[task.id]?.contextWindowTokens, 200_000)
         XCTAssertNil(model.modelCatalogs.claudeContextWindows["claude-opus-5-5"])
 
-        // Another computer's composer chooses it by the same path.
         let bridge = AppModelRemoteBridge(model: model)
         _ = try await bridge.setTaskSetting(taskID: task.id.uuidString, setting: key, value: "400000", confirmed: false).get()
         XCTAssertEqual(saved(), "400000")
     }
 
-    /// An account's tasks, archived ones too, move to another signed-in account sharing the same
-    /// conversations, each with its own provider
-    /// session; a task in a turn moves as soon as the turn ends, and only then does the account leave the
-    /// list. Meanwhile new tasks, the agent that names the account and its schedules start on the target.
-    /// A folder whose CLI reports another account takes nothing, not even new tasks.
     func testMovingAnAccountsTasksKeepsTheirSessionsAndRemovesItOnceAllMoved() async throws {
         let shared = try directory()
         let projects = shared.appending(path: "projects")
@@ -303,9 +282,7 @@ import XCTest
         if [ "$1" = "auth" ] && [ -f "$CLAUDE_CONFIG_DIR/.signed-in" ]; then cat "$CLAUDE_CONFIG_DIR/.signed-in"; else echo '{"loggedIn":false}'; fi
         """)
         let connections = ProviderConnectionStore()
-        // Every folder keeps the default login's conversations, so automatic assignment uses it.
         connections.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": shared.path]
-        // The impostor's folder was last read as the owner's; its CLI now reports another address.
         for (home, organization) in [(old, "owner@example.test's Organization"), (new, "Example Team"),
                                      (team, "Example Team"), (impostor, "owner@example.test's Organization"),
                                      (inactive, "Example Team"), (out, "Example Team"), (separate, "Example Team")] {
@@ -342,7 +319,6 @@ import XCTest
         let ownTasks = [attached, detached, archived, working]
         XCTAssertTrue(model.isAttached(attached.id))
         XCTAssertEqual(model.accountTasks(on: connection(old)), AccountTaskCount(listed: 3, archived: 1, working: 0))
-        // The launch restores the new-task choice; the account being moved is the one chosen.
         connections.selection[.claudeCode] = connection(old).id
         var destination = ScheduleDestination(harness: .claudeCode)
         destination.accountID = connection(old).id
@@ -360,8 +336,6 @@ import XCTest
         connections.recordSubscriptionPayment(required: true, for: connection(old))
         XCTAssertTrue(connections.taskMoveTargets(for: connection(old)).contains(connection(new)))
 
-        // The move looks again with no wake, or soon after a change in a conversation, later than this test waits,
-        // so only the end of a turn can move a task in time.
         model.taskWaitTiming.moveFallback = testWaitLimit * 2
         model.taskWaitTiming.moveSpacing = testWaitLimit * 2
         try await store.updateSession(id: working.id, status: .running)
@@ -388,7 +362,6 @@ import XCTest
             "The archived task stays archived, with its new binding saved")
         XCTAssertTrue(connections.connections.contains(connection(old)), "The account stays until every task moved")
 
-        // Each task's turn end looks at once and moves it, the detached task's as the attached task's.
         try await store.updateSession(id: working.id, status: .ready)
         await adapters.emit(.sessionStatusChanged(.ready), in: attached.id)
         try await waitUntil { !connections.connections.contains(connection(old)) }
@@ -410,8 +383,6 @@ import XCTest
         XCTAssertFalse(model.isAttached(detached.id))
     }
 
-    /// A move a quit cut off is kept with the account it goes to: at the next launch the account still
-    /// takes no new task, and the move goes on until every task moved and the account left the list.
     func testAMoveAQuitCutOffGoesOnAtTheNextLaunch() async throws {
         let shared = try directory()
         let projects = shared.appending(path: "projects")
@@ -457,7 +428,6 @@ import XCTest
         await move.value
         await first.shutdown()
 
-        // The turn ended with the quit.
         let saved = try await repository.loadSessions()
         var ended = try XCTUnwrap(saved.first { $0.id == working.id })
         ended.status = .ready
@@ -478,9 +448,6 @@ import XCTest
         XCTAssertNil(defaults.object(forKey: ProviderConnectionStore.taskMovesKey), "A finished move leaves nothing behind")
     }
 
-    /// A CLI that found no login stays running on that answer, so a task on it would go on failing
-    /// until Yardlet quit. Once the login reads signed in, the task's CLI ends and its next message
-    /// resumes the same conversation; while it reads signed out, a message starts no CLI at all.
     func testASignInLetsATaskThatFailedForItGoOnWithoutQuitting() async throws {
         let shared = try directory()
         let cli = try script(shared, "echo '{\"loggedIn\":true}'")
@@ -502,7 +469,6 @@ import XCTest
                 detail: "", credentialOwner: "Claude Code", checkedAt: Date(), usage: [], canLogin: true, canLogout: false)
         }
         connections.publishDefaults([reading(.signedOut)])
-        // The task's event stream opens in its own time, and an event sent before that goes nowhere.
         try await waitUntil {
             await adapters.emit(.error(message: "Not logged in · Please run /login", recoverable: true, transient: nil), in: task.id)
             return model.store.sessions.first?.status == .failed
@@ -529,9 +495,6 @@ import XCTest
         XCTAssertEqual(resumed, [providerID], "The conversation goes on under its own ID")
     }
 
-    /// Opt-in: `NHC_CLAUDE_ACCOUNT_LIVE=<config folder>` checks a real login's plan limits through the
-    /// installed CLI, that it shares history with `~/.claude`, and (with `NHC_CLAUDE_ACCOUNT_LIVE_SESSION`)
-    /// that a saved conversation reads through it. No model request is sent and nothing is written.
     func testLiveAccountFolderReportsUsageAndSharesHistory() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let home = environment["NHC_CLAUDE_ACCOUNT_LIVE"] else {
@@ -555,8 +518,6 @@ import XCTest
         }
     }
 
-    // MARK: - Fixtures
-
     private final class AdapterLog: @unchecked Sendable {
         private let lock = NSLock()
         private var adapters: [RecordingAdapter] = []
@@ -578,7 +539,6 @@ import XCTest
         func emit(_ payload: HarnessEventPayload, in id: UUID) async {
             for adapter in lock.withLock({ adapters }) { await adapter.emit(payload, in: id) }
         }
-        /// What each runtime was sent, one per account in the order they started.
         func sent() async -> [[String]] {
             var result: [[String]] = []
             for adapter in lock.withLock({ adapters }) { result.append(await adapter.sent) }
@@ -586,8 +546,6 @@ import XCTest
         }
     }
 
-    /// Keeps each session's event stream open until it is closed, as a running CLI does, and takes
-    /// messages during a turn as Claude Code does.
     private actor RecordingAdapter: HarnessAdapter, HarnessFollowUpQueueing, HarnessLaunchOptionConfiguring {
         nonisolated let kind: HarnessKind
         private(set) var resumed: [String] = []
@@ -639,7 +597,6 @@ import XCTest
         return root
     }
 
-    /// `login` is what the fake CLI's `auth status` prints for the folder.
     private func account(linkingTo projects: URL, signedIn: Bool = false, login: String? = nil) throws -> URL {
         let root = try directory()
         try FileManager.default.createSymbolicLink(at: root.appending(path: "projects"), withDestinationURL: projects)

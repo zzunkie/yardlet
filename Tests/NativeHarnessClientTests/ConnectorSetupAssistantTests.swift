@@ -3,15 +3,8 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// The "Set up in one go" assistants (docs/CONNECTORS.md, "Google" and "Slack"): Slack's app manifest and the link
-/// that opens Slack's create-from-manifest page with it, each step's state and the fields' checks,
-/// and the services found by name in claude.ai accounts and Codex's apps, from fixtures with fake
-/// values. No network.
 final class ConnectorSetupAssistantTests: XCTestCase {
-    // MARK: - Slack's manifest
 
-    /// What Slack's manifest reference names: the app, the loopback redirect, the user scopes Slack's
-    /// MCP server advertises, MCP on, PKCE on, and no bot.
     func testTheSlackManifestHasWhatSlacksMCPServerNeeds() throws {
         let manifest = SlackAppManifest.manifest
         XCTAssertEqual(manifest["display_information"]?["name"], .string("Yardlet"))
@@ -23,7 +16,6 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         XCTAssertNil(manifest["oauth_config"]?["scopes"]?["bot"], "A desktop redirect asks for no bot scopes")
         XCTAssertNil(manifest["features"]?["bot_user"])
         let scopes = try XCTUnwrap(manifest["oauth_config"]?["scopes"]?["user"]?.arrayValue?.compactMap(\.stringValue))
-        // The 30 scopes in `scopes_supported` at mcp.slack.com/.well-known/oauth-authorization-server.
         XCTAssertEqual(scopes.count, 30)
         XCTAssertEqual(Set(scopes).count, 30)
         XCTAssertEqual(Set(scopes), [
@@ -35,7 +27,6 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         ])
         XCTAssertLessThanOrEqual(manifest["display_information"]?["description"]?.stringValue?.count ?? 0, 140)
 
-        // The JSON is the manifest, compact with its keys in order; the readable copy is the same.
         let compact = try JSONDecoder().decode(ToolJSON.self, from: Data(SlackAppManifest.json.utf8))
         XCTAssertEqual(compact, manifest)
         XCTAssertFalse(SlackAppManifest.json.contains("\n"))
@@ -43,9 +34,6 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         XCTAssertTrue(SlackAppManifest.json.hasPrefix("{\"display_information\""), "Sorted keys")
     }
 
-    /// `https://api.slack.com/apps?new_app=1&manifest_json=<URL-encoded JSON>`, as Slack's
-    /// manifest guide gives it: every character outside the unreserved set encoded, so the JSON's
-    /// own `&`, `=`, `+`, `#`, `/`, `:`, quotes, and braces cannot end or split the parameter.
     func testTheCreateLinkCarriesTheManifestEncoded() throws {
         let url = SlackAppManifest.createURL
         XCTAssertEqual(url.scheme, "https")
@@ -63,8 +51,6 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         XCTAssertEqual(items.last?.value, SlackAppManifest.json, "Read back, the parameter is the manifest itself")
     }
 
-    // MARK: - The assistants' steps
-
     func testGoogleSetupOpensPersonalModeForAnAgentDesktopClient() throws {
         let fresh = ConnectorSetupAssistant.google(opened: [], appSaved: false, connectedAccounts: 0)
         XCTAssertEqual(fresh.steps.map(\.id), [.project, .client, .googleSignIn])
@@ -73,7 +59,6 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         XCTAssertEqual(ConnectorSetupAssistant.google(opened: [.project], appSaved: false, connectedAccounts: 0).current, .client)
         XCTAssertTrue(ConnectorSetupAssistant.google(opened: [], appSaved: true, connectedAccounts: 1).isComplete)
 
-        // The opened steps keep across launches as one defaults string.
         let kept = ConnectorSetupProgress.encode([.scopes, .project])
         XCTAssertEqual(kept, "project,scopes")
         XCTAssertEqual(ConnectorSetupProgress.decode(kept + ",unknown,"), [.project, .scopes])
@@ -96,11 +81,8 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         XCTAssertEqual(guide.links.first?.url, SlackAppManifest.createURL)
     }
 
-    // MARK: - Fields
-
     func testPastedValuesAreCheckedAsTheyAreTyped() {
         typealias A = ConnectorSetupAssistant
-        // Built from parts so secret scanners do not take these fixtures for real credentials.
         let secret = "GOC" + "SPX-", apps = ".apps." + "googleusercontent.com"
         XCTAssertEqual(A.validateGoogleClientID(""), .empty)
         XCTAssertEqual(A.validateGoogleClientID("  123456789012-abc123def456" + apps + " \n"), .valid)
@@ -129,19 +111,12 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         XCTAssertFalse(A.validateSlackSecret("0123456789abcdef0123456789abcdeg").isValid)
     }
 
-    // MARK: - Services used elsewhere
-
-    /// A Session Switch account's `.claude.json` with claude.ai connectors, and a Codex home whose
-    /// configuration has ChatGPT apps by ID (one turned off, one named only by its tools) and whose
-    /// cache names the connected ones. Names come out, and the account a folder is signed in to in
-    /// place of the folder's name; nothing else is kept.
     func testServicesUsedInClaudeAIAndCodexAppsAreSuggestedByName() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "connector-import-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let claude = root.appending(path: "Session Switch/accounts/e0824000-fake/.claude.json")
         try FileManager.default.createDirectory(at: claude.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(Self.claudeAccount.utf8).write(to: claude)
-        // The same account through an older folder.
         let older = root.appending(path: "Session Switch/accounts/496a0000-fake/.claude.json")
         try FileManager.default.createDirectory(at: older.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(Self.claudeAccount.utf8).write(to: older)
@@ -179,7 +154,6 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         for secret in ["SECRET-A", "SECRET-B", "SECRET-C", "fake-org-uuid"] {
             XCTAssertFalse(text.contains(secret), "\(secret) is not kept")
         }
-        // The folder reads as the account it is signed in to, so one account in two folders reads once.
         let account = "person@fake.test"
 
         let notion = ConnectorRecord(name: "Notion", slug: "notion", serverURL: URL(string: "https://mcp.notion.com/mcp")!,
@@ -200,7 +174,6 @@ final class ConnectorSetupAssistantTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(suggestions.first { $0.name == "Linear" }).connectsInOneClick)
         XCTAssertFalse(suggestions.contains { $0.name.contains("Claude Docs") || $0.name == "Sites" })
 
-        // Once a Google account has Calendar, Calendar is not suggested again.
         let calendar = ConnectorRecord(name: "Google Calendar", slug: "calendar", serverURL: GoogleOAuth.Endpoints.live.calendarAPI,
                                        status: .connected, presetID: "google-calendar", localService: .googleCalendar)
         XCTAssertFalse(ConnectorImportSuggestion.suggestions(from: inventory, connected: [notion, calendar])

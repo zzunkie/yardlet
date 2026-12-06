@@ -16,8 +16,6 @@ struct ConversationEditState: Codable, Equatable, Sendable {
     var preparedProviderSessionID: String?
     var plannedProviderSessionID: String?
     var originalInputFingerprint: String?
-    /// A Codex request the Codex app wrote its context around: the composer edits the request alone,
-    /// and the edit sends this context and marker again before it (`CodexUserPrompt`).
     var codexRequestPrefix: String?
 
     init(session: SessionRecord, targetID: String, previousID: String?, originalText: String,
@@ -45,8 +43,6 @@ struct ConversationEditState: Codable, Equatable, Sendable {
 }
 
 protocol CodexConversationEditing: Actor {
-    /// Only the latest native user turn can be replaced. A prepared prefix is recognized on
-    /// retry, so a lost acknowledgement cannot cause a second history deletion.
     func prepareConversationEdit(_ edit: ConversationEditState, in session: HarnessSessionHandle) async throws
 }
 
@@ -89,7 +85,6 @@ protocol HarnessConversationQuiescing: Actor {
     func requireReadyForRewind(in session: HarnessSessionHandle) async throws
 }
 
-/// Local receipt for the user's reviewed provider preview. Not a permission or model message.
 struct FileRewindPreview: Equatable, Identifiable, Sendable {
     let id: UUID
     let session: SessionRecord

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct CodexTurnRail: View, Equatable {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
-    /// One mark on the rail: the turn it moves to and the status it reads out.
     struct Turn: Identifiable, Equatable, Sendable {
         let id: String
         let status: String
@@ -12,14 +11,9 @@ struct CodexTurnRail: View, Equatable {
     let focusedTurnID: String?
     let onFocus: (String) -> Void
     let hasMoreTurns: Bool
-    /// Where "Load more history" brings turns from, which its action reads. A rail compared
-    /// `.equatable()` is drawn again only when its marks, focus or this change, not on every update
-    /// of the conversation beside it.
     var moreTurns = ""
     let onLoadMore: () -> Void
     @FocusState private var isFocused: Bool
-    /// What a click on a mark does. A mark is drawn again only when what it shows changes, so it reads
-    /// the rail's newest action when clicked rather than keeping the one of the rail it was drawn in.
     @State private var focusAction = FocusAction()
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -37,8 +31,6 @@ struct CodexTurnRail: View, Equatable {
         )
     }
 
-    /// The marks for a conversation's turns. Made once for the turns and handed to the rail as they are,
-    /// so a rail made again for another focus compares the same marks at once.
     static func marks(for turns: [ConversationTurn]) -> [Turn] {
         turns.map { Turn(id: $0.id, status: status($0.status)) }
     }
@@ -70,7 +62,6 @@ struct CodexTurnRail: View, Equatable {
                 Button {
                     onLoadMore()
                 } label: {
-                    // The rail's whole width takes the click, not the small chevron alone.
                     Image(systemName: "chevron.up")
                         .font(.system(size: 7 * interfaceScale, weight: .semibold))
                         .frame(width: 24, height: 20)
@@ -84,7 +75,6 @@ struct CodexTurnRail: View, Equatable {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    // The marks' places meet (`Mark`), so a click between two lines goes to one of them.
                     LazyVStack(spacing: 0) {
                         ForEach(Array(turns.enumerated()), id: \.element.id) { index, turn in
                             Mark(number: index + 1, count: turns.count, status: turn.status,
@@ -113,8 +103,6 @@ struct CodexTurnRail: View, Equatable {
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.vertical, 12)
         .focusable()
-        // A click on a mark gives the rail the arrow keys, and no ring is drawn around it: the turn it marks
-        // shows where it is, as the sidebar's selection does (docs/DESIGN_SYSTEM.md, Focus).
         .focusEffectDisabled()
         .focused($isFocused)
         .focusSection()
@@ -129,8 +117,6 @@ struct CodexTurnRail: View, Equatable {
 
     }
 
-    /// One mark on the rail, drawn again only when what it shows changes: a new focus draws the mark it
-    /// leaves and the one it reaches, not every turn's.
     private struct Mark: View, Equatable {
         let number: Int
         let count: Int
@@ -148,8 +134,6 @@ struct CodexTurnRail: View, Equatable {
                 Capsule()
                     .fill(isFocused ? Color.primary.opacity(0.72) : Color.secondary.opacity(0.38))
                     .frame(width: isFocused ? 7 : 5, height: isFocused ? 2 : 1)
-                    // The turn's whole place takes the click, not the short line alone: the rail's width, and
-                    // the 11 pt from one mark to the next, which the marks were drawn apart by already.
                     .frame(width: 24, height: 11)
                     .contentShape(Rectangle())
             }

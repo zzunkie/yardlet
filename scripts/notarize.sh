@@ -1,19 +1,4 @@
 #!/bin/zsh
-# Notarizes a Developer ID signed Yardlet bundle and the disk image people download, and staples
-# both (README "Signing and notarization", docs/BROWSER_HOST.md §7).
-#
-#   YARDLET_SIGNING_IDENTITY="Developer ID Application: …" ./scripts/build-app.sh release
-#   ./scripts/notarize.sh [--keychain-profile <name>] [--output <file.dmg>] [path/to/Yardlet.app]
-#   ./scripts/notarize.sh --dry-run [path/to/Yardlet.app]
-#
-# <name> is a notarytool keychain profile, stored once with `xcrun notarytool store-credentials`
-# (default yardlet-notary, or YARDLET_NOTARY_PROFILE); this script never handles a password. Before
-# sending anything it checks what the notary service would refuse: every Mach-O signed by Developer
-# ID with a secure timestamp, executables under the hardened runtime and without get-task-allow.
-# Then it submits the app as a zip and staples it, puts the stapled app and a link to /Applications
-# in a disk image (default Yardlet-<version>.dmg next to the app), signs the image with the app's
-# certificate, submits and staples it, and asks Gatekeeper about both. --dry-run stops after the
-# checks and prints the commands it would run; nothing leaves the Mac.
 set -euo pipefail
 
 PROJECT_ROOT=${0:A:h:h}
@@ -26,7 +11,25 @@ while (( $# > 0 )); do
         --keychain-profile|-p) profile=${2:?--keychain-profile needs a name}; shift 2 ;;
         --output|-o) dmg=${2:?--output needs a path}; shift 2 ;;
         --dry-run|-n) dry_run=1; shift ;;
-        -h|--help) /usr/bin/sed -n '2,16p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)
+            cat <<'YARDLET_HELP'
+Notarizes a Developer ID signed Yardlet bundle and the disk image people download, and staples
+both (README "Signing and notarization", docs/BROWSER_HOST.md §7).
+
+  YARDLET_SIGNING_IDENTITY="Developer ID Application: …" ./scripts/build-app.sh release
+  ./scripts/notarize.sh [--keychain-profile <name>] [--output <file.dmg>] [path/to/Yardlet.app]
+  ./scripts/notarize.sh --dry-run [path/to/Yardlet.app]
+
+<name> is a notarytool keychain profile, stored once with `xcrun notarytool store-credentials`
+(default yardlet-notary, or YARDLET_NOTARY_PROFILE); this script never handles a password. Before
+sending anything it checks what the notary service would refuse: every Mach-O signed by Developer
+ID with a secure timestamp, executables under the hardened runtime and without get-task-allow.
+Then it submits the app as a zip and staples it, puts the stapled app and a link to /Applications
+in a disk image (default Yardlet-<version>.dmg next to the app), signs the image with the app's
+certificate, submits and staples it, and asks Gatekeeper about both. --dry-run stops after the
+checks and prints the commands it would run; nothing leaves the Mac.
+YARDLET_HELP
+            exit 0 ;;
         -*) print -u2 "error: unknown option $1"; exit 2 ;;
         *) app=$1; shift ;;
     esac
@@ -51,7 +54,6 @@ while IFS= read -r -d '' file; do
     relative=${file#$app/}
     [[ "$details" == *"Authority=Developer ID Application: "* ]] || problems+=("$relative: not signed with a Developer ID Application certificate")
     [[ "$details" == *$'\nTimestamp='* ]] || problems+=("$relative: no secure timestamp (sign with YARDLET_SIGNING_TIMESTAMP=1)")
-    # Libraries take their host's runtime; every executable needs its own.
     if [[ "$kind" == *executable* ]]; then
         [[ "$details" == *"(runtime)"* || "$details" == *",runtime"* ]] || problems+=("$relative: executable without the hardened runtime")
         entitlements=$(/usr/bin/codesign -d --entitlements - --xml "$file" 2>/dev/null || true)
@@ -69,7 +71,6 @@ print "  $count Mach-O files: Developer ID, secure timestamp, hardened runtime"
 work=$(/usr/bin/mktemp -d "${${TMPDIR:-/tmp}%/}/yardlet-notarize.XXXXXX")
 trap '/bin/rm -rf "$work"' EXIT
 
-# The disk image is signed by the certificate that signed the app, named by its SHA-1.
 /usr/bin/codesign -d --extract-certificates="$work/signer" "$app" 2>/dev/null
 signer=$(/usr/bin/shasum -a 1 "$work/signer0" | /usr/bin/awk '{ print toupper($1) }')
 signer_name=$(/usr/bin/security find-identity -v -p codesigning | /usr/bin/awk -v want="$signer" -F'"' '
@@ -86,7 +87,6 @@ store_hint() {
 archive="$work/${app:t:r}.zip"
 stage="$work/dmg"
 if (( dry_run )); then
-    # Only whether any notarytool profile exists; the secret is not read and nothing is sent.
     /usr/bin/security find-generic-password -s com.apple.gke.notary.tool >/dev/null 2>&1 \
         || { print -u2 "note: no notarytool profile is stored in this keychain yet."; store_hint; }
     print "Dry run; would run:"
@@ -103,7 +103,6 @@ if (( dry_run )); then
     exit 0
 fi
 
-# The profile first, so a missing or rejected credential stops before anything is uploaded.
 if ! /usr/bin/xcrun notarytool history --keychain-profile "$profile" --output-format json >/dev/null 2>"$work/history.log"; then
     if /usr/bin/grep -q "No Keychain password item found" "$work/history.log"; then
         print -u2 "error: there is no notarytool keychain profile named \"$profile\"."
@@ -135,7 +134,6 @@ submit "$archive"
 /usr/bin/xcrun stapler staple "$app"
 /usr/bin/xcrun stapler validate "$app"
 
-# The image people download: the stapled app, so it opens offline too, beside /Applications.
 /bin/mkdir -p "$stage" "${dmg:h}"
 /usr/bin/ditto "$app" "$stage/${app:t}"
 /bin/ln -s /Applications "$stage/Applications"

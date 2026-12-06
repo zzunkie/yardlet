@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the follow-up queue and reconnect surfaces offscreen; no provider, window server
-/// interaction, or app launch is involved.
 @MainActor
 final class CodexFollowUpRenderingTests: XCTestCase {
     private var directory: URL {

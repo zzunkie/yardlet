@@ -4,10 +4,8 @@ import dnssd
 import YardletRemote
 
 extension RemoteHostDiscovery {
-    /// The app's: Bonjour on this Mac's networks, while the host's window is open.
     static let bonjour = RemoteHostDiscovery { discoveryID, found in
         let watch = BonjourHostWatch(discoveryID: discoveryID) { addresses in
-            // In the order found, so a host gone is never reported before it was found.
             DispatchQueue.main.async { MainActor.assumeIsolated { found(addresses) } }
         }
         watch.start()
@@ -15,17 +13,10 @@ extension RemoteHostDiscovery {
     }
 }
 
-/// Looks for one host on this Mac's networks (docs/REMOTE_PROTOCOL.md §11.3): an `NWBrowser` for
-/// `_yardlet._tcp` keeps to the instances whose TXT `id`, or name `Yardlet-<id>`, is the host's discovery
-/// id, and `DNSServiceResolve` gives each one's host name and port. The window races `Name.local:port`, a
-/// name URLSession resolves itself, so a link-local IPv6 address never needs its zone written into a URL.
-/// Bonjour that is refused (Local Network access off, a guest network) finds nothing, and the saved
-/// addresses and the relay remain.
 private final class BonjourHostWatch: @unchecked Sendable {
     private let discoveryID: String
     private let found: @Sendable ([String]) -> Void
     private let queue = DispatchQueue(label: "yardlet.remote.bonjour")
-    // Kept on `queue`.
     private var browser: NWBrowser?
     private var resolutions: [NWEndpoint: Resolution] = [:]
     private var reported: [String] = []
@@ -89,8 +80,6 @@ private final class BonjourHostWatch: @unchecked Sendable {
     }
 }
 
-/// One instance's host name and port, as `DNSServiceResolve` reports them; the resolve ends at its first
-/// answer, as the API asks. Used only on the queue its answer arrives on.
 private final class Resolution: @unchecked Sendable {
     private(set) var address: String?
     private var service: DNSServiceRef?
@@ -121,12 +110,10 @@ private final class Resolution: @unchecked Sendable {
 
     private func answered(_ address: String) {
         self.address = address
-        // Ended once this answer is handled, not from inside it.
         queue.async { self.cancel() }
         changed()
     }
 
-    /// No answer comes after this: called on the queue the answer arrives on.
     func cancel() {
         if let service { DNSServiceRefDeallocate(service) }
         service = nil

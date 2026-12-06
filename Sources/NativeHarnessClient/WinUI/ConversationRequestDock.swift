@@ -1,7 +1,5 @@
 import WinUI
 
-/// The oldest pending request and up to two edges behind it, above the task's composer. Keeping its
-/// scroll view separate from the transcript lets a person read older turns while the form stays put.
 @MainActor
 final class ConversationRequestDock {
     let view = Grid()
@@ -67,7 +65,6 @@ final class ConversationRequestDock {
         view.visibility = card == nil ? .collapsed : .visible
         if let card {
             card.place(in: slot)
-            // Defer until the new card and its capped viewport have both been measured.
             scheduleLayoutCheck()
         }
     }
@@ -83,8 +80,6 @@ final class ConversationRequestDock {
         frame.margin = Thickness(left: 0, top: Double(edgeCount) * 6, right: 0, bottom: 0)
     }
 
-    /// Open at the answers and keep them visible when the viewport or card changes size. If the
-    /// person scrolled up to read the request, leave that position alone.
     private func scheduleLayoutCheck() {
         guard front != nil, !layoutCheckPending else { return }
         layoutCheckPending = true

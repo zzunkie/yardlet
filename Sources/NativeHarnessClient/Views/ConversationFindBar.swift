@@ -10,21 +10,17 @@ private struct ConversationFindSlotKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The find of the task whose conversation is drawn below.
     var conversationFind: ConversationFindModel? {
         get { self[ConversationFindKey.self] }
         set { self[ConversationFindKey.self] = newValue }
     }
 
-    /// The marks of the message being drawn. Only sent and assistant messages carry one.
     var conversationFindSlot: ConversationFindSlot? {
         get { self[ConversationFindSlotKey.self] }
         set { self[ConversationFindSlotKey.self] = newValue }
     }
 }
 
-/// The Codex app's find bar: a field with a close button, and, once there is a query, previous and
-/// next buttons with the count. It floats over the top trailing corner of the conversation.
 struct ConversationFindBar: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Bindable var find: ConversationFindModel
@@ -58,7 +54,6 @@ struct ConversationFindBar: View {
                     .focused($isFieldFocused)
                     .accessibilityLabel(L10n.string("Find in chat"))
                     .onSubmit {
-                        // Shift-Return reaches here too if the key press handler below did not see it.
                         find.submit(backward: !MacShortcut.previousFindMatch.isCustomized && NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
                     }
                     .onMacKeyPress(.previousFindMatch, phases: .down) { press in
@@ -111,12 +106,10 @@ struct ConversationFindBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Find in chat"))
         .task(id: find.focusRequest) {
-            // The field joins the window's focus system after the bar appears.
             await Task.yield()
             guard !Task.isCancelled, find.isPresented else { return }
             isFieldFocused = true
             await Task.yield()
-            // ⌘F again selects the query to type over, as a find field does.
             if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor,
                editor.string == find.query {
                 editor.selectAll(nil)
@@ -158,8 +151,6 @@ struct ConversationFindBar: View {
     }
 }
 
-/// Marks a query in a drawn text: every hit in yellow and the current one in orange, as the Codex
-/// app does, keeping the text's own color.
 enum ConversationFindStyle {
     static func matchColor(_ scheme: ColorScheme) -> Color {
         Color.yellow.opacity(scheme == .dark ? 0.34 : 0.42)
@@ -169,7 +160,6 @@ enum ConversationFindStyle {
         Color.orange.opacity(scheme == .dark ? 0.78 : 0.62)
     }
 
-    /// `matchColor` and `activeColor` for a message's text view.
     static func matchNSColor(isDark: Bool) -> NSColor {
         NSColor.systemYellow.withAlphaComponent(isDark ? 0.34 : 0.42)
     }
@@ -178,8 +168,6 @@ enum ConversationFindStyle {
         NSColor.systemOrange.withAlphaComponent(isDark ? 0.78 : 0.62)
     }
 
-    /// Marks `query` in `text` and returns where the current match sits, as a fraction of the text's
-    /// height, when this text holds it. `byLine` places it by line, for code.
     static func mark(_ text: inout AttributedString, query: String?, active: ConversationFindLocation?,
                      key: ConversationFindSegmentKey, scheme: ColorScheme, byLine: Bool = false) -> Double? {
         guard let query, !query.isEmpty else { return nil }
@@ -209,11 +197,6 @@ enum ConversationFindStyle {
 }
 
 extension View {
-    /// Places the current match's point at `fraction` of this view's height. The point brings itself
-    /// to the middle of the conversation when find goes to it: a turn draws in a hosting view of its
-    /// own (`ConversationTurnHost`), where the conversation's `ScrollViewReader` cannot place it. So
-    /// it carries no scroll ID: the reader would find one there, scroll to a wrong place, often the
-    /// conversation's top, and undo the point's own centering.
     func conversationFindAnchor(_ fraction: Double?) -> some View {
         modifier(ConversationFindAnchorModifier(fraction: fraction))
     }
@@ -240,8 +223,6 @@ private struct ConversationFindAnchorModifier: ViewModifier {
     }
 }
 
-/// The current match's point, which centers the conversation's scroll view on itself once per find
-/// request.
 private struct ConversationFindAnchorMarker: NSViewRepresentable {
     let token: Int?
     let find: ConversationFindModel?
@@ -257,9 +238,6 @@ private struct ConversationFindAnchorMarker: NSViewRepresentable {
     }
 }
 
-/// Brings a match's rectangle to the middle of the scroll view around it: right after find asks,
-/// after the conversation has brought the match's turn into view, and again once a fold or a longer
-/// text has opened.
 class ConversationFindCenteringView: NSView {
     func centerSoon(for token: Int, in find: ConversationFindModel, rect: @escaping @MainActor () -> CGRect?) {
         DispatchQueue.main.async { [weak self] in self?.center(rect()) }
@@ -269,7 +247,6 @@ class ConversationFindCenteringView: NSView {
         }
     }
 
-    /// `rect` is in window coordinates.
     private func center(_ rect: CGRect?) {
         guard let rect, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
         let match = document.convert(rect, from: nil)
@@ -279,7 +256,6 @@ class ConversationFindCenteringView: NSView {
     }
 }
 
-/// Hands the open find the conversation it searches, only while the bar is open.
 struct ConversationFindFeeder: View {
     let find: ConversationFindModel
     let source: ConversationFindSource
@@ -291,9 +267,6 @@ struct ConversationFindFeeder: View {
     }
 }
 
-/// Moves the conversation to the current match's row, where the match then brings itself to the
-/// middle (`conversationFindAnchor`, `TranscriptProseContainerView`). Reaching a match stops
-/// following the latest output.
 struct ConversationFindScrollDriver: View {
     let find: ConversationFindModel?
     let proxy: ScrollViewProxy

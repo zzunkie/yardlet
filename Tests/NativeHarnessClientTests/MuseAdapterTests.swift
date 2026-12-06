@@ -108,7 +108,6 @@ final class MuseAdapterTests: XCTestCase {
         XCTAssertEqual(readyCountAfterInterruptAck, readyCountBeforeTerminal)
         await transport.emit(Self.turnCancelledFrame())
         try await waitUntil {
-            // Require a new ready event from cancellation, independent of later event ordering.
             await recorder.payloads.filter { $0 == .sessionStatusChanged(.ready) }.count > readyCountAfterInterruptAck
         }
 
@@ -220,7 +219,6 @@ final class MuseAdapterTests: XCTestCase {
             transportFactory: { queue.withLock { $0.removeFirst() } }
         )
 
-        // Active turn crashes mid-flight: emits error + failed, finishes event stream, detaches handle.
         let active = try await adapter.createSession(CreateHarnessSessionRequest(
             localSessionID: UUID(),
             workspaceURL: URL(filePath: "/home/me/src/proj"),
@@ -252,7 +250,6 @@ final class MuseAdapterTests: XCTestCase {
             XCTAssertEqual(error, .invalidProviderEvent("Muse session is not attached"))
         }
 
-        // Next session spawns a fresh host, and closing the dead handle leaves the new host alone.
         let idle = try await adapter.createSession(CreateHarnessSessionRequest(
             localSessionID: UUID(),
             workspaceURL: URL(filePath: "/home/me/src/proj"),
@@ -264,7 +261,6 @@ final class MuseAdapterTests: XCTestCase {
         XCTAssertEqual(firstStops, 1)
         XCTAssertEqual(secondStops, 0)
 
-        // An idle session whose host exits ends cleanly without an error.
         let idleRecorder = MusePayloadRecorder()
         let idleCollector = Task {
             for await event in await adapter.events(for: idle) {
@@ -282,7 +278,6 @@ final class MuseAdapterTests: XCTestCase {
             return payload == .sessionStatusChanged(.failed)
         })
 
-        // Another fresh session starts on the third transport.
         let recovered = try await adapter.createSession(CreateHarnessSessionRequest(
             localSessionID: UUID(),
             workspaceURL: URL(filePath: "/home/me/src/proj"),
@@ -350,8 +345,6 @@ final class MuseAdapterTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// The host a failed start stopped is not the next session's: that one starts a new host, as
-    /// the session after the last closed one does.
     func testUnsupportedSchemaStopsTransportWithoutCreatingSession() async throws {
         let transport = FakeMuseTransport(schemaVersion: 2)
         let next = FakeMuseTransport()
@@ -434,7 +427,6 @@ final class MuseAdapterTests: XCTestCase {
         try await adapter.send("Why does the parser test fail?", to: handle)
         await transport.emit(Self.turnStartedFrame())
         await transport.emit(Self.reasoningStartedFrame())
-        // MSP v1 streams a reasoning summary on `summary.<n>`, never on `text`.
         await transport.emit(Self.reasoningDeltaFrame(field: "summary.0", "Reading the parser"))
         await transport.emit(Self.reasoningDeltaFrame(field: "summary.0", " test output."))
         await transport.emit(Self.reasoningDeltaFrame(field: "summary.1", "The fixture lost a newline."))
@@ -463,7 +455,6 @@ final class MuseAdapterTests: XCTestCase {
                 .reasoningCompleted(thought)
             ]
         )
-        // The thought is neither answer text nor an activity card.
         XCTAssertFalse(payloads.contains(.assistantDelta("Reading the parser")))
         XCTAssertFalse(payloads.contains { payload in
             if case let .activityStarted(activity) = payload { return activity.kind == "reasoning" }
@@ -518,7 +509,6 @@ final class MuseAdapterTests: XCTestCase {
             return usage
         }
         XCTAssertEqual(usages.count, 2)
-        // The session's counted-once totals, not the single call's raw counters.
         XCTAssertEqual(usages.first?.inputTokens, 5_400)
         XCTAssertEqual(usages.first?.outputTokens, 610)
         XCTAssertNil(usages.first?.cachedInputTokens)
@@ -596,8 +586,6 @@ final class MuseAdapterTests: XCTestCase {
             ])
         )
 
-        // Muse 1.4.0 echoes the submission as a `userMessage` carrying attachment metadata only;
-        // Yardlet already shows the user's own bubble, so it is neither text nor a card.
         await transport.emit(Self.turnStartedFrame())
         await transport.emit(try decode(Self.recordedImageUserMessage))
         await transport.emit(Self.turnCompletedFrame())
@@ -613,7 +601,6 @@ final class MuseAdapterTests: XCTestCase {
             }
         })
 
-        // A text-only turn is the single text part it always was.
         try await waitUntil {
             await recorder.payloads.filter { $0 == .sessionStatusChanged(.ready) }.count >= 2
         }
@@ -691,10 +678,6 @@ final class MuseAdapterTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// Muse 1.4.0 lists each model's selectable reasoning tiers, in order, as its `model/list`
-    /// row's `variants`. The effort selector offers the current model's own tiers, and a tier
-    /// chosen under another model reaches a turn only while the current model offers it. A row
-    /// that answers `unknown`, or a host that sends no `variants`, keeps the fixed list.
     func testReasoningEffortChoicesAreTheCurrentModelsCatalogVariants() async throws {
         func efforts(_ tiers: [String]) -> JSONValue { .array(tiers.map(JSONValue.string)) }
         let variants: [String: JSONValue] = [
@@ -747,8 +730,6 @@ final class MuseAdapterTests: XCTestCase {
         XCTAssertEqual(offered["params"]?["reasoningEffort"]?.stringValue, "max")
         await adapter.close(handle)
 
-        // A model whose tiers are unknown offers the fixed list, which has no `max`, so the
-        // choice stays kept for a model that offers it but no turn carries it here.
         let unknownTransport = FakeMuseTransport(modelVariants: variants)
         let unknownAdapter = MuseAdapter(
             executableURL: URL(filePath: "/tmp/fake-muse"),
@@ -777,8 +758,6 @@ final class MuseAdapterTests: XCTestCase {
         XCTAssertEqual(effort(in: back)?.currentValue, "max")
         await unknownAdapter.close(unknownHandle)
 
-        // A host that sends no `variants` keeps the fixed list, and a tier outside MSP's
-        // vocabulary is refused as before.
         let olderTransport = FakeMuseTransport()
         let olderAdapter = MuseAdapter(
             executableURL: URL(filePath: "/tmp/fake-muse"),
@@ -800,8 +779,6 @@ final class MuseAdapterTests: XCTestCase {
         await olderAdapter.close(olderHandle)
     }
 
-    // MARK: - Subscription usage
-
     func testTheLiveHostsSubscriptionUsageReachesTheAccountStore() async throws {
         let transport = FakeMuseTransport()
         let observed = try decode(ProviderUsageTests.museUsageRead)
@@ -821,7 +798,6 @@ final class MuseAdapterTests: XCTestCase {
         }
         defer { collector.cancel() }
 
-        // The connection reads once it is up; the read carries no params and makes no model call.
         try await waitUntil { await store.latest(for: .museCode) != nil }
         let first = await store.latest(for: .museCode)
         XCTAssertEqual(first, MuseSubscriptionUsage(observed["usage"]))
@@ -830,13 +806,11 @@ final class MuseAdapterTests: XCTestCase {
         let readsAfterStart = await transport.usageReadCount
         XCTAssertEqual(readsAfterStart, 1)
 
-        // Each finished turn reads again, since its model calls are where the host observes usage.
         try await adapter.send("Summarize the diff", to: handle)
         await transport.emit(Self.turnStartedFrame())
         await transport.emit(Self.turnCompletedFrame())
         try await waitUntil { await transport.usageReadCount == 2 }
 
-        // A host-wide push replaces an older observation and never a newer one.
         await transport.emit(Self.usageChangedFrame(usedPercent: 61, observedAtMs: 1_790_430_600_000))
         try await waitUntil { await store.latest(for: .museCode)?.window?.usedPercent == 61 }
         await transport.emit(Self.usageChangedFrame(usedPercent: 12, observedAtMs: 1_790_420_000_000))
@@ -875,7 +849,6 @@ final class MuseAdapterTests: XCTestCase {
         XCTAssertEqual(reads, 1)
         let stored = await store.latest(for: .museCode)
         XCTAssertNil(stored)
-        // The session itself is unaffected by the refused read.
         let payloads = await recorder.payloads
         XCTAssertFalse(payloads.contains {
             if case .error = $0 { return true }
@@ -898,8 +871,6 @@ final class MuseAdapterTests: XCTestCase {
             ])
         ])
     }
-
-    // MARK: - User input
 
     func testUserInputRequestIsAnsweredThroughTheQuestionCard() async throws {
         let transport = FakeMuseTransport()
@@ -924,7 +895,6 @@ final class MuseAdapterTests: XCTestCase {
             "Which verification target should run?", "Which platforms should it cover?"
         ])
         XCTAssertEqual(questions.map(\.allowsMultipleSelections), [false, true])
-        // The server request only asks for a presentation receipt, sent as soon as it is shown.
         let receipts = await transport.sentMessages.filter { $0["id"] == .integer(7) }
         XCTAssertEqual(receipts, [.object([
             "jsonrpc": .string("2.0"), "id": .integer(7), "result": .object([:])
@@ -932,7 +902,6 @@ final class MuseAdapterTests: XCTestCase {
         let waiting = await recorder.payloads
         XCTAssertTrue(waiting.contains(.sessionStatusChanged(.waitingForApproval)))
 
-        // The host re-issues an open prompt on a new subscription; it gets a receipt, not a card.
         await transport.emit(try userInputFrame(rpcID: 8, userInputID: MuseProtocolTests.userInputID))
         try await waitUntil { await transport.sentMessages.contains { $0["id"] == .integer(8) } }
         let cards = await recorder.payloads.filter {
@@ -941,7 +910,6 @@ final class MuseAdapterTests: XCTestCase {
         }
         XCTAssertEqual(cards.count, 1)
 
-        // MSP answers every question, so an incomplete answer is refused before anything is sent.
         do {
             try await adapter.respond(
                 to: MuseProtocolTests.userInputID,
@@ -980,14 +948,12 @@ final class MuseAdapterTests: XCTestCase {
                 "selectedLabels": .array([.string("macOS"), .string("Linux")])
             ])
         ]))
-        // A response acknowledgement does not await the separate event-stream consumer.
         try await waitUntil {
             await recorder.payloads.filter { $0 == .sessionStatusChanged(.running) }.count == runningBefore + 1
         }
         let runningAfter = await recorder.payloads.filter { $0 == .sessionStatusChanged(.running) }.count
         XCTAssertEqual(runningAfter, runningBefore + 1)
 
-        // The prompt is settled; a second answer has nothing to settle.
         do {
             try await adapter.respond(to: MuseProtocolTests.userInputID, decision: .deny, in: handle)
             XCTFail("a settled prompt was answered again")
@@ -1009,7 +975,6 @@ final class MuseAdapterTests: XCTestCase {
         try await adapter.send("Ask before choosing", to: handle)
         await transport.emit(Self.turnStartedFrame())
 
-        // A plain allow has no answers to send; a deny declines through `userInput/cancel`.
         await transport.emit(try userInputFrame(rpcID: 21, userInputID: "prompt-declined"))
         _ = try await waitForPermission("prompt-declined", in: recorder)
         do {
@@ -1022,14 +987,12 @@ final class MuseAdapterTests: XCTestCase {
         XCTAssertEqual(cancel["params"]?["sessionId"]?.stringValue, Self.sessionID)
         XCTAssertEqual(cancel["params"]?["reason"]?.stringValue, "The user declined to answer.")
 
-        // The YHP route declines with the plain deny id its fallback actions carry.
         await transport.emit(try userInputFrame(rpcID: 22, userInputID: "prompt-route-deny"))
         _ = try await waitForPermission("prompt-route-deny", in: recorder)
         try await adapter.respond(to: "prompt-route-deny", selectedActionID: "deny", in: handle)
         let routeCancel = try await lastRequest("userInput/cancel", in: transport)
         XCTAssertEqual(routeCancel["params"]?["userInputId"]?.stringValue, "prompt-route-deny")
 
-        // A prompt settled on the host, by timeout or another client, is no longer answerable.
         await transport.emit(try userInputFrame(rpcID: 23, userInputID: "prompt-timed-out"))
         _ = try await waitForPermission("prompt-timed-out", in: recorder)
         let runningBefore = await recorder.payloads.filter { $0 == .sessionStatusChanged(.running) }.count
@@ -1044,15 +1007,12 @@ final class MuseAdapterTests: XCTestCase {
         }
         await assertUnanswerable("prompt-timed-out", adapter: adapter, handle: handle)
 
-        // A prompt belongs to its turn, so the turn's end drops it.
         await transport.emit(try userInputFrame(rpcID: 24, userInputID: "prompt-turn-ended"))
         _ = try await waitForPermission("prompt-turn-ended", in: recorder)
         await transport.emit(Self.turnCancelledFrame())
         try await waitUntil { await recorder.payloads.contains(.turnCompleted) }
         await assertUnanswerable("prompt-turn-ended", adapter: adapter, handle: handle)
 
-        // Closing the task is not an answer: nothing is sent, and the host keeps the prompt for
-        // the session's resume.
         await transport.emit(try userInputFrame(rpcID: 25, userInputID: "prompt-at-close"))
         _ = try await waitForPermission("prompt-at-close", in: recorder)
         let beforeClose = await transport.requests.count
@@ -1078,7 +1038,6 @@ final class MuseAdapterTests: XCTestCase {
         try await adapter.send("Ask something open-ended", to: handle)
         await transport.emit(Self.turnStartedFrame())
 
-        // A free-text question offers no options for the card to show.
         let freeText = try userInputFrame(rpcID: 31, userInputID: "prompt-free-text") { question in
             question["options"] = .array([])
         }
@@ -1096,14 +1055,12 @@ final class MuseAdapterTests: XCTestCase {
         )
         try await waitUntil { await recorder.payloads.contains(notice) }
 
-        // The host re-issues the pending prompt; it gets the same receipt and no second notice.
         let reissued = try userInputFrame(rpcID: 32, userInputID: "prompt-free-text") { question in
             question["options"] = .array([])
         }
         await transport.emit(reissued)
         try await waitUntil { await transport.sentMessages.contains { $0["id"] == .integer(32) } }
 
-        // A prompt for a session this adapter does not own is refused without a notice.
         var foreign = try userInputFrame(rpcID: 33, userInputID: "prompt-foreign").objectValue ?? [:]
         var foreignParams = foreign["params"]?.objectValue ?? [:]
         foreignParams["sessionId"] = .string("0198f0aa-9999-7000-8000-0000000000ff")
@@ -1145,7 +1102,6 @@ final class MuseAdapterTests: XCTestCase {
             return XCTFail("the question form did not survive the YHP route")
         }
         XCTAssertEqual(questions.count, 2)
-        // The route's own allow and deny stand-ins stay off the card.
         XCTAssertEqual(request.actions, [])
         try await routed.respond(
             to: MuseProtocolTests.userInputID,
@@ -1298,11 +1254,8 @@ final class MuseAdapterTests: XCTestCase {
     private static let onePixelPNG =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
-    /// Recorded from `muse serve` 1.4.0-R4161.1 after a `turn/start` with a text part and a
-    /// 1×1 PNG image part (isolated home, no network). Session and turn IDs are the fixture's.
     private static let recordedImageUserMessage = #"{"jsonrpc":"2.0","method":"item/completed","params":{"sessionId":"0198f0aa-1111-7000-8000-0000000000aa","viewCursor":"v:0198f0aa-1111-7000-8000-0000000000aa:5","sourceRange":{"stream":{"kind":"session","id":"0198f0aa-1111-7000-8000-0000000000aa"},"first":{"id":"c7ba21d7-0048-44e7-be42-a678758a3950","sequence":29},"last":{"id":"c7ba21d7-0048-44e7-be42-a678758a3950","sequence":29}},"item":{"itemId":"fc2e637f-9797-4bf5-9f41-a43195bca74b","kind":"userMessage","turnId":"018f6a1e-9b3c-7c21-a54a-2f30bd3c9f10","revision":1,"status":"completed","recordedAt":"2026-09-26T12:25:55.528128Z","text":"Describe the attached image.[Image #1]","commandId":"018f6a1e-9b3c-7c21-a54a-2f30bd3c9f10","attachments":[{"type":"image","mediaType":"image/png","width":1,"height":1}]}},"emittedAtMs":1790425555540}"#
 
-    /// Shape of `session/tokenUsage` in the MSP v1 schema exported by Muse Code 1.4.0.
     private static func tokenUsageFrame() -> JSONValue {
         notification("session/tokenUsage", [
             "sessionId": .string(sessionID),
@@ -1462,15 +1415,12 @@ private actor FakeMuseTransport: MuseTransport {
     private let resumeRunning: Bool
     private let failTurnStart: Bool
     private let exitOnInitialized: Bool
-    /// `model/list` `variants` by display label; a row with no entry sends none.
     private let modelVariants: [String: JSONValue]
-    /// The row `model/list` marks active, which `session/setModel` moves as the host does.
     private var activeModel = ["meta", "", "muse-large-2"]
     private(set) var configuration: MuseLaunchConfiguration?
     private(set) var requests: [JSONValue] = []
     private(set) var sentMessages: [JSONValue] = []
     private(set) var stopCount = 0
-    /// What `usage/read` answers: `{}` is MSP's "nothing observed yet".
     var usageReadResult: JSONValue = .object([:])
     var usageReadError: (any Error)?
     private(set) var usageReadCount = 0
@@ -1640,7 +1590,6 @@ private actor FakeMuseTransport: MuseTransport {
         sentMessages.append(value)
         if exitOnInitialized, value["method"]?.stringValue == "initialized" {
             continuation.finish()
-            // Allow the adapter's message reader task to run `transportEnded` before returning.
             try? await Task.sleep(for: .milliseconds(50))
         }
     }

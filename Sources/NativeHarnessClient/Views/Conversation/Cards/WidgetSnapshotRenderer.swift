@@ -3,26 +3,14 @@ import AppKit
 import YardletAgentTools
 import YardletRemote
 
-/// Draws a `show_widget` view once, off screen, as the conversation draws it, so the model can see what the person
-/// sees (docs/CONVERSATION_MEDIA.md, "Views from other harnesses"): the same page (`CodexVisualizationPage` with
-/// `YardletWidgetTheme`), policy, sandbox and documents as `MCPAppViewController.startWidget`, at the conversation's
-/// column width, in the app's appearance. It waits for the page to load and its height to settle, takes a JPEG picture
-/// of it, and keeps the errors the page reported: uncaught exceptions, unhandled rejections, `console.error` and loads
-/// the policy blocked. The web view lives in a window that is never ordered on screen and is torn down however the
-/// drawing ends. One renderer draws one view.
 @MainActor
 final class WidgetSnapshotRenderer: NSObject {
-    /// The column a view is drawn in, in the conversation at its widest.
     static let width = ParityTheme.conversationColumnWidth(in: ParityTheme.contentWidth)
     static let maximumHeight = CodexVisualizationView.maximumHeight
-    /// The whole drawing's limit, picture included.
     static let timeLimit: Duration = .seconds(3)
-    /// How long the page's height must stay put after it loaded before it is pictured.
     static let quietPeriod: Duration = .milliseconds(250)
     nonisolated static let maximumImageBytes = 250_000
-    /// The tallest height a page may report, so a made-up one cannot overflow; far past what is ever shown.
     static let maximumReportedHeight: Double = 1_000_000
-    /// How much of one error is kept, before the answer cuts it (`WidgetToolCatalog.maximumErrorBytes`).
     static let maximumErrorCharacters = 2_000
 
     private static let handlerName = "yardletWidgetSnapshot"
@@ -33,7 +21,6 @@ final class WidgetSnapshotRenderer: NSObject {
     private var window: NSWindow?
     private var schemeHandler: MCPAppSchemeHandler?
     private var world: WKContentWorld?
-    /// The two documents still to load, by host.
     private var allowedHosts: Set<String> = []
     private var isLoaded = false
     private var height: Double?
@@ -42,15 +29,12 @@ final class WidgetSnapshotRenderer: NSObject {
     private var settling: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
     private var ready: CheckedContinuation<Bool, Never>?
-    /// The snapshot in flight, which a cancel or the page's process ending answers at once.
     private var snapshot: SnapshotOnce?
 
     init(timeLimit: Duration = WidgetSnapshotRenderer.timeLimit) {
         self.timeLimit = timeLimit
     }
 
-    /// The theme the conversation is drawn in now: Settings › Appearance › Theme, or the system's when it follows the
-    /// system, and the canvas of the chosen colors.
     static func appAppearance(in defaults: UserDefaults = .yardlet) -> (isDark: Bool, background: NSColor) {
         let isDark: Bool = switch defaults.string(forKey: YardletPreferenceKeys.appearance)
             .flatMap(YardletAppearancePreference.init(rawValue:)) {
@@ -63,8 +47,6 @@ final class WidgetSnapshotRenderer: NSObject {
         return (isDark, background)
     }
 
-    /// The view `code` draws, in the dark or light appearance, on `background` (the conversation's canvas when nil);
-    /// nil when it did not load or tell its height in time, or the drawing was cancelled.
     func render(_ code: String, isDark: Bool, background: NSColor? = nil) async -> WidgetRender? {
         guard webView == nil else { return nil }
         let start = ContinuousClock.now
@@ -91,8 +73,6 @@ final class WidgetSnapshotRenderer: NSObject {
         }
     }
 
-    // MARK: Loading
-
     private func load(_ html: String, isDark: Bool) {
         let outer = "host-" + UUID().uuidString.lowercased()
         let inner = "view-" + UUID().uuidString.lowercased()
@@ -104,7 +84,6 @@ final class WidgetSnapshotRenderer: NSObject {
         configuration.setURLSchemeHandler(handler, forURLScheme: MCPAppViewController.scheme)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = false
-        // Never on screen, the page would otherwise be throttled as a hidden one.
         configuration.preferences.inactiveSchedulingPolicy = .none
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         let controller = configuration.userContentController
@@ -119,7 +98,6 @@ final class WidgetSnapshotRenderer: NSObject {
         webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         webView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
-        // A window that is never ordered on screen, so the page is laid out and drawn as in the conversation.
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -133,13 +111,11 @@ final class WidgetSnapshotRenderer: NSObject {
         webView.load(URLRequest(url: URL(string: "\(MCPAppViewController.scheme)://\(outer)/")!))
     }
 
-    /// Whether the page loaded and told its height before the time limit, settled or not.
     private func settled() async -> Bool {
         let limit = timeLimit
         deadline = Task { [weak self] in
             try? await Task.sleep(for: limit)
             guard !Task.isCancelled, let self else { return }
-            // A page still changing its height at the limit, as an animation does, is pictured as it is then.
             self.finish(self.isLoaded && self.height != nil)
         }
         return await withCheckedContinuation { continuation in
@@ -147,7 +123,6 @@ final class WidgetSnapshotRenderer: NSObject {
         }
     }
 
-    /// Waits for the page to stay put once it loaded and told its height.
     private func settleIfReady() {
         guard isLoaded, height != nil, ready != nil else { return }
         settling?.cancel()
@@ -189,16 +164,11 @@ final class WidgetSnapshotRenderer: NSObject {
         }
     }
 
-    // MARK: Picture
-
     private func setSize(_ size: NSSize) {
         window?.setContentSize(size)
         webView?.frame = NSRect(origin: .zero, size: size)
     }
 
-    /// A JPEG of the page at its shown height over `background`, under `maximumImageBytes`; nil when the page could
-    /// not be pictured in `limit` or the drawing ended first. The snapshot waits for the page to be drawn at its new
-    /// size; a window never on screen runs no animation frames to wait on. The JPEG is made off the main actor.
     private func picture(of webView: WKWebView, height: CGFloat, background: NSColor, within limit: Duration) async -> Data? {
         let once = SnapshotOnce()
         snapshot = once
@@ -225,7 +195,6 @@ final class WidgetSnapshotRenderer: NSObject {
         }.value
     }
 
-    /// `image`, `size` points, drawn over `background` as a JPEG, at the most detail that fits in `maximumImageBytes`.
     nonisolated static func jpeg(_ image: CGImage, size: CGSize, background: CGColor) -> Data? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         for (scale, quality) in [(2.0, 0.7), (1.5, 0.6), (1.0, 0.6), (1.0, 0.4)] {
@@ -251,8 +220,6 @@ final class WidgetSnapshotRenderer: NSObject {
         return nil
     }
 
-    // MARK: Teardown
-
     private func dismantle() {
         snapshot?.finish(nil)
         snapshot = nil
@@ -276,8 +243,6 @@ final class WidgetSnapshotRenderer: NSObject {
         world = nil
     }
 
-    /// Runs in every frame's page world from its start; in the view's frame, takes the port the outer page hands the
-    /// view (before the view's bridge does, without keeping it from the bridge) and posts on it what went wrong.
     private static let errorScript = """
     (() => {
       if (window.top === window) { return; }
@@ -321,7 +286,6 @@ final class WidgetSnapshotRenderer: NSObject {
 extension WidgetSnapshotRenderer: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         if action.shouldPerformDownload { return .cancel }
-        // Each of the two documents loads once; nothing else, as in the conversation, and no link is followed.
         if let url = action.request.url, url.scheme == MCPAppViewController.scheme, let host = url.host,
            allowedHosts.contains(host), action.navigationType == .other {
             allowedHosts.remove(host)
@@ -371,7 +335,6 @@ extension WidgetSnapshotRenderer: WKNavigationDelegate, WKUIDelegate {
                  initiatedByFrame frame: WKFrameInfo) async -> String? { nil }
 }
 
-/// The snapshot's answer or its time limit, whichever comes first.
 @MainActor
 private final class SnapshotOnce {
     var continuation: CheckedContinuation<NSImage?, Never>?
@@ -385,7 +348,6 @@ private final class SnapshotOnce {
     }
 }
 
-/// Holds the renderer weakly, so the content controller does not keep it alive.
 private final class WidgetSnapshotMessageHandler: NSObject, WKScriptMessageHandler {
     private weak var renderer: WidgetSnapshotRenderer?
 

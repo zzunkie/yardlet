@@ -3,11 +3,6 @@ import ImageIO
 import SwiftUI
 import YardletRemote
 
-/// A host task's browser in the window's side panel (docs/REMOTE_PROTOCOL.md §15.25), where the Mac's own window shows
-/// the task's browser panel: its tabs in the panel's strip, Back, Forward and Reload, the handoff's bar and the site's
-/// permission bar, and the watched tab's page as the host pictures it, which takes clicks, drags, scrolling and typing,
-/// sent back to the page there.
-/// Addresses and tab closes are performed on the host.
 struct RemoteBrowserPanel: View {
     let model: RemoteHostModel
     @Environment(\.workSurfaceNavigation) private var navigation
@@ -34,8 +29,6 @@ struct RemoteBrowserPanel: View {
             }
         }
     }
-
-    // MARK: - Tabs
 
     private var header: some View {
         WorkSurfaceHeader(title: browser.watchedTab.map { BrowserTabTitle.make(pageTitle: $0.title ?? "", address: $0.url) }
@@ -88,10 +81,6 @@ struct RemoteBrowserPanel: View {
         browser.input(RemoteTabInput(kind: .navigate, action: action))
     }
 
-    // MARK: - Bars
-
-    /// The handoff's bar and the site's permission bar, one above the other when both are up, as in the Mac's panel; any
-    /// other wait, and a permission prompt on a host that takes no answer from here, in a line naming the host.
     @ViewBuilder
     private var bars: some View {
         if let tab = browser.watchedTab, let requestID = tab.requestId, let taskID = browser.taskID {
@@ -136,22 +125,18 @@ struct RemoteBrowserPanel: View {
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
     }
 
-    // MARK: - Page
-
     @ViewBuilder
     private var page: some View {
         if browser.isListed, browser.tabs.isEmpty {
             placeholder(systemName: "globe", title: L10n.string("No browser tabs"),
                         detail: L10n.format("This task's browser tabs on %@ show here.", model.name))
         } else if browser.watchedTab?.url == "file://" {
-            // The host names a file page outside the task's files by its scheme alone and sends no picture of it.
             placeholder(systemName: "doc", title: L10n.format("This page shows only on %@.", model.name),
                         detail: L10n.string("It is a file outside this task's folders."))
         } else {
             ZStack {
                 RemoteBrowserPage(browser: browser, hostName: model.name)
                 if browser.frame == nil { ProgressView().controlSize(.small) }
-                // The page keeps this window's input out while the agent holds the tab (`RemoteBrowserModel.input`).
                 if browser.isAgentHolding {
                     BrowserAgentHoldOverlay(heldPresses: browser.heldPresses) { browser.takeControl() }
                         .disabled(!model.isConnected)
@@ -178,7 +163,6 @@ struct RemoteBrowserPanel: View {
     }
 }
 
-/// The browser lends its tabs and actions to the task's ordinary side-panel navigation.
 extension RemoteBrowserModel {
     func surfaceTabs(for taskID: String) -> [WorkSurfaceTab] {
         tabs(for: taskID).map { tab in
@@ -229,9 +213,6 @@ extension RemoteBrowserModel {
     }
 }
 
-// MARK: - The page
-
-/// The watched tab's picture, fitted to the panel at its top, and the person's input to it.
 private struct RemoteBrowserPage: NSViewRepresentable {
     let browser: RemoteBrowserModel
     let hostName: String
@@ -256,21 +237,12 @@ private struct RemoteBrowserPage: NSViewRepresentable {
     }
 }
 
-/// Draws the host's picture of the page and turns this Mac's mouse, trackpad and keyboard into the page's input:
-/// a click is a click at the same point of the page, a drag presses, moves and releases, the trackpad scrolls, keys
-/// go as keys, and an input method's committed text (Korean, Japanese, dictation) goes as text; what it is still
-/// composing shows here until committed. ⌘V types this Mac's clipboard, and ⌘C and ⌘X (and Edit › Copy and Cut) copy
-/// the page's selection onto it, where the host takes them; what the page copies after a click here lands on it too.
-/// While the page's focused field is a password field, secure keyboard entry is on and only Roman input sources compose,
-/// as in the Mac's own browser panel.
 @MainActor
 final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NSMenuItemValidation {
     weak var browser: RemoteBrowserModel? {
         didSet { if browser !== oldValue { reportPanelSize() } }
     }
     var hostName = ""
-    /// The agent holds the watched tab (`RemoteBrowserModel.isAgentHolding`): a key goes neither to the input method nor
-    /// to the page, and text being composed goes, as in the host's own panel.
     var isInputHeld = false {
         didSet {
             guard isInputHeld, !oldValue, hasMarkedText() else { return }
@@ -327,8 +299,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         L10n.format("Browser page on %@", hostName)
     }
 
-    // MARK: Picture
-
     func show(_ frame: RemoteBrowserModel.Frame?) {
         guard let frame else {
             decodeTask?.cancel()
@@ -353,7 +323,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
             guard !Task.isCancelled, let self, order > self.appliedDecodeOrder,
                   self.requestedFrame == frameNumber else { return }
             self.appliedDecodeOrder = order
-            // Keep the last valid picture on screen if a frame fails to decode.
             guard let image else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -397,7 +366,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         browser?.setPanelSize(width: bounds.width, height: bounds.height, scale: window.backingScaleFactor)
     }
 
-    /// Where the picture is drawn: the page's whole width fitted to the panel, at its top.
     private var pictureRect: CGRect {
         guard pictureSize.width > 0, pictureSize.height > 0, bounds.width > 0 else { return .zero }
         let fit = min(bounds.width / pictureSize.width, bounds.height / pictureSize.height)
@@ -409,14 +377,11 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         pageLayer.frame = pictureRect
     }
 
-    /// The page's point under a point of this view, in its CSS pixels; nil off the picture.
     private func pagePoint(_ point: NSPoint) -> (x: Double, y: Double)? {
         let rect = pictureRect
         guard rect.width > 0, rect.contains(point) else { return nil }
         return browser?.pagePoint(x: point.x - rect.minX, y: point.y - rect.minY, drawnWidth: rect.width)
     }
-
-    // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
@@ -434,7 +399,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
             isDragging = true
             browser?.input(RemoteTabInput(kind: .mouse, x: from.x, y: from.y, action: "down", modifiers: Self.modifiers(event)))
         }
-        // A drag's moves, about twenty a second.
         guard Date().timeIntervalSince(lastMoveAt) > 0.05 else { return }
         lastMoveAt = Date()
         browser?.input(RemoteTabInput(kind: .mouse, x: page.x, y: page.y, button: "left", action: "move"))
@@ -460,7 +424,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         guard let page = pagePoint(point), let factor = browser?.pagePoint(x: 1, y: 1, drawnWidth: pictureRect.width)?.x else {
             return
         }
-        // Points on this screen are the page's CSS pixels times the picture's scale; a wheel's line is about 40 of them.
         let lines: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 40
         browser?.scroll(x: page.x, y: page.y, deltaX: -event.scrollingDeltaX * lines * factor,
                         deltaY: -event.scrollingDeltaY * lines * factor)
@@ -475,15 +438,12 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         return names.isEmpty ? nil : names
     }
 
-    // MARK: Keys
-
     override func keyDown(with event: NSEvent) {
         let key = MacShortcutEvent(event)
         let editing: [MacShortcut] = [.browserPaste, .browserSelectAll, .browserUndo, .browserRedo, .browserCopy, .browserCut]
         if let command = editing.first(where: { $0.matches(key) }), !command.isCustomized || !hasMarkedText() {
             switch command {
             case .browserPaste:
-                // This Mac's clipboard, typed: the host's is not the person's here.
                 if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
                     browser?.input(.text(String(text.prefix(RemoteProtocol.maxTabInputCharacters))))
                 }
@@ -491,7 +451,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
                 let shift = command == .browserRedo || (command == .browserSelectAll && !command.isCustomized && event.modifierFlags.contains(.shift))
                 browser?.input(.key((shift ? "Shift+Meta+" : "Meta+") + String(command.definition.key.character)))
             case .browserCopy, .browserCut:
-                // ⌘C and ⌘X alone: ⌥⌘C and the others are the browser's own keys.
                 guard browser?.copiesFromPage == true, command.isCustomized || event.modifierFlags.isDisjoint(with: [.shift, .option, .control]) else {
                     return super.keyDown(with: event)
                 }
@@ -509,9 +468,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         if inputContext?.handleEvent(event) != true { interpretKeyEvents([event]) }
     }
 
-    // MARK: Copy
-
-    /// Edit › Copy and Cut, and ⌘C and ⌘X through them: the host copies the page's selection for this Mac.
     @objc func copy(_ sender: Any?) {
         browser?.copy()
     }
@@ -532,7 +488,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         browser?.input(.key(key))
     }
 
-    /// The text system's editing commands as the page's keys.
     private static let keys: [String: String] = [
         "insertNewline:": "Enter", "insertNewlineIgnoringFieldEditor:": "Enter", "insertLineBreak:": "Shift+Enter",
         "insertTab:": "Tab", "insertBacktab:": "Shift+Tab", "cancelOperation:": "Escape",
@@ -548,8 +503,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         "scrollToBeginningOfDocument:": "Home", "moveToBeginningOfDocument:": "Home",
         "scrollToEndOfDocument:": "End", "moveToEndOfDocument:": "End"
     ]
-
-    // MARK: NSTextInputClient
 
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
@@ -582,13 +535,11 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
 
     func characterIndex(for point: NSPoint) -> Int { NSNotFound }
 
-    /// Where the input method's candidates go: under the text being composed, at the last click.
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         let rect = composing.isHidden ? NSRect(origin: lastPoint ?? .zero, size: NSSize(width: 1, height: 18)) : composing.frame
         return window?.convertToScreen(convert(rect, to: nil)) ?? rect
     }
 
-    /// The input method's text still being composed, at the last click; it goes to the page once committed.
     private func setComposing(_ text: NSAttributedString) {
         marked = text
         composing.stringValue = text.string
@@ -598,8 +549,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         let origin = lastPoint ?? NSPoint(x: 12, y: 12)
         composing.frame.origin = NSPoint(x: min(origin.x, max(0, bounds.width - composing.frame.width)), y: origin.y + 12)
     }
-
-    // MARK: Secure input
 
     override func becomeFirstResponder() -> Bool {
         updateSecureInput(hasKeyboard: true)
@@ -627,8 +576,6 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         updateSecureInput()
     }
 
-    /// Secure keyboard entry and Roman input sources only, exactly while the page's focused field is a password field
-    /// and this view has the key window's keyboard (`BrowserHostView.updateSecureInput`).
     private func updateSecureInput(hasKeyboard: Bool? = nil) {
         let secure = passwordField && (hasKeyboard ?? (window?.firstResponder === self))
             && window.map(secureInput.isKeyWindow) == true

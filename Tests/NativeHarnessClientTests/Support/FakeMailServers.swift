@@ -1,19 +1,9 @@
 import Foundation
 @testable import NativeHarnessClient
 
-// Fake mail servers for the IMAP account's tests and renders: they answer commands rather than play a
-// transcript, so a message's random Message-ID or a draft's date does not have to be known in advance.
-
-/// A Korean webmail account as the fake IMAP server holds it, shared by its connections: the inbox
-/// (two messages, one with a PDF, and the unread ones that arrive after them), Sent, Drafts, Spam, Trash
-/// and two folders of the person's own, all without special-use attributes; the messages appended to a
-/// folder, read back as drafts by their UID, and copies of sent mail when the server files them itself;
-/// and an Archive once made. Its search leaves messages out of TEXT, as some servers' does, but finds
-/// them by subject.
 final class FakeMailState: @unchecked Sendable {
     private let lock = NSLock()
     private var _inbox = (validity: UInt32(7), next: UInt32(12), messages: 2, unseen: 1)
-    /// Messages outside the inbox by folder; a message's UID is its place in this list, from 1.
     private var messages: [(folder: String, data: Data, appended: Bool)] = []
     private var selected = ""
     private var archived = false
@@ -25,18 +15,15 @@ final class FakeMailState: @unchecked Sendable {
         get { lock.withLock { _inbox } }
         set { lock.withLock { _inbox = newValue } }
     }
-    /// What the client appended, to any folder.
     var appended: [Data] { lock.withLock { messages.filter(\.appended).map(\.data) } }
     var refusesSignIn: Bool {
         get { lock.withLock { _refusesSignIn } }
         set { lock.withLock { _refusesSignIn = newValue } }
     }
-    /// Whether the server files a copy of what it sends in Sent, as webmail services do.
     var filesSentCopies: Bool {
         get { lock.withLock { _filesSentCopies } }
         set { lock.withLock { _filesSentCopies = newValue } }
     }
-    /// Whether every SEARCH comes back without a number, as from a server whose search does not work.
     var searchesNothing: Bool {
         get { lock.withLock { _searchesNothing } }
         set { lock.withLock { _searchesNothing = newValue } }
@@ -46,7 +33,6 @@ final class FakeMailState: @unchecked Sendable {
         lock.withLock { messages.filter { $0.folder == name }.map(\.data) }
     }
 
-    /// The SMTP server took `message`; the server files it in Sent when it does that.
     func sent(_ message: Data) {
         lock.withLock {
             if _filesSentCopies { messages.append((Self.sentName, message, false)) }
@@ -95,7 +81,6 @@ final class FakeMailState: @unchecked Sendable {
         case let fetch where fetch.hasPrefix("FETCH ") && fetch.hasSuffix(" \(Self.listItems)"):
             return (Self.numbers(fetch.split(separator: " ")[1]).compactMap(Self.listed).joined(), "OK Fetch completed")
         case let fetch where fetch.hasPrefix("FETCH ") && fetch.hasSuffix(" (UID FLAGS)") && selected == "INBOX":
-            // The inbox's messages after the two listed: UID 12 already read elsewhere, UID 13 unread.
             let flags: [UInt32: String] = [10: #"\Seen"#, 11: #"\Flagged"#, 12: #"\Seen"#]
             return (Self.numbers(fetch.split(separator: " ")[1]).map { sequence in
                 let uid = UInt32(9 + sequence)
@@ -146,8 +131,6 @@ final class FakeMailState: @unchecked Sendable {
 
     private static let listItems = "(UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE BODY.PEEK[TEXT]<0.2048>)"
 
-    /// The list's FETCH response for an inbox message by its place: the meeting notes, and the quote
-    /// with its PDF.
     private static func listed(_ sequence: Int) -> String? {
         switch sequence {
         case 1:
@@ -168,7 +151,6 @@ final class FakeMailState: @unchecked Sendable {
 
     private static let quoteText = "--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nQuote attached\r\n--b1\r\nContent-Type: application/pdf"
 
-    /// The numbers of a sequence set such as `3:4` or `2,5`.
     private static func numbers(_ set: Substring) -> [Int] {
         set.split(separator: ",").flatMap { run -> [Int] in
             let ends = run.split(separator: ":").compactMap { Int($0) }
@@ -185,8 +167,6 @@ final class FakeMailState: @unchecked Sendable {
     }
 }
 
-/// An IMAP server that answers each command through `answer` (the command without its tag, any literal
-/// it carried as `{literal}`) and records the commands. A literal gets the continuation first.
 final class FakeIMAPServer: MailSocket, @unchecked Sendable {
     private let lock = NSLock()
     private let answer: (String, Data?) -> (untagged: String, status: String)
@@ -259,8 +239,6 @@ final class FakeIMAPServer: MailSocket, @unchecked Sendable {
     }
 }
 
-/// An SMTP submission server that takes every command, records them and the message, and hands the
-/// message to `delivered` once it is taken.
 final class FakeSMTPServer: MailSocket, @unchecked Sendable {
     private let lock = NSLock()
     private let delivered: @Sendable (Data) -> Void
@@ -318,8 +296,6 @@ final class FakeSMTPServer: MailSocket, @unchecked Sendable {
     func close() {}
 }
 
-/// Opens a new fake IMAP or SMTP server for each connection, by the host's name; what an SMTP server
-/// takes goes to `sent`.
 final class FakeMailOpener: MailSocketOpening, @unchecked Sendable {
     private let lock = NSLock()
     private let makeIMAP: () -> FakeIMAPServer

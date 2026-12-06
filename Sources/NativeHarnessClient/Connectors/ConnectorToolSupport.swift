@@ -1,8 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// What the tool runners of Yardlet's own servers share (Google's, Microsoft's): reading a tool's
-/// arguments, and the answer as compact JSON text.
 enum ConnectorToolArguments {
     enum Problem: Error, Equatable, LocalizedError {
         case missing(String)
@@ -33,7 +31,6 @@ enum ConnectorToolArguments {
         return value
     }
 
-    /// A list of strings; one string alone is a list of one.
     static func strings(_ arguments: [String: ToolJSON], _ name: String) throws -> [String] {
         switch arguments[name] {
         case nil, .null?: return []
@@ -65,12 +62,10 @@ enum ConnectorToolArguments {
         }
     }
 
-    /// A page size within `range`, or `fallback`.
     static func pageSize(_ arguments: [String: ToolJSON], _ name: String = "pageSize", range: ClosedRange<Int>, fallback: Int) -> Int {
         integer(arguments[name]).map { min(max($0, range.lowerBound), range.upperBound) } ?? fallback
     }
 
-    /// Fields copied from Google's object as they are, when present.
     static func pick(_ object: ToolJSON?, _ keys: [String]) -> [String: ToolJSON] {
         var fields: [String: ToolJSON] = [:]
         for key in keys { if let value = object?[key], value != .null { fields[key] = value } }
@@ -82,8 +77,6 @@ enum ConnectorToolArguments {
     }
 }
 
-/// The JSON Schema pieces the catalogs of Yardlet's own servers build their tools from, with MCP's
-/// annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`).
 enum ConnectorToolSchema {
     static func tool(_ name: String, _ title: String, _ description: String,
                      properties: [String: ToolJSON], required: [String] = [],

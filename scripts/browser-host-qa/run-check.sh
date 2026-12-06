@@ -1,28 +1,13 @@
 #!/bin/zsh
-# Runs the DEBUG browser panel QA fixture against a QA bundle made by prepare-qa.sh: serves the QA
-# pages, launches the app in the background with a temporary home (qa-launch.sh: never active, no Dock
-# icon, its windows past every screen), samples the app's process tree (the browser host and its
-# Chromium helpers are its descendants) at every phase marker, and checks that nothing is left running
-# afterwards, that the run's processes left no crash report beyond the renderers the fixture ends on
-# purpose, that Chromium's code-sign clones of the host were removed, and that none of the run's
-# processes held secure keyboard entry (the QA records it instead, BrowserSecureInputRecorder). However
-# the run ends (done, past its deadline, interrupted), the QA app, every process inside its bundle and
-# the page server are ended. It exits 1 when any of these checks or any of the fixture's own fails, or
-# when the fixture did not reach its end (verdict.sh). The output directory must be under a directory
-# named browser-host-qa; the QA home is its sibling qa-home.
-# usage: run-check.sh <qa app> <output dir> [app arguments ...]
 set -uo pipefail
 TOOLS=${0:A:h}
 app=$1
-# Absolute: the app, which LaunchServices starts in /, writes its results there (qa-launch.sh).
 out=${2:A}
 shift 2
 identifier=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist") || exit 1
 [[ "${app:A}" == */browser-host-qa/*.app && "$identifier" != "com.zzunkie.yardlet" ]] || {
     echo "app must be a QA bundle with a separate identifier under browser-host-qa" >&2; exit 2; }
 host_identifier=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Frameworks/Yardlet Browser Host.app/Contents/Info.plist") || exit 1
-# Runs sharing a host identifier share Chromium's clone directory. Hold this lock until exit,
-# including interruption cleanup, and fail instead of disturbing another run's output or app.
 if [[ "$host_identifier" == "$identifier.browser-host" ]]; then
     zmodload zsh/system || exit 1
     clone_lock="${TMPDIR:-/tmp/}yardlet-qa-${host_identifier}.lock"
@@ -45,13 +30,7 @@ mkdir -p "$out/samples" "$out/server"
 touch "$out/.started"
 clones="$(dirname "$(getconf DARWIN_USER_TEMP_DIR)")/X/$host_identifier.code_sign_clone"
 
-# Chromium can remove the host executable before failing to remove the clone directory. Match the
-# remaining bundle metadata, signature resources and helper executable to this canonical QA bundle.
-# The per-identifier lock and starting inventory exclude other runs; production host identifiers,
-# changed or unrecognizable bundles and anything still used by a process are always preserved.
 manage_clones() {
-    # A provisioning-profile QA host keeps its production identifier. Its shared clone directory
-    # also belongs to the installed app: do not inspect, count or clean anything there.
     [[ "$host_identifier" == "$identifier.browser-host" ]] || return 0
     python3 - "$1" "$app" "$clones" "$out/clone-ownership.json" <<'PYTHON'
 import ctypes
@@ -171,21 +150,16 @@ PYTHON
 }
 manage_clones start || exit 1
 
-# The bundle's processes start under either form of its path: Yardlet starts the browser host under
-# /tmp/... when the bundle is in /private/tmp, while Chromium's helpers run under /private/tmp/...
 bundle=${${app:A}#/private}
 
 python3 "$TOOLS/form-server.py" --output-dir "$out/server" >"$out/server/stdout.log" 2>&1 &
 server_pid=$!
 app_pid=""
 seen_tree=()
-# The app's process tree: its browser host and the host's Chromium helpers.
 tree() {
     local child
     for child in $(pgrep -P "$1"); do echo "$child"; tree "$child"; done
 }
-# `open` launches the app outside this script's process tree, so it is ended here by PID: the app this
-# run launched and the processes it started, collected before it goes.
 end_run() {
     manage_clones observe || true
     local started=($seen_tree)
@@ -195,14 +169,12 @@ end_run() {
     sleep 2
     local pid
     for pid in $started; do
-        # Still this bundle's process, not another that took its PID since.
         local command=$(ps -o command= -p "$pid" 2>/dev/null)
         [[ "$command" == "$bundle/"* || "$command" == "/private$bundle/"* ]] && kill "$pid" 2>/dev/null
     done
     return 0
 }
 trap 'end_run; manage_clones clean; exit 130' INT TERM HUP
-# The page server can take seconds to start on a slow Mac, such as CI's.
 for _ in {1..300}; do [[ -s "$out/server/port" ]] && break; sleep 0.1; done
 [[ -s "$out/server/port" ]] || { echo "FAIL the QA page server did not start" >&2; end_run; manage_clones clean; exit 1; }
 port=$(<"$out/server/port")
@@ -219,7 +191,6 @@ typeset -A sampled
 deadline=$(( SECONDS + 600 ))
 while kill -0 "$app_pid" 2>/dev/null && (( SECONDS < deadline )); do
     seen_tree=($(tree "$app_pid"))
-    # Left on, secure keyboard entry holds back the person's other apps' input.
     secure_pid=$(ioreg -l -d 1 -w 0 | grep -o '"kCGSSessionSecureInputPID"=[0-9]*' | grep -o '[0-9]*$' | head -1)
     [[ -n "$secure_pid" && " $app_pid ${seen_tree[*]} " == *" $secure_pid "* ]] && echo "$secure_pid" >> "$out/secure-input.txt"
     for marker in "$out"/markers/*.json(N); do
@@ -242,12 +213,9 @@ kill "$server_pid" 2>/dev/null
 wait "$server_pid" 2>/dev/null
 sleep 2
 [[ -s "$out/secure-input.txt" ]] && { echo "FAIL secure keyboard entry held by this run's process $(sort -u "$out/secure-input.txt" | tr '\n' ' ')" >&2; failed=1; }
-# What this run left: processes from inside this QA bundle, and its page server.
 { pgrep -fl "^(/private)?$bundle/"; pgrep -fl "form-server.py --output-dir $out/server"; } > "$out/leftover-processes.txt" 2>&1
 [[ -s "$out/leftover-processes.txt" ]] && { echo "FAIL leftover processes" >&2; failed=1; }
 echo "leftover processes:"; cat "$out/leftover-processes.txt"
-# Crash reports from this bundle's processes (ReportCrash writes them within seconds), and the host's
-# code-sign clones, which Chromium's cleanup helper normally deletes once the host has exited.
 sleep 3
 : > "$out/crash-reports.txt"
 for report in ~/Library/Logs/DiagnosticReports/*.ips(N); do

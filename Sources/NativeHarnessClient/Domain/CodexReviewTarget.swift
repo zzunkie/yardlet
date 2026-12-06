@@ -15,7 +15,5 @@ enum CodexReviewTarget: Codable, Equatable, Sendable {
 struct CodexReviewRequest: Identifiable {
     let id = UUID()
     let session: SessionRecord
-    /// The sent `/review` draft, cleared once the review starts. A choice from the command list
-    /// has already removed its typed text and leaves the rest of the draft alone.
     let draft: TaskDraftSnapshot?
 }

@@ -1,7 +1,6 @@
 #if DEBUG
 import SwiftUI
 
-/// Exercises the real composer and async navigation without creating a runtime.
 struct NewTaskHomeFixtureView: View {
     @State private var runtimeSelections: RuntimeSelectionStore = {
         let suite = "NativeHarnessClient.HomeFixture"

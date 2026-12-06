@@ -36,7 +36,6 @@ final class ClaudeFlagSettingsParityTests: XCTestCase {
         let fable: (String) -> JSONValue = { value in .object(["value": .string(value), "displayName": .string("Fable 5.1"),
             "supportsEffort": .bool(true), "supportedEffortLevels": .array([.string("high"), .string("xhigh")])]) }
         let defaultModel: JSONValue = .object(["value": .string("default"), "displayName": .string("Default (recommended)")])
-        // A new session lists the alias; a resumed one lists the session's full model ID.
         for listed in ["fable", "claude-fable-5-1"] {
             let transport = FakeClaudeTransport(initializeResponse: .object(["models": .array([defaultModel, fable(listed)])]))
             await transport.setSettings(effective: ["model": .string("fable"), "effortLevel": .string("xhigh")],

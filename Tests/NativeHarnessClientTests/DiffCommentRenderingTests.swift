@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders diff comments offscreen into `.build/diff-comments-qa/`, light and dark.
 @MainActor
 final class DiffCommentRenderingTests: XCTestCase {
     private typealias Fixtures = DiffCommentTests
@@ -57,11 +56,9 @@ final class DiffCommentRenderingTests: XCTestCase {
             XCTAssertTrue(texts.contains(drawn), "\(drawn) is not drawn:\n\(texts)")
         }
 
-        // The first waiting card is the deleted line's: Delete removes it from the task's comments.
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Delete")), texts)
         host.settle()
         XCTAssertEqual(draft.diffComments, [Fixtures.comments[0], Fixtures.comments[1]])
-        // Cancel closes the new comment and leaves the waiting ones.
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Cancel")))
         host.settle()
         let after = host.accessibilityElements().map(\.description).joined(separator: "\n")

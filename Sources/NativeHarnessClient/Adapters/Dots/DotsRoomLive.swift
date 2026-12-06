@@ -3,20 +3,14 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The room-live observer's times, as the provider's client keeps them. Tests shorten them.
 struct DotsLiveTiming: Sendable {
-    /// How long an attempt waits for its first state before it registers again.
     var watchdog: Duration = .seconds(30)
     var firstRetry: Duration = .seconds(1)
     var longestRetry: Duration = .seconds(30)
-    /// How long a using-computer indication lasts without being said again.
     var computerHold: Duration = .seconds(120)
-    /// How long a refused topic subscription waits before it is asked again.
     var resubscribe: Duration = .seconds(5)
 }
 
-/// The user's event socket, which the provider's events and Yardlet's commands pass on. A protocol so
-/// tests can stand in for the provider's.
 protocol DotsEventSocket: AnyObject, Sendable {
     func resume()
     func send(_ message: URLSessionWebSocketTask.Message) async throws
@@ -26,16 +20,12 @@ protocol DotsEventSocket: AnyObject, Sendable {
 
 extension URLSessionWebSocketTask: DotsEventSocket {}
 
-/// The observer of one dot's room. It registers only to read: its request carries no body, and
-/// nothing it does sends, resumes or pauses work. Only the `DotsService` actor touches it.
 final class DotsRoomLive {
     let id = UUID()
     let agent: PersonalAgent
     let output: AsyncStream<PersonalAgentLiveUpdate>.Continuation
     var topic: String { DotsLiveProtocol.topic(for: agent.id.roomID) }
-    /// A malformed or refused observation stays ended until the window asks for a new one.
     var ended = false
-    /// The current attempt; anything that finishes for an earlier one is dropped.
     var attempt = 0
     var observation: PersonalAgentLiveObservation?
     var retryDelay: Duration
@@ -58,9 +48,6 @@ final class DotsRoomLive {
 }
 
 extension DotsService {
-    /// The selected dot's room as it is now: each bound state, or nil when there is none to show. Only
-    /// one room is observed at a time; asking for another ends the first. The stream's end ends the
-    /// observation, its registration and its topic subscription.
     func liveState(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentLiveUpdate> {
         stopLive()
         let pair = AsyncStream<PersonalAgentLiveUpdate>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -81,14 +68,11 @@ extension DotsService {
         observer.output.finish()
     }
 
-    // MARK: The event socket
-
     func liveSocketOpened(_ socket: any DotsEventSocket) {
         openSocket = socket
         subscribeLiveTopic()
     }
 
-    /// The socket the topic was on closed: the attempt registers again, after its wait.
     func liveSocketClosed(_ socket: any DotsEventSocket) {
         guard openSocket === socket else { return }
         openSocket = nil
@@ -98,7 +82,6 @@ extension DotsService {
         retryLive(observer, retry: true)
     }
 
-    /// A reply to one of the observer's commands: the subscription reply names its topic.
     func liveReply(_ command: JSONValue, _ reply: JSONValue) {
         guard let observer = live, let pending = observer.subscribeCommand, command == .integer(pending) else { return }
         observer.subscribeCommand = nil
@@ -114,7 +97,6 @@ extension DotsService {
         startLiveStream(observer)
     }
 
-    /// A message on a topic other than the messaging one: the room's state, when it is the observed room's.
     func liveMessage(topic: String, payload: JSONValue?) {
         guard let observer = live, topic == observer.topic, observer.wantsTopic, var observation = observer.observation
         else { return }
@@ -122,8 +104,6 @@ extension DotsService {
         observer.observation = observation
         apply(outcome, to: observer)
     }
-
-    // MARK: Attempts
 
     private func beginLiveAttempt() {
         guard let observer = live, !observer.ended, !stopped else { return }
@@ -186,8 +166,6 @@ extension DotsService {
         }
     }
 
-    /// Ends the attempt; one that can be retried registers again after its wait, which doubles each
-    /// time up to its longest.
     private func retryLive(_ observer: DotsRoomLive, retry: Bool) {
         endLiveAttempt(observer)
         guard retry else { observer.ended = true; return }
@@ -203,7 +181,6 @@ extension DotsService {
         beginLiveAttempt()
     }
 
-    /// Cancels the stream, leaves the topic, stops the timers and clears what is shown.
     private func endLiveAttempt(_ observer: DotsRoomLive) {
         observer.attempt += 1
         observer.stream?.cancel()
@@ -246,16 +223,12 @@ extension DotsService {
         }
     }
 
-    // MARK: The stream
-
     private func startLiveStream(_ observer: DotsRoomLive) {
         guard observer.stream == nil else { return }
         let (id, attempt) = (observer.id, observer.attempt)
         observer.stream = Task { [weak self] in await self?.runLiveStream(id: id, attempt: attempt) }
     }
 
-    /// Statuses the provider's client registers again after: none at all, a timeout, too many requests
-    /// and server errors.
     static func retriesLive(status: Int?) -> Bool {
         guard let status else { return true }
         return status == 408 || status == 429 || status >= 500
@@ -284,7 +257,6 @@ extension DotsService {
                 return finishLive(id, attempt, retry: Self.retriesLive(status: http.statusCode))
             }
             guard http.mimeType == "text/event-stream" else { return finishLive(id, attempt, retry: false) }
-            // A stream that outlives an account switch must never show the old room.
             let current = try await credentials()
             guard current.identity == auth.identity, isCurrent(id, attempt) != nil else {
                 throw PersonalAgentFailure.accountChanged
@@ -298,19 +270,14 @@ extension DotsService {
                 guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(event.data.utf8)) else {
                     return finishLive(id, attempt, retry: false)
                 }
-                // An error event carries the stream's own successful status, which is not retried.
                 if Self.isError(value["error"]) { return finishLive(id, attempt, retry: Self.retriesLive(status: http.statusCode)) }
                 let outcome = observation.ready(value)
                 observer.observation = observation
                 apply(outcome, to: observer)
             }
-            // The stream ended without saying it was done.
             finishLive(id, attempt, retry: true)
         } catch let failure as PersonalAgentFailure {
-            // A changed login or a lost sign-in ends the window's reading of the account; neither, nor
-            // a stopped runtime, is this observer's to retry.
             if failure == .accountChanged || failure == .signInRequired, let observer = isCurrent(id, attempt) {
-                // The attempt is cleared first, so the failure is the stream's last word and nothing follows it.
                 observer.stream = nil
                 endLiveAttempt(observer)
                 observer.ended = true
@@ -338,8 +305,6 @@ extension DotsService {
     }
 }
 
-/// Server-sent events from a stream of bytes: each blank line ends an event of its `event` name and
-/// `data` lines. A line longer than any room-live event is refused.
 struct DotsServerSentEvents {
     struct Event: Equatable {
         var name: String?

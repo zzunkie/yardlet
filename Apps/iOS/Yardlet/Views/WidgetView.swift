@@ -3,8 +3,6 @@ import UIKit
 @preconcurrency import WebKit
 import YardletRemote
 
-/// A sandboxed `show_widget` card inline in the conversation (docs/CONVERSATION_MEDIA.md, "Views from other
-/// harnesses"): open by default with a fold toggle and an Expand button for a full-screen sheet.
 struct ConversationWidgetCard: View {
     let id: String
     let widget: RemoteConversationBody.Widget
@@ -70,7 +68,6 @@ struct ConversationWidgetCard: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(YardletPalette.onSurfaceVariant)
                         .frame(width: 12)
-                    // The view's own first heading says the same, so the bar leaves it to the view while it shows.
                     if isCollapsed || !WidgetDocument.opens(widget.code, with: title) {
                         Text(verbatim: title)
                             .font(.footnote.weight(.medium))
@@ -122,7 +119,6 @@ struct ConversationWidgetCard: View {
     }
 }
 
-/// Full-screen sheet for interacting with a widget with full scrolling.
 private struct WidgetExpandedSheet: View {
     let title: String
     let code: String
@@ -181,9 +177,6 @@ private struct WidgetExpandedSheet: View {
     }
 }
 
-// MARK: - Sandboxed document and policy
-
-/// Builds the sandboxed HTML document, Content Security Policy, and isolated-world height observer for `show_widget`.
 enum WidgetDocument {
     static let scheme = "yardlet-widget"
     static let handlerName = "yardletWidget"
@@ -191,7 +184,6 @@ enum WidgetDocument {
     static let maxInlineHeight: CGFloat = 640
     static let initialInlineHeight: CGFloat = 200
 
-    /// Strict CSP matching docs/CONVERSATION_MEDIA.md: inline + allowed public CDNs only, no external fetch/frames/forms.
     static let policy = [
         "default-src 'none'",
         "script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh",
@@ -206,7 +198,6 @@ enum WidgetDocument {
         "form-action 'none'"
     ].joined(separator: "; ")
 
-    /// Whether the view's first heading reads as its title: compared without tags, spacing or case.
     static func opens(_ code: String, with title: String) -> Bool {
         guard let match = code.firstMatch(of: /<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/) else { return false }
         let heading = String(match.1).replacing(/<[^>]*>/, with: "")
@@ -254,7 +245,6 @@ enum WidgetDocument {
         return min(max(CGFloat(reported).rounded(.up), minInlineHeight), maxInlineHeight)
     }
 
-    /// Runs in an isolated WKContentWorld so untrusted page scripts cannot see or call the message handler.
     static func heightObserverScript(handler: String = handlerName) -> String {
         """
         (() => {
@@ -303,9 +293,6 @@ enum WidgetDocument {
     }
 }
 
-// MARK: - WKWebView wrapper
-
-/// Sandboxed non-persistent WKWebView serving one widget document from a unique opaque scheme origin.
 private struct WidgetWebView: UIViewRepresentable {
     let code: String
     let isExpanded: Bool
@@ -460,12 +447,9 @@ private struct WidgetWebView: UIViewRepresentable {
             UIApplication.shared.open(url)
         }
 
-        // MARK: WKNavigationDelegate
-
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
             if navigationAction.shouldPerformDownload { return .cancel }
 
-            // Allow only the single initial top-level document load from our unique opaque origin.
             if navigationAction.targetFrame?.isMainFrame == true,
                navigationAction.navigationType == .other,
                let url = navigationAction.request.url,
@@ -475,7 +459,6 @@ private struct WidgetWebView: UIViewRepresentable {
                 return .allow
             }
 
-            // Allow only user-initiated http/https link clicks to open outside the app.
             if navigationAction.navigationType == .linkActivated {
                 openExternalIfAllowed(navigationAction.request.url)
             }
@@ -515,8 +498,6 @@ private struct WidgetWebView: UIViewRepresentable {
             parent.hasFailed = true
         }
 
-        // MARK: WKUIDelegate
-
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if navigationAction.navigationType == .linkActivated {
@@ -541,7 +522,6 @@ private struct WidgetWebView: UIViewRepresentable {
     }
 }
 
-/// Weak wrapper so WKUserContentController does not retain the coordinator.
 private final class WidgetMessageHandler: NSObject, WKScriptMessageHandler {
     private weak var coordinator: WidgetWebView.Coordinator?
 
@@ -558,7 +538,6 @@ private final class WidgetMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Serves one widget HTML document from its unique opaque origin with HTTP CSP headers and nothing else.
 private final class WidgetSchemeHandler: NSObject, WKURLSchemeHandler {
     private var host: String?
     private var htmlData: Data?

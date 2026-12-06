@@ -1,21 +1,13 @@
 import Foundation
 
-/// The daily routing evaluation: once a day while Yardlet is open and no task
-/// works, while the person has it on, the models they use judge the tasks the ledger recorded since
-/// the last run, and the routing they settle on joins Yardlet instructions.
 extension AppModel {
-    /// Harnesses that can judge: those Yardlet can run read only. Each judge also needs its harness to
-    /// keep none of it in its own history (`startAgentRun`).
     static let routingJudgeHarnesses: [HarnessKind] = [.claudeCode, .codex, .antigravityCLI]
-    /// A judge's account needs at least this share of its plan left.
     static let routingJudgeMinimumRemaining = 0.2
-    /// How often Yardlet looks whether the day's evaluation is due.
     static let routingEvaluationCheckInterval: Duration = .seconds(1800)
 
     func startRoutingEvaluationLoop() {
         routingEvaluationLoop?.cancel()
         routingEvaluationLoop = Task { [weak self] in
-            // The first look waits a while, so opening Yardlet is not met by judges at work.
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.routingEvaluationCheckInterval)
                 await self?.runRoutingEvaluationIfDue()
@@ -29,14 +21,12 @@ extension AppModel {
         return !calendar.isDate(last, inSameDayAs: now)
     }
 
-    /// Runs the day's evaluation when it is on and due, nothing works, and the ledger has new lines.
     func runRoutingEvaluationIfDue(now: Date = Date()) async {
         guard let evaluation = routingEvaluation, evaluation.isEnabled, !routingEvaluationIsRunning,
               Self.routingEvaluationIsDue(evaluation.state, now: now),
               !store.sessions.contains(where: Self.isWorking) else { return }
         routingEvaluationIsRunning = true
         defer { routingEvaluationIsRunning = false }
-        // Turning it off ends this run, the judge at work included.
         let turnedOff = evaluation.timesTurnedOff
         let wanted = { evaluation.isEnabled && evaluation.timesTurnedOff == turnedOff }
         let all = await evaluation.entries()
@@ -50,7 +40,6 @@ extension AppModel {
         var excerpts: [UUID: String] = [:]
         for task in tasks {
             guard var session = store.sessions.first(where: { $0.id == task.taskID }) else { continue }
-            // A task nothing has opened in this run reads its saved history; no turn starts.
             if transcriptBySessionID[session.id]?.isEmpty != false, codexPresentationBySessionID[session.id] == nil {
                 await refreshConversationStatus(for: session)
                 session = store.sessions.first(where: { $0.id == task.taskID }) ?? session
@@ -70,7 +59,6 @@ extension AppModel {
         var notJudged = skipped
         let prompt = RoutingJudgePrompt.text(tasks: shown, judges: judges, current: evaluation.state.routing,
                                              noteLanguage: Self.routingNoteLanguage)
-        // One at a time, so the evaluation never holds several plans at once.
         for judge in judges {
             guard wanted(), !Task.isCancelled else { return }
             let outcome = await runEvaluationJudge(judge, prompt: prompt, folder: evaluation.judgeFolder, while: wanted)
@@ -83,19 +71,15 @@ extension AppModel {
         guard wanted() else { return }
         let result = RoutingEvaluationAggregation.evaluate(
             tasks: shown, verdicts: verdicts, skipped: notJudged, current: evaluation.state.routing, at: now)
-        // With no verdict the routing stays; the report says why, and the next day tries again.
         await evaluation.finish(result, evaluatedThrough: verdicts.isEmpty ? nil : fresh.map(\.endedAt).max(), at: now)
     }
 
-    /// The judges: each read-only harness the ledger shows the person using and Yardlet can start,
-    /// asked for the model the person used most on it, unless its account is nearly out.
     func routingJudges(from entries: [RoutingLedgerEntry]) -> (judges: [RoutingJudge], skipped: [(judge: RoutingJudge, reason: String)]) {
         var judges: [RoutingJudge] = []
         var skipped: [(judge: RoutingJudge, reason: String)] = []
         for harness in Self.routingJudgeHarnesses {
             let lines = entries.filter { $0.harness == harness.rawValue }
             guard !lines.isEmpty, runtimeSelections.selectedURL(for: harness) != nil else { continue }
-            // "default" names no model; the judge then runs the harness's own default.
             let models = Dictionary(lines.compactMap(\.model).filter { $0 != "default" }.map { ($0, 1) },
                                     uniquingKeysWith: +)
             let judge = RoutingJudge(harness: harness, model: models.max { $0.value < $1.value }?.key)
@@ -111,7 +95,6 @@ extension AppModel {
         return (judges, skipped)
     }
 
-    /// The language judges write notes in: the person's.
     static var routingNoteLanguage: String {
         let code = Locale.preferredLanguages.first.map { Locale(identifier: $0).language.languageCode?.identifier ?? "en" } ?? "en"
         return Locale(identifier: "en").localizedString(forLanguageCode: code) ?? "English"

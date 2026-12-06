@@ -1,9 +1,5 @@
 import Foundation
 
-/// Which URLs the in-window browser may load: http, https, file, about and data. Everything else
-/// (javascript:, chrome:, devtools:, custom app schemes, …) is refused, both when typed into the
-/// address field and when a page, a redirect or the agent tries to navigate there. The host
-/// applies the same list to every navigation it sees.
 enum BrowserURLPolicy {
     static let allowedSchemes: Set<String> = ["http", "https", "file", "about", "data"]
 
@@ -13,7 +9,6 @@ enum BrowserURLPolicy {
         case invalid
     }
 
-    /// The scheme of `url` in lower case, or nil when it has none.
     static func scheme(of url: String) -> String? {
         guard let colon = url.firstIndex(of: ":") else { return nil }
         let scheme = url[..<colon]
@@ -28,9 +23,6 @@ enum BrowserURLPolicy {
         return allowedSchemes.contains(scheme)
     }
 
-    /// Turns address-field input into a URL: explicit allowed schemes pass through, paths become
-    /// file URLs, loopback hosts and the addresses that reach this Mac as one (`0.0.0.0`, `[::]`) use http,
-    /// and other host names use https.
     static func resolve(_ input: String) throws -> String {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { throw AddressError.empty }
@@ -53,11 +45,8 @@ enum BrowserURLPolicy {
         return candidate
     }
 
-    /// Chrome's default search engine, where address-field text that is no address goes.
     static let searchURL = "https://www.google.com/search"
 
-    /// Address-field text as Chrome's omnibox reads it: an address opens as `resolve` makes it, and
-    /// anything else (words, a single word that names no host, text after "?") is searched.
     static func addressFieldURL(_ input: String) throws -> String {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { throw AddressError.empty }
@@ -68,14 +57,12 @@ enum BrowserURLPolicy {
     static func search(_ terms: String) throws -> String {
         let query = terms.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { throw AddressError.empty }
-        // "+" too, which a query reads as a space ("c++").
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "+&=#")
         guard let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) else { throw AddressError.invalid }
         return searchURL + "?q=" + encoded
     }
 
-    /// The search of a results page `search` made, or nil for any other address.
     static func searchTerms(in url: String) -> String? {
         guard url.hasPrefix(searchURL + "?"), let components = URLComponents(string: url),
               let terms = components.queryItems?.first(where: { $0.name == "q" })?.value?
@@ -83,8 +70,6 @@ enum BrowserURLPolicy {
         return terms
     }
 
-    /// Two addresses of the same page, apart from a fragment and trailing slashes: the one a load error names
-    /// and the one the page commits at.
     static func sameAddress(_ first: String?, _ second: String?) -> Bool {
         func normalized(_ address: String?) -> String? {
             guard var address, !address.isEmpty else { return nil }
@@ -96,8 +81,6 @@ enum BrowserURLPolicy {
         return first == second
     }
 
-    /// A path, a URL with "://", a loopback host, a host with a port, or a dotted host name whose last
-    /// label could be a top-level domain. Text with spaces and other single words are search terms.
     static func looksLikeAddress(_ value: String) -> Bool {
         if PathRules.current.isAbsolute(value) || value.hasPrefix("~/") || value.contains("://") { return true }
         if value.contains(where: \.isWhitespace) { return false }
@@ -110,7 +93,6 @@ enum BrowserURLPolicy {
         return last.hasPrefix("xn--") || (last.count >= 2 && last.allSatisfy(\.isLetter))
     }
 
-    /// `localhost:3000` and `example.com:8080/x` parse as a scheme followed by a port.
     private static func looksLikeHostWithPort(_ value: String) -> Bool {
         guard let colon = value.firstIndex(of: ":") else { return false }
         let rest = value[value.index(after: colon)...]
@@ -118,7 +100,6 @@ enum BrowserURLPolicy {
         return !port.isEmpty && port.allSatisfy(\.isNumber)
     }
 
-    /// `0.0.0.0` or `[::]`, with or without a port: every address of this Mac, which a connection reaches as its own.
     private static func isUnspecified(_ hostAndPort: String) -> Bool {
         let value = hostAndPort.lowercased()
         return value == "0.0.0.0" || value.hasPrefix("0.0.0.0:") || value == "[::]" || value.hasPrefix("[::]:")

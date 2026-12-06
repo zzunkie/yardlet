@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The sidebar's list for the window's schedules.
 struct ScheduledTasksSidebar: View {
     let model: AppModel
     @Bindable var state: ScheduledTasksWindowState
@@ -23,7 +22,6 @@ struct ScheduledTasksSidebar: View {
             actions: actions)
     }
 
-    /// The titles of the tasks schedules continue, read in one pass over the tasks.
     private func continuedTaskTitles(_ schedules: [ScheduledTask]) -> [UUID: String] {
         let targets = Set(schedules.compactMap { $0.destination.mode == .continueTask ? $0.destination.targetTaskID : nil })
         guard !targets.isEmpty else { return [:] }
@@ -33,7 +31,6 @@ struct ScheduledTasksSidebar: View {
     }
 }
 
-/// The chosen schedule beside the list, and the sheets the schedules open.
 struct ScheduledTasksMain: View {
     let model: AppModel
     @Bindable var state: ScheduledTasksWindowState
@@ -114,7 +111,6 @@ struct ScheduledTasksMain: View {
                 set: { if !$0 { state.pendingDeleteCompleted = nil } })) {
             Button(L10n.string("Delete"), role: .destructive) {
                 if let ids = state.pendingDeleteCompleted {
-                    // Only those that are still done: one given a new time meanwhile runs again and stays.
                     center.delete(ids.filter { center.schedule(id: $0).map(ScheduleListSections.section(of:)) == .finished })
                     if let selection = state.selection, center.schedule(id: selection) == nil {
                         state.selection = center.sections.all.first?.id
@@ -151,7 +147,6 @@ struct ScheduledTasksMain: View {
 }
 
 extension ScheduledTasksWindowState {
-    /// The actions the window's schedule views take, against the model's center.
     func actions(model: AppModel, newDraft: @escaping () -> ScheduleDraft, openTask: @escaping (UUID) -> Void)
         -> ScheduledTaskActions {
         let center = model.scheduledTasks

@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A Claude task stopped by a plan limit, through the app model on the product route: the card,
-/// continuing under another account that shares the history, the automatic continue once the
-/// limit resets, and the retry and warning lines while the task runs.
 @MainActor final class ClaudeUsageLimitAppModelTests: XCTestCase {
     func testBillingRefusalSkipsTheAccountAndTheCardContinuesOnSharedHistory() async throws {
         let fixture = try makeFixture()
@@ -34,8 +31,6 @@ import XCTest
                                             harness: .claudeCode))
         XCTAssertFalse(ProviderSignIn.needsSubscriptionPayment(message, harness: .codex))
 
-        // A real successful result on the original account clears the refusal. The error result's
-        // own turnCompleted did not. A later refusal can still be recovered from the error card.
         await model.send(HarnessUserInput(text: "Try again"), to: task)
         await transport.emit(try json(#"{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s"}"#))
         try await waitUntil { model.connections.snapshots[fixture.first.id]?.state == .signedIn }
@@ -56,8 +51,6 @@ import XCTest
     func testContinuingUnderAnotherAccountSwitchesThenAsksClaudeToPickUp() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
-        // The harness's runtime, which the task runs, is the CLI the Claude app bundles, at that app's
-        // versioned path.
         let bundled = try bundledCLI("2.1.290", beside: fixture.cli)
         model.runtimeSelections.select(bundled, for: .claudeCode)
         let created = await model.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
@@ -70,7 +63,6 @@ import XCTest
         let resetsAt = Date().addingTimeInterval(3_600)
         for frame in limitFrames(resetsAt: resetsAt) { await transport.emit(frame) }
         let card = try await waitForLimitCard(in: model, task: task)
-        // Another task's message waits for the continue the default setting armed.
         let held = await model.deliverTaskMessage(TaskMessage(senderID: UUID().uuidString, senderName: "Planner",
             body: "Also check the docs"), to: task)
         guard case .afterReset = held else { return XCTFail("Held for the continue: \(held)") }
@@ -83,7 +75,6 @@ import XCTest
         XCTAssertEqual(Set(model.usageLimitAccounts(for: task)), [fixture.next, fixture.signedOut],
             "Only accounts sharing the history are offered, never the current one")
 
-        // A refused switch leaves the task where it was, still waiting for its reset, and says why on the card.
         await model.continueAfterUsageLimit(using: fixture.signedOut, for: task)
         XCTAssertEqual(model.store.sessions.first?.connection, fixture.first)
         XCTAssertEqual(model.usageLimitAutoContinue[task.id]?.waits(for: resetsAt), true)
@@ -92,9 +83,6 @@ import XCTest
         XCTAssertTrue(nothingSent.isEmpty)
         XCTAssertEqual(model.transcriptBySessionID[task.id]?.last?.id, card)
 
-        // The Claude app has updated meanwhile and removed the version the task recorded. The next
-        // account's login is asked of the CLI the task resumes with, the harness's runtime, which
-        // follows the app to where it keeps the CLI now.
         let updated = try bundledCLI("2.1.291", beside: fixture.cli)
         try FileManager.default.removeItem(at: task.runtimeExecutableURL)
         await model.continueAfterUsageLimit(using: fixture.next, for: task)
@@ -113,7 +101,6 @@ import XCTest
             .user(text: UsageLimitContinuation.afterAccountSwitch))
         XCTAssertNotEqual(model.transcriptBySessionID[task.id]?.last?.id, card)
         XCTAssertNil(model.usageLimitAutoContinue[task.id])
-        // What waited for the continue follows it on the new account, as it does after an automatic move.
         await resumedTransport.emit(try json(#"{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s"}"#))
         try await waitUntil { await resumedTransport.sentValues.count == 2 }
         let followed = await resumedTransport.sentValues.last?["message"]?["content"]?.stringValue
@@ -166,16 +153,12 @@ import XCTest
         let fixture = try makeFixture()
         let model = fixture.model
         model.usageLimitResumeGrace = .zero
-        // The CLI names the reset in whole seconds.
         let task = try await limitedTask(in: fixture, resetsAt: Date().addingTimeInterval(2))
         let transport = try XCTUnwrap(fixture.transports.all.first)
         let resetsAt = try await limitCardReset(in: model, task: task)
 
         model.setUsageLimitAutoContinue(true, resetsAt: resetsAt, for: task)
         XCTAssertEqual(model.usageLimitAutoContinue[task.id]?.resetsAt, resetsAt)
-        // What another task and a schedule's run (through auto-fix's delivery) send meanwhile waits for
-        // the continue, as Claude Code holds what is queued during its wait, instead of starting a turn
-        // the limit would stop again and taking the wait away.
         let delivery = await model.deliverTaskMessage(TaskMessage(senderID: UUID().uuidString, senderName: "Planner",
             body: "Also check the docs"), to: task)
         XCTAssertEqual(delivery, .afterReset(resetsAt))
@@ -189,7 +172,6 @@ import XCTest
         }
         XCTAssertNil(model.usageLimitAutoContinue[task.id])
         XCTAssertEqual(model.transcriptBySessionID[task.id]?.last?.content, .user(text: UsageLimitContinuation.afterReset))
-        // They follow the continue, each as the turn before it ends.
         for count in [2, 3] {
             await transport.emit(try json(#"{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s"}"#))
             try await waitUntil { await transport.sentValues.count == count }
@@ -201,14 +183,9 @@ import XCTest
         XCTAssertEqual(sent.last, "Run the nightly check")
     }
 
-    /// A limit that stops a task and resets within a day arms its continue as it comes, as Claude
-    /// Code's own "Continue automatically at usage limit" does unless turned off; one days out waits
-    /// for the person. Turned off, the setting disarms what it armed and leaves nothing of it but its
-    /// value, a new limit arms nothing, and the person's own choice on a card stands.
     func testALimitThatResetsWithinADayContinuesByDefaultUntilTheSettingIsTurnedOff() async throws {
         let soon = try makeFixture()
         soon.model.usageLimitResumeGrace = .zero
-        // The CLI names the reset in whole seconds.
         let task = try await limitedTask(in: soon, resetsAt: Date().addingTimeInterval(2))
         let transport = try XCTUnwrap(soon.transports.all.first)
         try await waitUntil { soon.model.usageLimitAutoContinue[task.id]?.armedBy == .setting }
@@ -242,12 +219,9 @@ import XCTest
         XCTAssertNil(model.usageLimitAutoContinue[stopped.id]?.armedBy)
     }
 
-    /// Coming back after the reset, the card's Resume asks Claude to pick up under the task's own
-    /// account and runtime; before the reset it sends nothing.
     func testResumeAfterTheResetAsksClaudeToPickUpUnderTheSameAccount() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
-        // The CLI names the reset in whole seconds.
         let task = try await limitedTask(in: fixture, resetsAt: Date().addingTimeInterval(2))
         let transport = try XCTUnwrap(fixture.transports.all.first)
         let card = try await waitForLimitCard(in: model, task: task)
@@ -277,7 +251,6 @@ import XCTest
         let transport = try XCTUnwrap(fixture.transports.all.first)
         let resetsAt = try await limitCardReset(in: model, task: task)
 
-        // Something arrived after the card: the task is no longer where the limit left it.
         model.setUsageLimitAutoContinue(true, resetsAt: resetsAt, for: task)
         await transport.emit(.object([
             "type": .string("assistant"),
@@ -288,9 +261,6 @@ import XCTest
         let afterChange = await transport.sentValues
         XCTAssertTrue(afterChange.isEmpty)
 
-        // A message the person sends takes over from an armed continue at once, and goes now. If the
-        // turn it starts hits the limit again, the card it ends on is armed in its place, as Claude
-        // Code keeps its wait then; the setting, off here, has no part in it.
         fixture.defaults.set(false, forKey: UsageLimitAutoContinuePreference.key)
         let later = Date().addingTimeInterval(3_600)
         model.setUsageLimitAutoContinue(true, resetsAt: later, for: task)
@@ -304,9 +274,6 @@ import XCTest
         XCTAssertEqual(model.usageLimitAutoContinue[task.id]?.waits(for: later), true)
         XCTAssertNil(model.usageLimitAutoContinue[task.id]?.armedBy, "The person's own choice carries over")
 
-        // Archiving the task takes its armed continue along, the saved one too, so nothing is sent at
-        // the reset, nor after the task is unarchived or Yardlet relaunched; nothing else its
-        // continuations kept for it stays either.
         XCTAssertNotNil(UsageLimitAutoContinue.load(from: fixture.defaults)[task.id])
         XCTAssertFalse(continuationState(of: task.id, in: model.continuations).isEmpty)
         await model.archive(try XCTUnwrap(model.store.sessions.first { $0.id == task.id }))
@@ -316,14 +283,10 @@ import XCTest
         XCTAssertEqual(continuationState(of: task.id, in: model.continuations), [])
     }
 
-    /// An armed continue outlasts a relaunch, which Claude Code's own wait does not, and goes once the
-    /// reset has passed, to the card read back from the task's saved conversation: that card names its
-    /// reset only in the CLI's words, and the notice of a subagent the same limit stopped follows it.
     func testAnArmedContinueOutlastsARelaunchAndGoesToTheCardReadBack() async throws {
         let fixture = try makeFixture()
         var zone = Calendar(identifier: .gregorian)
         zone.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Seoul"))
-        // The CLI's words name the reset to the minute: one that passed while Yardlet was closed.
         let resetsAt = try XCTUnwrap(zone.dateInterval(of: .minute, for: Date().addingTimeInterval(-300))?.start)
         let time = DateFormatter()
         time.locale = Locale(identifier: "en_US_POSIX")
@@ -351,7 +314,6 @@ import XCTest
         ], of: task, in: fixture)
         let repository = InMemorySessionRepository(sessions: [task])
 
-        // Armed before the quit, while the reset was still ahead.
         let before = fixture.makeModel(SessionStore(sessions: [task], repository: repository))
         before.usageLimitResumeGrace = .seconds(3_600)
         before.setUsageLimitAutoContinue(true, resetsAt: resetsAt, for: task)
@@ -386,12 +348,6 @@ import XCTest
         await after.shutdown()
     }
 
-    /// With Settings › Harness Accounts' moves to an account with room on, a task a limit stopped whose limit
-    /// resets after its cache would expire moves at the end of its turn to the account with room, keeps
-    /// its conversation and why it moved, and asks Claude to pick up there. The continue the default
-    /// setting armed as the limit came stands aside for the move. A background command the turn started
-    /// goes on in the CLI after the limit, as after any turn end, so the move waits for it rather than
-    /// closing the CLI that runs it, and goes once it ends.
     func testALimitThatResetsAfterTheCacheExpiresMovesTheTaskToAnAccountWithRoom() async throws {
         for runsACommand in [false, true] {
             let fixture = try makeFixture()
@@ -427,11 +383,6 @@ import XCTest
         }
     }
 
-    /// A limit that resets before the task's cache expires keeps the task where it is, armed to
-    /// continue at the reset, as is one with no account with room to go to, or with room only on an
-    /// account whose model list leaves out the task's model (a model only the task's plan offers);
-    /// turning the setting off disarms what it armed and leaves the card as it was. The default
-    /// continue is off here, so the move's own wait is the one armed.
     func testALimitThatResetsBeforeTheCacheExpiresWaitsForTheReset() async throws {
         let cases: [(nextUsed: Double, resetsIn: TimeInterval, taskModel: String?)] = [
             (0.2, 20 * 60, nil), (0.95, 2 * 3_600, nil), (0.2, 2 * 3_600, "claude-mythos-5-1")
@@ -471,14 +422,10 @@ import XCTest
         }
     }
 
-    /// An idle task on a nearly spent account moves to an account with room once its cache has
-    /// expired, without starting its CLI. One whose cache lives stays, and is looked at again when it
-    /// expires; with no account with room elsewhere nothing moves.
     func testAnIdleTaskLeavesANearlySpentAccountOnceItsCacheHasExpired() async throws {
         var rested: SessionRecord?, recent: SessionRecord?
         let fixture = try makeFixture { first, cli in
             let workspace = cli.deletingLastPathComponent()
-            // It recorded a version of the Claude app's CLI that the app has removed since.
             rested = SessionRecord(harness: .claudeCode, workspaceURL: workspace,
                 runtimeExecutableURL: Self.bundledCLIPath("2.1.290", beside: cli),
                 title: "Rested", updatedAt: Date().addingTimeInterval(-2 * 3_600), providerSessionID: "rested",
@@ -490,13 +437,11 @@ import XCTest
         }
         let model = fixture.model
         let (restedTask, recentTask) = try (XCTUnwrap(rested), XCTUnwrap(recent))
-        // The newest install, so the harness's runtime, which the rested task resumes with.
         let updated = try bundledCLI("2.1.291", beside: fixture.cli)
         model.runtimeSelections.select(updated, for: .claudeCode)
         try await model.store.restore()
         func task(_ id: UUID) -> SessionRecord? { model.store.sessions.first { $0.id == id } }
 
-        // Nowhere with room: nothing moves.
         read(fixture.first, used: 0.95, in: model)
         read(fixture.next, used: 0.93, in: model)
         model.startAccountMoves()
@@ -515,13 +460,6 @@ import XCTest
         XCTAssertTrue(fixture.transports.all.isEmpty, "No CLI starts for the move")
     }
 
-    /// A task whose turn ended with a background command still running waits to move to the account
-    /// chosen during the turn, and what is sent meanwhile waits for the move; the account chosen again
-    /// once the task is idle waits the same way. When its runtime closes another way first (an
-    /// immediate switch, as a limit card's Continue with another account makes), the command ends with that CLI:
-    /// its row stops, the move settles, and what waited goes to the new runtime rather than waiting
-    /// for a command no process runs (2026-11-10: a task's messages, the person's own among them,
-    /// waited hours behind a background shell the closed CLI had taken with it).
     func testWhatWaitsForAMoveGoesOnceTheRuntimeRunningItsBackgroundWorkCloses() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -540,9 +478,6 @@ import XCTest
         await closing.emit(try json(#"{"type":"system","subtype":"task_started","task_id":"t-shell","tool_use_id":"shell","description":"npm run dev","task_type":"local_bash","is_backgrounded":true}"#))
         await closing.emit(try json(#"{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s"}"#))
         try await waitUntil { model.store.sessions.first?.status == .ready && backgroundRows() == 1 }
-        // While it waits, a change in its long conversation (the command's output, say) costs a check of whether
-        // anything waits on the task, and the move looks again, reading the whole conversation, once per spacing at
-        // most: not once per change.
         model.taskWaitTiming.moveSpacing = .milliseconds(100)
         model.mutateTranscript(for: task.id, publishImmediately: true) { builder in
             builder.raiseLimit(to: 4_000)
@@ -560,7 +495,6 @@ import XCTest
         XCTAssertLessThanOrEqual(model.continuations.accountMoveLooks - looks, spacings + 1)
         XCTAssertGreaterThan(model.continuations.accountMoveLooks, looks, "The changes woke it")
         XCTAssertEqual(model.store.sessions.first?.connection, fixture.first, "The move waits for the background work")
-        // Chosen again once the task is idle, the account waits the same way rather than ending the command.
         model.cancelAccountSwitchAfterTurn(for: task.id)
         await model.chooseAccount(fixture.next, for: try XCTUnwrap(model.store.sessions.first))
         try await waitUntil { model.accountMoveHolds[task.id]?.waitsFor == .backgroundWork }
@@ -582,14 +516,6 @@ import XCTest
         XCTAssertNil(model.accountSwitchesAfterTurn[task.id])
     }
 
-    /// Yardlet takes a task's runtime off it in several ways: its account changes, it starts again
-    /// for a context limit, the person chose another CLI for its harness in Settings (as an update
-    /// changes it, `AccountChoiceTests`), or the task is archived. Whichever it is, its CLI is
-    /// stopped once, the task is left ready with no error, and what still ran in that CLI reads as
-    /// stopped. A change the task goes on from at once (an account, a context limit) has its next
-    /// runtime by then; another CLI starts at the task's next message, and it is the one chosen.
-    /// (A stream that ends by itself is `AppModelTests.testEndedReadyStreamDetachesWithoutManufacturingFailure`.)
-    /// Each goes through `AppModel.detachRuntime`, and the coordination log says why the runtime went.
     func testEachWayATaskLosesItsRuntimeStopsItsCLIOnceAndLeavesTheTaskReady() async throws {
         enum Way: String, CaseIterable { case accountChange, contextLimit, cliChanged, archived }
         let reasons: [Way: RuntimeDetachReason] = [.accountChange: .accountChange, .contextLimit: .contextLimit,
@@ -606,8 +532,6 @@ import XCTest
             func backgroundRows() -> Int {
                 BackgroundTasksProjection(entries: model.transcriptBySessionID[task.id] ?? []).rows.count
             }
-            // A context limit and a changed CLI wait for background work instead of ending it, and an
-            // archived task takes its conversation along.
             let runsBackgroundWork = way == .accountChange
 
             await first.emit(try json(#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_start","message":{}},"session_id":"s"}"#))
@@ -667,13 +591,6 @@ import XCTest
         }
     }
 
-    /// A move Yardlet chose itself never holds up the person and never waits forever (2026-11-11). An
-    /// idle task on a nearly spent account whose cache has expired, with a background command running,
-    /// waits to move to the account with room, and the line above the composer says it waits for that
-    /// command. Another task's message and a schedule's run wait for the move; the person's own message
-    /// goes at once on the current account and calls the move off, and what waited follows its turn.
-    /// A move that waits past its deadline is given up rather than forced: the command keeps running
-    /// in the same CLI, and what waited goes there.
     func testAMoveYardletChoseGivesWayToThePersonAndIsGivenUpAtItsDeadline() async throws {
         for personSends in [true, false] {
             var rested: SessionRecord?
@@ -686,7 +603,6 @@ import XCTest
             let model = fixture.model
             let task = try XCTUnwrap(rested)
             try await model.store.restore()
-            // The deadline passes on the test's clock, which wakes nothing: the move finds it at its next look.
             model.taskWaitTiming.moveFallback = .milliseconds(10)
             var now = Date()
             model.accountMoveClock = { now }
@@ -744,19 +660,11 @@ import XCTest
         }
     }
 
-    /// A schedule's run that would move its task off a nearly spent account moves it only as any move
-    /// would go at once: moving closes the task's CLI, and what still runs in it. With a background
-    /// command running the task stays and the run goes on the CLI that keeps the command; with a move
-    /// already waiting, the run's message waits for that move rather than starting another one, also
-    /// once the command has ended and before that move looks again (2026-11-10: a run moved a task at
-    /// once, ending its background shell, while a move chosen during its turn still waited).
     func testAScheduledRunLeavesATaskWhoseMoveWouldWaitOnItsAccount() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
         read(fixture.first, used: 0.95, in: model)
         read(fixture.next, used: 0.2, in: model)
-        // A waiting move looks again with no wake, or soon after a change in the conversation, later than this
-        // test waits.
         model.taskWaitTiming.moveFallback = testWaitLimit * 2
         model.taskWaitTiming.moveSpacing = testWaitLimit * 2
         let created = await model.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
@@ -795,7 +703,6 @@ import XCTest
         XCTAssertEqual(backgroundRows(), 1, "The command still runs")
         XCTAssertEqual(fixture.transports.all.count, 1)
 
-        // The account chosen during the turn the run started waits for the command, then for the next look.
         try await waitUntil { status() == .running }
         await model.chooseAccount(fixture.next, for: try XCTUnwrap(model.store.sessions.first))
         XCTAssertEqual(model.accountSwitchesAfterTurn[task.id], fixture.next)
@@ -806,7 +713,6 @@ import XCTest
         XCTAssertEqual(model.accountSwitchesAfterTurn[task.id], fixture.next, "The move already waiting stays the one")
         XCTAssertEqual(model.followUps.queue(for: task.id).count, 1, "The run's message waits for it")
 
-        // Cancelling that move keeps the task here, and the run's message goes here.
         model.cancelAccountSwitchAfterTurn(for: task.id)
         try await waitUntil { await sent("Anything else?") }
         XCTAssertEqual(fixture.transports.all.count, 1)
@@ -852,8 +758,6 @@ import XCTest
         """#))
         try await waitUntil { model.rateLimitWarningBySessionID[task.id] == nil }
 
-        // A turn a sign-in failure ended has nothing to retry. One its retries could not get past has:
-        // Retry sends the Claude app's retry message as the person's and leaves the draft alone.
         model.composerDrafts.tasks.draft(for: task.id).text = "Keep my draft"
         await transport.emit(try json(#"""
         {"type":"result","subtype":"success","is_error":true,"api_error_status":401,"terminal_reason":"api_error",
@@ -880,14 +784,11 @@ import XCTest
         var sent = await retried()
         XCTAssertEqual(sent, [RestartContinuation.claudeRetry])
         XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).text, "Keep my draft")
-        // While the retry runs, there is nothing to retry.
         try await waitUntil { model.store.sessions.first?.status == .running }
         await model.retryTurn("latest", in: task)
         sent = await retried()
         XCTAssertEqual(sent, [RestartContinuation.claudeRetry])
 
-        // An error its provider did not call transient, the way every ACP harness reports one
-        // (recoverable, no `transient`), is retried the same way.
         await transport.emit(try json(#"""
         {"type":"result","subtype":"success","is_error":true,"api_error_status":400,"terminal_reason":"api_error",
           "result":"API Error: 400 The request was rejected","session_id":"s"}
@@ -919,12 +820,9 @@ import XCTest
             .first { $0.id == "permissionMode" }?.currentValue, "acceptEdits")
     }
 
-    // MARK: - Fixtures
-
     private struct Fixture {
         let model: AppModel
         let defaults: UserDefaults
-        /// Another app model on the same preferences and saved conversations, as at the next launch.
         let makeModel: @MainActor (SessionStore) -> AppModel
         let shared: URL
         let cli: URL
@@ -981,7 +879,6 @@ import XCTest
                 }, preferences: defaults, transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
                 restoresIndexOnLaunch: false)
             for home in homes { try? model.connections.save(home) }
-            // The default login keeps its conversations where the accounts do, so automatic assignment uses them.
             model.connections.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": shared.path]
             self.addTeardownBlock { await model.shutdown() }
             return model
@@ -991,7 +888,6 @@ import XCTest
             first: connection(first), next: connection(next), signedOut: connection(signedOut), transports: transports)
     }
 
-    /// - Parameter before: frames of the turn before the limit stops it.
     private func limitedTask(in fixture: Fixture, resetsAt: Date = Date().addingTimeInterval(3_600),
                              options: [String: String] = [:], before: [JSONValue] = []) async throws -> SessionRecord {
         let created = await fixture.model.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
@@ -1003,7 +899,6 @@ import XCTest
         return try XCTUnwrap(fixture.model.store.sessions.first)
     }
 
-    /// The frames Claude Code 2.1.291 writes when a request is refused by the session limit.
     private func limitFrames(resetsAt: Date) -> [JSONValue] {
         let reset = Int64(resetsAt.timeIntervalSince1970)
         let text = "You've hit your session limit · resets 3pm (Asia/Seoul)"
@@ -1038,8 +933,6 @@ import XCTest
         return try XCTUnwrap(limit?.resetsAt, "The card names its reset")
     }
 
-    /// Writes a task's saved conversation where its account's CLI keeps it, each record after the one
-    /// before.
     private func savedConversation(_ records: [[String: Any]], of task: SessionRecord, in fixture: Fixture) throws {
         let folder = fixture.shared.appending(path: "projects/project")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1059,8 +952,6 @@ import XCTest
             .write(to: folder.appending(path: "\(task.providerSessionID ?? "").jsonl"))
     }
 
-    /// Shows a signed-in reading of the account with its 5 hour limit used as given, so a move reads it
-    /// without asking a CLI.
     private func read(_ connection: ProviderConnection, used: Double, in model: AppModel) {
         model.connections.usesFixtureSnapshots = true
         let now = Date()
@@ -1084,8 +975,6 @@ import XCTest
     }
 
 
-    /// The coordinator's per-task collections that still hold the task, by name: whatever a
-    /// continuation keeps for a task is keyed or listed by its ID.
     private func continuationState(of id: UUID, in continuations: TaskContinuationCoordinator) -> [String] {
         Mirror(reflecting: continuations).children.compactMap { child in
             let holds = switch child.value {
@@ -1098,7 +987,6 @@ import XCTest
         }
     }
 
-    /// The coordinator's timers still waiting to continue a task, by the name of what holds them.
     private func continuationTimers(in continuations: TaskContinuationCoordinator) -> [String] {
         Mirror(reflecting: continuations).children.compactMap { child in
             guard let timers = child.value as? [UUID: Task<Void, Never>],
@@ -1114,13 +1002,11 @@ import XCTest
         return root
     }
 
-    /// Where the Claude app keeps the CLI it bundles under `version`, in the fixture's folder.
     private static func bundledCLIPath(_ version: String, beside cli: URL) -> URL {
         cli.deletingLastPathComponent().appending(path: "Claude/claude-code/\(version)/claude.app/Contents/MacOS/claude")
             .standardizedFileURL
     }
 
-    /// A copy of the fixture CLI at `bundledCLIPath`, as the Claude app installs a version.
     private func bundledCLI(_ version: String, beside cli: URL) throws -> URL {
         let url = Self.bundledCLIPath(version, beside: cli)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -1,7 +1,5 @@
 import Foundation
 
-/// One tab of the window's tab strip: what the tab shows and the state its mark carries, the same
-/// state the item's sidebar row shows.
 struct WindowTab: Identifiable, Equatable {
     enum Kind: Equatable {
         case newTask
@@ -17,8 +15,6 @@ struct WindowTab: Identifiable, Equatable {
 }
 
 enum WindowTabProjection {
-    /// The tabs in order. A tab whose task is not in the index yet (while it loads) is left out
-    /// rather than drawn without a title.
     static func tabs(
         _ items: [WindowItem],
         sessions: [SessionRecord],

@@ -11,8 +11,6 @@ extension TaskSurface {
     }
 }
 
-/// Hidden shortcut buttons extracted into concrete view types so `TaskSurfaceControls.body` does not
-/// construct deeply nested opaque modifier metadata inside a `ForEach` closure.
 private struct TaskSurfaceShortcutButtons: View {
     let surfaces: [TaskSurface]
     let act: (TaskSurface) -> Void
@@ -37,8 +35,6 @@ private struct TaskSurfaceShortcutButton: View {
     }
 }
 
-/// A header button's symbol on the selected fill while its panel shows, and on the hover fill under the
-/// pointer, as the title bar's other buttons (`ParityIconButton`) answer the pointer.
 private struct TaskSurfaceButtonLabel: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let symbol: String
@@ -60,40 +56,22 @@ private struct TaskSurfaceButtonLabel: View {
     }
 }
 
-/// The symbols of a task header's panel buttons, which the command palette's items for the same panels
-/// share. The terminal's is the one its tab and pane show.
 enum TaskPanelSymbol {
     static let sessionRail = "list.bullet.rectangle"
     static let terminal = "terminal"
     static let sidePanel = "sidebar.right"
 }
 
-/// A task header's buttons: find in the conversation, then the session rail (where the Environment
-/// popover was), the terminal below the conversation, and the side panel. In the title bar they act on
-/// the task the window shows; in a split pane's header, on that pane's task. A header too narrow for
-/// them shows them in a "More" menu instead, as the Claude app's header does.
 struct TaskSurfaceControls: View {
-    /// The session rail is on screen for the task.
     let showsSessionRail: Bool
     let onToggleSessionRail: () -> Void
     @Binding var panelState: TaskSurfaceNavigationProjection.PanelState
-    /// The window's focus for the buttons; nil in a pane that is not focused, whose buttons are reached
-    /// by pointer and VoiceOver.
     var focusedSurface: FocusState<TaskSurface?>.Binding?
-    /// Shows the buttons in a "More" menu.
     var isFolded = false
-    /// Registers `⌘1`–`⌘4` for the task. Only one header does: the title bar's, or the focused pane's.
     var registersShortcuts = true
-    /// Called before a button acts, so a pane's button also focuses its pane.
     var onActivate: () -> Void = {}
-    /// The new-task screen has no task for a rail or a review: its header has the terminal and the side
-    /// panel, and `⌘1`, `⌘3`, `⌘4` (the Claude app's New session header has Terminal, Browser and Files).
     var offersSessionRail = true
-    /// Panels the window cannot show yet (another Mac's window, for a panel its host does not serve): their buttons and
-    /// keys show dimmed.
     var unavailableSurfaces: Set<TaskSurface> = []
-    /// The task's find in its conversation, for the Find button; nil where there is no conversation,
-    /// as on the new-task screen.
     var find: ConversationFindModel? = nil
     @Environment(\.taskKeyboardFocus) private var keyboardFocus
     @AppStorage(TerminalLocation.key) private var terminalLocation = TerminalLocation.bottom.rawValue
@@ -122,7 +100,6 @@ struct TaskSurfaceControls: View {
             }
         }
         .background {
-            // Keep existing commands registered independently of the visible panel toggles.
             if registersShortcuts {
                 TaskSurfaceShortcutButtons(
                     surfaces: shortcutSurfaces.filter { !unavailableSurfaces.contains($0) },
@@ -153,8 +130,6 @@ struct TaskSurfaceControls: View {
         .modifier(SurfaceKeyboardMove { move(from: surface, by: $0) })
     }
 
-    /// The bar is the conversation's own (`ConversationFindBar`): the button opens it as Edit › Find does,
-    /// and closes it as its close button does.
     private func findButton(_ find: ConversationFindModel) -> some View {
         Button {
             pressFind(find)
@@ -172,7 +147,6 @@ struct TaskSurfaceControls: View {
         TaskSurfaceButtonLabel(symbol: symbol, isActive: isActive)
     }
 
-    /// The Claude app's overflow menu for a narrow header: the same buttons, by their titles.
     private var foldedMenu: some View {
         ParityHeaderMenu(systemName: "ellipsis", help: L10n.string("More")) {
             if let find {
@@ -222,13 +196,11 @@ struct TaskSurfaceControls: View {
         else { toggle(surface) }
     }
 
-    /// `⌘1`–`⌘4`: the conversation alone, or a panel shown or hidden.
     private func act(_ surface: TaskSurface) {
         onActivate()
         toggle(surface)
     }
 
-    /// The View menu's key for what the button does: the rail, the side panel or the terminal.
     private func menuShortcut(_ surface: TaskSurface) -> KeyboardShortcut? {
         switch surface {
         case .diff: MacShortcut.toggleSessionRail.binding
@@ -251,7 +223,6 @@ struct TaskSurfaceControls: View {
             current: panelState, targetID: TaskSurfaceNavigationProjection.sidePanelToggleID
         )
         focusedSurface?.wrappedValue = nil
-        // A click shows the panel's last tab without taking focus from the composer.
         if panelState.trailingSurfaceID != nil, !ParityInteraction.currentEventIsKeyboard {
             keyboardFocus?.cancel()
             return
@@ -287,7 +258,6 @@ struct TaskSurfaceControls: View {
     }
 }
 
-/// A button joins the window's focus for the task buttons where the header has it.
 private struct OptionalSurfaceFocus: ViewModifier {
     let binding: FocusState<TaskSurface?>.Binding?
     let surface: TaskSurface

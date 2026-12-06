@@ -77,8 +77,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertEqual(createdConfiguration?.resumesExistingSession, false)
         XCTAssertEqual(resumedConfiguration?.resumesExistingSession, true)
         XCTAssertEqual(resumedConfiguration?.providerSessionID, handle.providerSessionID)
-        // The context-usage and MCP status reads after the result run on their own and may land
-        // either side of the interrupt.
         let requestSubtypes = await createdTransport.requestSubtypes
         XCTAssertEqual(requestSubtypes.filter { !["get_context_usage", "mcp_status"].contains($0) },
                        ["initialize", "interrupt"])
@@ -347,7 +345,6 @@ final class ClaudeAdapterTests: XCTestCase {
         let compatibility = ClaudeRuntimeCompatibility.restorationBaseline
         XCTAssertEqual(compatibility.minimum, "2.1.0")
 
-        // At or above the floor connects, including releases Yardlet has not exercised yet.
         XCTAssertTrue(compatibility.accepts(versionOutput: "2.1.0 (Claude Code)"))
         XCTAssertTrue(compatibility.accepts(versionOutput: "2.1.227 (Claude Code)"))
         XCTAssertTrue(compatibility.accepts(versionOutput: "2.1.275 (Claude Code)"))
@@ -355,7 +352,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertTrue(compatibility.accepts(versionOutput: "2.2.0 (Claude Code)"))
         XCTAssertTrue(compatibility.accepts(versionOutput: "3.0.0 (Claude Code)"))
 
-        // Below the floor, a missing marker, or an unparsable version is refused.
         XCTAssertFalse(compatibility.accepts(versionOutput: "2.0.9 (Claude Code)"))
         XCTAssertFalse(compatibility.accepts(versionOutput: "1.9.9 (Claude Code)"))
         XCTAssertFalse(compatibility.accepts(versionOutput: "2.1.275"))
@@ -363,7 +359,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertFalse(compatibility.accepts(versionOutput: "main (Claude Code)"))
         XCTAssertFalse(compatibility.accepts(versionOutput: ""))
 
-        // Verification only reflects versions exercised against this source.
         for version in ["2.1.227", "2.1.239", "2.1.270", "2.1.273", "2.1.275", "2.1.281"] {
             XCTAssertTrue(compatibility.isVerified(versionOutput: "\(version) (Claude Code)"), version)
         }
@@ -388,7 +383,6 @@ final class ClaudeAdapterTests: XCTestCase {
     }
 
     func testProbeAcceptsNewerMinorAndRefusesRuntimeBelowTheFloor() async throws {
-        // `--version` only; the fixture runtime starts no session and touches no home.
         let accepted = try makeVersionFixtureRuntime(output: "2.2.0 (Claude Code)")
         defer { try? FileManager.default.removeItem(at: accepted.root) }
         let descriptor = try await ClaudeAdapter(
@@ -414,8 +408,6 @@ final class ClaudeAdapterTests: XCTestCase {
         }
     }
 
-    /// Successful task tools now emit plans on both routes. Agent/Task lifecycle updates its
-    /// activity card, while structured child-session navigation remains withheld on both.
     func testProbeClaimsOnlyWhatTheClaudeRouteCarries() async throws {
         let runtime = try makeVersionFixtureRuntime(output: "2.1.281 (Claude Code)")
         defer { try? FileManager.default.removeItem(at: runtime.root) }
@@ -439,8 +431,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertEqual(routed.capabilities, direct.capabilities)
     }
 
-    /// A late subscriber reads the newest 500 events, numbered without gaps. Closing finishes the
-    /// stream and forgets the session's events, so the same local session starts again from 0.
     func testALateSubscriberReadsTheNewest500EventsAndClosingForgetsThem() async throws {
         let localID = UUID()
         let first = FakeClaudeTransport()
@@ -508,9 +498,6 @@ final class ClaudeAdapterTests: XCTestCase {
         return (root, executable)
     }
 
-    /// The MCP servers a session loaded come from `system/init` at each turn and from `mcp_status`,
-    /// which the adapter reads without a turn after each turn and when asked (the connector list
-    /// opening). Starting a session asks nothing.
     func testMCPServersFollowInitAndMCPStatus() async throws {
         let transport = FakeClaudeTransport()
         await transport.setMCPStatusResponse(.object(["mcpServers": .array([
@@ -533,7 +520,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertEqual(state.mcpServers?.map(\.state), [.connected, .connected, .failed])
         XCTAssertEqual(state.mcpServers?.map(\.toolCount), [1, 2, nil])
 
-        // A turn's `system/init` lists the servers as they stand then.
         await transport.emit(.object([
             "type": .string("system"), "subtype": .string("init"), "session_id": .string(handle.providerSessionID),
             "slash_commands": .array([]),
@@ -549,7 +535,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertEqual(state.mcpServers?.map(\.name), ["yardlet", "linear", "notion", "slack"])
         XCTAssertEqual(state.mcpServers?.map(\.state), [.connected, .needsAuthentication, .pending, .disabled])
 
-        // The turn's end reads `mcp_status` again on its own; no message is sent for it.
         await transport.emit(.object([
             "type": .string("result"), "subtype": .string("success"), "is_error": .bool(false),
             "session_id": .string(handle.providerSessionID)
@@ -561,8 +546,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty, "Reading the servers sends no message")
     }
 
-    /// The product route wraps the adapter in YHP, whose catalogs have no place for the servers:
-    /// the wrapper lays them back on and forwards the read.
     func testMCPServersCrossTheProductRoute() async throws {
         let transport = FakeClaudeTransport()
         await transport.setMCPStatusResponse(.object(["mcpServers": .array([
@@ -580,10 +563,6 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertEqual(state.mcpServers, [HarnessMCPServerStatus(name: "github", state: .needsAuthentication)])
     }
 
-    /// What the harness settings sheet reads from `claude plugin list --json` and the switch's
-    /// `--json` result line: the account's own installs, on or off, never a project's; a plugin
-    /// already as asked counts as done; anything else is the CLI's own message. Shapes from
-    /// Claude Code 2.1.327, with a warning on the shared output.
     func testAccountPluginsAreTheAccountsOwnInstallsAndASwitchReadsTheCLIsResult() throws {
         let output = """
         Warning: marketplace cache is stale
@@ -659,17 +638,14 @@ actor FakeClaudeTransport: ClaudeTransport {
     private var appliedValues: [String: JSONValue] = [:]
     private var contextUsageResponse: JSONValue?
     private var mcpStatusResponse: JSONValue?
-    /// What `cancel_async_message` answers: the CLI's `{"cancelled": …}`.
     private var cancelsAsyncMessage = true
     private var holdsCancelAsyncMessage = false
     private var heldCancel: CheckedContinuation<Void, Never>?
     var hasHeldCancel: Bool { heldCancel != nil }
-    /// What `interrupt` answers, such as 2.1.291's receipt for a Send now.
     private var interruptResponse: JSONValue = .object([:])
     private var holdsInterrupt = false
     private var heldInterrupt: CheckedContinuation<Void, Never>?
     var hasHeldInterrupt: Bool { heldInterrupt != nil }
-    /// Holds the `initialize` answer until `answerHeldInitialize()`: a runtime still starting.
     private var holdsInitialize: Bool
     private var heldInitialize: CheckedContinuation<Void, Never>?
     var hasHeldInitialize: Bool { heldInitialize != nil }
@@ -749,8 +725,6 @@ actor FakeClaudeTransport: ClaudeTransport {
     func setMCPStatusResponse(_ value: JSONValue?) { mcpStatusResponse = value }
     func setCancelsAsyncMessage(_ cancelled: Bool) { cancelsAsyncMessage = cancelled }
     func setInterruptResponse(_ value: JSONValue) { interruptResponse = value }
-    /// Holds the next `interrupt` answers until `answerHeldInterrupt()`, as when the stopped turn's
-    /// result is read before the CLI's answer.
     func holdInterrupt() { holdsInterrupt = true }
     func answerHeldInitialize() {
         holdsInitialize = false
@@ -762,7 +736,6 @@ actor FakeClaudeTransport: ClaudeTransport {
         heldInterrupt?.resume()
         heldInterrupt = nil
     }
-    /// Holds the next `cancel_async_message` answers until `answerHeldCancel()`.
     func holdCancelAsyncMessage() { holdsCancelAsyncMessage = true }
     func answerHeldCancel() {
         holdsCancelAsyncMessage = false

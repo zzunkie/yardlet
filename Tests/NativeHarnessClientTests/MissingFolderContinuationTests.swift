@@ -26,7 +26,6 @@ final class MissingFolderContinuationTests: XCTestCase {
         model.composerDrafts.tasks.draft(for: source.id).text = "Check the fix"
         await model.refreshTaskFolder(source.id)
         let missing = try XCTUnwrap(model.missingTaskFolders[source.id])
-        // Keep the path in the review images stable across machines.
         var example = TaskFolderMissing(path: "~/Projects/parser-worktree", worktreeBranch: missing.worktreeBranch)
         example.canRecreateEmptyFolder = missing.canRecreateEmptyFolder
         example.availableOrigin = missing.availableOrigin
@@ -45,7 +44,6 @@ final class MissingFolderContinuationTests: XCTestCase {
                 XCTAssertTrue(buttons.contains(L10n.string(key)), "\(key) at width \(width): \(buttons)")
             }
             if width == 720, appearance == .light {
-                // Cancelling the system picker leaves the current task as it is.
                 XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Choose another folder…")))
                 XCTAssertEqual(model.store.sessions.count, 1)
                 XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Continue in original repository")))

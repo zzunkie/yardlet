@@ -1,9 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// The CLI updater (product document 13.22) against fixture installs in a temporary folder. No real
-/// CLI runs: every command goes to a fake runner that answers like the install method would, and
-/// a fake check passes or fails by the version written in each fixture executable.
 @MainActor
 final class CLIUpdateTests: XCTestCase {
     private var root: URL!
@@ -17,8 +14,6 @@ final class CLIUpdateTests: XCTestCase {
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: root)
     }
-
-    // MARK: - Detection
 
     func testDetectsHomebrewAndNpmInstallsFromWhereTheRuntimeLeads() throws {
         let brew = try executable("opt/homebrew/bin/brew")
@@ -65,7 +60,6 @@ final class CLIUpdateTests: XCTestCase {
         guard case let .yardletCopy(_, npmExecutable) = npmPlan.retention else { return XCTFail("\(npmPlan.retention)") }
         XCTAssertTrue(path(npmExecutable).hasSuffix("pi-coding-agent/dist/cli.js"))
 
-        // A Cellar or Caskroom without Homebrew beside it is not Homebrew's.
         let stray = try executable("elsewhere/Caskroom/codex/1.0.0/bin/codex")
         XCTAssertEqual(CLIInstallDetector.detect(harness: .codex, executable: stray), .manual)
     }
@@ -120,8 +114,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(CLIInstallDetector.detect(harness: .antigravityCLI, executable: notAgy), .manual)
     }
 
-    // MARK: - Reading answers
-
     func testReadsVersionsAndEachMethodsAnswer() throws {
         XCTAssertEqual(CLIVersion.parse("codex-cli 0.163.0"), "0.163.0")
         XCTAssertEqual(CLIVersion.parse("2.1.291 (Claude Code)"), "2.1.291")
@@ -160,14 +152,11 @@ final class CLIUpdateTests: XCTestCase {
         let grokLink = try link("home/.grok/bin/grok", to: "../downloads/grok-1.0.30-macos-aarch64")
         let grok = CLIUpdatePlan(harness: .grokBuild, launcher: grokLink,
                                  method: CLIInstallDetector.detect(harness: .grokBuild, executable: grokLink))
-        // `grok update --check --json` from grok 1.0.30.
         XCTAssertEqual(grok.latest(from: ok(#"{"currentVersion":"1.0.30","latestVersion":"1.0.60","updateAvailable":true,"installer":"internal","channel":"stable","autoUpdate":true,"error":null}"#),
                                    installed: "1.0.30"), .available("1.0.60"))
         XCTAssertEqual(grok.latest(from: ok(#"{"currentVersion":"1.0.60","latestVersion":"1.0.60","updateAvailable":false,"error":null}"#),
                                    installed: "1.0.60"), .upToDate)
     }
-
-    // MARK: - Decisions and schedule
 
     func testRunningTasksAndMissingSafeguardsBlockAnUpdate() throws {
         let agy = try executable("home/.local/bin/agy")
@@ -250,7 +239,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(quiet.value[0], CLIUpdateSchedule.checkInterval, accuracy: 5)
         idle.stop()
 
-        // The app's start waits a minute before its first check.
         let first = Box<[TimeInterval]>([])
         let launched = makeCenter(runtimes: [.codex: launcher], runner: runner, verifier: FakeVerifier(), busy: busy,
                                   sleep: { seconds in
@@ -264,9 +252,6 @@ final class CLIUpdateTests: XCTestCase {
         launched.stop()
     }
 
-    // MARK: - Updating
-
-    /// Today's failure, made safe: a Homebrew cask upgrade whose new Codex fails Yardlet's check.
     func testAFailedUpdateGoesBackToACopyOfTheVersionBefore() async throws {
         let (launcher, runner, newest) = try codexCask(installed: "0.157.1", newest: "0.163.0")
         let verifier = FakeVerifier(failing: ["0.163.0"])
@@ -295,7 +280,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(made.changed.value, [.codex])
         XCTAssertEqual(center.record(for: .codex)?.failedVersion, "0.163.0")
 
-        // The adapter for the task's path runs the copy.
         let started = Box<[String]>([])
         let registry = HarnessRegistry(factory: { harness, url in
             started.value.append(url.path(percentEncoded: false))
@@ -304,13 +288,11 @@ final class CLIUpdateTests: XCTestCase {
         _ = await registry.adapter(for: .codex, executableURL: launcher)
         XCTAssertEqual(started.value, [held.target])
 
-        // 0.163.0 is not tried again.
         let ran = runner.commands.count
         await center.checkAll()
         XCTAssertFalse(runner.commands.dropFirst(ran).contains { $0.arguments.first == "upgrade" })
         XCTAssertNotNil(made.overrides.entry(for: .codex))
 
-        // A newer version that passes: Yardlet runs the install again and keeps 0.157.1 to go back to.
         newest.value = "0.164.0"
         await center.checkAll()
         XCTAssertNil(made.overrides.entry(for: .codex))
@@ -364,7 +346,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertNil(made.center.notice)
     }
 
-    /// Claude Code's native installer updated itself outside Yardlet; it keeps earlier versions.
     func testAnUpdateMadeOutsideYardletIsCheckedAndGoesBackToTheVersionTheInstallerKept() async throws {
         try executable("home/.local/share/claude/versions/2.1.291", version: "2.1.291")
         let claude = try link("home/.local/bin/claude", to: "../share/claude/versions/2.1.291")
@@ -377,7 +358,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(made.center.row(for: .claudeCode)?.latest, .upToDate, "`claude update` found nothing newer")
         XCTAssertNil(made.center.notice)
 
-        // `claude update` in a terminal moved the link to 2.1.293 and kept 2.1.291.
         try executable("home/.local/share/claude/versions/2.1.293", version: "2.1.293")
         try FileManager.default.removeItem(at: claude)
         try link("home/.local/bin/claude", to: "../share/claude/versions/2.1.293")
@@ -392,8 +372,6 @@ final class CLIUpdateTests: XCTestCase {
                        "The installer kept it, so Yardlet copied nothing")
     }
 
-    /// `agy` replaced itself between checks: Yardlet goes back to the copy it made before its last
-    /// update, but only for a failure that copy does not share. A signed-out CLI fails every version.
     func testASelfUpdateBetweenChecksGoesBackToYardletsCopy() async throws {
         let agy = try executable("home/.local/bin/agy", version: "1.4.0")
         let runner = FakeCLIRunner { command in
@@ -412,7 +390,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertTrue(copy.executable.hasSuffix("cli-previous/antigravity-cli/1.4.0/agy"), copy.executable)
         XCTAssertNil(made.center.notice)
 
-        // It replaced itself while signed out: Yardlet's copy fails the same way, so 1.4.12 is not blamed.
         verifier.signedOut = true
         try Self.writeExecutable(agy, version: "1.4.12")
         await made.center.checkAll()
@@ -426,7 +403,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(CLIUpdateRowPresentation(row: unchecked, held: nil).status, L10n.format(
             "Yardlet could not check the current version, so it did not update it: %@", FakeVerifier.signInReason))
 
-        // Signed in again, 1.4.12 passes, and the copy to go back to is of 1.4.12.
         verifier.signedOut = false
         XCTAssertEqual(made.changed.value, [])
         await made.center.checkAll()
@@ -444,8 +420,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(URL(filePath: held.target).lastPathComponent, "agy", "Yardlet still recognizes the runtime")
         XCTAssertEqual(made.center.notice, CLIUpdateNotice(harness: .antigravityCLI, failedVersion: "1.5.0", restoredVersion: "1.4.12"))
 
-        // What an earlier Yardlet left after a signed-out check: 1.5.0 marked failed though it passed
-        // later, with nothing held and a copy of 1.5.0 kept. When it passes, the record says so.
         let copyOf150 = try executable("cli-previous/antigravity-cli/1.5.0/agy", version: "1.5.0")
         let left = CLIUpdateRecord(verifiedVersion: "1.4.12", verifiedExecutable: path(agy), failedVersion: "1.5.0",
             previous: CLIPreviousVersion(version: "1.5.0", executable: path(copyOf150), isCopy: true))
@@ -461,7 +435,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url("cli-previous/antigravity-cli").path(percentEncoded: false)),
                        ["1.5.0"], "Copies of versions no longer kept to go back to are removed")
 
-        // In the app the copies live under `~/.yardlet/cli-previous`; a copy never updates itself.
         let kept = URL(filePath: "/Users/someone/.yardlet/cli-previous/antigravity-cli/1.4.0/agy")
         XCTAssertTrue(CLIRuntimeOverrides.isYardletCopy(kept))
         let environment = RuntimeProcessEnvironment.values(executableURL: kept, base: ["PATH": "/usr/bin"])
@@ -520,11 +493,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertEqual(CLIUpdateRowPresentation(row: app, held: nil).method, L10n.format("Comes with the %@ app", "Claude"))
     }
 
-    // MARK: - The checks themselves
-
-    /// The real checks against shell scripts that answer like each CLI: Codex App Server
-    /// `initialize` then `thread/list`, Claude Code's `initialize` control request, `agy models`,
-    /// and ACP `initialize`. No turn is asked for; a refusal, a silent CLI and a crash all fail.
     func testTheChecksSpeakEachHarnessProtocolWithoutAModelTurn() async throws {
         let probe = CLIVerificationProbe(codexEnvironment: nil, timeout: .seconds(5))
         let codex = try script("codex", #"""
@@ -570,8 +538,6 @@ final class CLIUpdateTests: XCTestCase {
         let signedOut = try script("agy-signed-out", "echo 'not signed in' >&2; exit 1")
         result = await probe.verify(.antigravityCLI, executable: signedOut)
         XCTAssertEqual(result, .failed("not signed in"))
-        // `agy acp` has to answer `initialize` too, as its tasks run over it. agy's own updater stays off
-        // while it is checked: it would replace the version under check.
         let agyACP = try script("agy-acp", #"""
             if [ "$1" = --version ]; then echo 1.4.12; exit 0; fi
             [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 6
@@ -583,7 +549,6 @@ final class CLIUpdateTests: XCTestCase {
             """#)
         result = await probe.verify(.antigravityCLI, executable: agyACP)
         XCTAssertEqual(result, .passed)
-        // A version before `agy acp` cannot run tasks.
         let agyOld = try script("agy-old", #"""
             if [ "$1" = --version ]; then echo 1.4.10; exit 0; fi
             if [ "$1" = models ]; then printf 'gemini-3.8-flash-low\tGemini 3.8 Flash (low)\n'; exit 0; fi
@@ -614,11 +579,6 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertFalse(probe.canVerify(.pi))
     }
 
-    // MARK: - Fixtures
-
-    /// A Homebrew prefix with Codex installed as a cask. The fake `brew` answers `outdated` against
-    /// `newest` and performs `upgrade` the way Homebrew does: the new version directory, the link
-    /// moved to it, and the earlier version removed.
     private func codexCask(installed: String, newest: String) throws -> (URL, FakeCLIRunner, Box<String>) {
         try executable("opt/homebrew/bin/brew")
         try executable("opt/homebrew/Caskroom/codex/\(installed)/bin/codex", version: installed)
@@ -655,7 +615,6 @@ final class CLIUpdateTests: XCTestCase {
         return (launcher, runner, newestBox)
     }
 
-    /// A runner whose `--version` reads the fixture executable and whose update finds nothing newer.
     private func versionRunner() -> FakeCLIRunner {
         FakeCLIRunner { command in
             command.arguments == ["--version"]
@@ -689,7 +648,6 @@ final class CLIUpdateTests: XCTestCase {
         return (center, overrides, changed, defaults)
     }
 
-    /// Homebrew's answer for an outdated cask it was asked about by name: the JSON, and exit 1.
     nonisolated private static func homebrewOutdated(_ installed: String, _ current: String) -> CLICommandResult {
         CLICommandResult(exitCode: 1, stdout: #"{"formulae":[],"casks":[{"name":"codex","installed_versions":[""# + installed
             + #""],"current_version":""# + current + #""}]}"#, stderr: "")
@@ -740,7 +698,6 @@ final class CLIUpdateTests: XCTestCase {
 
     private func url(_ relative: String) -> URL { root.appending(path: relative) }
 
-    /// Where `url` leads, without the trailing slash a directory URL carries.
     private func path(_ url: URL) -> String {
         let text = url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
         return text.count > 1 && text.hasSuffix("/") ? String(text.dropLast()) : text
@@ -772,8 +729,6 @@ final class FakeCLIRunner: CLICommandRunning, @unchecked Sendable {
     }
 }
 
-/// Passes unless the executable it checks is one of the `failing` versions, or, while `signedOut`
-/// is set, fails every version the way a signed-out `agy models` does.
 final class FakeVerifier: CLIVerifying, @unchecked Sendable {
     static let signInReason = "Error: Please sign in to view available models. Launch the CLI without arguments to sign in."
 

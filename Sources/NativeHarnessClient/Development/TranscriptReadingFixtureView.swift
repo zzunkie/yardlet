@@ -2,7 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// Interactive, provider-free reading checks. These controls never create or attach a runtime.
 struct TranscriptReadingFixtureView: View {
     @State private var entries = Self.initialEntries
     @State private var draft = ""

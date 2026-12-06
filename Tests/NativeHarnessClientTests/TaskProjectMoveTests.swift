@@ -4,10 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Moving a task to another project, or out of its project to Chats, as the Codex app's sidebar
-/// moves a thread. Only the task's project, the roots that come along and whether the person moved
-/// it to Chats change; its folder, provider session, storage scope, account, draft and pin stay,
-/// and relaunch keeps the move.
 @MainActor
 final class TaskProjectMoveTests: XCTestCase {
     private var root: URL!
@@ -31,7 +27,6 @@ final class TaskProjectMoveTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// A stand-in `codex` that exists, so relaunch does not look for another runtime.
     private func runtime() throws -> URL {
         let executable = root.appending(path: "codex")
         if !FileManager.default.fileExists(atPath: executable.path(percentEncoded: false)) {
@@ -54,7 +49,6 @@ final class TaskProjectMoveTests: XCTestCase {
                       connection: connection, projectID: projectID, additionalRoots: additionalRoots)
     }
 
-    /// A model whose index holds `sessions` exactly as given and whose project list is `projects`.
     private func makeModel(sessions: [SessionRecord] = [], projects: [Project] = [],
                        registry: HarnessRegistry? = nil) throws -> AppModel {
         try makeModel(sessions: sessions, projectRepository: InMemoryProjectRepository(
@@ -76,7 +70,6 @@ final class TaskProjectMoveTests: XCTestCase {
         return model
     }
 
-    /// The task's other fields, which a move must leave exactly as they were.
     private func unchangedFields(_ session: SessionRecord) -> SessionRecord {
         var copy = session
         copy.assignProject(nil, additionalRoots: [])
@@ -86,8 +79,6 @@ final class TaskProjectMoveTests: XCTestCase {
     private func visibleProjects(_ model: AppModel) -> [Project] {
         model.projects.visibleGroups(sessions: model.store.sessions).compactMap(\.project)
     }
-
-    // MARK: - Moving
 
     func testMovingBetweenProjectsChangesOnlyTheProjectAndTheRootsThatComeAlong() async throws {
         let alphaProject = Project(name: "Alpha", primaryRoot: alpha, additionalRoots: [alphaDocs])
@@ -120,7 +111,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(groups.first { $0.project?.id == alphaProject.id }?.sessions.map(\.id).contains(session.id),
                        false, "The old project stays, without the task")
 
-        // Back to where it came from: the project's other root comes along again.
         let back = try await move(moved, to: alphaProject, in: model)
         XCTAssertEqual(back.projectID, alphaProject.id)
         XCTAssertEqual(back.additionalRoots, [ProjectSidebarPresentation.normalizedPath(for: alphaDocs)])
@@ -152,7 +142,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertFalse(model.projects.isChatFolder(thirteen))
         XCTAssertEqual(model.projects.project(id: thirteenProject.id)?.roots, [Project.canonical(thirteen)])
 
-        // In the project, its folder being a chat's, it can go back.
         let inProject = model.projectMoveOptions(for: moved, visibleProjects: visibleProjects(model))
         XCTAssertEqual(inProject.destinations.map(\.id), [other.id])
         XCTAssertEqual(inProject.removableFrom?.id, thirteenProject.id)
@@ -169,11 +158,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(model.composerDrafts.tasks.draft(for: chat.id).text, "Next step")
     }
 
-    /// A chat whose folder no project holds becomes a project of that folder ("Move to project" ›
-    /// "New project"): named after the chat as Chats lists it, holding only the chat's folder, with
-    /// the chat moved into it by ID as a move to a project records it. Nothing else about the chat
-    /// changes. A task moved to Chats from its project's own folder goes back with a move instead, and
-    /// a chat whose project was removed makes that project its own again.
     func testAChatBecomesAProjectOfItsOwnFolder() async throws {
         let alphaProject = Project(name: "Alpha", primaryRoot: alpha)
         let chat = try task("Finish the OpenAI Game 2026 web game", in: chatFolder)
@@ -205,7 +189,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(model.projects.visibleGroups(sessions: model.store.sessions)
             .first { $0.project?.id == project.id }?.sessions.map(\.id), [chat.id])
 
-        // In its project, it can go back to Chats, and makes no second project.
         let inProject = model.projectMoveOptions(for: moved, visibleProjects: visibleProjects(model))
         XCTAssertFalse(inProject.canMakeProject)
         XCTAssertEqual(inProject.removableFrom?.id, project.id)
@@ -213,7 +196,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertNil(again)
         XCTAssertEqual(model.projects.projects.count, 2)
 
-        // Moved to Chats from its project's folder, a task goes back to that project with a move.
         let movedOut = try await move(post, to: nil, in: model)
         let fromChats = model.projectMoveOptions(for: movedOut, visibleProjects: visibleProjects(model))
         XCTAssertFalse(fromChats.canMakeProject)
@@ -221,8 +203,6 @@ final class TaskProjectMoveTests: XCTestCase {
         let refused = await model.makeProject(from: movedOut)
         XCTAssertNil(refused)
 
-        // Moved to Chats with its project removed, which only hides the project, the chat offers New project
-        // again, and its folder's project comes back with it.
         let inChats = try await move(moved, to: nil, in: model)
         model.projects.hide(project.id)
         XCTAssertTrue(model.projectMoveOptions(for: inChats, visibleProjects: visibleProjects(model)).canMakeProject,
@@ -235,9 +215,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(model.projects.projects.count, 2, "No second project of the folder")
     }
 
-    /// A chat in a folder of the person's own that is no project is offered as a project named after
-    /// that folder, as Add project names one, and becomes one under the name and with the other
-    /// folders the New project sheet confirmed. Until then nothing is made.
     func testAChatInAFolderOfItsOwnBecomesTheProjectTheSheetConfirms() async throws {
         let chat = try task("Fix the login bug", in: beta)
         let model = try makeModel(sessions: [chat])
@@ -257,9 +234,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertTrue(model.projects.chats(sessions: model.store.sessions).isEmpty)
     }
 
-    /// A hidden project of the chat's folder comes back as the New project sheet showed it: its own
-    /// name, primary folder and other folders are offered, the chat's folder cannot be taken out, and
-    /// the folders the person took out or added there are what the project keeps.
     func testANewProjectOfAHiddenProjectsFolderOffersAndKeepsItsFolders() async throws {
         let project = Project(name: "Alpha", primaryRoot: alpha, additionalRoots: [alphaDocs, beta])
         let chat = try task("Notes", in: alphaDocs)
@@ -286,8 +260,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(moved.additionalRoots, [alpha, thirteen].map { ProjectSidebarPresentation.normalizedPath(for: $0) })
     }
 
-    /// A chat whose move is not saved stays a chat, and no project is left behind: the project is added
-    /// only once the chat is in it, and nil keeps Edit project from opening.
     func testAChatWhoseMoveIsNotSavedMakesNoProject() async throws {
         let chat = try task("Finish the OpenAI Game 2026 web game", in: chatFolder)
         let model = try makeModel(sessions: [chat], repository: UnsavableSessionRepository(sessions: [chat]),
@@ -302,19 +274,12 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(model.projects.chats(sessions: model.store.sessions).map(\.id), [chat.id])
     }
 
-    /// A task in its project's own folder moves to Chats too, from the same menus: Yardlet's index
-    /// records the person's choice (`isMovedToChats`), so the folder does not put it back. It keeps
-    /// working in its folder without the project's other roots, and every list of tasks shows it
-    /// under Chats: the sidebar, the menu bar's lists, `list_tasks`, the phone's snapshot and
-    /// another Mac's window. A later move to a project clears the choice.
     func testATaskInItsProjectsFolderMovesToChatsAndEveryListShowsItThere() async throws {
         let alphaProject = Project(name: "Alpha", primaryRoot: alpha, additionalRoots: [alphaDocs])
         let betaProject = Project(name: "Beta", primaryRoot: beta)
-        // Its folder is the project's: without the project ID the folder rule puts it there.
         let byFolder = try task("By folder", in: alpha)
         let withID = try task("With ID", in: alpha, projectID: alphaProject.id,
                               additionalRoots: [alphaDocs.path(percentEncoded: false)])
-        // A chat's folder the person added as a project.
         let addedChatFolder = home.appending(path: "Documents/Yardlet/2026-10-12/new-chat", directoryHint: .isDirectory)
         let notes = Project(name: "Notes", primaryRoot: addedChatFolder)
         let inAddedChatFolder = try task("Notes", in: addedChatFolder, projectID: notes.id)
@@ -346,7 +311,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertNil(model.project(for: moved))
         XCTAssertEqual(model.projects.displayName(for: moved), L10n.string("Chats"), "The title bar and menus say Chats")
 
-        // Every list of tasks shows it under Chats, and the project keeps its other task.
         let sessions = model.store.sessions
         XCTAssertEqual(model.projects.chats(sessions: sessions).map(\.id), [moved.id])
         XCTAssertEqual(model.projects.visibleGroups(sessions: sessions)
@@ -357,7 +321,6 @@ final class TaskProjectMoveTests: XCTestCase {
             struct Entry: Decodable { let taskId: String; let project: String? }
             let tasks: [Entry]
         }
-        // Out of Alpha now, the moved task is another project's to Alpha's task, which lists it once the person allows it.
         let listing = Task { await model.callSessionTool(named: "list_tasks", arguments: .object(["scope": .string("all")]),
                                                          callerID: byFolder.id) }
         try await waitUntil { !model.sessionTools.approvals(for: byFolder.id).isEmpty }
@@ -373,14 +336,12 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(mirror.chats.map(\.id), [moved.id], "Another Mac's window lists it under Chats")
         XCTAssertEqual(mirror.groups.first { $0.project?.id == alphaProject.id }?.sessions.map(\.id), [byFolder.id])
 
-        // In Chats it is in no project to leave, and its folder's project is a destination again.
         let asChat = model.projectMoveOptions(for: moved, visibleProjects: visibleProjects(model))
         XCTAssertNil(asChat.removableFrom)
         XCTAssertEqual(Set(asChat.destinations.map(\.name)), ["Alpha", "Beta", "Notes"])
         let back = try await move(moved, to: alphaProject, in: model)
         XCTAssertFalse(back.isMovedToChats, "A move to a project clears the choice")
         XCTAssertEqual(back, withID, "Back where it was, with the project's roots")
-        // From Chats to another project, the same.
         let byFolderInChats = try await move(byFolder, to: nil, in: model)
         XCTAssertTrue(model.projects.isChat(byFolderInChats))
         let inBeta = try await move(byFolderInChats, to: betaProject, in: model)
@@ -389,7 +350,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(inBeta.additionalRoots, [ProjectSidebarPresentation.normalizedPath(for: beta)])
         XCTAssertTrue(model.projects.chats(sessions: model.store.sessions).isEmpty)
 
-        // A project the task is already in, or one that is hidden, is not a destination.
         model.projects.hide(betaProject.id)
         let hidden = try XCTUnwrap(model.projects.project(id: betaProject.id))
         let options = model.projectMoveOptions(for: back, visibleProjects: visibleProjects(model))
@@ -401,7 +361,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(model.store.sessions.first { $0.id == withID.id }, back)
     }
 
-    /// The submenu lists the projects in the sidebar's order: pinned projects first, then recency.
     func testTheDestinationsFollowTheSidebarOrder() throws {
         let projects = ProjectStore(chatWorkspaceHome: home)
         let older = projects.ensureProject(forRoot: alpha, name: "Older")
@@ -419,8 +378,6 @@ final class TaskProjectMoveTests: XCTestCase {
                        [pinned, newer, older].map { "move-to-project-\($0.id.uuidString)" } + ["move-to-new-project"])
     }
 
-    /// A worktree stands in for the root it was checked out from, as it does for a task started in
-    /// a new worktree; a task in Chats gets no other roots.
     func testAWorktreeStandsInForItsRepositoryAmongTheRoots() throws {
         let project = Project(name: "Alpha", primaryRoot: alpha, additionalRoots: [alphaDocs])
         let worktree = root.appending(path: "worktrees/alpha/blue", directoryHint: .isDirectory)
@@ -435,10 +392,6 @@ final class TaskProjectMoveTests: XCTestCase {
                        inWorktree.originWorkspacePath)
     }
 
-    // MARK: - Relaunch
-
-    /// A relaunch keeps every move, a move to Chats of a task in its project's folder too; an index
-    /// from before that was recorded gains its column, with its rows where their folders put them.
     func testRelaunchKeepsTheMove() async throws {
         let database = root.appending(path: "sessions.sqlite3")
         let projectFile = FileProjectRepository(fileURL: root.appending(path: "projects.json"))
@@ -453,7 +406,6 @@ final class TaskProjectMoveTests: XCTestCase {
         let legacy = try task("Legacy task", in: alpha)
         XCTAssertNil(legacy.projectID, "Written before projects: its folder puts it in Alpha")
         let inAlpha = try task("Organize the notes", in: alpha)
-        // An index the build before wrote, with no `moved_to_chats`.
         let older = UUID()
         let runtimePath = try runtime().path(percentEncoded: false)
         var handle: OpaquePointer?
@@ -509,7 +461,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(groups.first { $0.project?.id == betaProject.id }?.sessions.map(\.id), [legacy.id])
         XCTAssertEqual(groups.first { $0.project?.id == alphaProject.id }?.sessions.map(\.id), [older])
 
-        // A later move to a project clears the choice in the index too.
         _ = try await move(try restored(inAlpha), to: betaProject, in: second)
         let reread = try await SQLiteSessionRepository(databaseURL: database).loadSessions()
         let inBeta = try XCTUnwrap(reread.first { $0.id == inAlpha.id })
@@ -517,10 +468,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertFalse(inBeta.isMovedToChats)
     }
 
-    // MARK: - Running task
-
-    /// A running task moves too: the move is where the task is listed. Its turn and attached
-    /// session go on untouched, and the next start or resume hands the harness the new roots.
     func testARunningTaskMovesWithoutTouchingItsTurnAndLaterStartsGetTheNewRoots() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let target = Project(name: "13 Weeks", primaryRoot: thirteen)
@@ -554,7 +501,6 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(resumes, 0)
         XCTAssertEqual(closes, 0)
 
-        // The next resume hands the harness the moved task's roots.
         let recorder = RootsRecorder()
         let later = try makeModel(sessions: [moved], registry: HarnessRegistry { _, _ in recorder })
         await later.resume(moved)
@@ -575,16 +521,12 @@ final class TaskProjectMoveTests: XCTestCase {
         XCTAssertEqual(L10n.string("Move to new project", languageCode: "ko"), "새 프로젝트로 이동")
     }
 
-    // MARK: - Helpers
-
-    /// Moves the task and returns it as moved; fails the test when the move is refused.
     private func move(_ session: SessionRecord, to project: Project?, in model: AppModel) async throws
         -> SessionRecord {
         let moved = await model.moveTask(session, to: project)
         return try XCTUnwrap(moved, "\(session.title) to \(project?.name ?? "Chats")")
     }
 
-    /// An index whose saves fail, as on a full disk.
     private actor UnsavableSessionRepository: SessionRepository {
         let sessions: [SessionRecord]
         init(sessions: [SessionRecord]) { self.sessions = sessions }
@@ -593,7 +535,6 @@ final class TaskProjectMoveTests: XCTestCase {
         func archive(id: UUID) throws { throw CocoaError(.fileWriteOutOfSpace) }
     }
 
-    /// A harness that records the roots handed to it before a resume, and runs nothing.
     private actor RootsRecorder: HarnessAdapter, HarnessWorkspaceRootsConfiguring {
         nonisolated let kind = HarnessKind.codex
         private(set) var roots: [UUID: [URL]] = [:]

@@ -2,14 +2,10 @@ import Darwin
 import Foundation
 import YardletSimulatorHostProtocol
 
-/// The helper's launch settings: the Xcode in `--developer-dir`, and in the environment the Mach bootstrap name and
-/// the per-launch token for handing IOSurfaces to Yardlet (YARDLET_SIMULATOR_HOST_PORT, YARDLET_SIMULATOR_HOST_TOKEN
-/// as 64 hex digits). Without a port name the helper sends no frames; screenshots and input still work.
 struct HostArguments {
     var developerDirectory = ""
     var surfacePortName = ""
     var surfaceToken: [UInt8] = []
-    /// Seconds the helper waits after it lets go of its last device before it ends.
     var idleExit: Double = 60
 
     static func parse(_ arguments: [String] = CommandLine.arguments,
@@ -42,8 +38,6 @@ struct HostArguments {
     }
 }
 
-/// Writes length-prefixed JSON events to the stream Yardlet reads. Standard output is moved to standard error first,
-/// so nothing a framework prints can corrupt the event stream.
 final class EventOutput: @unchecked Sendable {
     private let descriptor: Int32
     private let lock = NSLock()
@@ -72,8 +66,6 @@ final class EventOutput: @unchecked Sendable {
     }
 }
 
-/// Reads length-prefixed JSON commands from standard input on a thread of its own. A message that does not decode
-/// into a command is reported and skipped; the end of input means Yardlet is gone.
 enum CommandReader {
     static func start(onCommand: @escaping @Sendable (SimulatorHostCommand) -> Void,
                       onInvalid: @escaping @Sendable (String) -> Void,
@@ -106,7 +98,6 @@ enum CommandReader {
     }
 }
 
-/// The helper's own lines on standard error, which Yardlet writes to the helper's log.
 enum HostLog {
     static func write(_ line: String) {
         FileHandle.standardError.write(Data(("Yardlet Simulator Host: " + line + "\n").utf8))

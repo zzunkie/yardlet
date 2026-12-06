@@ -3,13 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the task composer while a person works into `.build/composer-stream-qa/`, light and
-/// dark, with each composer's accessibility row.
 @MainActor
 final class ComposerStreamQARenderingTests: XCTestCase {
     private typealias F = ComposerUnificationFixtures
 
-    /// One message Claude Code holds for its next step, and one Yardlet holds for the turn's end.
     private static let claudeQueue = [
         CodexQueuedSubmission(draft: CodexComposerDraft(inputs: [.text("Use the staging database")]), state: .sent,
                               providerMessageID: "held-by-claude"),
@@ -18,7 +15,6 @@ final class ComposerStreamQARenderingTests: XCTestCase {
     private static let waitingQueue = [
         CodexQueuedSubmission(draft: CodexComposerDraft(inputs: [.text("Then deploy it")]))
     ]
-    /// A task that moves to another account when its turn ends.
     private static let accountMove = TaskAccountMoveNotice(accountName: "work@example.test · Example Team", cancel: {})
 
     private static var scenarios: [ComposerUnificationFixtures.Scenario] {
@@ -62,8 +58,6 @@ final class ComposerStreamQARenderingTests: XCTestCase {
         ]
     }
 
-    /// One "+" holds what the "@" button did: the bottom row has no second button, and the menu
-    /// adds files or photos and folders before commands and connectors, as the Claude app's does.
     func testOnePlusAddsFilesFoldersCommandsAndConnectors() throws {
         let rows = try F.render(Self.scenarios[0], into: WindowlessRender.directory("composer-stream-qa"))
         let labels = rows.map(\.label)
@@ -84,8 +78,6 @@ final class ComposerStreamQARenderingTests: XCTestCase {
             .background(ParityTheme.canvas)
         }
 
-        // A photo the harness carries is attached; any other file, and a photo it cannot carry, is
-        // context, as the "@" button added it.
         let folder = FileManager.default.temporaryDirectory.appending(path: "plus-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -112,28 +104,22 @@ final class ComposerStreamQARenderingTests: XCTestCase {
         let labels = { (name: String) in rows[name]?.map(\.label) ?? [] }
         let values = { (name: String) in rows[name]?.map(\.value) ?? [] }
         let after = L10n.string("Send when this turn ends")
-        // While a turn runs the field says where Return and ⌘Return send, in each harness's words.
         XCTAssertTrue(labels("composer-claude-running").contains(
             "↩ \(L10n.string("Deliver at the next step")) · ⌘↩ \(after)"), "\(labels("composer-claude-running"))")
         XCTAssertTrue(labels("composer-codex-running").contains(
             "↩ \(L10n.string("Add to the running task")) · ⌘↩ \(after)"))
         XCTAssertTrue(labels("composer-antigravity-running").contains("↩ \(after)"))
-        // A task about to move to another account says so above the composer, and Return queues
-        // what is sent meanwhile for after the move.
         XCTAssertTrue(labels("composer-claude-moving-account").contains(
             "↩ \(after) · ⌘↩ \(L10n.string("Deliver at the next step"))"), "\(labels("composer-claude-moving-account"))")
         XCTAssertTrue(values("composer-claude-moving-account").contains(
             L10n.format("Moving to %@ after this turn", Self.accountMove.accountName)))
         XCTAssertTrue(labels("composer-claude-moving-account").contains(L10n.string("Cancel account change")))
-        // Each chip says where its message goes.
         let claudeChips = (rows["composer-claude-running"] ?? []).filter { $0.label.hasPrefix(L10n.string("Queue") + ", ") }
         XCTAssertEqual(claudeChips.map(\.label), [
             L10n.string("Queue") + ", " + L10n.string("Delivered · Claude reads it at its next step"),
             L10n.string("Queue") + ", " + after
         ])
         XCTAssertFalse(values("composer-codex-running").isEmpty)
-        // A queued message offers "Send now" in words, in Claude Code and Codex; Antigravity sends
-        // it when the turn ends.
         XCTAssertTrue(labels("composer-claude-running").contains(L10n.string("Send now")))
         XCTAssertTrue(labels("composer-codex-running").contains(L10n.string("Send now")))
         XCTAssertFalse(labels("composer-antigravity-running").contains(L10n.string("Send now")))

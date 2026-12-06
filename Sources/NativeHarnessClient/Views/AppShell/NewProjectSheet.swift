@@ -1,17 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Confirms making a chat a project of its own folder, dropped on Projects or chosen as "New
-/// project": nothing is made until Create, and Cancel leaves the chat in Chats. The name and the
-/// folders are the ones Edit project shows (`NewProjectRequest`).
 struct NewProjectSheet: View {
     @Environment(\.dismiss) private var dismiss
     let request: NewProjectRequest
-    /// The name and the other folders, once the person confirms.
     let onCreate: (String, [URL]) -> Void
     @State private var name: String
     @State private var otherRoots: [URL]
-    /// Create was chosen: Return and the button both reach it, and only the first makes the project.
     @State private var didCreate = false
     @FocusState private var isNameFocused: Bool
 
@@ -64,7 +59,6 @@ struct NewProjectSheet: View {
             HStack {
                 Spacer()
                 Button(L10n.string("Cancel"), role: .cancel) { dismiss() }
-                // Return in the name field reaches this button too, so the field submits nothing itself.
                 Button(L10n.string("Create"), action: create)
                     .modalConfirm()
                     .disabled(didCreate)

@@ -1,20 +1,12 @@
 import Foundation
 import WinSDK
 
-/// Windows' own file and folder dialog (the common item dialog, with `FOS_PICKFOLDERS` for folders), as File Explorer
-/// and the harnesses' own apps show it, for choosing a project's folder and the files a message carries. The Windows
-/// App SDK this app is on (1.7) has no folder picker of its own, and WinRT's pickers need the window handed to them
-/// through a COM interface in an unpackaged app, so the dialog is made directly. It runs modally on the window's
-/// thread, as the dialog always does.
 enum WindowsFolderPicker {
-    /// The folder the person picks, its dialog owned by `window` (an `HWND`'s value); nil when they cancel.
     @MainActor
     static func chooseFolder(window: UInt64, title: String) -> URL? {
         choose(window: window, title: title, folders: true, multiple: false)?.first
     }
 
-    /// The files or folders the person picks, several at once, as the composer's "+" menu adds them; nil when they
-    /// cancel.
     @MainActor
     static func chooseItems(window: UInt64, title: String, folders: Bool) -> [URL]? {
         choose(window: window, title: title, folders: folders, multiple: true)
@@ -22,7 +14,6 @@ enum WindowsFolderPicker {
 
     @MainActor
     private static func choose(window: UInt64, title: String, folders: Bool, multiple: Bool) -> [URL]? {
-        // CLSID_FileOpenDialog and IID_IFileOpenDialog, written out so nothing links uuid.lib for them.
         var classID = GUID(Data1: 0xDC1C_5A9C, Data2: 0xE88A, Data3: 0x4DDE,
                            Data4: (0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7))
         var interfaceID = GUID(Data1: 0xD57C_7288, Data2: 0xD4AD, Data3: 0x4768,
@@ -40,7 +31,6 @@ enum WindowsFolderPicker {
         if multiple { options |= FILEOPENDIALOGOPTIONS(FOS_ALLOWMULTISELECT.rawValue) }
         _ = calls.SetOptions(dialog, options)
         title.withCString(encodedAs: UTF16.self) { _ = calls.SetTitle(dialog, $0) }
-        // Cancel answers with an error, as every dialog that was not completed does.
         guard calls.Show(dialog, HWND(bitPattern: UInt(window))) >= 0 else { return nil }
 
         var results: UnsafeMutablePointer<IShellItemArray>?

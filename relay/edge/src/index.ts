@@ -1,15 +1,8 @@
 import { count } from "../../src/metrics";
 
-/** The edge Worker (relay/README.md, "Edge Worker"): passes site HTML pages and Sparkle's appcast requests on to the
- * site unchanged while keeping anonymous counts, and answers the download address with a redirect to the release's
- * disk image, counting it by channel and architecture. It stores nothing else and logs nothing. */
-
 export interface EdgeEnv {
-  /** Workers Analytics Engine; absent, nothing is counted. */
   METRICS?: AnalyticsEngineDataset;
-  /** Where the appcasts are read for the latest release, normally the site itself. */
   FEED_ORIGIN?: string;
-  /** GitHub Releases' download base, the one `scripts/release.sh` publishes to. */
   RELEASES?: string;
 }
 
@@ -17,19 +10,15 @@ type Arch = "arm64" | "x86_64";
 
 const DEFAULT_FEED_ORIGIN = "https://yardlet.app";
 const DEFAULT_RELEASES = "https://github.com/zzunkie/yardlet/releases/download";
-/** Each architecture's appcast, named as `scripts/release.sh` names it. */
 const FEEDS: Record<string, Arch> = { "/appcast.xml": "arm64", "/appcast-x86_64.xml": "x86_64" };
 const ACTION_PATH = "/_e";
 const SITE_ACTIONS = new Set(["dl_arm64", "dl_x86_64", "dl_apk", "copy_brew", "click_github", "click_appstore"]);
 const MAX_ACTION_BODY = 512;
 const DOWNLOAD = /^\/([a-z0-9-]{1,32})\/(arm64|x86_64)(?:\/(\d{1,4}\.\d{1,4}\.\d{1,4}))?\/?$/;
-/** Where download links are placed; any other name still downloads and counts as "other". */
 const CHANNELS = new Set(["site", "readme", "homebrew", "github", "docs"]);
 const EDGE_AGENT = "yardlet-edge";
-/** Crawlers, link previews and scripted fetchers that are not someone downloading. Homebrew and curl count. */
 const BOT =
   /bot\b|bot\/|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless|python-|go-http-client|scrapy|ahrefs|semrush|lighthouse|pingdom|uptime|monitor/i;
-/** Command-line and scripted clients excluded from site page visits (while still counted on download links). */
 const SITE_CLI = /\b(?:curl|wget|httpie|undici|axios|okhttp|libwww-perl|yardlet-edge)\b|^node\b|^deno\b/i;
 const UTM_SOURCE = /^[a-z0-9._-]{1,32}$/;
 const SOURCE_HOST = /^[a-z0-9.-]{1,64}$/;
@@ -52,7 +41,6 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     const siteHost = new URL(env.FEED_ORIGIN ?? DEFAULT_FEED_ORIGIN).hostname;
-    // Site routes only on the site's own host: anywhere else there is no origin to pass them to.
     if (url.hostname === siteHost) {
       if (url.pathname === ACTION_PATH) return handleSiteAction(request, env, siteHost);
       const feed = FEEDS[url.pathname];
@@ -74,7 +62,6 @@ export default {
   },
 } satisfies ExportedHandler<EdgeEnv>;
 
-/** Receives same-origin anonymous conversion events (download clicks, brew copy, outbound GitHub/App Store) with no cookies or PII. */
 async function handleSiteAction(request: Request, env: EdgeEnv, siteHost: string): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
   const noContent = () => new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
@@ -113,7 +100,6 @@ async function handleSiteAction(request: Request, env: EdgeEnv, siteHost: string
   return noContent();
 }
 
-/** The site answers the appcast as it does today; a check from Yardlet counts once under its version. */
 async function passFeed(request: Request, env: EdgeEnv, arch: Arch): Promise<Response> {
   const response = await fetch(request);
   const version = request.method === "GET" && response.status < 400 ? yardletVersion(request.headers.get("user-agent")) : null;
@@ -121,7 +107,6 @@ async function passFeed(request: Request, env: EdgeEnv, arch: Arch): Promise<Res
   return response;
 }
 
-/** Passes HTML page requests to GitHub Pages unchanged and records only an anonymous path and referrer host count. */
 async function passSitePage(request: Request, env: EdgeEnv, url: URL, siteHost: string): Promise<Response> {
   const response = await fetch(request);
   const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
@@ -137,7 +122,6 @@ async function passSitePage(request: Request, env: EdgeEnv, url: URL, siteHost: 
   return response;
 }
 
-/** The Yardlet version in Sparkle's user agent ("Yardlet/0.11.16 Sparkle/2.10.1"); null for anything else. */
 export function yardletVersion(agent: string | null): string | null {
   const match = /(?:^|\s)Yardlet\/(\S+)/.exec(agent ?? "");
   if (!match) return null;
@@ -191,7 +175,6 @@ export function sanitizeSource(raw: string | null, siteHost: string): string {
   return normalized;
 }
 
-/** Coarse traffic source for a page visit: sanitized `utm_source`, normalized referring host, `internal`, or `direct`. */
 export function visitSource(url: URL, referer: string | null, siteHost: string): string {
   const utm = (url.searchParams.get("utm_source") ?? "").trim().toLowerCase();
   if (utm && UTM_SOURCE.test(utm)) return `utm:${utm}`;
@@ -262,7 +245,6 @@ function pinnedImage(env: EdgeEnv, arch: Arch, version: string): string {
   return `${releases(env)}/v${version}/Yardlet-${version}${arch === "arm64" ? "" : `-${arch}`}.dmg`;
 }
 
-/** The newest image the architecture's appcast offers, or the latest release's page when it cannot be read. */
 async function latestImage(env: EdgeEnv, arch: Arch): Promise<string> {
   const base = releases(env);
   const fallback = `${base.replace(/\/download$/, "")}/latest`;
@@ -275,7 +257,6 @@ async function latestImage(env: EdgeEnv, arch: Arch): Promise<string> {
     if (!response.ok) return fallback;
     const url = /<enclosure\b[^>]*\surl="([^"]+)"/.exec(await response.text())?.[1];
     if (!url) return fallback;
-    // Parsed, so `..` cannot step out of the releases and a query or fragment cannot ride along.
     const parsed = new URL(url);
     return !parsed.search && !parsed.hash && parsed.href.startsWith(`${base}/`) && parsed.href.endsWith(".dmg") ? parsed.href : fallback;
   } catch {

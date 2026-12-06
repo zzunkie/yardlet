@@ -1,8 +1,3 @@
-// Samples a process tree with proc_pid_rusage: physical footprint, resident size, CPU time and
-// wakeups, every half second over an interval, and prints one JSON object. Per-process counters use
-// PID and start time so a reused PID cannot subtract another process's CPU. Endpoint memory remains
-// compatible with the browser QA tools; aggregate peaks are simultaneous samples, not sums of peaks.
-// usage: sampler <root pid> <label> [interval seconds]
 import Darwin
 import Foundation
 
@@ -108,7 +103,6 @@ repeat {
 } while true
 let elapsed = (ContinuousClock.now - started).components
 let actualSeconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-// Each number has its own line and type: GitHub's macOS 15 image gave up type-checking them inside the literal.
 let processes: [[String: Any]] = stats.map { key, stat -> [String: Any] in
     let isRunning = alive.contains(key)
     let footprintMiB: Double = isRunning ? Double(stat.previous.footprint) / 1_048_576 : 0

@@ -1,35 +1,23 @@
 import SwiftUI
 
-/// What a chip's Options reads and does, bound to one suggestion in its task.
 struct TaskSuggestionOptionsContext {
-    /// What Start starts with now, read each time Options draws: the last choice made here, else
-    /// the defaults.
     var choice: () -> TaskSuggestionStartChoice
-    /// "As a subtask of ‘…’" when the agent named the task it nests under.
     var parentLabel: String?
     var projects: [Project]
     var harnesses: [HarnessDescriptor]
     var models: NewTaskModelSource?
-    /// The accounts the new-task screen offers for a harness, and their check.
     var accounts: (HarnessKind) -> [AccountChoice] = { _ in [] }
     var checkAccounts: (HarnessKind) async -> Void = { _ in }
     var runtimeURL: (HarnessKind) -> URL?
-    /// The options a task starts with on another harness: the parent's permission level in its words.
     var defaults: (HarnessKind) -> [String: String]
-    /// The account a task starts on with another harness.
     var connection: (HarnessKind) -> ProviderConnection?
     var isRepository: (URL) -> Bool
-    /// The agent asked for a worktree (`useWorktree`): a folder outside Git says it starts locally.
     var asksForWorktree = false
-    /// Keeps a choice for the chip's Start and its quiet summary.
     var save: (TaskSuggestionStartChoice) -> Void
     var start: (TaskSuggestionStartChoice) -> Void
 }
 
-/// This Mac's suggestion: its choice, read from and saved to the chip, on this Mac's harnesses,
-/// accounts, projects and model lists.
 extension TaskSuggestionOptionsContext: TaskSuggestionOptionsSource {
-    /// What the model lists are read for: the harness, the account and the folder.
     private struct ModelListKey: Hashable {
         var harness: HarnessKind
         var connectionID: String?
@@ -86,8 +74,6 @@ extension TaskSuggestionOptionsContext: TaskSuggestionOptionsSource {
             },
             chooseFolder: {
                 guard let chosen = NewTaskDestination.askForFolder() else { return }
-                // Picking a folder does not register a project yet; starting the task registers a
-                // real non-chat, non-hidden folder (or its linked worktree's repository root).
                 let project = context.projects.first { $0.contains(root: chosen) }
                 context.save(context.choice().moving(to: chosen, project: project, isRepository: context.isRepository,
                                                      registersProject: true))
@@ -101,7 +87,6 @@ extension TaskSuggestionOptionsContext: TaskSuggestionOptionsSource {
             },
             canStart: runtimeURL(choice.harness) != nil,
             start: { _ in context.start(context.choice()) },
-            // Opening Options refreshes the same catalog as the new-task model menu.
             loadModels: .init(id: ModelListKey(harness: choice.harness, connectionID: choice.connection?.id, folder: folder)) {
                 guard options.model != nil,
                       let models = context.models, let runtime = context.runtimeURL(choice.harness) else { return }
@@ -111,24 +96,15 @@ extension TaskSuggestionOptionsContext: TaskSuggestionOptionsSource {
     }
 }
 
-/// The chip's Options, as the Claude app's (3.1623.3: a popover from the row with Environment,
-/// Worktree, Model and Effort, and Permissions): the harness, the account, where it starts, Local
-/// or New worktree, the model, effort and permissions, each a one-level menu of the new-task
-/// screen's own choices, then Start. A pick is saved as it is made, for the row's Start and its
-/// summary, so nothing waits on the popover staying open, and no control here opens a popover of
-/// its own. A harness chosen here starts from the parent's permission level in its words. Another
-/// Mac's suggestion draws the same menus from that Mac's choices.
 struct TaskSuggestionOptionsPopover: View {
     let context: any TaskSuggestionOptionsSource
     let dismiss: () -> Void
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
-    /// A choice the provider asks about first, or Start on one, waiting for that answer.
     @State private var confirming: Confirming?
 
     private struct Confirming {
         let confirmation: ComposerPermissionSlot.Confirmation
-        /// Nil confirms Start.
         let pick: ComposerSessionChoice?
     }
 
@@ -292,8 +268,6 @@ struct TaskSuggestionOptionsPopover: View {
         .accessibilityValue(place.title)
     }
 
-    /// Local or New worktree, as the new-task screen's control, for a folder in Git. A folder
-    /// outside Git has no control there; here it says Local only when the agent asked for a worktree.
     @ViewBuilder
     private func runRow(_ menus: TaskSuggestionOptionsMenus) -> some View {
         switch menus.run {
@@ -334,7 +308,6 @@ struct TaskSuggestionOptionsPopover: View {
         }
     }
 
-    /// One of the model menu's lists (model, effort, speed) as a menu of its own.
     private func selectorMenu(_ selector: ProviderCapabilitySelector, isEnabled: Bool,
                               onPick: @escaping (String) -> Void) -> some View {
         let title = ProviderCapabilityAccessibility.selectedChoiceName(for: selector)
@@ -345,7 +318,6 @@ struct TaskSuggestionOptionsPopover: View {
                 }
             }
         } label: {
-            // The menu draws its own chevron; one in the label would be taken for its symbol.
             ParityComposerControl(title: title)
         }
         .menuStyle(.borderlessButton)

@@ -3,11 +3,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
-    /// A task dragged from the sidebar. Only Yardlet reads it; it carries the local task ID.
     static let yardletTaskReference = UTType(exportedAs: "com.zzunkie.yardlet.task-reference")
 }
 
-/// The payload of a sidebar task drag.
 struct TaskDragItem: Codable, Transferable {
     let sessionID: UUID
 
@@ -20,10 +18,8 @@ enum SplitLayoutMetrics {
     static let minimumPaneWidth: CGFloat = 320
     static let minimumPaneHeight: CGFloat = 200
     static let handleThickness: CGFloat = 6
-    /// A pane's header, which heads its task's area (`SplitPaneHeader`).
     static let paneHeaderHeight: CGFloat = ParityTheme.areaHeaderHeight
 
-    /// Whether a pane of `size` has room for two panes along `direction`.
     static func canSplit(_ size: CGSize?, _ direction: SplitDirection) -> Bool {
         guard let size else { return true }
         return direction.axis == .horizontal
@@ -32,8 +28,6 @@ enum SplitLayoutMetrics {
     }
 }
 
-/// Renders a split tree. Each pane's content comes from `pane`; the handle between two
-/// children resizes their shares of the branch.
 struct SplitNodeView<Pane: View>: View {
     let node: SplitNode
     let path: [Int]
@@ -108,7 +102,6 @@ private struct SplitBranchView: View {
                 else { NSCursor.pop() }
             }
             .gesture(
-                // Measured in the window, as the sidebar's line is: the handle moves with the boundary.
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
                         let start = dragStart ?? fractions
@@ -122,9 +115,6 @@ private struct SplitBranchView: View {
                         dragStart = nil
                     }
             )
-            // A double click gives the two panes beside the line equal room, as the Claude app's line
-            // between tiles and the Codex app's between two content panes do; the side panel's, the
-            // terminal's and the sidebar's lines return to their default size the same way.
             .simultaneousGesture(TapGesture(count: 2).onEnded {
                 guard fractions.indices.contains(index + 1) else { return }
                 let even = (fractions[index] + fractions[index + 1]) / 2
@@ -142,8 +132,6 @@ private struct SplitBranchView: View {
             }
     }
 
-    /// Moves the boundary after child `boundary` by `delta` of the branch, keeping both
-    /// neighbors at least their minimum size and the other children unchanged.
     static func moving(
         _ fractions: [Double],
         boundary: Int,
@@ -162,12 +150,8 @@ private struct SplitBranchView: View {
     }
 }
 
-/// Accepts a task dragged from the sidebar, or dragged in the window (a window tab, another pane, a side
-/// panel's conversation tab, `WindowDragState`), and shows which side of the pane it will take.
 struct PaneDropTarget: ViewModifier {
-    /// The split pane, or nil for the task a tab shows alone.
     var paneID: UUID? = nil
-    /// The task the pane shows, which a drag of that same task does not split.
     var sessionID: UUID? = nil
     let onDrop: (UUID, SplitDirection) -> Void
     @State private var edge: SplitDirection?
@@ -201,7 +185,6 @@ struct PaneDropTarget: ViewModifier {
         drag?.setPane(WindowDropGeometry.Pane(paneID: paneID, sessionID: sessionID, frame: frame), token: token)
     }
 
-    /// The side a window drag would take while it is over this pane; the whole pane (nil) for a swap.
     private var windowDragEdge: SplitDirection?? {
         switch drag?.target {
         case let .pane(id, edge)? where id == paneID: edge
@@ -245,20 +228,13 @@ private struct PaneDropDelegate: DropDelegate {
         return true
     }
 
-    /// The side of the pane nearest the pointer.
     static func edge(for location: CGPoint, in size: CGSize) -> SplitDirection {
         PaneDropEdge.edge(for: location, in: size)
     }
 }
 
-/// Gives a split pane the focus when a press lands anywhere in it, also on the parts AppKit draws and takes
-/// the press for itself: the composer's text, the conversation's text, a terminal, a browser page. It watches only
-/// while its pane does not have the focus, and lets every press through to what is under it. A press on a sheet or a
-/// popover over the window is the sheet's or the popover's, not the pane's behind it.
 struct PanePressMonitor: NSViewRepresentable {
     let isActive: Bool
-    /// The window's chrome at the pane's top-left corner (the sidebar part, Back and Forward), whose presses
-    /// are not the pane's.
     var excludedTopLeading: CGSize = .zero
     let onPress: () -> Void
 
@@ -301,7 +277,6 @@ final class PanePressMonitorView: NSView {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, self.contains(event) else { return }
-                // After the press reaches its view, so a control pressed there still acts on it.
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.isActive else { return }
                     self.onPress()
@@ -311,7 +286,6 @@ final class PanePressMonitorView: NSView {
         }
     }
 
-    /// The press is in this pane, in its own window with no sheet over it.
     private func contains(_ event: NSEvent) -> Bool {
         guard let window, window.attachedSheet == nil, event.window === window else { return false }
         let point = convert(event.locationInWindow, from: nil)

@@ -1,19 +1,12 @@
 import Foundation
 import WinSDK
 
-/// What Windows' clipboard holds that a composer attaches rather than types, as the Mac's composer takes a paste:
-/// files copied in File Explorer (`CF_HDROP`), or a picture, as the PNG an app offered (the `PNG` format browsers,
-/// Office and Snipping Tool put there) or else its bitmap (`CF_DIB`). As on the Mac (`ComposerExternalInput.read`),
-/// copied files win, and copied text stays text for the field's own paste even when the app also offered a picture of
-/// it, as a spreadsheet's cells or a styled snippet come with one.
 enum WindowsClipboard {
     enum Attachment: Equatable {
         case files([URL])
         case png(Data)
-        /// A `BITMAPINFOHEADER` and its pixels, which `DeviceIndependentBitmap` makes a PNG.
         case bitmap(Data)
 
-        /// The picture's PNG, made where it is called; nil for files.
         var png: (@Sendable () -> Data?)? {
             switch self {
             case .files: nil
@@ -23,7 +16,6 @@ enum WindowsClipboard {
         }
     }
 
-    /// The clipboard's files or picture, read while `window` (an `HWND`'s value) holds the clipboard open.
     @MainActor
     static func attachment(window: UInt64) -> Attachment? {
         guard OpenClipboard(HWND(bitPattern: UInt(window))) else { return nil }
@@ -51,7 +43,6 @@ enum WindowsClipboard {
         return nil
     }
 
-    /// The bytes a clipboard handle holds, copied while it is locked.
     private static func bytes(of handle: HANDLE?) -> Data? {
         guard let handle, let locked = GlobalLock(handle) else { return nil }
         defer { GlobalUnlock(handle) }

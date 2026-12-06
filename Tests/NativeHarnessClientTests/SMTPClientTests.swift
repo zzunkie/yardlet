@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The SMTP client against submissions as servers answer them: STARTTLS before signing in, AUTH PLAIN,
-/// the envelope, a message whose lines starting with a dot are doubled, a check that signs in and sends
-/// nothing, and a sign-in refused with 535.
 final class SMTPClientTests: XCTestCase {
     func testSubmissionStartsTLSSignsInAndStuffsDotsAsAServerExpects() async throws {
         let socket = ScriptedMailSocket(#"""

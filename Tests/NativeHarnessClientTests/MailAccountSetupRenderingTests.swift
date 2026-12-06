@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders adding a mail account over IMAP into `.build/mailbox-qa/`, light and dark, without
-/// reaching a server.
 @MainActor
 final class MailAccountSetupRenderingTests: XCTestCase {
     private static let folder = "mailbox-qa"

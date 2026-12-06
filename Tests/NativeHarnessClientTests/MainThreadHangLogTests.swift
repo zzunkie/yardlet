@@ -30,8 +30,6 @@ final class MainThreadHangLogTests: XCTestCase {
         }
     }
 
-    /// A main thread held past the threshold is reported once it runs again, with how long it was
-    /// busy and a stack that names the function holding it and, deep as it is, what called it.
     func testABusyMainThreadIsReportedWithTheStackThatHeldIt() async throws {
         let hangs = Mutex<[MainThreadHang]>([])
         let watchdog = MainThreadWatchdog(threshold: .milliseconds(100)) { hang in
@@ -57,8 +55,6 @@ final class MainThreadHangLogTests: XCTestCase {
         XCTAssertTrue(hang.description.contains("frames left out"))
     }
 
-    /// A main thread that stays busy past the last sample is written then, before it runs again: a
-    /// deadlock, which never ends, is in the log too.
     func testAHangStillGoingAfterItsLastSampleIsWrittenBeforeItEnds() async throws {
         let hangs = Mutex<[MainThreadHang]>([])
         let written = Atomic<Bool>(false)
@@ -67,12 +63,9 @@ final class MainThreadHangLogTests: XCTestCase {
             hangs.withLock { $0.append(hang) }
             written.store(true, ordering: .sequentiallyConsistent)
         }
-        // `start()` begins a busy period, which the hold below carries on: no hang before it.
         watchdog.start()
         defer { watchdog.stop() }
 
-        // Busy until the hang is written, however late the watchdog's thread gets a core: a hold
-        // of fixed length can end first on a loaded machine, and the hang is then written as ended.
         let writtenWhileBusy = Self.holdMainThread(atMost: testWaitLimit) {
             written.load(ordering: .sequentiallyConsistent)
         }
@@ -84,12 +77,10 @@ final class MainThreadHangLogTests: XCTestCase {
         XCTAssertTrue(hang.description.contains("still busy"))
     }
 
-    /// Calls `body` from `depth` frames down, a stack as deep as SwiftUI's layout makes.
     @inline(never)
     private static func nest(_ depth: Int, _ body: () -> Void) {
         guard depth > 0 else { return body() }
         nest(depth - 1, body)
-        // Something after the call, so it is not a tail call that leaves no frame.
         blackHole(depth)
     }
 
@@ -102,7 +93,6 @@ final class MainThreadHangLogTests: XCTestCase {
         while ContinuousClock.now < end {}
     }
 
-    /// Keeps the main thread busy until `done` holds, for at most `limit`; returns whether it held.
     @inline(never)
     private static func holdMainThread(atMost limit: Duration, until done: () -> Bool) -> Bool {
         let end = ContinuousClock.now + limit

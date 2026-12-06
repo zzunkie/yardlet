@@ -92,7 +92,6 @@ final class SessionForkAndResetTests: XCTestCase {
         context.nativeConversationOrigin = NativeConversationOrigin(session: fixture.parent)
         context.isDelivered = true
         edited.inheritedContext = context
-        // The edited chat was moved to Chats since: the original, nested under it, is listed there too.
         edited.assignProject(nil, additionalRoots: [])
         let adapter = ForkRecordingAdapter(), model = try fixture.model(adapter, sessions: [edited])
         let result = await model.openOriginalClaudeConversation(from: edited)
@@ -261,7 +260,6 @@ final class SessionForkAndResetTests: XCTestCase {
         let preparationProbes = await adapter.probes
         XCTAssertEqual(preparationProbes, 0)
         XCTAssertEqual(try Data(contentsOf: fixture.parentFile), bytes)
-        // SQLite persists the origin as optional context metadata without moving the provider ID.
         let database = fixture.root.appending(path: "index.sqlite3")
         let repository = try SQLiteSessionRepository(databaseURL: database)
         try await repository.upsert(child)
@@ -282,9 +280,6 @@ final class SessionForkAndResetTests: XCTestCase {
         await resumed.shutdown()
     }
 
-    /// A fork of the saved conversation is a task of its own nested under its source, and the index
-    /// keeps the link. The side chat made the same way is temporary, as the Codex app's: not nested,
-    /// launched to keep no history of its own, and gone when its tab closes or Yardlet quits.
     func testAClaudeForkNestsUnderItsTaskAndASideChatEndsWithItsTab() async throws {
         let fixture = try ForkFixture()
         defer { fixture.cleanup() }
@@ -325,9 +320,6 @@ final class SessionForkAndResetTests: XCTestCase {
         XCTAssertFalse(workspace.panels.trailingTabs.contains("sideChat"))
     }
 
-    /// An ACP agent that advertises `session/fork` forks its whole session natively: a fork task and a
-    /// side chat each start at once with their own `session/fork` of the source's session and carry no
-    /// text snapshot. One that does not advertise it offers no fork, and its side chat keeps the snapshot.
     func testAnACPForkAndSideChatForkTheAgentsSessionOnlyWhereItAdvertisesIt() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.ACPFork.\(UUID())").resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -371,11 +363,6 @@ final class SessionForkAndResetTests: XCTestCase {
         }
     }
 
-    /// What an ACP runtime answered of its fork outlasts the adapter that answered: after the task that
-    /// taught it ends and the registry makes a new adapter that has not met the agent yet, another task
-    /// still forks, from its own saved session, even one that recorded an earlier CLI and was never asked
-    /// before. A fork resumes its own session later rather than forking again, and another CLI is asked
-    /// afresh.
     func testAnACPForkOutlastsTheRuntimeThatTaughtItAndFollowsTheCLI() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.ACPFork.\(UUID())").resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -414,7 +401,6 @@ final class SessionForkAndResetTests: XCTestCase {
         XCTAssertTrue(model.isAttached(side.id))
         let forkedID = try XCTUnwrap(model.store.sessions.first { $0.id == forked.id }?.providerSessionID)
 
-        // Started again, the fork loads its own session.
         await model.detachRuntime(of: forked.id, reason: .memorySaver)?.value
         let saved = try XCTUnwrap(model.store.sessions.first { $0.id == forked.id })
         try await model.attach(saved, resumesExistingSession: true)
@@ -428,8 +414,6 @@ final class SessionForkAndResetTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A fork the agent refuses says why on its task and leaves no task, conversation or connector scope
-    /// behind, and no ordinary new session in its place; a task with no saved session has none to fork.
     func testAnACPForkTheAgentRefusesLeavesNothingBehind() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.ACPFork.\(UUID())").resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -469,7 +453,6 @@ final class SessionForkAndResetTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A stand-in for an ACP CLI, whose version the runtime's probe reads; a transport stands in for its process.
     private static func fakeKimi(in root: URL) throws -> URL {
         let executable = root.appending(path: "fake-kimi")
         try Data("#!/bin/sh\necho 'kimi 1.0.0'\n".utf8).write(to: executable)
@@ -477,9 +460,6 @@ final class SessionForkAndResetTests: XCTestCase {
         return executable
     }
 
-    /// A side chat opens on a task whose turn is still running, as in the Claude app, through Claude's
-    /// last text that calls no tool, so the fork holds no call without its result. With no such text
-    /// yet the side chat says so, and the task's own error stays clear.
     func testAClaudeSideChatOpensOnARunningTaskThroughItsLastTextWithoutACall() async throws {
         let fixture = try ForkFixture()
         defer { fixture.cleanup() }
@@ -549,7 +529,6 @@ final class SessionForkAndResetTests: XCTestCase {
         let prepared = await model.branch(fixture.parent, placement: .sidePanel)
         let child = try XCTUnwrap(prepared)
         await model.shutdown()
-        // A different active branch has replaced the old checkpoint. Its text is not a fallback.
         _ = try fixture.writeSession(try XCTUnwrap(fixture.parent.providerSessionID), answer: "Different branch")
         let adapter = ForkRecordingAdapter()
         let reopened = try fixture.model(adapter, sessions: [fixture.parent, child])

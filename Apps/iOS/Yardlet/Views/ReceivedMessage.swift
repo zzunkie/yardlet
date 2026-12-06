@@ -1,11 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-// Messages the person did not send (docs/REMOTE_PROTOCOL.md §6.2 `sender`): the Mac draws them apart from the
-// person's own, and so does the phone. A `sender` kind the phone does not know draws as the person's message.
-
-/// A message another task sent: on the left under "Sent from {task}", in a quiet outlined box, with the person's own
-/// words the task passed on under it. The label opens the sending task while the Mac lists it.
 struct MessageFromTask: View {
     let item: RemoteItem
     let session: HostSession
@@ -30,8 +25,6 @@ struct MessageFromTask: View {
     }
 }
 
-/// A background command's or agent's notice that opened the turn: one dim line on the left, as the conversation's own
-/// lines read, not the person's bubble.
 struct BackgroundNotice: View {
     let item: RemoteItem
 
@@ -45,8 +38,6 @@ struct BackgroundNotice: View {
     }
 }
 
-/// A prompt Claude Code's own schedule sent: on the left under "Scheduled check-in" or "Scheduled task: {name}",
-/// clipped to two lines as the Mac clips it.
 struct MessageFromSchedule: View {
     let item: RemoteItem
 
@@ -62,8 +53,6 @@ struct MessageFromSchedule: View {
     }
 }
 
-/// Who sent a message that is not the person's, then what they sent, on the left. With a task to open, the label is a
-/// link to it.
 private struct ReceivedMessage<Content: View>: View {
     let symbol: String
     let label: String
@@ -105,12 +94,10 @@ private struct ReceivedMessage<Content: View>: View {
     }
 }
 
-/// The words of a message someone else sent, in a quiet outlined box; past `lines` they fold under "Show more".
 private struct ReceivedText: View {
     let text: String
     let lines: Int?
     @State private var isExpanded = false
-    /// The height the words take clipped and whole, measured at this width.
     @State private var shownHeight: CGFloat = 0
     @State private var wholeHeight: CGFloat = 0
 
@@ -143,7 +130,6 @@ private struct ReceivedText: View {
     }
 }
 
-/// The person's own words a task passed on, under its message: a quote with whose they are and when.
 private struct QuotedWords: View {
     let quote: RemoteSender.Quote
 

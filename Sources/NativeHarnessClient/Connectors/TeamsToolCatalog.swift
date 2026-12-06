@@ -1,15 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Yardlet's own Microsoft Teams server: the tools it offers each signed-in work or school Microsoft
-/// account, over Microsoft Graph's Teams API (learn.microsoft.com/graph/teams-concept-overview).
-/// Each reaches a harness under the account's slug (`teams_list_chats`). Personal Microsoft
-/// accounts have no Teams in Graph.
-///
-/// Delegated permissions that need no administrator's consent: `Chat.Read`, `ChatMessage.Send`,
-/// `Team.ReadBasic.All`, `Channel.ReadBasic.All`, and `ChannelMessage.Send`. Reading channel
-/// messages needs `ChannelMessage.Read.All`, which only an administrator can grant, so it is left
-/// out. Both sends ask the person before every call through the harness's own approval.
 enum TeamsToolCatalog {
     static let listChats = "list_chats"
     static let listChatMessages = "list_chat_messages"

@@ -58,7 +58,6 @@ extension RemoteTurnProjection {
         return result
     }
 
-    /// Copy only the display content the host sent, never its raw provider payload or tool input.
     static func bodyCopyText(_ item: RemoteItem) -> String? {
         guard let body = item.body else { return nil }
         var texts = [body.command ?? item.text ?? item.title, item.detail, body.output, body.reasoning].compactMap { $0 }

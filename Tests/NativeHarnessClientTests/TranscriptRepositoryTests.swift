@@ -21,10 +21,6 @@ final class TranscriptRepositoryTests: XCTestCase {
         XCTAssertTrue(repository.load(for: sessionID).isEmpty)
     }
 
-    /// A streaming task's snapshot is saved about once a second. Each save writes what changed since
-    /// the last, not the whole history again: a long conversation rewritten every second came to
-    /// 8.6 GB in 18 minutes across a few streaming tasks (2026-11-09). Another reader of the folder
-    /// still gets every save, and a rewound conversation replaces the snapshot.
     func testStreamingSavesWriteWhatChangedNotTheWholeHistory() throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appending(path: "YardletTranscriptStreamingTests-\(UUID().uuidString)")
@@ -58,7 +54,6 @@ final class TranscriptRepositoryTests: XCTestCase {
         }
         _ = try written()
 
-        // A turn of a minute: the answer grows each second and a command runs every ten.
         entries.append(TranscriptEntry(content: .user(text: "One more change")))
         let answer = TranscriptEntry(content: .assistant(text: "", isStreaming: true))
         entries.append(answer)
@@ -82,7 +77,6 @@ final class TranscriptRepositoryTests: XCTestCase {
         XCTAssertLessThan(bytes, history / 4, "A turn of a minute wrote \(bytes) bytes over a history of \(history)")
         XCTAssertEqual(FileTranscriptRepository(directoryURL: rootURL).load(for: sessionID), Array(entries.suffix(500)))
 
-        // Rewinding to an earlier request drops what came after it.
         let rewound = Array(entries.prefix(40)) + [TranscriptEntry(content: .user(text: "Instead, this"))]
         repository.save(rewound, for: sessionID)
         XCTAssertEqual(FileTranscriptRepository(directoryURL: rootURL).load(for: sessionID), rewound)
@@ -109,8 +103,6 @@ final class TranscriptRepositoryTests: XCTestCase {
         XCTAssertTrue(legacy.load(for: sessionID).isEmpty)
     }
 
-    /// The snapshot queue saves a streaming task many times; no save may write to UserDefaults,
-    /// whose change notification waits for the main thread (the 2026-10-22 hang).
     func testSavingAndRemovingWithoutALegacySnapshotDoNotWriteUserDefaults() throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appending(path: "YardletTranscriptNoDefaultsTests-\(UUID().uuidString)")
@@ -132,12 +124,6 @@ final class TranscriptRepositoryTests: XCTestCase {
         XCTAssertTrue(repository.load(for: sessionID).isEmpty)
     }
 
-    /// The 2026-10-22 hang the other way round: a legacy snapshot is still moved, on the snapshot
-    /// queue, when a task's snapshot is first read, and the main thread waits for that read
-    /// (`TranscriptSnapshotWriter.load`). The UserDefaults write that removes the legacy copy must
-    /// not wait for the main thread: the menu bar item observing those defaults is told on the
-    /// writing thread. Before, its main-queue observer held the write until the main thread ran it,
-    /// which it never did while it waited.
     @MainActor
     func testMovingALegacySnapshotOnTheSnapshotQueueDoesNotWaitForTheWaitingMainThread() throws {
         let rootURL = FileManager.default.temporaryDirectory
@@ -156,8 +142,6 @@ final class TranscriptRepositoryTests: XCTestCase {
         let repository = SendableRepository(base: MigratingTranscriptRepository(
             primary: FileTranscriptRepository(directoryURL: rootURL), legacy: legacy))
 
-        // The main thread waits for the queue as `queue.sync` would, but gives up after a while
-        // instead of hanging the test when the write waits for it.
         let read = DispatchSemaphore(value: 0)
         DispatchQueue(label: "TranscriptRepositoryTests.snapshots").async {
             _ = repository.base.load(for: sessionID)

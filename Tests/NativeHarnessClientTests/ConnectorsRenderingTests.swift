@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders Settings → Connectors and the composer's connector list offscreen into
-/// `.build/connectors-qa`, light and dark.
 @MainActor
 final class ConnectorsRenderingTests: XCTestCase {
     private var roots: [URL] = []
@@ -83,8 +81,6 @@ final class ConnectorsRenderingTests: XCTestCase {
         }
     }
 
-    /// `settings-connectors-unreadable-*`: saved settings Yardlet cannot read show none of their
-    /// connectors and say that changes here are not kept; once a save is kept again, the line goes.
     func testTheSettingsPageSaysWhenSavedConnectorsCannotBeRead() async throws {
         let directory = try WindowlessRender.directory("connectors-qa")
         let root = FileManager.default.temporaryDirectory.appending(path: "connectors-unreadable-\(UUID().uuidString)")
@@ -181,9 +177,6 @@ final class ConnectorsRenderingTests: XCTestCase {
         }
     }
 
-    /// A Claude task where Yardlet's Linear stands in for the folder's own: Yardlet's row has its
-    /// switch, and the harness's row under "The harness's own servers" says Yardlet's connector is
-    /// used, in the plain secondary style, not as an error.
     func testAStoodInServerDrawsAsUsingYardletsConnector() throws {
         let directory = try WindowlessRender.directory("connectors-qa")
         let list = try XCTUnwrap(ComposerConnectorList.make(
@@ -213,8 +206,6 @@ final class ConnectorsRenderingTests: XCTestCase {
         XCTAssertFalse(spoken.contains { $0.contains(L10n.string("Error")) }, "\(spoken)")
     }
 
-    /// The session rail's Connectors card: "Add connectors" opens the directory without Settings,
-    /// beside "Manage connectors", and a server still connecting is read again until it settles.
     func testTheRailCardAddsConnectorsAndFollowsAServerStillConnecting() async throws {
         let directory = try WindowlessRender.directory("connectors-qa")
         let list = try XCTUnwrap(ComposerConnectorList.make(

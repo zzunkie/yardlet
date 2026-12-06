@@ -3,16 +3,13 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the menu bar item's menu offscreen into `.build/menu-bar-qa`, light and dark, through
-/// `MenuPanel`, since an `NSMenu` draws only while open on screen.
 @MainActor
 final class MenuBarRenderingTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_792_158_000) // 2026-10-16 13:40 UTC
+    private let now = Date(timeIntervalSince1970: 1_792_158_000)
 
     func testTheMenuDrawsWithItsSectionsUsageAndEndInBothAppearances() throws {
         let directory = try WindowlessRender.directory("menu-bar-qa")
         let model = fixtureModel()
-        // With a staged build ready to install: "Restart to update" before Quit.
         let controller = MenuBarMenuController(content: {
             var menu = model.menuBarMenu(now: self.now)
             menu.update = .ready(build: "abc1234")
@@ -43,7 +40,6 @@ final class MenuBarRenderingTests: XCTestCase {
             XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6))
         }
 
-        // The sidebar's account menu reads the same Usage lines.
         let account = SidebarAccountMenuController(content: SidebarAccountMenu.make(
             settingsSections: SettingsSection.available(hasAccounts: true, hasConnectors: true, hasRemote: true),
             usage: model.menuBarMenu(now: now).usage)) { _ in }
@@ -75,7 +71,6 @@ final class MenuBarRenderingTests: XCTestCase {
         XCTAssertFalse(switches.contains { $0.label == L10n.string("Automatically check for updates") },
                        "A development build has no Sparkle switch")
 
-        // A build with Sparkle's feed and key; the updater is made but never started.
         let sparkle = try XCTUnwrap(YardletSparkle(info: ["SUFeedURL": "https://example.invalid/appcast.xml",
                                                           "SUPublicEDKey": "AAAA"]))
         XCTAssertNil(YardletSparkle(info: ["SUFeedURL": "https://example.invalid/appcast.xml"]), "No key, no updater")
@@ -105,8 +100,6 @@ final class MenuBarRenderingTests: XCTestCase {
                 .defaultAppStorage(defaults)
                 .environment(\.colorScheme, appearance.colorScheme)
         }
-        // General lists the lid row last under its Tasks heading, below the sheet's first screen: each
-        // drawing is scrolled down until the row and its line are in view, as the person scrolls to it.
         for appearance in WindowlessRender.Appearance.allCases {
             let host = WindowlessRender.Host(settings(appearance), size: size, appearance: appearance)
             defer { host.close() }
@@ -127,7 +120,7 @@ final class MenuBarRenderingTests: XCTestCase {
                   offset < document.bounds.height {
                 scrollDown()
             }
-            scrollDown() // the whole row, not only its first line
+            scrollDown()
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "settings-general-lid-\(appearance.suffix).png"))
             guard appearance == .light else { continue }
@@ -175,11 +168,6 @@ final class MenuBarRenderingTests: XCTestCase {
         ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
     }
 
-    // MARK: - Fixture
-
-    /// Ten tasks across Yardlet, Website and Docs and one chat, in every state the menu sorts by,
-    /// four Claude accounts and Codex's default login with their limits, Codex's from a reading two
-    /// days old whose next check failed.
     private func fixtureModel() -> AppModel {
         let yardlet = URL(filePath: "/tmp/menu-bar-qa/yardlet", directoryHint: .isDirectory)
         let website = URL(filePath: "/tmp/menu-bar-qa/website", directoryHint: .isDirectory)
@@ -231,12 +219,9 @@ final class MenuBarRenderingTests: XCTestCase {
             ], hoursAgo: 48),
             snapshot(.claudeCode, "jordan@example.test", "anthropic", claude(used: 0.64, 0.31)),
         ])
-        // Codex's latest check could not finish: its line keeps the two-day-old reading and says so.
         store.publishDefaults([HarnessAccountSnapshot(id: "codex", harness: .codex, providerID: nil, state: .unknown,
             accountLabel: nil, detail: "", credentialOwner: "", checkedAt: now, usage: [], canLogin: false,
             canLogout: false)])
-        // Three more Claude Max accounts in Session Switch folders, as the person moves between them:
-        // one in a team's organization, one read eleven hours ago.
         for (index, (label, session, weekly, organization, hoursAgo)) in [
             ("work@example.test", 0.97, 0.88, "Example Team", 0.0), ("side@example.test", 0.12, nil, nil, 11.0),
             ("spare@example.test", 0.4, 0.55, nil, 0.0),
@@ -262,9 +247,6 @@ final class MenuBarRenderingTests: XCTestCase {
     }
 }
 
-// MARK: - Drawing the menu's items
-
-/// One menu item as the system menu lays it out.
 struct MenuLine: Identifiable {
     enum Kind { case separator, header, item }
     let id: Int
@@ -296,8 +278,6 @@ struct MenuLine: Identifiable {
     }
 }
 
-/// A menu panel: rounded, with the system menu's 13 pt titles, 11 pt subtitles and headers, and
-/// dimmed read-only lines.
 struct MenuPanel: View {
     let lines: [MenuLine]
     var width: CGFloat? = 300
@@ -337,7 +317,6 @@ struct MenuPanel: View {
         case .item:
             let isHighlighted = highlighted == line.id
             HStack(spacing: 6) {
-                // The image column, kept for every row once one row has an image.
                 if lines.contains(where: { $0.image != nil }) {
                     Group {
                         if let image = line.image {
@@ -377,8 +356,6 @@ struct MenuPanel: View {
     }
 }
 
-/// The menu bar with Yardlet's item open, its menu and Recent's More submenu; beside them the
-/// menu with nothing to list and the icon on a light and a dark bar.
 private struct MenuBarShowcase: View {
     let lines: [MenuLine]
     let more: [MenuLine]
@@ -414,7 +391,6 @@ private struct MenuBarShowcase: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 5))
-                    // The 18 pt template at its 36 px, four times over, to read its shape.
                     HStack(spacing: 12) {
                         ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
                             Image(nsImage: icon)
@@ -434,7 +410,6 @@ private struct MenuBarShowcase: View {
                 MenuPanel(lines: more, width: 260)
                     .padding(.top, 8 + MenuPanel.padding + lines.prefix(moreIndex).reduce(0) { $0 + $1.height } - MenuPanel.padding)
                     .padding(.trailing, -4)
-                // As wide as Codex's line with its failed check, as the system menu fits its widest item.
                 MenuPanel(lines: lines, width: 400, highlighted: moreIndex)
                     .padding(.top, 8)
                     .padding(.trailing, 110)

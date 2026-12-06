@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Render only the app's own SwiftUI content. No app window, screen capture or computer-use
-/// connection is involved. Native menu/focus interaction remains a separate acceptance check.
 @MainActor
 final class ComposerCommandRenderingTests: XCTestCase {
     func testOffscreenCommandRowsContainTextWithinTheMenuWidth() throws {

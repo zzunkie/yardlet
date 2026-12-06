@@ -1,23 +1,11 @@
 import Foundation
 
-/// A local record of what Yardlet decided about a task's runtime and turns, so that "why did this
-/// task lose its CLI" or "what ended its turn" can be answered from the Mac it happened on instead of
-/// guessed at:
-/// `~/.yardlet/logs/task-coordination.log`, one JSON object a line, the newest half kept once it
-/// passes 512 KiB. A line names the task by its ID, its harness, what happened and why. It holds
-/// nothing of the conversation, no path, no account and no credential, and leaves the machine only
-/// if the person sends it. Lines are written in order off the caller's thread. Tests never write the
-/// person's file: the log is on only once the live app gives it one.
 final class TaskCoordinationLog: @unchecked Sendable {
     struct Entry: Codable, Equatable, Sendable {
-        /// What happened, such as "runtime-detached".
         var event: String
-        /// The task's ID.
         var task: String
         var harness: String?
-        /// Why, in a fixed word: a `RuntimeDetachReason` or a `TurnEndCause`.
         var reason: String?
-        /// For a turn's end, the status it left the task in.
         var status: String?
     }
 
@@ -38,7 +26,6 @@ final class TaskCoordinationLog: @unchecked Sendable {
     private var file: URL?
     private let queue = DispatchQueue(label: "app.yardlet.task-coordination-log", qos: .utility)
 
-    /// Where lines go; nil, as in tests and fixtures, records nothing.
     var fileURL: URL? {
         get { lock.withLock { file } }
         set { lock.withLock { file = newValue } }
@@ -56,7 +43,6 @@ final class TaskCoordinationLog: @unchecked Sendable {
         }
     }
 
-    /// Returns once every line recorded so far is written.
     func flush() {
         queue.sync {}
     }

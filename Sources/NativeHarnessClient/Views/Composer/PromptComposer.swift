@@ -1,11 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The task composer, one for every harness. What differs between harnesses — the session
-/// controls' choices, the command list, the follow-up queue, bash mode and the send path — comes
-/// from `ComposerSessionOptions`; this view reads it and never compares harnesses. The editing
-/// (text, chips, the typed `/` and `@` lists, paste and drop, bash mode) is `ComposerEditor`'s,
-/// shared with the new-task composer; this view adds the queue, the bottom row and the sends.
 struct PromptComposer: View {
     private enum ComposerMenu: Hashable {
         case attachments
@@ -33,23 +28,17 @@ struct PromptComposer: View {
     let canSteer: Bool
     let prefilledDraft: CodexComposerDraft?
     let prefilledDraftID: UUID?
-    /// The task's follow-up queue: Codex's, or Claude's, whose sent messages Claude Code holds
-    /// until it reads them.
     let codexQueue: [CodexQueuedSubmission]
-    /// The queue's messages the person wrote, and those other tasks sent that could not be sent.
     private var personQueue: [CodexQueuedSubmission] {
         codexQueue.filter(\.isListedInComposer)
     }
     let isCodexQueuePaused: Bool
-    /// The task's folders, searched by a typed `@` mention.
     let mentionRoots: [URL]
-    /// What the Codex app's slash commands need from the task around this composer.
     let codexHasThread: Bool
     let codexTokenUsage: CodexThreadTokenUsage?
     let canOpenSideChat: Bool
     let workspaceURL: URL?
     let actions: ComposerActions
-    /// What this harness's composer offers, read once per update.
     private let options: ComposerSessionOptions
 
     init(
@@ -126,30 +115,19 @@ struct PromptComposer: View {
     @Environment(\.claudeShellCommands) private var shellCommands
     @Environment(\.composerConnectors) private var yardletConnectors
     @Environment(\.taskAccountMove) private var accountMove
-    /// What the send key sends while a turn runs; the key that sends the other way sends the other.
     @AppStorage(FollowUpMode.preferenceKey) private var followUpModeValue = FollowUpMode.steer.rawValue
-    /// Which keys send, as the placeholder, the send button and the follow-up menu name them.
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
-    /// Whether the empty composer shows the suggested next message as its faint text, for Tab or →.
     @AppStorage(NextMessageSuggestionPreference.key) private var showsNextMessageSuggestions = true
 
     private var followUpMode: FollowUpMode {
-        // A task about to move to another account queues on Return, to send after the move.
         accountMove != nil ? .queue : FollowUpMode(rawValue: followUpModeValue) ?? .steer
     }
 
-    /// The queue and steering a message typed now can take: while the turn runs, outside bash mode
-    /// (a shell command runs on its own), where the window gave the composer their submit.
     private var runningFollowUp: ComposerFollowUpOptions? {
         guard isRunning, !isBashMode, let followUp = options.followUp, canSubmit(followUp.delivery) else { return nil }
         return followUp
     }
 
-    /// The key that sends the other way while a turn runs: the follow-up setting's other way. Nil where
-    /// it sends as the send key does. Where Return sends, it is ⌘Return, which in the empty composer
-    /// allows a waiting tool approval as the send key does (`ComposerApprovalKey`). With the ⌘Return send
-    /// shortcuts it is ⇧⌘Return, which answers none, so it is there even where it sends as the send key
-    /// does: the send key in the empty composer would allow the approval.
     private var alternateSubmit: (() -> Void)? {
         let action = runningFollowUp.flatMap { $0.alternateAction(preferred: followUpMode, canSteer: canSteer) }
         let allows = sendShortcut == .return
@@ -160,8 +138,6 @@ struct PromptComposer: View {
         }
     }
 
-    /// The send keys in the empty composer allow the oldest tool approval the task waits on, once
-    /// (`ComposerApprovalKey`); with a draft they send it. Not in bash mode, where Return runs a command.
     private func allowsWaitingApproval() -> Bool { answersWaitingApproval(allowing: true) }
 
     private func answersWaitingApproval(allowing: Bool) -> Bool {
@@ -169,22 +145,17 @@ struct PromptComposer: View {
         return answer(allowing)
     }
 
-    /// The "+" menu's connectors: Yardlet's own, each with this task's switch, and the session's
-    /// MCP servers, read-only.
     private var connectorList: ComposerConnectorList? {
         ComposerConnectorList.make(options.connectors, connectors: yardletConnectors?.records ?? [],
                                    taskState: yardletConnectors?.taskState ?? { _ in .on },
                                    standInServerNames: yardletConnectors?.standInServerNames ?? [])
     }
 
-    /// The context window's "Compact session": Claude Code's `/compact` as the next message, or
-    /// Codex's Compact command, once the turn has finished.
     private var compactAction: ComposerContextUsageDetails.Compact? {
         ComposerContextUsageDetails.Compact.make(options: options, actions: actions, isRunning: isRunning,
                                                  isAttached: isProviderAttached)
     }
 
-    /// Bash mode exists where the harness has it and the window can run the command.
     private var bashModeAvailable: Bool {
         options.bashMode && shellCommands != nil
     }
@@ -197,8 +168,6 @@ struct PromptComposer: View {
         bashModeAvailable && shellCommands?.isRunning == true
     }
 
-    /// While a turn runs the placeholder says what the send keys send, as the Claude app's composer
-    /// does while Claude works.
     private var promptPlaceholder: String {
         if isBashMode { return L10n.string("Enter a shell command") }
         return runningFollowUp?.runningPlaceholder(preferred: followUpMode, keys: sendShortcut) ?? options.placeholder
@@ -252,14 +221,11 @@ struct PromptComposer: View {
         openComposerMenu = nil
     }
 
-    /// Moves the open "+" menu to one of its lists, or back to its first page.
     private func showMenuPage(_ menu: ComposerMenu) {
         requestedMenuReturn = nil
         presentComposerMenu(menu)
     }
 
-    /// What the "+" menu's rows do. A typed `@` still searches the task's files; there is no
-    /// second button for it.
     private var plusMenuActions: ComposerPlusMenu.Actions {
         ComposerPlusMenu.Actions(
             addFiles: {
@@ -278,7 +244,6 @@ struct PromptComposer: View {
             openConnectors: connectorList == nil ? nil : { showMenuPage(.connectors) })
     }
 
-    /// "+" → "Slash commands": the search and the list, with the way back.
     private var commandsPage: some View {
         VStack(alignment: .leading, spacing: 6) {
             ComposerMenuBackHeader(title: L10n.string("Slash commands")) { showMenuPage(.attachments) }
@@ -330,17 +295,14 @@ struct PromptComposer: View {
             suggestion: isBashMode ? nil : composerDraft.shownNextMessageSuggestion(
                 isEnabled: showsNextMessageSuggestions, isRunning: isRunning),
             onEscape: {
-                // In the home's reply, Escape is the home's: nothing the task runs stops.
                 if let escape = actions.escape { escape() }
                 else if isShellCommandRunning { shellCommands?.stop() }
-                // A waiting tool approval is denied first, as the Codex app's Escape denies one.
                 else if isRunning, actions.answerApproval?(false) == true { return }
                 else if isRunning { actions.interrupt() }
                 else if isBashMode { composerDraft.leaveBashMode() }
             },
             onTab: actions.tab,
             onCommandQueryChange: { old, query in
-                // Opening the list reads what its commands need (Codex: Plan mode, Fast, skills).
                 if options.commands?.preparesWhenListOpens == true, old == nil, query != nil {
                     Task { await prepareCommands() }
                 }
@@ -349,11 +311,6 @@ struct PromptComposer: View {
             if showsPausedCodexQueue {
                 ComposerQueuePausedRow(resume: actions.resumeQueue)
             }
-            // Queued messages, one full-width row each above the text, as the Codex and Claude
-            // apps list them: a long message shortens and its actions stay in view.
-            // A message another task sent waits here only until the provider reads it; it is not
-            // the person's to manage, so it shows in the conversation once read, not in this list,
-            // unless it could not be sent: then only the person can send it again or remove it.
             if let followUp = options.followUp, !personQueue.isEmpty {
                 VStack(spacing: 4) {
                     ForEach(Array(codexQueue.enumerated()).filter { $0.element.isListedInComposer },
@@ -378,7 +335,6 @@ struct PromptComposer: View {
         } footer: {
             composerFooterLayout {
                 composerInputControls
-                // Send stays in view however narrow the pane: the model control shortens first.
                 composerActionControls
             }
             .padding(.leading, 10)
@@ -390,8 +346,6 @@ struct PromptComposer: View {
         .padding(.top, 6)
         .padding(.bottom, 16)
         .task(id: statusRefreshKey) {
-            // Detached, this rereads the settings that name the task's model and, for Codex, the
-            // saved thread to show; no session or turn starts.
             if options.refreshesStatusOnAttach { await actions.refreshProviderStatus() }
         }
         .task(id: options.commands?.readsGitRepository == true ? workspaceURL : nil) {
@@ -401,9 +355,6 @@ struct PromptComposer: View {
             }.value
         }
         .onChange(of: inputPolicy.carriesImages, initial: true) { _, carriesImages in
-            // An agent can settle its handshake while the composer already holds an image —
-            // a restored draft, or one typed before the session attached. The attachment stays
-            // put and the user is told, rather than the control vanishing without explanation.
             guard !carriesImages,
                   !HarnessUserInput.projecting(currentDraft).input.images.isEmpty else { return }
             composerDraft.notice = inputPolicy.attachmentRefusalNotice
@@ -425,20 +376,16 @@ struct PromptComposer: View {
         .task(id: prefilledDraftID) {
             guard prefilledDraft != nil else { return }
             applyPrefilledDraft()
-            // Transfer focus after the clicked error/turn action finishes dispatching.
             await Task.yield()
             guard !Task.isCancelled else { return }
             isPromptFocused = true
         }
     }
 
-    /// The task and whether it is attached: the session controls reread its status when either changes.
     private var statusRefreshKey: String {
         "\(providerSession?.id.uuidString ?? "")-\(isProviderAttached)"
     }
 
-    /// One queued message: what it says, shortened to the row, then where it goes and its actions,
-    /// which keep their size so a long message never pushes them out of view.
     private func queueChip(_ item: CodexQueuedSubmission, chip: ComposerQueueChip, at index: Int) -> some View {
         ComposerQueueRow(title: ComposerQueueChip.title(of: item.draft), failed: item.state == .failed,
                          fromTask: item.isFromAnotherTask, chip: chip,
@@ -455,16 +402,12 @@ struct PromptComposer: View {
         AnyLayout(ControlRowLayout(pinsTrailingActions: true))
     }
 
-    /// `+` and `@` follow the protocol, not the harness name: every harness whose protocol
-    /// carries image input keeps them, and one that cannot carry them never shows them. For a
-    /// family that negotiates image input, the agent's own answer decides `+` once it arrives.
     private var inputPolicy: HarnessComposerInputPolicy {
         options.input
     }
 
     private var composerInputControls: some View {
         Group {
-            // One "+" for everything that is added to a message, as in the Codex and Claude apps.
             if inputPolicy.showsMentionControl {
                 Button {
                     presentComposerMenu(.attachments)
@@ -478,7 +421,6 @@ struct PromptComposer: View {
                 .buttonStyle(.borderless)
                 .parityPointer()
                 .focused($focusedComposerControl, equals: .attachmentsTrigger)
-                // The Codex app's tooltip for its "+", which also says `@` reaches the files.
                 .accessibilityLabel(L10n.string("Add files and more"))
                 .help(L10n.string("Add files and more · Type @ to mention a file"))
                 .popover(isPresented: inputMenuBinding) {
@@ -535,7 +477,6 @@ struct PromptComposer: View {
                 compact: compactAction, shortensModelToFit: true
             )
             if isRunning || isShellCommandRunning {
-                // A shell command runs on its own; it is not queued or steered into a turn.
                 if let followUp = runningFollowUp {
                     Button {
                         presentComposerMenu(.queueOrSteer)
@@ -551,8 +492,6 @@ struct PromptComposer: View {
                             }
                         }
                         .foregroundStyle(.secondary)
-                        // A circle while empty; a capsule that grows with the count once people
-                        // wait, so "10" stays on one line.
                         .padding(.horizontal, personQueue.isEmpty ? 0 : 7)
                         .frame(minWidth: 28 * interfaceScale, minHeight: 28 * interfaceScale)
                         .fixedSize()
@@ -564,12 +503,9 @@ struct PromptComposer: View {
                     .focused($focusedComposerControl, equals: .queueOrSteerTrigger)
                     .accessibilityLabel(L10n.string("Queue or steer"))
                     .accessibilityHint(followUp.returnHint(preferred: followUpMode, keys: sendShortcut))
-                    // Its name, then the keys, which stay in view once the draft has text and the
-                    // placeholder is gone.
                     .help("\(L10n.string("Queue or steer")) · \(followUp.runningPlaceholder(preferred: followUpMode, keys: sendShortcut))")
                     .popover(isPresented: composerMenuBinding(.queueOrSteer)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            // Each row says where the message goes, as the placeholder does.
                             Button {
                                 dismissComposerMenu()
                                 submit(.queue)
@@ -604,11 +540,9 @@ struct PromptComposer: View {
                         .onMacShortcutExit { dismissComposerMenu() }
                     }
                 }
-                // Stop stops what was started last: a running shell command before the turn.
                 Button {
                     if isShellCommandRunning { shellCommands?.stop() } else { actions.interrupt() }
                 } label: {
-                    // Send's size, so the button keeps its place when one replaces the other.
                     Image(systemName: "stop.fill")
                         .font(.system(size: 11 * interfaceScale, weight: .bold))
                         .foregroundStyle(.white)
@@ -639,17 +573,13 @@ struct PromptComposer: View {
         composerDraft.submission
     }
 
-    /// A row of the queue-or-steer menu with its key: the send key for the follow-up setting's way,
-    /// the key that sends the other way for the other.
     private func followUpMenuRow(_ title: String, systemImage: String, mode: FollowUpMode,
                                  policy: FollowUpPolicy) -> some View {
-        // A harness that cannot steer queues on the send key.
         let returnMode = policy.steers ? followUpMode : .queue
         return ComposerFollowUpMenuRow(title: title, systemImage: systemImage,
                                        key: mode == returnMode ? sendShortcut.sendSymbol : sendShortcut.alternateSymbol)
     }
 
-    /// Whether the window gave this composer the submit its queue and steering take.
     private func canSubmit(_ path: ComposerSubmissionPath) -> Bool {
         switch path {
         case .codexDraft: actions.submitCodex != nil
@@ -657,15 +587,12 @@ struct PromptComposer: View {
         }
     }
 
-    /// The draft's message, taken as every task composer takes it (`TaskComposerDraft.takeMessage`), to the
-    /// window's path for it. A draft the harness cannot carry stays, with why.
     private func submit(_ action: CodexComposerAction) {
         guard !currentDraft.isEmpty else { return }
         if isBashMode {
             runShellCommand()
             return
         }
-        // A command the harness answers only in its terminal opens the sheet instead of being sent.
         if composerDraft.attachments.isEmpty, let section = harnessSettingsSection(for: composerDraft.text) {
             composerDraft.clear()
             actions.showHarnessSettings?(section)
@@ -680,7 +607,6 @@ struct PromptComposer: View {
         }
     }
 
-    /// The command runs on its own, whether or not a turn is running; the composer returns to chat.
     private func runShellCommand() {
         guard let shellCommands else { return }
         let command = composerDraft.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -697,8 +623,6 @@ struct PromptComposer: View {
         shellCommands.run(command)
     }
 
-    /// Tab in the empty composer: the suggested next message becomes the text, with the caret after
-    /// it, for the person to edit or send. Nothing is sent.
     private func takeNextMessageSuggestion() -> Bool {
         guard composerDraft.takeNextMessageSuggestion(isEnabled: showsNextMessageSuggestions,
                                                       isRunning: isRunning) != nil else { return false }
@@ -712,7 +636,6 @@ struct PromptComposer: View {
         openComposerMenu = nil
     }
 
-    /// A skill joins the next message as Codex's own skill input.
     private func insertSkill(_ skill: CodexSkillSummary) {
         composerDraft.attachments.append(.skill(name: skill.name, path: URL(filePath: skill.path)))
     }
@@ -728,8 +651,6 @@ struct PromptComposer: View {
         }
     }
 
-    /// The section of the task's harness settings that `text`, a `/command` alone, opens: a row the
-    /// composer added for a command the harness answers only in its own terminal.
     private func harnessSettingsSection(for text: String) -> HarnessSettingsSection? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard actions.showHarnessSettings != nil, text.first == "/" else { return nil }
@@ -748,16 +669,12 @@ struct PromptComposer: View {
             tokenUsage: codexTokenUsage, skills: skills)
     }
 
-    /// The typed `/` list: the provider's commands or Codex's own, read when the list opens
-    /// (Codex) or when a slash is typed into a detached Claude task.
     private var editorCommands: ComposerEditorCommands? {
         guard let commands = options.commands else { return nil }
         return ComposerEditorCommands(
             commands: providerCommands, isLoading: isPreparingCommands, error: commands.error,
             choose: insertCommand,
             textEdited: {
-                // A restored draft does not attach a provider. An explicit slash typed into the
-                // focused editor may read the session catalog, like choosing Slash commands from +.
                 guard commands.readsCatalogWhenTypedDetached, !isProviderAttached, !isPreparingCommands else { return }
                 Task { await prepareCommands() }
             })
@@ -783,7 +700,6 @@ struct PromptComposer: View {
         requestedMenuReturn = nil
         openComposerMenu = nil
         if let section = harnessSettingsSection(for: command.invocation) {
-            // As a Codex command runs: the typed `/name` leaves the draft and nothing is sent.
             if ComposerCommands.query(in: composerDraft.text) != nil { composerDraft.text = "" }
             actions.showHarnessSettings?(section)
             return
@@ -796,8 +712,6 @@ struct PromptComposer: View {
         ComposerFieldEditor.insert(command, into: composerDraft, isFocused: $isPromptFocused)
     }
 
-    /// As in the Codex app, a chosen command takes the typed `/name` out of the draft and runs;
-    /// nothing is sent, and other draft content (attachments, text when chosen from +) stays.
     private func runCodexCommand(_ command: CodexComposerCommand) {
         if ComposerCommands.query(in: composerDraft.text) != nil { composerDraft.text = "" }
         switch command {
@@ -809,30 +723,20 @@ struct PromptComposer: View {
             if let skill = skills.first(where: { $0.path == path }) { insertSkill(skill) }
             isPromptFocused = true
         default:
-            // Return keeps the editor; a sheet, alert, side chat or other task takes focus itself.
             isPromptFocused = true
             actions.runCodexCommand?(command)
         }
     }
 
-    /// "Add files or photos": an image (or, for Codex, audio) the harness carries joins as an
-    /// attachment, as the earlier media picker added it; any other file joins as context, as the
-    /// earlier `@` button added it.
     private func chooseFiles() {
         if let chosen = ComposerFilePicker.chooseFiles(policy: inputPolicy) { composerDraft.add(chosen: chosen) }
     }
 
-    /// "Add folder": folders join as context, as the earlier `@` button added them.
     private func chooseFolders() {
         if let chosen = ComposerFilePicker.chooseFolders() { composerDraft.add(chosen: chosen) }
     }
 }
 
-/// A composer compared `.equatable()` is drawn again only when what it shows or offers changed. Its
-/// task surface is drawn again for every fragment a streaming conversation publishes and hands the
-/// composer fresh actions each time; the actions are bound to the same task (`providerSession`), so
-/// they are left out. The draft is compared by identity: its own changes redraw the composer
-/// through Observation.
 extension PromptComposer: @MainActor Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.composerDraft === rhs.composerDraft && lhs.options == rhs.options
@@ -848,11 +752,9 @@ extension PromptComposer: @MainActor Equatable {
     }
 }
 
-/// A row of the composer's queue-or-steer menu with its key at the end, as a menu shows a shortcut.
 struct ComposerFollowUpMenuRow: View {
     let title: String
     let systemImage: String
-    /// The key that sends this way, as a menu writes it (`SendShortcut.sendSymbol`, `alternateSymbol`).
     let key: String
 
     var body: some View {
@@ -868,9 +770,6 @@ struct ComposerFollowUpMenuRow: View {
 }
 
 extension ComposerContextUsageDetails.Compact {
-    /// The context window's "Compact session": Claude Code's `/compact` as the next message, or
-    /// Codex's Compact command, once the turn has finished. The composer's ring and the session
-    /// rail's Context card offer the same.
     @MainActor
     static func make(options: ComposerSessionOptions, actions: ComposerActions, isRunning: Bool,
                      isAttached: Bool) -> ComposerContextUsageDetails.Compact? {

@@ -34,8 +34,6 @@ import XCTest
 
     func testCodexAndOpenCodeOnOneChatGPTAccountBecomeOneAccountWithOneUsageBlock() throws {
         let store = ProviderConnectionStore()
-        // The same ChatGPT login reached through two runtimes. Each runtime assigns
-        // its own metric ids, so only the reported values can prove one account.
         let limits = [
             quota(id: "codex-primary", label: "5 hour limit", detail: "60% remaining"),
             quota(id: "codex-secondary", label: "Weekly limit", detail: "88% remaining", fraction: 0.12),
@@ -154,8 +152,6 @@ import XCTest
         XCTAssertEqual(unread.title, L10n.string("Checking account…"))
         XCTAssertEqual(unread.connectionTitle, HarnessKind.hermes.displayName)
 
-        // One Claude account signed in through two Session Switch folders, read at different times:
-        // the rows and the two readings name their folders where they would read the same.
         let folders = ["4f1c2a8e-3b7d-4e19-9a62-1d8c5b0e7f34", "9b3e6d10-7a45-4c82-b1f9-6e2a0c4d8b57"]
         var twice = folders.enumerated().map { index, folder in
             let connection = ProviderConnection(id: folder, name: "owner@example.test", harness: .claudeCode,
@@ -188,7 +184,6 @@ import XCTest
         XCTAssertEqual(identity.displayLabel, "owner@example.test")
         XCTAssertEqual(identity.groupingOrganization, "Example Org")
         XCTAssertEqual(identity.planLabel, L10n.format("Claude %@ plan", "Max"))
-        // The organization goes beside the address: a team's by name, the address's own as personal.
         XCTAssertEqual(AccountIdentityProjection.organizationTitle("Example Org", of: "owner@example.test"), "Example Org")
         XCTAssertEqual(AccountIdentityProjection.organizationTitle("owner@example.test's Organization",
             of: "owner@example.test"), L10n.string("Personal"))

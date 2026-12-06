@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders Claude's `AskUserQuestion` card as the conversation draws it, under the window's
-/// monochrome tint, light and dark.
 @MainActor
 final class QuestionCardRenderingTests: XCTestCase {
     static let questions = [
@@ -33,7 +31,6 @@ final class QuestionCardRenderingTests: XCTestCase {
             id: "ask", title: "Claude has questions", detail: nil, command: nil,
             structured: .questions(questions), toolCallID: "ask-tool")
         let entry = TranscriptEntry(content: .permission(permission, state: state == .pending ? .pending : .allowed))
-        // Answered, the card reads as the answers the provider recorded.
         let recorded = state == .pending ? nil : picked.answers(for: ConversationRequestForm.choices(questions).questionSteps)
         return ConversationRequest(
             id: "ask", title: permission.title, form: .choices(questions), state: state,
@@ -48,7 +45,6 @@ final class QuestionCardRenderingTests: XCTestCase {
         return input
     }
 
-    /// The card in the conversation's column, under the shell's tint as `MainWindow` sets it.
     static func card(_ request: ConversationRequest, input: ConversationRequestFormInput = .init(),
                      appearance: WindowlessRender.Appearance) -> some View {
         ConversationRequestCard(request: request,
@@ -59,7 +55,6 @@ final class QuestionCardRenderingTests: XCTestCase {
             .frame(width: 640, height: 760, alignment: .top)
             .background(ParityTheme.canvas)
             .tint(Color.primary)
-            // Drawn as in the key window, where a prominent button takes its tint.
             .environment(\.controlActiveState, .key)
             .environment(\.colorScheme, appearance.colorScheme)
     }
@@ -79,9 +74,6 @@ final class QuestionCardRenderingTests: XCTestCase {
         }
     }
 
-    /// No control on a waiting request's panel draws a focus ring (2026-11-20: a person saw one on the question
-    /// card and had asked for none): SwiftUI makes no ring view for the question form, its options and buttons, an
-    /// approval's answers or a plan's buttons, and the plan's field draws none of AppKit's.
     func testNoControlOnAWaitingRequestDrawsAFocusRing() throws {
         let bash = PermissionRequest(id: "bash", title: "Bash", detail: "Deploy the site", command: "npm run deploy",
                                      toolCallID: "bash")
@@ -107,8 +99,6 @@ final class QuestionCardRenderingTests: XCTestCase {
         }
     }
 
-    /// One question whose second option carries a multi-line preview, as Claude Code's
-    /// `AskUserQuestion` sends a mockup to compare.
     static let previewQuestions = [
         PermissionQuestion(
             question: "Which layout should the settings page use?", header: "Layout",
@@ -130,7 +120,6 @@ final class QuestionCardRenderingTests: XCTestCase {
             allowsCustomAnswer: true)
     ]
 
-    /// A turn that ends on the question, waiting or answered with "Tabs", as a task shows it.
     static func previewConversation(answered: Bool) -> [TranscriptEntry] {
         var entries = [
             TranscriptEntry(content: .user(text: "Redo the settings page")),
@@ -186,8 +175,6 @@ final class QuestionCardRenderingTests: XCTestCase {
         }
     }
 
-    /// Skip on the last question sends the answers on the first click, also when the form could
-    /// not be sent before it: here the one question takes only words, and none are typed.
     func testSkipOnTheLastQuestionSendsOnTheFirstClick() throws {
         final class Replies { var sent: [String] = [] }
         let replies = Replies()

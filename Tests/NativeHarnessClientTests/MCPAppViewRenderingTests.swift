@@ -5,13 +5,8 @@ import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
 
-/// A connector call's view drawn in its row by the real web view, in an unshown window, against the local fake
-/// server (`FakeAppServer`): the handshake, the isolation the view runs under, and the row in both appearances under
-/// `.build/mcp-apps-qa/`.
 @MainActor
 final class MCPAppViewRenderingTests: XCTestCase {
-    /// A view written as a server would, without an SDK: it initializes, shows the profile it is given, and then
-    /// tries what a view must not be able to do, reporting each attempt through a call to the view-only tool.
     static let probeView = #"""
     <!doctype html><html><head><meta charset="utf-8">
     <style>
@@ -134,7 +129,6 @@ final class MCPAppViewRenderingTests: XCTestCase {
             let callsBefore = server.calls.count
             await window.settle(until: { server.calls.count >= callsBefore + 2 }, timeout: 30)
 
-            // What the view could do, as it reported it.
             let probes = try XCTUnwrap(server.arguments.dropFirst(callsBefore).first)
             XCTAssertEqual(probes["handler"], .string("undefined"), "The bridge's handler is not in the view's world")
             XCTAssertEqual(probes["parent"], .string("blocked"), "The outer page is another origin")
@@ -157,7 +151,6 @@ final class MCPAppViewRenderingTests: XCTestCase {
         }
     }
 
-    /// A view that only initializes and says how tall it is.
     static let quietView = #"""
     <!doctype html><html><body style="margin:0"><div style="box-sizing:border-box;height:140px;border:2px dashed #4c9aff;
     border-radius:8px;display:flex;align-items:center;justify-content:center;font:14px -apple-system;color:#4c9aff">
@@ -172,8 +165,6 @@ final class MCPAppViewRenderingTests: XCTestCase {
     </script></body></html>
     """#
 
-    /// A long conversation with many views: only the views on screen get a web view, never more than the pool keeps,
-    /// and a streamed answer in the latest turn neither reloads nor redraws them.
     func testALongConversationDrawsOnlyTheViewsOnScreen() async throws {
         let server = FakeAppServer()
         server.viewHTML = Self.quietView
@@ -233,7 +224,6 @@ final class MCPAppViewRenderingTests: XCTestCase {
         XCTAssertEqual(server.reads.count, 1, "One read of the view for every row that shows it")
         let webViews = Set(started.compactMap { $0.webView.map(ObjectIdentifier.init) })
 
-        // The latest turn streams an answer: the drawn views keep their web views.
         var streaming = entries
         for word in 0..<20 {
             streaming.append(TranscriptEntry(createdAt: start.addingTimeInterval(400_000 + Double(word)),
@@ -251,7 +241,6 @@ final class MCPAppViewRenderingTests: XCTestCase {
         (view as? MCPAppWebView) ?? view.subviews.lazy.compactMap(webView).first
     }
 
-    /// The web view's own picture over the window's capture, which leaves a web view's remote layer out.
     static func draw(_ snapshot: NSImage, of webView: NSView, into bitmap: NSBitmapImageRep, hosting: NSView) {
         var frame = webView.convert(webView.bounds, to: hosting)
         if hosting.isFlipped { frame.origin.y = hosting.bounds.height - frame.maxY }

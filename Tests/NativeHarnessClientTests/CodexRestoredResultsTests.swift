@@ -2,10 +2,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Results Codex already sent must stay readable: a child agent's message in "Copy item details",
-/// and an MCP tool's `resource_link` in the result body (2026-10-22 audit F05 copy, F06).
 final class CodexRestoredResultsTests: XCTestCase {
-    // MARK: - F05: child results in the copied item details
 
     func testCopiedCollaborationDetailsCarryEachChildStatusAndMessage() throws {
         let item = collaborationItem(receivers: ["child-a", "child-b", "child-c"], states: [
@@ -19,7 +16,6 @@ final class CodexRestoredResultsTests: XCTestCase {
         XCTAssertTrue(payload.contains("child-b: errored\nB: build failed\nline 2"), payload)
         XCTAssertTrue(payload.contains("child-c: running"), payload)
         XCTAssertFalse(payload.contains("null"), "A child without a message adds no placeholder")
-        // The receivers' own order, the order the card lists them in.
         let order = ["child-a:", "child-b:", "child-c:"].compactMap { payload.range(of: $0)?.lowerBound }
         XCTAssertEqual(order, order.sorted())
         XCTAssertEqual(order.count, 3)
@@ -81,8 +77,6 @@ final class CodexRestoredResultsTests: XCTestCase {
         XCTAssertNil(agent.output)
     }
 
-    // MARK: - F06: resource_link in an MCP result
-
     func testResourceLinkOnlyResultIsNotEmpty() throws {
         let projection = CodexMCPResultProjection(result: content([link(
             name: "audit-report", title: "Audit report", uri: "https://example.com/report",
@@ -141,7 +135,6 @@ final class CodexRestoredResultsTests: XCTestCase {
             XCTAssertEqual(url.path(percentEncoded: false), expected.path, expected.uri)
             XCTAssertEqual(url.fragment(), expected.fragment, expected.uri)
             XCTAssertEqual(value.uri, expected.uri, "The URI is shown as written")
-            // The files panel reads the line and column from the fragment it is handed.
             let location = try WorkspaceFileLocation.resolve(url, in: URL(filePath: "/tmp"))
             XCTAssertEqual(location.line, expected.fragment.flatMap { Int($0.dropFirst().prefix { $0.isNumber }) },
                            expected.uri)
@@ -189,8 +182,6 @@ final class CodexRestoredResultsTests: XCTestCase {
     }
 
     func testOtherResultConsumersStillReadOnlyText() {
-        // run_agent, spawn_task and create_scheduled_task read the text blocks; a link beside them
-        // must not change what they parse.
         let tool = mcpTool(result: content([
             link(name: "report", uri: "https://example.com/r"),
             .object(["type": .string("text"), "text": .string("ok")])
@@ -240,8 +231,6 @@ final class CodexRestoredResultsTests: XCTestCase {
             XCTAssertTrue(card.copyDetails?.contains("https://example.com/r") == true)
         }
     }
-
-    // MARK: - Fixtures
 
     private func collaborationItem(
         receivers: [String], states: [String: JSONValue], status: String = "completed"

@@ -1,6 +1,5 @@
 import Foundation
 
-/// What the schedule editor holds while the person fills it in, and the schedule it makes.
 struct ScheduleDraft: Equatable {
     enum Kind: String, CaseIterable, Identifiable {
         case daily, weekly, interval, once
@@ -16,15 +15,12 @@ struct ScheduleDraft: Equatable {
         }
     }
 
-    /// Where a new run starts: a project's primary folder, a folder no project holds, or a chat.
     enum Place: Hashable {
         case project(UUID)
         case folder(String)
         case chat
     }
 
-    /// One of the editor's times of day. Its id stays with it while times are added and removed, so each
-    /// picker stays with its time, and no later row takes it.
     struct TimeRow: Identifiable, Equatable {
         let id: Int
         var time: ScheduleTime
@@ -33,16 +29,11 @@ struct ScheduleDraft: Equatable {
     var name = ""
     var prompt = ""
     var kind = Kind.daily
-    /// The daily and weekly trigger's times of day, at least one, as the editor lists them; the trigger
-    /// keeps them earliest first.
     private(set) var timeRows = [TimeRow(id: 0, time: ScheduleTime(hour: 9, minute: 0))]
     private var nextTimeRowID = 1
-    /// The weekly trigger's days, and the days an interval runs on (all when it is every day).
     var days = ScheduleWeekday.weekdays
     var intervalDays = ScheduleWeekday.everyDay
     var intervalHours = 1
-    /// Kept from the schedule being edited, so an interval keeps its rhythm; a new one counts from
-    /// today's midnight, so every 3 hours is 0:00, 3:00, 6:00… as cron's `*/3` hours are.
     var intervalAnchor: Date?
     var onceAt: Date
     var mode = ScheduleDestination.Mode.newTask
@@ -54,7 +45,6 @@ struct ScheduleDraft: Equatable {
     var startsInNewWorktree = false
     var parentTaskID: UUID?
 
-    /// A new schedule: tomorrow-ish defaults, in the new-task screen's project and harness.
     init(now: Date, calendar: Calendar = .autoupdatingCurrent, place: Place = .chat, harness: HarnessKind? = nil,
          accountID: String? = nil, modelChoice: NewTaskModelChoice? = nil, startsInNewWorktree: Bool = false) {
         let nextHour = calendar.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? now
@@ -66,7 +56,6 @@ struct ScheduleDraft: Equatable {
         self.startsInNewWorktree = startsInNewWorktree
     }
 
-    /// The editor for an existing schedule.
     init(editing schedule: ScheduledTask, now: Date, calendar: Calendar = .autoupdatingCurrent) {
         self.init(now: now, calendar: calendar)
         name = schedule.name
@@ -105,7 +94,6 @@ struct ScheduleDraft: Equatable {
         parentTaskID = destination.parentTaskID
     }
 
-    /// The times in the editor's order. Setting them starts the rows afresh.
     var times: [ScheduleTime] {
         get { timeRows.map(\.time) }
         set {
@@ -114,9 +102,6 @@ struct ScheduleDraft: Equatable {
         }
     }
 
-    /// The time Add time adds: an hour after the latest time, at its minute, or the next hour after it that is
-    /// an hour or more from every time. Nil once there are `ScheduleTrigger.maxTimes` or no hour is left, which
-    /// also turns Add time off.
     var nextTime: ScheduleTime? {
         guard times.count < ScheduleTrigger.maxTimes else { return nil }
         guard let latest = times.max() else { return ScheduleTime(hour: 9, minute: 0) }
@@ -130,7 +115,6 @@ struct ScheduleDraft: Equatable {
         nextTimeRowID += 1
     }
 
-    /// Removes a time, but never the last one.
     mutating func removeTime(_ id: TimeRow.ID) {
         guard timeRows.count > 1 else { return }
         timeRows.removeAll { $0.id == id }
@@ -157,7 +141,6 @@ struct ScheduleDraft: Equatable {
         }
     }
 
-    /// What keeps the schedule from being saved, or nil.
     func problem(now: Date, calendar: Calendar = .autoupdatingCurrent) -> String? {
         if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return L10n.string("Write what each run asks.") }
         switch mode {
@@ -181,12 +164,10 @@ struct ScheduleDraft: Equatable {
         }
     }
 
-    /// The first run the schedule would make, for the editor's preview.
     func nextRun(now: Date, calendar: Calendar = .autoupdatingCurrent) -> Date? {
         trigger(now: now, calendar: calendar).nextSlot(after: now, calendar: calendar)
     }
 
-    /// The schedule this draft makes. `existing` keeps its identity, history and origin.
     func schedule(projects: [Project], existing: ScheduledTask?, now: Date,
                   calendar: Calendar = .autoupdatingCurrent, targetHarness: HarnessKind? = nil) -> ScheduledTask {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -214,7 +195,6 @@ struct ScheduleDraft: Equatable {
         var schedule = existing ?? ScheduledTask(name: "", prompt: "", trigger: trigger(now: now, calendar: calendar),
                                                  destination: destination, createdAt: now)
         schedule.name = trimmedName.isEmpty ? SessionTitleProjection.provisionalTitle(from: prompt) : trimmedName
-        // A prompt the person rewrote is theirs, whoever wrote the one before.
         if schedule.prompt != prompt { schedule.agentTaskID = nil }
         schedule.prompt = prompt
         schedule.trigger = trigger(now: now, calendar: calendar)

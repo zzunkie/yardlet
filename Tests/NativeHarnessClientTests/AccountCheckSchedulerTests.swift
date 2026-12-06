@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The accounts store's one check scheduler: one check per account at a time, one freshness rule,
-/// and the newest check's answer is the one shown.
 @MainActor final class AccountCheckSchedulerTests: XCTestCase {
     func testRequestsForAnAccountWhoseCheckIsRunningWaitForThatCheck() async throws {
         let reads = ReadGate()
@@ -15,7 +13,6 @@ import XCTest
         try store.save(saved)
         let runtime = try runtime()
 
-        // The chip, the account sheet and Settings ask at once; the refresh button too.
         let chip = Task { await store.check(defaultsOf: [.claudeCode], savedOf: [.claudeCode], runtimeSelections: runtime) }
         let sheet = Task { await store.check(defaultsOf: [], savedOf: [.claudeCode], runtimeSelections: runtime) }
         let settings = Task { await store.check(defaultsOf: [.claudeCode], savedOf: [.claudeCode],
@@ -51,7 +48,6 @@ import XCTest
         counts = await reads.counts
         XCTAssertEqual(counts["codex"], 2, "The refresh button checks a fresh reading again")
 
-        // Home's usage band reads again every 15 minutes, keeping any reading made meanwhile.
         let span = TokenUsagePace.span
         await store.check(defaultsOf: [.codex], savedOf: [], policy: .ifOlderThan(span), runtimeSelections: runtime)
         counts = await reads.counts
@@ -82,7 +78,6 @@ import XCTest
     func testARestartedCheckDiscardsTheAnswerOfTheOneItReplaced() async throws {
         let reads = ReadGate()
         let store = ProviderConnectionStore(defaultLoader: { descriptor, _ in
-            // The first read describes the login before a sign-in finished; later ones after it.
             await reads.read(descriptor.id.rawValue, harness: descriptor.id, state: nil)
         })
         let runtime = try runtime()
@@ -106,7 +101,6 @@ import XCTest
         let runtime = try runtime()
         let check = Task { await store.check(defaultsOf: [.codex], savedOf: [], runtimeSelections: runtime) }
         try await waitUntil { await reads.waiting.count == 1 }
-        // The Codex account monitor reports a sign-in while the one-shot check still runs.
         store.publishDefaults([snapshot(.codex, .signedIn)])
         XCTAssertFalse(store.isCheckingDefault(.codex))
         await reads.open()
@@ -119,8 +113,6 @@ import XCTest
         XCTAssertFalse(store.finishRead(token, with: snapshot(.codex, .unknown)),
             "A read started before a check is not shown after it")
     }
-
-    // MARK: Helpers
 
     private func runtime() throws -> RuntimeSelectionStore {
         let suite = testDefaultsSuite("account-scheduler")
@@ -135,8 +127,6 @@ private func snapshot(_ harness: HarnessKind, _ state: AccountAuthState) -> Harn
         checkedAt: Date(), usage: [], canLogin: state != .signedIn, canLogout: state == .signedIn)
 }
 
-/// Holds reads until opened and counts them per key. A nil state answers signed out for the
-/// first read of a key and signed in after.
 private actor ReadGate {
     private var isOpen: Bool
     private(set) var waiting: [CheckedContinuation<Void, Never>] = []

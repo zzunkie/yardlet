@@ -2,47 +2,34 @@
 import CSQLite
 import Foundation
 
-/// A made-up Firefox data folder for the tests and QA of `BrowserLoginImport`: `profiles.ini` naming its profiles, the
-/// installation's own first, and in each a `cookies.sqlite` in Firefox 158's schema (version 17: expiry in
-/// milliseconds, SameSite 256 when the site sent none) in WAL mode, values in plain text as Firefox keeps them, and,
-/// when it has visits, a `places.sqlite` with `moz_places` and `moz_historyvisits`.
 enum FirefoxProfileFixture {
     struct Cookie {
-        /// As Firefox stores it: a leading dot for a domain cookie.
         var host: String
         var name: String
         var value: String
         var path = "/"
         var secure = true
         var httpOnly = true
-        /// Firefox's: 0 none, 1 lax, 2 strict, 256 unset.
         var sameSite = 0
         var expires = Date().addingTimeInterval(86_400)
-        /// `^partitionKey=…` for a partitioned cookie, `^userContextId=1` for a container's.
         var originAttributes = ""
     }
 
-    /// A visit as Firefox's `places.sqlite` keeps it.
     struct Visit {
         var url: String
         var title = ""
         var date: Date
-        /// nsINavHistoryService: 1 link, 2 typed, 5 and 6 redirects, 7 download, 8 framed link, 9 reload.
         var type = 1
-        /// Firefox hides a redirect's source and frames' pages.
         var hidden = false
     }
 
     struct Profile {
-        /// Under the browser's folder, as `profiles.ini` names it (`Profiles/x.default-release`).
         var path: String
         var name: String
         var cookies: [Cookie]
         var visits: [Visit] = []
     }
 
-    /// Writes the browser's folder at `root` (Application Support's `<browser folder>`); `installed` is the profile the
-    /// installation uses, `marked` the one `profiles.ini` marks default.
     static func make(at root: URL, profiles: [Profile], installed: String, marked: String? = nil) throws {
         var ini = "[General]\nStartWithLastProfile=1\nVersion=2\n\n"
         for (index, profile) in profiles.enumerated() {
@@ -61,8 +48,6 @@ enum FirefoxProfileFixture {
         }
     }
 
-    /// `moz_places` with each address's counts as Firefox keeps them, and `moz_historyvisits`; times in microseconds
-    /// since 1970.
     private static func writePlaces(_ url: URL, visits: [Visit]) throws {
         try? FileManager.default.removeItem(at: url)
         var handle: OpaquePointer?
@@ -111,7 +96,6 @@ enum FirefoxProfileFixture {
         }
     }
 
-    /// Leaves the database open in WAL mode with the rows still in `cookies.sqlite-wal`, as a running Firefox keeps it.
     private static func writeDatabase(_ url: URL, cookies: [Cookie]) throws {
         for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(at: URL(filePath: url.path(percentEncoded: false) + suffix)) }
         var handle: OpaquePointer?
@@ -151,8 +135,6 @@ enum FirefoxProfileFixture {
             sqlite3_bind_int64(statement, 12, now)
             guard sqlite3_step(statement) == SQLITE_DONE else { throw CocoaError(.fileWriteUnknown) }
         }
-        // Closing the last connection would checkpoint the rows into the database; a running Firefox keeps them in
-        // the WAL, so the copy must bring it along. Copying the files while the connection is open leaves them there.
         let held = url.deletingLastPathComponent().appending(path: "held")
         try? FileManager.default.removeItem(at: held)
         try FileManager.default.createDirectory(at: held, withIntermediateDirectories: true)

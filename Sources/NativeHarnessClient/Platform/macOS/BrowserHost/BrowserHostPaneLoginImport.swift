@@ -1,17 +1,11 @@
 import Foundation
 
-/// "Import from Another Browser…" from the page's menu, the panel's ⋯ menu or Settings › Passwords
-/// (docs/BROWSER_SESSION_ISOLATION.md 10).
 struct BrowserLoginImportRequest: Identifiable {
     let id = UUID()
-    /// The site of the page the person was on, chosen at first when the browser has cookies for it.
     var site: String?
-    /// Opened from a task's browser panel, whose task takes the sign-ins too; false from Settings.
     var forTask = true
 }
 
-/// Another browser's sign-ins in the browser panel: the menu items, and the import into the default profile, which
-/// tasks share, and into this task's profile of its own if it has one (docs/BROWSER_SESSION_ISOLATION.md 10).
 extension BrowserHostPaneController {
     func loginImportMenuItems() -> [BrowserPanelMenuItem] {
         [BrowserPanelMenuItem(L10n.string("Import from Another Browser…")) { [weak self] in self?.startLoginImport() }]
@@ -22,8 +16,6 @@ extension BrowserHostPaneController {
         loginImport = BrowserLoginImportRequest(site: host.map { BrowserLoginImport.site(of: $0, suffixes: vault.suffixes) })
     }
 
-    /// Brings the chosen sites' cookies over from `profile`, and its visit history when `history`, then reloads the
-    /// page when it is one of the sites. `password` stands in for a Chromium browser's keychain item in QA runs.
     func importLogins(from profile: BrowserLoginImport.Profile, sites: [String], history: Bool = false,
                       password: (@Sendable () throws -> Data)? = nil) async throws {
         var profiles: [String?] = [nil]
@@ -38,11 +30,6 @@ extension BrowserHostPaneController {
 }
 
 extension BrowserHostClient {
-    /// What the person chose in the import sheet: the cookies of `sites` from `profile` into each of `profiles` (a
-    /// key; nil for the default profile), and, when `history`, the profile's visit history into the address field's
-    /// history. Both are read off the main thread before anything is written, so a refused keychain item or an
-    /// unreadable database imports nothing. A Chromium browser's keychain item is read only when there are sites, after
-    /// the person chose Import. Returns what the panel or Settings says.
     func importFromBrowser(_ profile: BrowserLoginImport.Profile, sites: [String], history: Bool, into profiles: [String?],
                            password: (@Sendable () throws -> Data)? = nil) async throws -> String {
         let addressHistory = history ? addressHistory : nil
@@ -70,7 +57,6 @@ extension BrowserHostClient {
         }
         if let addressHistory, let imported = read.history {
             addressHistory.merge(imported, from: profile.id)
-            // A search counts as its results page.
             let pages = imported.pages.count + imported.searches.count
             notice.append(pages == 0 ? L10n.format("%@ had no new visit history.", profile.browser.name)
                           : pages == 1 ? L10n.format("Imported 1 page of visit history from %@.", profile.browser.name)

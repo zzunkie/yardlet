@@ -1,20 +1,9 @@
 import Foundation
 
-/// Makes, removes, and remakes the linked worktrees Yardlet runs new tasks in.
-///
-/// Every Git command runs off the main actor with a deadline, as the review panel's do, and like
-/// the Codex app's without the repository's hooks. A checkout needs neither the network nor any
-/// program but Git: Git LFS's filter is left out of it, as both apps leave it out of theirs, and the
-/// LFS files are then filled from what this Mac already downloaded, as the Claude app fills them. Removal is deliberately narrow: only a folder
-/// inside Yardlet's own worktree folder that Git confirms is a linked worktree, only when nothing
-/// in it is uncommitted, and only when its HEAD and its `yardlet/` branch have no commit that
-/// another local branch lacks. Removal never forces, and no branch is ever deleted: the branch is
-/// what lets an unarchived task get its worktree back.
 actor TaskWorktreeService {
     nonisolated let layout: TaskWorktreeLayout
     private let executableURL: URL
     private let timeout: Duration
-    /// Checking out, or deleting, a large worktree can take far longer than a query.
     private let checkoutTimeout: Duration
     private let environment: [String: String]
     private let outputLimit = 1024 * 1024
@@ -33,11 +22,6 @@ actor TaskWorktreeService {
         self.environment = environment
     }
 
-    // MARK: - Creating
-
-    /// Makes a linked worktree from the current HEAD of the repository holding `folder`, on a new
-    /// `yardlet/` branch named after `prompt`. When anything fails, whatever this call made is
-    /// taken back before the error is thrown.
     func create(from folder: URL, prompt: String) async throws -> TaskWorktree {
         do {
             return try await makeWorktree(from: folder, prompt: prompt)
@@ -60,7 +44,6 @@ actor TaskWorktreeService {
         let baseCommit = firstLine(head.text)
         guard head.status == 0, !baseCommit.isEmpty else { throw TaskWorktreeError.noCommits }
 
-        // A worktree made from another worktree still belongs to the repository both came from.
         let repository = commonDirectory.lastPathComponent == ".git"
             ? commonDirectory.deletingLastPathComponent()
             : toplevel
@@ -116,14 +99,9 @@ actor TaskWorktreeService {
         )
     }
 
-    /// Git LFS's filter, off for a checkout: LFS files come out as their pointers, and nothing needs
-    /// `git-lfs` or the network (the Claude app's and the Codex app's `worktree add`).
     private static let withoutLargeFileFilter = ["-c", "filter.lfs.clean=", "-c", "filter.lfs.smudge=",
                                                  "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false"]
 
-    /// Fills a new checkout's Git LFS files from the content this Mac already downloaded
-    /// (`git lfs checkout`, which never downloads), as the Claude app fills a new worktree. Returns
-    /// how many stay pointers: their content was never downloaded here, or Git LFS is not installed.
     private func fillLargeFiles(in worktreeURL: URL) async -> Int {
         guard let listed = try? await run(["ls-files", "-z", ":(attr:filter=lfs)"], in: worktreeURL),
               listed.status == 0 else { return 0 }
@@ -132,13 +110,9 @@ actor TaskWorktreeService {
         guard let filled = try? await run(["lfs", "checkout"], in: worktreeURL, timeout: checkoutTimeout),
               filled.status == 0,
               let local = try? await run(["lfs", "ls-files"], in: worktreeURL), local.status == 0 else { return count }
-        // "<oid> * <path>" for a file whose content is here, "<oid> - <path>" for one whose is not.
         return local.text.split(separator: "\n").filter { $0.split(separator: " ").dropFirst().first == "-" }.count
     }
 
-    /// Takes back a worktree `create` made when the task it was for never came to exist. Nothing
-    /// should have touched it since; if anything did, Git refuses and it stays. The branch is
-    /// deleted only while it still points at the commit it started from.
     func discard(_ worktree: TaskWorktree) async {
         let removed = try? await run(["worktree", "remove", Self.argument(worktree.worktreeURL)],
                                      in: worktree.sourceURL, timeout: checkoutTimeout)
@@ -150,27 +124,16 @@ actor TaskWorktreeService {
 
     private func discardCreated(worktreeURL: URL, branch: String, baseCommit: String, in repository: URL) async {
         let path = Self.argument(worktreeURL)
-        // Only this call's own, just-made folder is forced: a checkout cut off part way reads as
-        // changed. `remove` also clears Git's record of a folder that never fully appeared.
         _ = try? await run(["worktree", "remove", "--force", path], in: repository)
-        // Only what Git left of its own checkout goes: an empty folder, or one holding a worktree's
-        // `.git` file. Anything else at that path is not this call's to delete.
         var gitIsDirectory: ObjCBool = false
         let hasWorktreeGitFile = FileManager.default.fileExists(atPath: path + "/.git", isDirectory: &gitIsDirectory)
             && !gitIsDirectory.boolValue
         let isEmptyFolder = (try? FileManager.default.contentsOfDirectory(atPath: path))?.isEmpty == true
         if hasWorktreeGitFile || isEmptyFolder { try? FileManager.default.removeItem(at: worktreeURL) }
-        // `git worktree add -b` keeps the branch it made even when the checkout then fails.
         _ = try? await run(["update-ref", "-d", "refs/heads/" + branch, baseCommit], in: repository)
         removeEmptyRepositoryFolder(of: worktreeURL)
     }
 
-    // MARK: - Archive clean-up
-
-    /// Removes the Yardlet worktree `workspaceURL` runs in when nothing in it would be lost: no
-    /// uncommitted or untracked files (ignored ones do not count), and no commit on its HEAD or its
-    /// `yardlet/` branch that another local branch lacks. Anything else leaves the worktree exactly
-    /// as it was. The branch always stays.
     func cleanUp(workspaceURL: URL, recordedBranch: String?) async -> TaskWorktreeCleanup {
         guard let worktreeURL = layout.worktreeURL(containing: workspaceURL) else { return .untouched }
         let path = Self.argument(worktreeURL)
@@ -188,8 +151,6 @@ actor TaskWorktreeService {
             where candidate.hasPrefix(TaskWorktreeLayout.branchPrefix) && !ownBranches.contains(candidate) {
                 if try await branchExists(candidate, in: worktreeURL) { ownBranches.append(candidate) }
             }
-            // Commits HEAD or Yardlet's own branches reach that no other local branch does. HEAD
-            // goes first: on a detached HEAD such commits are on no branch at all.
             let head = try await run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: worktreeURL)
             let tips = (head.status == 0 ? [(firstLine(head.text), headBranch)] : [])
                 + ownBranches.map { ("refs/heads/" + $0, Optional($0)) }
@@ -211,11 +172,6 @@ actor TaskWorktreeService {
         }
     }
 
-    // MARK: - Making a worktree again
-
-    /// Puts back the worktree a task ran in when its folder has gone, checking out the task's own
-    /// branch again in the same place: an unarchived task's Yardlet worktree, and a worktree the person
-    /// asks back for a task whose folder is gone (`worktreeName`).
     func restore(workspaceURL: URL, repositoryURL: URL?, branch: String?,
                  worktreeName: String? = nil) async -> TaskWorktreeRestoration {
         guard let worktreeURL = worktreeURL(containing: workspaceURL, named: worktreeName) else { return .notNeeded }
@@ -232,8 +188,6 @@ actor TaskWorktreeService {
             var added = try await run(add, in: repositoryURL, timeout: checkoutTimeout)
             if added.status != 0,
                try await registeredWorktreePaths(in: repositoryURL).contains(Self.comparablePath(worktreeURL)) {
-                // The folder was deleted without Git hearing of it. Forget that one record only;
-                // a repository-wide prune would also forget worktrees on a drive that is not mounted.
                 _ = try await run(["worktree", "remove", path], in: repositoryURL)
                 added = try await run(add, in: repositoryURL, timeout: checkoutTimeout)
             }
@@ -249,15 +203,12 @@ actor TaskWorktreeService {
         }
     }
 
-    /// A missing checkout keeps its branch when Git can restore it. A branch in use elsewhere
-    /// and an unreadable repository must not offer an empty folder in its place.
     func folderRecovery(workspaceURL: URL, repositoryURL: URL?, branch: String?,
                         worktreeName: String?) async -> TaskFolderRecovery {
         guard let worktree = worktreeURL(containing: workspaceURL, named: worktreeName) else {
             return repositoryURL == nil ? .emptyFolder : .unavailable
         }
         if FileManager.default.fileExists(atPath: Self.argument(worktree)) {
-            // Only a subdirectory of a still-present checkout was removed.
             return Project.isSamePath(workspaceURL, worktree) ? .unavailable : .emptyFolder
         }
         guard let repositoryURL, FileManager.default.fileExists(atPath: repositoryURL.nativePath) else { return .unavailable }
@@ -276,7 +227,6 @@ actor TaskWorktreeService {
                     return .unavailable
                 }
             }
-            // Git searches ancestors: a repository that vanished cannot be replaced by its parent.
             guard foundRepository else { return .unavailable }
             guard let branch, try await branchExists(branch, in: repositoryURL) else { return .emptyFolder }
             return .worktree(branch)
@@ -285,8 +235,6 @@ actor TaskWorktreeService {
         }
     }
 
-    /// The worktree a task's folder is in: Yardlet's own by its layout, or, given the name the task
-    /// recorded for it (`WorkspaceGitOrigin.worktreeName`), the nearest folder of that name holding it.
     nonisolated func worktreeURL(containing workspaceURL: URL, named name: String?) -> URL? {
         if let worktreeURL = layout.worktreeURL(containing: workspaceURL) { return worktreeURL }
         guard let name, !name.isEmpty else { return nil }
@@ -298,10 +246,6 @@ actor TaskWorktreeService {
         return nil
     }
 
-    // MARK: - Git queries
-
-    /// Whether the folder is the top of a linked worktree — not a main checkout, a plain folder,
-    /// or a folder inside something else.
     private func isLinkedWorktree(_ worktreeURL: URL) async throws -> Bool {
         let result = try await run(["rev-parse", "--path-format=absolute", "--show-toplevel",
                                     "--git-common-dir", "--git-dir"], in: worktreeURL)
@@ -336,9 +280,6 @@ actor TaskWorktreeService {
         })
     }
 
-    /// Makes the folder the worktree goes in, `~/.yardlet/worktrees/<repository>` for Yardlet's own.
-    /// Spotlight is kept out of Yardlet's whole folder, as the Codex app keeps it out of its own: these
-    /// are copies of repositories it already indexes.
     private func prepareFolder(for worktreeURL: URL) throws {
         try FileManager.default.createDirectory(at: worktreeURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
@@ -349,7 +290,6 @@ actor TaskWorktreeService {
         }
     }
 
-    /// `~/.yardlet/worktrees/<repository>` goes once its last worktree has.
     private func removeEmptyRepositoryFolder(of worktreeURL: URL) {
         let folder = worktreeURL.deletingLastPathComponent()
         guard Self.comparablePath(folder.deletingLastPathComponent()) == Self.comparablePath(layout.rootURL),
@@ -358,14 +298,10 @@ actor TaskWorktreeService {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// A folder as Git is given it. Git matches a missing worktree's record by the exact path it
-    /// was made with, so a trailing slash would make the record unrecognisable.
     private static func argument(_ url: URL) -> String {
         ProjectSidebarPresentation.normalizedPath(for: url)
     }
 
-    /// Git reports real paths, and the temporary folder and some homes are reached through
-    /// symlinks. The deepest folder that exists is resolved, so a missing worktree compares too.
     static func comparablePath(_ url: URL) -> String {
         var existing = URL(filePath: ProjectSidebarPresentation.normalizedPath(for: url))
         var missing: [String] = []
@@ -379,8 +315,6 @@ actor TaskWorktreeService {
         return ([resolved == "/" ? "" : resolved] + missing).joined(separator: "/")
     }
 
-    // MARK: - Running Git
-
     private struct Output {
         let text: String
         let errorText: String
@@ -391,8 +325,6 @@ actor TaskWorktreeService {
         guard output.status == 0 else { throw TaskWorktreeError.gitFailed(message(of: output)) }
     }
 
-    /// Git's own explanation: its `fatal:` and `error:` lines when it wrote any, which leaves out
-    /// progress lines and hints in whatever language Git speaks.
     private func message(of output: Output) -> String {
         let lines = output.errorText
             .split(separator: "\n")
@@ -414,7 +346,6 @@ actor TaskWorktreeService {
 
     private func run(_ arguments: [String], in directory: URL, timeout: Duration? = nil) async throws -> Output {
         let deadline = ContinuousClock.now + (timeout ?? self.timeout)
-        // Output goes to files rather than pipes so a chatty command can never block on a full pipe.
         let outputURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-worktree-\(UUID().uuidString).out")
         let errorURL = outputURL.deletingPathExtension().appendingPathExtension("err")
@@ -432,9 +363,7 @@ actor TaskWorktreeService {
         let process = Process()
         process.executableURL = executableURL
         process.currentDirectoryURL = directory
-        // The repository's hooks stay out of Yardlet's own bookkeeping, as they do in the Codex app.
         process.arguments = ["-c", "core.hooksPath=/dev/null"] + arguments
-        // No pager, no credential prompt, and no index refresh racing a task's own Git use.
         process.environment = GitExecutableLocator.environment(
             for: executableURL,
             overrides: ["GIT_PAGER": "cat", "PAGER": "cat", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"]

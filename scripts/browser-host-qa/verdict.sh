@@ -1,9 +1,4 @@
 #!/bin/zsh
-# Prints the checks a browser QA fixture wrote to <output dir>/result.json and exits 1 unless the
-# fixture reached its end (markers/finished) and recorded at least one check, every one of them ok.
-# A run that stopped early leaves its last result.json behind, so the checks alone do not show that
-# nothing was skipped. run-check.sh judges every run with this.
-# usage: verdict.sh <output dir>
 set -uo pipefail
 out=$1
 result="$out/result.json"

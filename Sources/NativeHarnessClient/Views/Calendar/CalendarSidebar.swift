@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The calendar's inner left rail inside the detail surface: what comes next today and in the coming
-/// days, every account's calendars to show or hide, and Yardlet's scheduled runs as a layer of their own.
 struct CalendarListRail: View {
     let center: CalendarCenter
     let window: CalendarWindowState
@@ -10,7 +8,6 @@ struct CalendarListRail: View {
     let onOpenConnectors: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
 
-    /// Upcoming rows listed at most.
     static let upcomingLimit = 8
 
     var body: some View {
@@ -35,11 +32,8 @@ struct CalendarListRail: View {
         .background(ParityTheme.innerRail)
     }
 
-    // MARK: - Upcoming
-
     private enum Item: Identifiable {
         case event(CalendarEvent)
-        /// A day's runs still to come, folded into one row: how many, from the first one's time.
         case runs(count: Int, from: Date)
 
         var id: String {
@@ -57,8 +51,6 @@ struct CalendarListRail: View {
         }
     }
 
-    /// What has not ended yet in the upcoming days, by day: events, all-day ones first, then the day's runs folded
-    /// into one row while their layer shows, so the runs leave the events their rows.
     private var upcomingByDay: [(day: Date, items: [Item])] {
         let now = Date()
         let calendar = window.calendar
@@ -130,9 +122,6 @@ struct CalendarListRail: View {
         }
     }
 
-    // MARK: - Calendars
-
-    /// Every account's calendars under its heading; the Mac's under each account Calendar keeps them in.
     @ViewBuilder
     private var calendarList: some View {
         ForEach(center.accounts) { account in
@@ -140,7 +129,6 @@ struct CalendarListRail: View {
             let groups = account.provider == .apple
                 ? Dictionary(grouping: calendars, by: { $0.source ?? "" }).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
                 : [(key: "", value: calendars)]
-            // A lazy stack lists every account's groups together, so each is told apart by its account too.
             ForEach(groups.map { (id: account.id.uuidString + " " + $0.key, source: $0.key, calendars: $0.value) }, id: \.id) { group in
                 Text(CalendarText.account(account, source: group.source))
                     .font(.system(size: 12 * scale))
@@ -199,8 +187,6 @@ struct CalendarListRail: View {
     }
 }
 
-/// A coming event, or a day's runs: its calendar's color or a clock, its title, "Not replied" for an invitation to
-/// answer, and its time.
 private struct CalendarUpcomingRow: View {
     let title: String
     let color: Color?
@@ -254,7 +240,6 @@ private struct CalendarUpcomingRow: View {
     }
 }
 
-/// A calendar, or the scheduled runs' layer, with a box in its color that shows or hides it.
 private struct CalendarToggleRow: View {
     let title: String
     let color: Color

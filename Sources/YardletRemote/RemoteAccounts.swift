@@ -1,6 +1,5 @@
 import Foundation
 
-/// A harness's runtime status and installation choices on the host (§15.37). Host filesystem paths never travel.
 public struct RemoteHarnessRuntime: Codable, Equatable, Sendable {
     public struct Choice: Codable, Equatable, Sendable {
         public var id: String
@@ -41,7 +40,6 @@ public struct RemoteHarnessRuntime: Codable, Equatable, Sendable {
     }
 }
 
-/// One connector in the host's Connector Center (§15.37). Credentials, OAuth client IDs, headers and host paths never travel.
 public struct RemoteConnectorInfo: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -94,7 +92,6 @@ public struct RemoteConnectorInfo: Codable, Equatable, Sendable {
     }
 }
 
-/// The host's Account Center, harness runtimes and connectors (§15.37).
 public struct RemoteAccountsState: Codable, Equatable, Sendable {
     public var accounts: [RemoteAccount]
     public var harnesses: [RemoteHarnessRuntime]
@@ -109,7 +106,6 @@ public struct RemoteAccountsState: Codable, Equatable, Sendable {
     public var harnessesWithSubagents: [String]?
     public var newTaskHarness: String?
     public var editable: Bool?
-    /// The host can add connectors and route sign-in through the initiating remote client.
     public var connectorSetup: Bool?
 
     public init(

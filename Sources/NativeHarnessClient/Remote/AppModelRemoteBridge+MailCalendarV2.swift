@@ -1,14 +1,9 @@
 import Foundation
 import YardletRemote
 
-/// Cross-platform `mailCalendarV2` host bridge handlers.
-///
-/// Serves structured JSON DTOs (Unix epoch millisecond `Int64` timestamps and explicit string enums) for mobile and
-/// non-Mac remote clients while leaving the legacy Mac-to-Mac `mail`/`calendar` wire format intact.
 extension AppModelRemoteBridge {
     func mailCalendarV2State(permitted: Bool) -> RemoteMailCalendarV2State {
         guard let model else { return RemoteMailCalendarV2State() }
-        // Reuse the existing observation wiring so `mailCalendarChanged` fires on enablement or account changes.
         _ = mailCalendarState()
         let mailEnabled = model.mailbox.isEnabled
         let calendarEnabled = model.calendar.isEnabled
@@ -76,8 +71,6 @@ extension AppModelRemoteBridge {
         }
     }
 
-    // MARK: - Mail V2 Operations
-
     private func mailV2ListThreads(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.mailbox, center.isEnabled else {
             return .failure(RemoteError(.unavailable, "The mailbox is off on this Mac"))
@@ -117,7 +110,6 @@ extension AppModelRemoteBridge {
                     pageToken: Self.nonEmpty(request.pageToken)
                 )
                 let summaries = page.threads.prefix(limit).map(Self.mapThreadSummary)
-                // Never emit a transport pageToken that skips past items truncated by `limit`.
                 let nextToken = page.threads.count > limit ? nil : page.nextPageToken
                 return .success(RemoteMailCalendarV2Response(threads: Array(summaries), nextPageToken: nextToken))
             } catch let error as RemoteError {
@@ -133,7 +125,6 @@ extension AppModelRemoteBridge {
             return .failure(RemoteError(.badRequest, "pageToken requires accountId when multiple accounts are connected"))
         }
 
-        // Multiple accounts: fetch in parallel, merge newest-first, and slice to `limit`.
         let cachedByAccount = center.folders
         let merged = await Self.fetchMultiAccountMailPages(
             targets: targets,
@@ -469,8 +460,6 @@ extension AppModelRemoteBridge {
         }
     }
 
-    // MARK: - Calendar V2 Operations
-
     private func calendarV2ListCalendars(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.calendar, center.isEnabled else {
             return .failure(RemoteError(.unavailable, "The calendar is off on this Mac"))
@@ -747,8 +736,6 @@ extension AppModelRemoteBridge {
         }
         return (result, failed, firstError)
     }
-
-    // MARK: - DTO Mapping
 
     nonisolated static func mapMailAccount(_ account: MailAccount, unreadCount: Int?) -> RemoteMailV2Account {
         RemoteMailV2Account(

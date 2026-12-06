@@ -4,11 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Each turn draws in a hosting view of its own (`ConversationTurnHost`): a streamed fragment of words
-/// goes to the running turn's message alone, a transcript's or a Codex thread's, leaves every turn's
-/// graph as it was (`ConversationStreamedText`) and lays the conversation out a time or two, a
-/// conversation shown again finds its turns kept with its task, a change in how the conversation
-/// looks reaches every turn, and the task's limit state only the turn that draws a limit card.
 @MainActor
 final class ConversationTurnHostTests: XCTestCase {
     @Observable
@@ -78,8 +73,6 @@ final class ConversationTurnHostTests: XCTestCase {
         }
         XCTAssertEqual(ViewBodyCensus[.conversationTurn], 0, "A fragment of words drew a turn whole")
         XCTAssertEqual(ViewBodyCensus[.conversationTurnHosting], 0)
-        // The running turn's live line keeps its time without a `TimelineView`, which had each fragment
-        // lay the conversation out again a dozen times or more: 41 times for these 20, 249 to 308 with one.
         XCTAssertLessThanOrEqual(ViewBodyCensus[.conversationLayout], 80, "A fragment laid the conversation out again and again")
         let texts = TranscriptProseRenderingTests.proseTextViews(in: host.hosting)
         XCTAssertTrue(texts.contains { $0.string == text }, "The running message reads its latest words")
@@ -125,13 +118,10 @@ final class ConversationTurnHostTests: XCTestCase {
         }
     }
 
-    /// A Codex answer written after many calls: its fragments go to the message alone, as a
-    /// transcript's do, and a call the turn adds after it draws the turn whole.
     func testACodexFragmentGoesToTheRunningMessageAndANewCallDrawsTheTurn() {
         let running = LongConversationFixture.runningCodexTurn(1, request: "Write up what changed", calls: 40, paragraphs: 1)
         var state = LongConversationFixture.codex(threadID: "thread-host", turns: [LongConversationFixture.codexTurn(0), running])
         let turn = 1, answer = state.thread!.turns[turn].items.count - 1
-        // The answer is being written, as the App Server's first delta leaves it.
         state.thread!.turns[turn].items[answer].lifecycle = .inProgress
         let feed = CodexFeed(state)
         let host = WindowlessRender.Host(CodexHost(feed: feed, renderState: ConversationRenderState()),
@@ -168,7 +158,6 @@ final class ConversationTurnHostTests: XCTestCase {
 
     func testAConversationShownAgainFindsItsTurnsKept() {
         let (feed, host, _) = makeHost(finishedTurns: 9)
-        // The turns in the window: all the stack draws, or the row list's near its end.
         func texts() -> Set<String> { Set(TranscriptProseRenderingTests.proseTextViews(in: host.hosting).map(\.string)) }
         let drawn = texts()
         XCTAssertFalse(drawn.isEmpty)
@@ -181,11 +170,6 @@ final class ConversationTurnHostTests: XCTestCase {
         XCTAssertTrue(drawn.isSubset(of: texts()), "The kept turns are in the window again")
     }
 
-    // MARK: - Turns out of view
-
-    /// With VoiceOver or Switch Control on, every turn the conversation draws is in the window, and so
-    /// in its accessibility tree, wherever the view is, as when the conversation was drawn whole; the row
-    /// list otherwise keeps only the turns near its view.
     func testAnAssistiveAppFindsEveryTurnInTheWindow() {
         let isOn = ConversationAssistiveReading.isOn
         ConversationAssistiveReading.isOn = { true }
@@ -197,13 +181,9 @@ final class ConversationTurnHostTests: XCTestCase {
         }
     }
 
-    /// The turn that holds the window's first responder keeps its views in the window when the
-    /// conversation scrolls far from it, so what it holds (a field being typed in, with its marked text)
-    /// stays as it was.
     func testATurnHoldingTheFirstResponderStaysInTheWindowOutOfView() throws {
         let (_, host, _) = makeHost(finishedTurns: 9)
         let scroll = try XCTUnwrap(BlankFrameProbe.conversationScrollView(in: host.hosting))
-        // To the conversation's top or its end, whichever way its document counts.
         func go(toTop top: Bool) {
             guard let document = scroll.documentView else { return }
             let end = max(0, document.frame.height - scroll.contentView.bounds.height)
@@ -231,8 +211,6 @@ final class ConversationTurnHostTests: XCTestCase {
         var showsElsewhere = false
     }
 
-    /// The window's view of a task, kept while another task is shown (`TaskSurfaceHost`), beside a
-    /// second view of the same conversation (another task's side panel shows it as a tab).
     private struct KeptHost: View {
         let shown: Shown
         let taskID: UUID
@@ -256,8 +234,6 @@ final class ConversationTurnHostTests: XCTestCase {
         }
     }
 
-    /// Another view of a conversation whose turns the window keeps in a hidden task's views makes turn
-    /// views of its own, and the task shown again still draws its turns.
     func testAConversationShownElsewhereLeavesTheKeptViewsTheirTurns() {
         let shown = Shown()
         let taskID = shown.taskID
@@ -267,7 +243,6 @@ final class ConversationTurnHostTests: XCTestCase {
             size: NSSize(width: 900, height: 700), appearance: .light)
         defer { host.close() }
         host.settle(passes: 20)
-        // The turns in the window: all the stack draws, or the row list's near its end.
         func texts() -> Int { TranscriptProseRenderingTests.proseTextViews(in: host.hosting).count }
         let drawn = texts()
         XCTAssertGreaterThan(drawn, 0)
@@ -292,10 +267,6 @@ final class ConversationTurnHostTests: XCTestCase {
         XCTAssertEqual(texts(), drawn, "The task shown again draws its turns")
     }
 
-    /// The task's limit state reaches the turn that draws a limit card and no other. Whether the task
-    /// can continue changes as each turn starts and ends, and a limit that is close is reported anew
-    /// with every response and drawn above the composer: compared for every turn, each of them drew
-    /// the ten turns of the window again.
     func testTheTasksLimitStateDrawsOnlyTheTurnWithALimitCard() {
         var entries = LongConversationFixture.claude(turns: 9)
         entries.append(TranscriptEntry(content: .user(text: "Write up what changed")))

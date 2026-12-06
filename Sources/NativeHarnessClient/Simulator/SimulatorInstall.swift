@@ -1,21 +1,12 @@
 import Foundation
 import Observation
 
-/// Something Yardlet installed for the simulators, written down so that turning Settings › General › Simulator off
-/// can offer to remove it. Only what is written down is ever removed.
 enum SimulatorInstalledItem: Codable, Hashable, Sendable {
-    /// An iOS simulator runtime, by the identifier `simctl runtime list` gives it.
     case iOSRuntime(identifier: String, name: String, bytes: Int64?)
-    /// An Android SDK package, unpacked at `path` (its SDK path, `emulator` or
-    /// `system-images/android-36/google_apis_playstore/arm64-v8a`) under `sdkRoot`, at the revision its
-    /// `source.properties` named when Yardlet unpacked it.
     case androidPackage(sdkRoot: String, path: String, revision: String, name: String, bytes: Int64?)
-    /// An AVD Yardlet made, in its AVD folder.
     case androidAVD(home: String, name: String)
-    /// The SDK folder itself, when Yardlet made it: removed once nothing else is in it.
     case androidSDKFolder(path: String)
 
-    /// What the person reads in the question that offers to remove it.
     var displayName: String {
         switch self {
         case let .iOSRuntime(_, name, _), let .androidPackage(_, _, _, name, _): name
@@ -37,14 +28,11 @@ enum SimulatorInstalledItem: Codable, Hashable, Sendable {
     }
 }
 
-/// Where what Yardlet installed is written down.
 protocol SimulatorInstallRecordStore: Sendable {
     func load() -> [SimulatorInstalledItem]
-    /// Writes the items; with none, leaves nothing behind.
     func save(_ items: [SimulatorInstalledItem])
 }
 
-/// The record as a small JSON file, removed when it holds nothing.
 struct SimulatorInstallRecordFile: SimulatorInstallRecordStore {
     let url: URL
 
@@ -73,7 +61,6 @@ struct SimulatorInstallRecordFile: SimulatorInstallRecordStore {
     }
 }
 
-/// The record kept in memory: tests, and a model whose platform installs nothing.
 final class InMemorySimulatorInstallRecord: SimulatorInstallRecordStore, @unchecked Sendable {
     private let lock = NSLock()
     private var items: [SimulatorInstalledItem]
@@ -84,21 +71,16 @@ final class InMemorySimulatorInstallRecord: SimulatorInstallRecordStore, @unchec
     func save(_ items: [SimulatorInstalledItem]) { lock.withLock { self.items = items } }
 }
 
-/// A license the person accepts before a download: its text, shown in full.
 struct SimulatorLicense: Equatable, Sendable {
     var id: String
     var text: String
 }
 
-/// What Yardlet can do about a missing part, offered in the Simulator tab.
 enum SimulatorInstallOffer: Equatable, Sendable {
-    /// Opens a store page where the person gets it themselves (Xcode from the App Store).
     case openStore(URL)
-    /// Downloads and installs `name`, `bytes` long when known, once the person accepts the licenses.
     case download(name: String, bytes: Int64?, licenses: [SimulatorLicense])
 }
 
-/// How far an install is: `fraction` when the download says, and what it is doing.
 struct SimulatorInstallProgress: Equatable, Sendable {
     enum Stage: Equatable, Sendable {
         case downloading
@@ -109,15 +91,11 @@ struct SimulatorInstallProgress: Equatable, Sendable {
     var fraction: Double?
 }
 
-/// Gets what a platform is missing. Every method runs off the main thread.
 protocol SimulatorInstaller: Sendable {
     var platform: SimulatorPlatform { get }
-    /// What can be done about the availability a check found; nil when nothing can.
     func offer(for check: SimulatorPlatformCheck) async throws -> SimulatorInstallOffer?
-    /// Installs what `offer` named, reporting progress, and returns what it installed. Cancelling the task stops it.
     func install(_ offer: SimulatorInstallOffer, for check: SimulatorPlatformCheck,
                  progress: @escaping @Sendable (SimulatorInstallProgress) -> Void) async throws -> [SimulatorInstalledItem]
-    /// Whether the item is still there as Yardlet installed it, so removing it removes nothing else.
     func isStillInstalled(_ item: SimulatorInstalledItem) async -> Bool
     func remove(_ item: SimulatorInstalledItem) async throws
 }
@@ -127,17 +105,10 @@ struct SimulatorInstallError: Error, Equatable, LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// What each platform's Install button is doing, and what Yardlet installed.
-///
-/// The person starts it: Install reads what the download is and how large (`prepare`), the tab shows that with the
-/// licenses to accept, and only Download (`confirm`) starts it. When it ends, the simulator center checks the platform
-/// again. Each item installed is written down; turning the Simulator switch off offers to remove those still there
-/// as Yardlet left them (`removableItems`, `remove`).
 @MainActor @Observable
 final class SimulatorInstalls {
     enum State: Equatable {
         case idle
-        /// Reading what the download is.
         case preparing
         case offered(SimulatorInstallOffer)
         case installing(name: String, SimulatorInstallProgress)
@@ -146,7 +117,6 @@ final class SimulatorInstalls {
 
     private(set) var states: [SimulatorPlatform: State] = [:]
 
-    /// The platform's install finished: the simulator center checks again and lists the devices.
     @ObservationIgnored var onInstalled: @MainActor (SimulatorPlatform) async -> Void = { _ in }
 
     @ObservationIgnored private let installers: [SimulatorPlatform: any SimulatorInstaller]
@@ -160,7 +130,6 @@ final class SimulatorInstalls {
 
     func state(of platform: SimulatorPlatform) -> State { states[platform] ?? .idle }
 
-    /// Whether the tab offers Install for what the check found.
     func offersInstall(for platform: SimulatorPlatform, check: SimulatorPlatformCheck) -> Bool {
         guard installers[platform] != nil else { return false }
         switch check.availability {
@@ -169,7 +138,6 @@ final class SimulatorInstalls {
         }
     }
 
-    /// Install: reads what would be downloaded, for the person to accept, or opens the store page right away.
     func prepare(_ platform: SimulatorPlatform, check: SimulatorPlatformCheck, openURL: @escaping @MainActor (URL) -> Void) {
         guard let installer = installers[platform], tasks[platform] == nil else { return }
         set(.preparing, for: platform)
@@ -192,12 +160,10 @@ final class SimulatorInstalls {
         }
     }
 
-    /// Download: the person accepted what the tab showed.
     func confirm(_ platform: SimulatorPlatform, check: SimulatorPlatformCheck) {
         guard let installer = installers[platform], tasks[platform] == nil,
               case let .offered(offer) = state(of: platform), case let .download(name, _, _) = offer else { return }
         set(.installing(name: name, SimulatorInstallProgress(stage: .downloading, fraction: nil)), for: platform)
-        // The center lives as long as the app; the progress may hold it until the install ends.
         let report: @Sendable (SimulatorInstallProgress) -> Void = { progress in
             Task { @MainActor in
                 guard case .installing = self.state(of: platform) else { return }
@@ -225,19 +191,16 @@ final class SimulatorInstalls {
         }
     }
 
-    /// Cancel: leaves the offer, or stops the download.
     func cancel(_ platform: SimulatorPlatform) {
         tasks.removeValue(forKey: platform)?.cancel()
         set(.idle, for: platform)
     }
 
-    /// Stops every install, as the switch turns off.
     func cancelAll() {
         for platform in Array(tasks.keys) { cancel(platform) }
         states = [:]
     }
 
-    /// What Yardlet installed that is still there as it left it.
     func removableItems() async -> [SimulatorInstalledItem] {
         var still: [SimulatorInstalledItem] = []
         var gone: [SimulatorInstalledItem] = []
@@ -248,13 +211,10 @@ final class SimulatorInstalls {
                 gone.append(item)
             }
         }
-        // What is gone, or changed by someone else, is no longer Yardlet's to remove.
         if !gone.isEmpty { forget(gone) }
         return still
     }
 
-    /// Removes the items, the AVDs and packages before the folder that holds them, and forgets each one removed.
-    /// Returns those that could not be removed, with why.
     @discardableResult
     func remove(_ items: [SimulatorInstalledItem]) async -> [(SimulatorInstalledItem, String)] {
         var failures: [(SimulatorInstalledItem, String)] = []
@@ -299,8 +259,6 @@ final class SimulatorInstalls {
     }
 }
 
-/// The progress a downloader prints, read from its output a line at a time: the last percentage in a line
-/// ("Downloading... (42.5%)", "45% (3.4 GB of 7.6 GB)"), and whether it has moved on to installing.
 enum SimulatorInstallOutput {
     static func progress(in line: String) -> SimulatorInstallProgress? {
         let lowered = line.lowercased()

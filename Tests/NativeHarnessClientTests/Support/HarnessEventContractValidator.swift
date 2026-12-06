@@ -11,9 +11,6 @@ enum HarnessEventContractViolation: Error, Equatable, Sendable {
     case sessionHandleMismatch
 }
 
-/// Stateful validator shared by adapter conformance tests and future wire adapters.
-/// It validates transport-independent identity and ordering without interpreting
-/// provider-specific raw events.
 struct HarnessEventContractValidator: Sendable {
     let session: HarnessSessionHandle
     private(set) var acceptedEventCount = 0

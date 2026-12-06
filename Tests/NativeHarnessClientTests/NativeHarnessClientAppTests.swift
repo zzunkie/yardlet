@@ -78,7 +78,6 @@ final class NativeHarnessClientAppTests: XCTestCase {
         XCTAssertEqual(reply, .terminateLater)
         try await waitUntil { resource.stopCount != 0 }
         XCTAssertEqual(resource.stopCount, 1)
-        // The resources stop before the model shuts down, which clears the presentations in its own time.
         try await waitUntil { model.codexPresentationBySessionID.isEmpty }
     }
 
@@ -139,9 +138,6 @@ final class NativeHarnessClientAppTests: XCTestCase {
                 initialInputTrigger: "YARDLET_LOGIN_PROMPT"
             )
         )
-        // As the Account Center starts a sign-in: with the CLI details hidden. The CLI still gets a
-        // screen its picker fits in; `agy` 1.4 draws its login method prompt on the tenth row, and
-        // nothing at all in a terminal one row tall.
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: [.borderless],
                               backing: .buffered, defer: false)

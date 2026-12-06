@@ -1,10 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// The words of one status line: what was done (`verb`, drawn muted) and what it was done to, before
-/// and after it. The provider apps word a line as a sentence with the verb marked — Codex's
-/// `<verb>Read</verb> {path}`, and in Korean the path first and the verb after it — so a localized template marks
-/// the verb the same way and the words fall where the language puts them.
 struct ConversationLineWords: Equatable, Sendable {
     var leading: String
     var verb: String
@@ -16,22 +12,16 @@ struct ConversationLineWords: Equatable, Sendable {
         self.trailing = trailing
     }
 
-    /// The line read as one sentence, as assistive apps and tests read it.
     var text: String {
         [leading, verb, trailing].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// Fills `template`'s `%@` (or positional `%1$@`) with `arguments`. The template marks its verb
-    /// with `<verb>…</verb>`; one without the mark is all verb. Each part is filled on its own, so
-    /// an argument that happens to contain the mark stays text.
     static func filling(_ template: String, _ arguments: [String] = []) -> ConversationLineWords {
         let open = "<verb>", close = "</verb>"
         guard let start = template.range(of: open),
               let end = template.range(of: close, range: start.upperBound..<template.endIndex) else {
             return ConversationLineWords(verb: fill(template, arguments))
         }
-        // A part with an unnumbered `%@` takes the arguments in order, after any the parts before it
-        // took; numbered ones name theirs.
         var used = 0
         func part(_ text: Substring) -> String {
             let text = String(text)
@@ -53,16 +43,12 @@ struct ConversationLineWords: Equatable, Sendable {
     }
 }
 
-/// What the Codex App Server parsed a command into (`CommandAction`): a file it read, files it
-/// listed or searched, or a command it did not recognize. Each names the part of the command it
-/// came from; the server already took that part out of its `/bin/zsh -lc '…'` wrapper.
 enum ConversationCommandAction: Equatable, Sendable {
     case read(name: String, path: String?, command: String)
     case listFiles(path: String?, command: String)
     case search(query: String?, path: String?, command: String)
     case unknown(command: String)
 
-    /// `commandActions`, in order; an action of a type Yardlet does not know is an unknown one.
     static func actions(from values: [JSONValue]) -> [ConversationCommandAction] {
         values.compactMap { value in
             let command = value["command"]?.stringValue ?? ""
@@ -82,23 +68,15 @@ enum ConversationCommandAction: Equatable, Sendable {
         }
     }
 
-    /// The Codex app reads, searches and lists files as exploring.
     var isExploration: Bool {
         if case .unknown = self { return false }
         return true
     }
 }
 
-/// The command a Codex command item ran, without the login-shell wrapper Codex puts around it.
 enum CodexShellCommand {
-    /// The shells whose `-lc` wrapper the Codex app takes off (`/bin/zsh`, `/bin/bash`, `zsh`, `bash`).
     private static let shells = ["/bin/zsh", "/bin/bash", "zsh", "bash"]
 
-    /// The script inside `<shell> -lc <one shell word>`, exactly that shape: one of the four shells,
-    /// one space, `-lc`, one space, and a single word that is all literal text — single-quoted,
-    /// double-quoted without expansions, or plain characters, in any concatenation. Anything else
-    /// (another flag, a second word, an unclosed quote, `$`, a backtick) is not the wrapper and has
-    /// no inner command.
     static func innerScript(of command: String) -> String? {
         for shell in shells {
             let prefix = shell + " -lc "
@@ -108,12 +86,10 @@ enum CodexShellCommand {
         return nil
     }
 
-    /// What a line shows of a command: its inner script when it has the wrapper, else itself.
     static func displayed(_ command: String) -> String {
         innerScript(of: command) ?? command
     }
 
-    /// The text of `word` when it is one whole shell word without expansions.
     private static func literalWord(_ word: Substring) -> String? {
         guard !word.isEmpty else { return nil }
         var result = ""
@@ -171,19 +147,11 @@ enum CodexShellCommand {
     )
 }
 
-/// The status-line words of each kind of line, in the words each provider's own app uses: Codex's
-/// command rows from what the App Server parsed a command into, Claude Code's tool rows from the
-/// call's own arguments. Other harnesses keep Yardlet's words.
 enum ConversationLineWording {
     typealias Localize = (String) -> String
 
-    /// The most of a command a line holds: more is never seen in one line.
     private static let subjectLimit = 400
 
-    // MARK: Commands
-
-    /// One line's words for each thing the command did. A Codex command parsed into several (two
-    /// files read in one `&&`) reads as one line each, as the Codex app splits it into rows.
     static func command(
         _ command: ConversationCommand,
         phase: ConversationItemPhase,
@@ -193,9 +161,6 @@ enum ConversationLineWording {
         if let words = command.words { return words }
         switch harness {
         case .codex:
-            // A command the person declined never ran. It reads as its whole command, as the Codex app
-            // reads one (not as what it would have read or searched), and as denied, as its card does:
-            // the app's own "Ran" would say it ran.
             if command.status.lowercased() == "declined" {
                 let shown = oneLine(CodexShellCommand.displayed(command.command))
                 return [shown.isEmpty ? ConversationLineWords.filling(localize("codex.row.deniedCommand"), [])
@@ -211,13 +176,10 @@ enum ConversationLineWording {
         }
     }
 
-    /// The line already shows the whole command, so its details need not repeat it.
     static func showsWholeCommand(_ command: ConversationCommand, words: [ConversationLineWords]) -> Bool {
         words.count == 1 && (words[0].trailing == command.command || words[0].leading == command.command)
     }
 
-    /// A Codex command row (`toolSummaryForCmd`, `localConversation.toolActivity.active.read`). A
-    /// read the app draws only once finished; running, it reads as the turn's active line does.
     static func codex(
         _ action: ConversationCommandAction,
         phase: ConversationItemPhase,
@@ -248,8 +210,6 @@ enum ConversationLineWording {
             }
             return words(running ? "codex.row.listing" : "codex.row.listed")
         case let .unknown(command):
-            // The App Server already unwrapped the command it parsed; a command it sent no actions
-            // for, or one the model wrapped itself, comes off its wrapper here.
             let shown = oneLine(CodexShellCommand.displayed(command))
             switch (phase, shown.isEmpty) {
             case (.running, false): return words("codex.row.running", shown)
@@ -262,15 +222,12 @@ enum ConversationLineWording {
         }
     }
 
-    /// A path as a Codex row names it: trimmed, without a leading `./`, with forward slashes.
     static func codexPath(_ path: String) -> String {
         var text = path.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasPrefix("./") { text.removeFirst(2) }
         return text.replacingOccurrences(of: "\\", with: "/")
     }
 
-    /// Claude Code's shell row: the call's description, its first verb conjugated ("Run tests" reads
-    /// "Running tests", then "Ran tests"), or "Ran" and the command when it gave none.
     private static func claudeShell(
         _ command: ConversationCommand,
         phase: ConversationItemPhase,
@@ -286,9 +243,6 @@ enum ConversationLineWording {
                                      trailing: shown.isEmpty ? localize("claude.bash.aCommand") : shown)
     }
 
-    /// A row Claude Code titles with the description its call gave (`runningLabel`, `doneLabel`,
-    /// `failedLabel`): conjugated when it starts with a verb Claude Code knows, else as written. A
-    /// failed one without such a verb reads its failed verb and the description.
     private static func claudeDescribed(
         _ description: String,
         phase: ConversationItemPhase,
@@ -308,7 +262,6 @@ enum ConversationLineWording {
         }
     }
 
-    /// A stopped call, as the Claude app marks one: its line, then "Stopped".
     private static func markingStop(
         _ words: ConversationLineWords, phase: ConversationItemPhase, localize: Localize
     ) -> ConversationLineWords {
@@ -316,7 +269,6 @@ enum ConversationLineWording {
         return ConversationLineWords(leading: words.text, verb: localize("Stopped"))
     }
 
-    /// A stopped call reads as a finished one; its line marks it stopped (`markingStop`).
     private static func claudeState(_ phase: ConversationItemPhase) -> String {
         switch phase {
         case .running: "running"
@@ -325,7 +277,6 @@ enum ConversationLineWording {
         }
     }
 
-    /// Yardlet's own words for a command of any other harness.
     private static func plainCommandVerb(_ phase: ConversationItemPhase, localize: Localize) -> String {
         switch phase {
         case .running: localize("Running")
@@ -335,10 +286,6 @@ enum ConversationLineWording {
         }
     }
 
-    // MARK: Other calls
-
-    /// A call's line: Claude Code's own words for its tools; for any other harness the kind of
-    /// call and what it is about, a path read from the task's folder.
     static func tool(
         _ tool: ConversationTool,
         phase: ConversationItemPhase,
@@ -349,7 +296,6 @@ enum ConversationLineWording {
         if harness == .claudeCode, let words = claudeTool(tool, phase: phase, localize: localize) {
             return words
         }
-        // Already worded where it came from: shown as it is.
         if case let .worded(lines) = tool.kind { return lines.first ?? ConversationLineWords(verb: "") }
         let verb = tool.kind.label
         if case let .activity(kind) = tool.kind {
@@ -370,8 +316,6 @@ enum ConversationLineWording {
         }
         let subject = tool.name.isEmpty || tool.name == verb ? "" : relative(tool.name, to: workspaceURL)
         switch tool.kind {
-        // The image itself shows at the line's end; the words say what Codex did with it, as the Codex
-        // app's "Viewed an image" does.
         case .imageView:
             if subject.isEmpty { return ConversationLineWords(verb: localize("codex.row.viewedAnImage")) }
             return .filling(localize(phase == .running ? "codex.row.viewingImage" : "codex.row.viewedImage"), [subject])
@@ -383,8 +327,6 @@ enum ConversationLineWording {
         }
     }
 
-    /// Whether a failed call's line already says it failed (Claude Code's "Failed to edit"), so the line
-    /// does not mark it failed a second time.
     static func saysFailure(_ tool: ConversationTool, phase: ConversationItemPhase, harness: HarnessKind) -> Bool {
         guard phase == .failed else { return false }
         if harness == .claudeCode, tool.kind.wordedLines == nil,
@@ -395,11 +337,6 @@ enum ConversationLineWording {
         return false
     }
 
-    /// A title that already says what its kind does, as ACP agents word theirs ("Read `README.md`" or
-    /// "Reading README.md" for `read`, "Execute `ls`" for `execute`): the line itself, its first word the verb.
-    /// That word, up to any punctuation or backtick at its end, must be a form of the kind: the kind itself, or
-    /// with -s, -ing or -ed (-ing without the final e and -d for a kind ending in e), in any case. Nil for a
-    /// title that names only what the call works on ("README.md", "Readme check"), which the kind then leads.
     private static func titleSaying(_ kind: String, _ title: String) -> ConversationLineWords? {
         let parts = title.split(separator: " ", maxSplits: 1)
         guard let first = parts.first, !kind.isEmpty else { return nil }
@@ -413,18 +350,12 @@ enum ConversationLineWording {
         return ConversationLineWords(verb: String(first), trailing: parts.count > 1 ? String(parts[1]) : "")
     }
 
-    /// A path inside the task's folder, from the folder.
     private static func relative(_ subject: String, to workspaceURL: URL?) -> String {
         guard let workspaceURL else { return subject }
         let relative = PathRules.current.relativePath(of: subject, in: PathRules.current.path(of: workspaceURL.standardizedFileURL))
         return relative.flatMap { $0.isEmpty ? nil : $0 } ?? subject
     }
 
-    // MARK: Claude Code's tools
-
-    /// A Claude Code tool row (`TurnStatusStep`): its verb for the call's state and what it names —
-    /// the file's name, the search's pattern, the fetched URL, an MCP tool's `server: tool`. Nil for
-    /// a call that is not one of Claude Code's tools.
     static func claudeTool(
         _ tool: ConversationTool,
         phase: ConversationItemPhase,
@@ -440,7 +371,6 @@ enum ConversationLineWording {
     ) -> ConversationLineWords? {
         guard case let .activity(name) = tool.kind else { return nil }
         let arguments = ClaudeToolArguments(tool: name, input: tool.input)
-        // Claude Code puts its verb before what the call names, in every language.
         func words(_ stem: String, _ target: String?) -> ConversationLineWords {
             ConversationLineWords(verb: localize("claude.\(stem).\(claudeState(phase))"),
                                   trailing: target.map(oneLine) ?? "")
@@ -484,8 +414,6 @@ enum ConversationLineWording {
         }
     }
 
-    /// Accessible name for a tool row: formats Yardlet/harness MCP activity names (preserving any
-    /// shared-account label) without touching non-MCP activities or file/image rows.
     static func toolAccessibilityLabel(_ tool: ConversationTool) -> String {
         if case let .activity(kind) = tool.kind,
            let label = activityMCPLabel(kind: kind, name: tool.name, input: tool.input) {
@@ -497,21 +425,12 @@ enum ConversationLineWording {
     private static func activityMCPLabel(kind: String, name: String, input: String?) -> String? {
         let account = ClaudeToolArguments(tool: "", input: input)[ConnectorToolNaming.accountArgument]
         let allowsBarePrefix = kind.isEmpty || kind.lowercased() == "other"
-        // An ACP call of a kind that is no MCP call names a file or a command in its title, which may
-        // start `mcp_` without naming another server's tool.
         let namesOtherServers = !acpKindsOtherThanMCP.contains(kind.lowercased())
         return mcpLabel(name, account: account, allowsBareServerPrefix: allowsBarePrefix,
                         allowsUnsplitServerName: namesOtherServers)
             ?? mcpLabel(kind, account: account)
     }
 
-    /// An MCP tool's display name, `server: tool name` (`mcp__github__create_issue` reads
-    /// "github: create issue"; Antigravity's `mcp_yardlet_<8 hex>_browser_navigate` reads
-    /// "yardlet: browser navigate"). A server named by an ID alone, as the Claude app names its
-    /// claude.ai connectors, says nothing, so the tool's own name stands alone ("slack read channel").
-    /// Antigravity's title for a call without a summary, `Run <tool name>`, reads as the tool's name.
-    /// `account` is the account a Yardlet connector's call names, for a tool its service's accounts share.
-    /// ACP's kinds of call that name a file, a search or a command rather than an MCP tool.
     private static let acpKindsOtherThanMCP: Set<String> = ["read", "edit", "execute", "search", "delete", "move", "fetch"]
 
     static func mcpLabel(_ name: String, account: String? = nil, allowsBareServerPrefix: Bool = false,
@@ -527,9 +446,6 @@ enum ConversationLineWording {
         func spaced(_ text: String) -> String {
             text.replacingOccurrences(of: "_+", with: " ", options: .regularExpression)
         }
-        // Antigravity joins server and tool with one underscore (`mcp_<server>_<tool>`), so where one ends
-        // is not known; the words read in order ("github create issue"). A name with no server and tool
-        // apart (`mcp_tests`) is no such name.
         if allowsUnsplitServerName, !name.hasPrefix("mcp__"), name.hasPrefix("mcp_"),
            name.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-") }) {
             let parts = name.dropFirst(4).split(separator: "_")
@@ -551,9 +467,6 @@ enum ConversationLineWording {
         return "\(spaced(server)): \(spaced(tool))"
     }
 
-    // MARK: Text
-
-    /// A file's name from its path, as Claude Code names the file a call read.
     static func fileName(_ path: String) -> String {
         var trimmed = path
         if trimmed.hasSuffix("/") || trimmed.hasSuffix("\\") { trimmed.removeLast() }
@@ -561,13 +474,8 @@ enum ConversationLineWording {
         return String(trimmed[trimmed.index(after: slash)...])
     }
 
-    /// Text on one line, as a line that does not wrap shows it: each run of spaces and line breaks
-    /// is one space. Only as much as the line holds is read, so a command of any length words as fast:
-    /// lines are worded again whenever their turn changes.
     static func oneLine(_ text: String) -> String {
         var line = ""
-        // Characters appended so far. A space can join the mark after a line break into one character,
-        // so past the limit the line is counted again.
         var appended = 0
         var spaced = false
         for character in text {
@@ -595,22 +503,13 @@ enum ConversationLineWording {
     }
 }
 
-/// A Claude Code call's arguments, read back from the text `ClaudeEventProjector` wrote for its
-/// input: the leading field as it was, then `name: value` lines, or the whole object as JSON for a
-/// tool without a known shape.
 struct ClaudeToolArguments {
     private var values: [String: String] = [:]
     private var emptyLists: Set<String> = []
-    /// A known shape's text, whose fields after the leading one are read only when one is asked for:
-    /// most lines name only the leading field, and a `Write`'s whole content follows its path.
     private var text: (input: String, lead: String, leadText: String?)?
 
-    /// `leadText`, when known (a Bash call's command), is the leading field exactly: the fields are
-    /// read only after it.
     init(tool: String, input: String?, lead leadText: String? = nil) {
         guard let input, !input.isEmpty else { return }
-        // A tool without a known shape, or a known one missing its leading field, is the whole
-        // object as JSON.
         if let object = Self.jsonObject(input), !object.isEmpty {
             for (key, value) in object {
                 if let text = value.stringValue { values[key] = text }
@@ -629,8 +528,6 @@ struct ClaudeToolArguments {
         }
     }
 
-    /// The named fields that close a known shape's text, a block of `name: value` lines and a `name:`
-    /// block for each value of several lines: read from the end until a block is neither.
     private static func trailingFields(of input: String, lead: String, leadText: String?) -> [String: String] {
         let blocks = if let leadText {
             String(input.dropFirst(leadText.count)).components(separatedBy: "\n\n").filter { !$0.isEmpty }
@@ -667,8 +564,6 @@ struct ClaudeToolArguments {
 
     func isEmptyList(_ name: String) -> Bool { emptyLists.contains(name) }
 
-    /// A call's input read as JSON, kept once read when it is short: a running turn reads every
-    /// call's input again each time it streams. Long inputs (a file `Write` gives) are read anew.
     private static func jsonObject(_ text: String) -> [String: JSONValue]? {
         guard text.first == "{" else { return nil }
         let keeps = text.utf8.count <= ParsedInputs.longestKept
@@ -682,7 +577,6 @@ struct ClaudeToolArguments {
         return value.objectValue
     }
 
-    /// Inputs already read, at most `limit` of them; past that it starts over.
     private final class ParsedInputs: @unchecked Sendable {
         struct Entry { let object: [String: JSONValue]? }
         static let longestKept = 4_096
@@ -704,7 +598,6 @@ struct ClaudeToolArguments {
 }
 
 extension CodexNoticeItem {
-    /// The notice's line, as the conversation shows it (and the phone remote reads it).
     var displayMessage: String {
         switch kind {
         case .modelRerouted: L10n.format("Your request was routed to %@.", message)
@@ -714,13 +607,11 @@ extension CodexNoticeItem {
 }
 
 extension ConversationTool.Kind {
-    /// A worded line's lines, as they came.
     var wordedLines: [ConversationLineWords]? {
         if case let .worded(lines) = self { return lines }
         return nil
     }
 
-    /// The badge beside a call's title: the provider's own tool kind, or what Codex calls the item.
     var label: String {
         switch self {
         case let .activity(kind): kind

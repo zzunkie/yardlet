@@ -4,11 +4,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The Codex app's composer slash commands in a Codex task: the list, its search, availability
-/// while idle or running, and the native request each command sends.
 @MainActor
 final class CodexComposerCommandTests: XCTestCase {
-    // MARK: - Catalog
 
     func testCatalogOffersTheCodexAppCommandsWithItsIDsWordingAndOrder() {
         let rows = CodexComposerCommands.catalog(fullContext())
@@ -32,7 +29,6 @@ final class CodexComposerCommandTests: XCTestCase {
         XCTAssertEqual(row("fork")?.description, L10n.string("Fork this chat"))
         XCTAssertEqual(row("skill:release-notes")?.title, "Release notes")
 
-        // The Codex app's own English and Korean wording.
         let wording: [(String, String, String)] = [
             ("Compact slash command", "Compact", "압축"),
             ("Compact this chat's context", "Compact this chat's context", "이 채팅의 컨텍스트를 압축합니다"),
@@ -112,8 +108,6 @@ final class CodexComposerCommandTests: XCTestCase {
                        L10n.format("Turn off %@ and return to standard speed", "Fast"))
         XCTAssertTrue(context.isPlanModeActive)
 
-        // Models with multiple advertised tiers expose every tier (e.g. Fast and Ultrafast)
-        // and mark only the currently active tier with its turn-off description.
         var multi = fullContext()
         multi.modelCatalog = CodexModelCatalog(
             models: [.init(id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol",
@@ -157,7 +151,6 @@ final class CodexComposerCommandTests: XCTestCase {
         XCTAssertEqual(ComposerCommands.matching(korean, query: "압").map(\.name), ["compact"])
         XCTAssertEqual(ComposerCommands.matching(korean, query: "포크").map(\.name), ["fork"], "A later word of the title matches")
 
-        // Claude's provider list keeps its existing search, including descriptions.
         let claude = [ProviderComposerCommand(name: "context", description: "Show context usage", argumentHint: "")]
         XCTAssertEqual(ComposerCommands.matching(claude, query: "usage").map(\.name), ["context"])
     }
@@ -179,8 +172,6 @@ final class CodexComposerCommandTests: XCTestCase {
         XCTAssertTrue(CodexInitPrompt.text.hasSuffix("Agent-Specific Instructions.\n"))
     }
 
-    // MARK: - Native requests
-
     func testListPreparationReadsCatalogModesAndSkillsWithoutATurnAndNeverStartsAThread() async throws {
         for routed in [false, true] {
             let fixture = try CommandFixture(routed: routed)
@@ -199,7 +190,6 @@ final class CodexComposerCommandTests: XCTestCase {
             XCTAssertEqual(again.count, methods.count, "A loaded list is not read again")
             await fixture.model.shutdown()
 
-            // A task that has not started its Codex thread is not attached for the list.
             let fresh = try CommandFixture(routed: routed, providerSessionID: nil)
             defer { fresh.cleanup() }
             await fresh.model.prepareCodexComposerCommands(for: fresh.session)
@@ -242,7 +232,6 @@ final class CodexComposerCommandTests: XCTestCase {
             XCTAssertEqual(start.params["collaborationMode"]?["mode"], .string("plan"))
             XCTAssertFalse(requests.contains { $0.method == "thread/fork" || $0.method == "review/start" })
 
-            // Choosing Plan mode again returns to the provider's Default preset.
             await model.runCodexComposerCommand(.planMode, in: try current(model, session))
             let state = try XCTUnwrap(model.codexCapabilitiesBySessionID[session.id])
             XCTAssertEqual(state.modes.first { $0.id == state.selectedModeID }?.mode, "default")
@@ -250,9 +239,6 @@ final class CodexComposerCommandTests: XCTestCase {
         }
     }
 
-    /// The installed App Server (codex-cli 0.157.1) lists its presets without a model, recorded from
-    /// `collaborationMode/list`. Both stay selectable, and a turn in one runs on the chat's own model
-    /// and effort, as the Codex app fills `collaborationMode.settings`.
     func testPlanModeFromTheInstalledServersModellessPresetsRunsOnTheChatsModel() async throws {
         let recorded = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
             {"data": [{"name": "Plan", "mode": "plan", "model": null, "reasoning_effort": "medium"},
@@ -314,7 +300,6 @@ final class CodexComposerCommandTests: XCTestCase {
         let methods = await fixture.transport.requestMethods
         XCTAssertFalse(methods.contains { ["thread/compact/start", "review/start", "turn/start", "turn/steer"].contains($0) })
 
-        // New chat does not wait for the turn, as in the Codex app; the running chat is untouched.
         let next = await model.branch(session, at: .start)
         let created = try XCTUnwrap(next)
         XCTAssertEqual(model.store.selectedSessionID, created.id)
@@ -329,7 +314,6 @@ final class CodexComposerCommandTests: XCTestCase {
         let after = await fixture.transport.requestMethods
         XCTAssertEqual(after, methods, "A blank chat starts no thread until its first message")
 
-        // Once idle, Code review opens the target sheet and keeps the rest of the draft.
         try await model.store.updateSession(id: session.id, status: .completed)
         draft.text = ""
         await model.runCodexComposerCommand(.codeReview, in: try current(model, session))
@@ -377,7 +361,6 @@ final class CodexComposerCommandTests: XCTestCase {
 
             await model.runCodexComposerCommand(.pin, in: try current(model, session))
             XCTAssertTrue(try current(model, session).isPinned)
-            // Let the two attached tasks' first status saves land before one of them leaves the index.
             try await Task.sleep(for: .milliseconds(300))
             await model.runCodexComposerCommand(.archive, in: try current(model, session))
             requests = await fixture.transport.requests
@@ -388,15 +371,12 @@ final class CodexComposerCommandTests: XCTestCase {
         }
     }
 
-    // MARK: - Rendering
-
     func testWindowlessPickerRenderInLightAndDark() throws {
         var context = fullContext()
         context.selectedModeID = planPreset.id
         let rows = CodexComposerCommands.catalog(context)
         let directory = try WindowlessRender.directory("codex-slash-qa")
         for language in ["en", "ko"] {
-            // The test process may run in either language; each image shows one of them.
             let translated = rows.map { row in
                 ProviderComposerCommand(name: row.name, description: description(row, language), argumentHint: "", builtin: true,
                     title: title(row, language), group: row.group.map { _ in L10n.string("Skills", languageCode: language) })
@@ -420,7 +400,6 @@ final class CodexComposerCommandTests: XCTestCase {
         }
     }
 
-    /// The real composer in an unshown window, driven by synthesized keys to that window.
     func testTheCodexComposerRunsTheHighlightedCommandOnReturnOrTab() throws {
         let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -451,7 +430,6 @@ final class CodexComposerCommandTests: XCTestCase {
             draft.text = ""
             settle()
 
-            // Pin chat and Plan mode both match; the list's language decides their order.
             type("/p", into: harness)
             var context = fullContext()
             context.workspaceURL = repository
@@ -464,7 +442,6 @@ final class CodexComposerCommandTests: XCTestCase {
             XCTAssertEqual(ran.last?.name, expected[1].name, "Tab runs the highlighted row")
             XCTAssertEqual(draft.text, "")
 
-            // The model picker belongs to the composer: Model opens it here and nothing leaves.
             let count = ran.count
             type("/model", into: harness)
             try press("\r", keyCode: 36, in: harness)
@@ -473,7 +450,6 @@ final class CodexComposerCommandTests: XCTestCase {
             XCTAssertEqual(submitted, 0, "Running a command sends nothing")
         }
 
-        // While a turn runs, Init is not offered and Compact still is.
         let draft = TaskComposerDraft()
         var ran: [CodexComposerCommand] = []
         let harness = try mount(PromptComposer(
@@ -491,7 +467,6 @@ final class CodexComposerCommandTests: XCTestCase {
         try press("\r", keyCode: 36, in: harness)
         XCTAssertEqual(ran, [.compact])
 
-        // Plan mode on: the Codex app's "Plan" footer indicator, which turns it off.
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let harness = try mount(PromptComposer(
                 harness: .codex, composerDraft: TaskComposerDraft(), modes: [planPreset, defaultPreset],
@@ -501,8 +476,6 @@ final class CodexComposerCommandTests: XCTestCase {
             try snapshot(harness, "composer-plan-indicator-\(appearance == .darkAqua ? "dark" : "light").png")
         }
     }
-
-    // MARK: - Mounted composer
 
     private struct Harness {
         let window: NSWindow
@@ -557,8 +530,6 @@ final class CodexComposerCommandTests: XCTestCase {
         try WindowlessRender.writePNG(bitmap, to: WindowlessRender.directory("codex-slash-qa").appending(path: name))
     }
 
-    // MARK: - Fixtures
-
     private let planPreset = CodexCollaborationPreset(name: "Plan", mode: "plan", model: "gpt-test", reasoningEffort: "high")
     private let defaultPreset = CodexCollaborationPreset(name: "Default", mode: "default", model: "gpt-test", reasoningEffort: nil)
 
@@ -612,7 +583,6 @@ final class CodexComposerCommandTests: XCTestCase {
     }
 }
 
-/// An AppModel whose Codex task talks to a fake App Server, directly or through YHP.
 @MainActor
 struct CommandFixture {
     let root: URL
@@ -673,7 +643,6 @@ struct CommandFixture {
                 "thread/resume": [thread], "thread/read": Array(repeating: thread, count: 6),
                 "thread/items/list": Array(repeating: empty, count: 4), "thread/turns/list": Array(repeating: empty, count: 4),
                 "model/list": [.object(["data": .array([model]), "nextCursor": .null])],
-                // The YHP route reads the provider's presets again to resolve each selection.
                 "collaborationMode/list": Array(repeating: modes, count: 4), "skills/list": [skills],
                 "thread/compact/start": [.object([:])], "thread/fork": [child], "thread/archive": [.object([:])],
                 "turn/start": [.object(["turn": .object(["id": .string("turn-1")])]), .object(["turn": .object(["id": .string("turn-2")])])]]

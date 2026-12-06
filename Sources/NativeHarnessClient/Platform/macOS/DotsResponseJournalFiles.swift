@@ -2,10 +2,6 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// The input-request journal in private files, one per provider request, shared by every window,
-/// process and account home of the current OS user. Each operation holds an exclusive lock on the
-/// folder for its read, check and write only, never across a network request, and writes through a
-/// synced temporary file renamed into place, so a claim is made at most once and survives a crash.
 final class DotsResponseJournalFiles: DotsResponseJournal, @unchecked Sendable {
     static let live = DotsResponseJournalFiles(directory: FileManager.default.homeDirectoryForCurrentUser
         .appending(path: YardletProduct.storageDirectoryName).appending(path: "personal-agent-responses"))
@@ -41,8 +37,6 @@ final class DotsResponseJournalFiles: DotsResponseJournal, @unchecked Sendable {
         }
     }
 
-    // MARK: - Files
-
     private func file(_ key: DotsResponseKey) -> URL {
         let name = SHA256.hash(data: Data(key.serialized.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appending(path: name + ".json")
@@ -52,7 +46,6 @@ final class DotsResponseJournalFiles: DotsResponseJournal, @unchecked Sendable {
         let data: Data
         do { data = try Data(contentsOf: file(key)) }
         catch CocoaError.fileReadNoSuchFile { return nil }
-        // A record that cannot be read blocks the request rather than reopening it.
         guard let stored = try? JSONDecoder().decode(DotsResponseRecord.Stored.self, from: data),
               let record = DotsResponseRecord(stored) else { throw DotsResponseJournalFailure.unreadable }
         return record

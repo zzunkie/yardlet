@@ -3,9 +3,6 @@ import XCTest
 @testable import YardletRemote
 @testable import YardletRemoteFixtureSupport
 
-/// The remote end to end on loopback: the Noise listener (`RemoteSecureListener`) bound to 127.0.0.1 on a
-/// free port, the fixture bridge behind it, and `URLSessionWebSocketTask` with a Noise initiator as the
-/// phone. Nothing listens on any other address, and no provider runs.
 final class RemoteEndToEndTests: XCTestCase {
     func testAPhonePairsFollowsATaskAndAnswersItsApproval() async throws {
         let stack = try await LoopbackStack()
@@ -36,7 +33,6 @@ final class RemoteEndToEndTests: XCTestCase {
         let awaited25 = try await phone.response("4").ok
         XCTAssertTrue(awaited25)
 
-        // The command runs and the answer streams in as changes, until the turn completes.
         let finished = try await phone.waitFor("the finished answer") { () -> [RemoteItem]? in
             for event in phone.takeEvents(.conversation) { items = items.applying(event.changes ?? []) }
             let answer = items.last { $0.kind == .assistant && $0.role == "answer" }
@@ -47,10 +43,8 @@ final class RemoteEndToEndTests: XCTestCase {
         let attention = try await phone.waitFor("attention") {
             phone.events(.attention).first { $0.taskId == RemoteFixtureBridge.ID.approval && $0.state == .unread }
         }
-        // Snapshots are coalesced: a fast turn can go from waiting to unread between two of them.
         XCTAssertTrue([.active, .waiting].contains(attention.previousState), "\(attention)")
 
-        // A second connection authenticates with the phone's key alone.
         let again = try await stack.phone(key: phoneKey, hello: RemoteHandshakeHello(name: "Emulator"))
         defer { again.close() }
         XCTAssertEqual(again.reply.deviceId, phone.reply.deviceId)
@@ -70,7 +64,6 @@ final class RemoteEndToEndTests: XCTestCase {
             _ = try await browser.receive()
             XCTFail("A handshake with Origin was accepted")
         } catch {
-            // Refused before any frame, and the socket let go at once.
             XCTAssertEqual((browser.response as? HTTPURLResponse)?.statusCode, 400)
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 3)
@@ -103,7 +96,6 @@ final class RemoteEndToEndTests: XCTestCase {
     }
 }
 
-/// A server on 127.0.0.1 with the fixture tasks, run fast.
 final class LoopbackStack: @unchecked Sendable {
     let server: RemoteServer
     let devices = RemoteDeviceStore(fileURL: nil)
@@ -118,14 +110,12 @@ final class LoopbackStack: @unchecked Sendable {
                                                       macKey: identity.noise.publicKey),
             bridge: bridge ?? RemoteFixtureBridge(speed: 25), devices: devices)
         await server.start()
-        // CI runs the focused fixtures in parallel; each gets its own listener port there.
         let listenPort: UInt16 = ProcessInfo.processInfo.environment["CI"] == "true" ? 0 : requestedPort
         listener = RemoteSecureListener(server: server, staticKey: identity.noise, port: listenPort, advertisement: nil, loopbackOnly: true)
         listener.start()
         self.port = try await RemoteSecureTests.waitForPort(listener)
     }
 
-    /// A socket that has not shaken hands.
     func socket(origin: String? = nil) -> URLSessionWebSocketTask {
         var request = URLRequest(url: URL(string: "ws://127.0.0.1:\(port)/")!)
         if let origin { request.setValue(origin, forHTTPHeaderField: "Origin") }
@@ -134,7 +124,6 @@ final class LoopbackStack: @unchecked Sendable {
         return task
     }
 
-    /// A phone that has done the Noise handshake with `hello` as message 1's payload.
     func phone(key: RemoteKeyPair, hello: RemoteHandshakeHello) async throws -> PhoneSocket {
         try await PhoneSocket.connect(task: socket(), phoneKey: key, macKey: identity.noise.publicKey, hello: hello)
     }
@@ -144,8 +133,6 @@ final class LoopbackStack: @unchecked Sendable {
     }
 }
 
-/// `URLSessionWebSocketTask` with a Noise initiator as a phone: every message it receives, decrypted and read
-/// as responses and events.
 final class PhoneSocket: @unchecked Sendable {
     let task: URLSessionWebSocketTask
     let reply: RemoteHandshakeReply
@@ -183,7 +170,6 @@ final class PhoneSocket: @unchecked Sendable {
             switch result {
             case let .success(.data(frame)):
                 lock.withLock {
-                    // Nil until a message's last chunk is in.
                     if let message = try? joiner.add(frame, with: &receiver) { texts.append(String(decoding: message, as: UTF8.self)) }
                 }
                 receive()
@@ -209,14 +195,11 @@ final class PhoneSocket: @unchecked Sendable {
         }
     }
 
-    /// The events of a name not yet taken, in order.
     func events(_ name: RemoteEvent.Name) -> [RemoteEvent] {
         let (received, taken) = lock.withLock { (texts, consumed[name, default: 0]) }
         return Array(Self.events(name, in: received).dropFirst(taken))
     }
 
-    /// The events of a name not yet taken, in order, marked taken in the same read: one that arrives meanwhile
-    /// is left for the next call rather than marked taken unseen.
     func takeEvents(_ name: RemoteEvent.Name) -> [RemoteEvent] {
         let (received, taken) = lock.withLock { (texts, consumed[name, default: 0]) }
         let all = Self.events(name, in: received)

@@ -3,12 +3,9 @@ import Foundation
 import IOSurface
 import YardletSimulatorHostProtocol
 
-/// The performance bench's simulator (`simulator-scroll`): one iOS device that is on, and no Xcode or simulator
-/// host behind it. The bench shows it in the task's Simulator tab and puts frames on the tab's display itself.
 struct PerfBenchSimulatorBackend: SimulatorBackend {
     static let device = UUID(uuidString: "0FA1B2C3-0000-4000-8000-00000000D001")!
     static let toolchain = SimulatorToolchain(directory: "/Applications/Xcode.app/Contents/Developer", version: "27.2")
-    /// An iPhone 17's screen.
     static let screen = SimulatorScreen(screenID: 1, pixelWidth: 1206, pixelHeight: 2622, scale: 3)
 
     var platform: SimulatorPlatform { .iOS }
@@ -29,9 +26,6 @@ struct PerfBenchSimulatorBackend: SimulatorBackend {
         -> SimulatorBootIdentity? { nil }
 }
 
-/// Frames for a Simulator tab's display at 60 a second, from a queue of their own, as the simulator host's pipe
-/// queue hands each frame's IOSurface to the panels' layers: three surfaces of the panel's size in turn, as the
-/// helper's pool. What the main thread does meanwhile is what the bench measures.
 final class PerfBenchSimulatorFrames: @unchecked Sendable {
     private let display: SimulatorFrameDisplay
     private let queue = DispatchQueue(label: "Yardlet perf bench simulator frames", qos: .userInteractive)
@@ -46,10 +40,9 @@ final class PerfBenchSimulatorFrames: @unchecked Sendable {
     init?(display: SimulatorFrameDisplay, pixelWidth: Int, pixelHeight: Int) {
         guard pixelWidth > 0, pixelHeight > 0 else { return nil }
         let properties: [CFString: Any] = [kIOSurfaceWidth: pixelWidth, kIOSurfaceHeight: pixelHeight,
-                                           kIOSurfaceBytesPerElement: 4, kIOSurfacePixelFormat: 0x4247_5241]  // 'BGRA'
+                                           kIOSurfaceBytesPerElement: 4, kIOSurfacePixelFormat: 0x4247_5241]
         let made = (0..<3).compactMap { _ in IOSurfaceCreate(properties as CFDictionary) }
         guard made.count == 3 else { return nil }
-        // Each surface a colour of its own, so the layer changes with every frame.
         for (index, surface) in made.enumerated() {
             IOSurfaceLock(surface, [], nil)
             let base = IOSurfaceGetBaseAddress(surface)
@@ -80,7 +73,6 @@ final class PerfBenchSimulatorFrames: @unchecked Sendable {
         }
     }
 
-    /// What the frames did: how many were sent and how many the display put on screen.
     var record: [String: Any] {
         lock.withLock { ["framesSent": Int(sent), "framesShown": shown, "pixelWidth": width, "pixelHeight": height] }
     }

@@ -2,17 +2,10 @@ import Darwin
 import Foundation
 @preconcurrency import SwiftTerm
 
-/// How a shell is asked to mark where a command's output starts and ends.
 enum ShellDialect: Equatable {
-    /// zsh, bash and the other POSIX shells: the typed line prints a mark, sources the command
-    /// from a file, and prints a mark with its exit status. Each prompt is marked too (zsh's
-    /// `precmd`, bash's `PROMPT_COMMAND`, the others' `PS1`), which is how a line that Control-C
-    /// cut short ends.
     case zsh
     case bash
     case posix
-    /// Any other shell (fish, csh, …): the command is typed as it is, as the Claude app types it,
-    /// and has ended when the shell holds the terminal again and its output has gone quiet.
     case unmarked
 
     init(shellPath: String) {
@@ -24,7 +17,6 @@ enum ShellDialect: Equatable {
         }
     }
 
-    /// What runs a builtin past the user's functions and aliases.
     var builtin: String {
         switch self {
         case .zsh, .bash: "builtin "
@@ -34,8 +26,6 @@ enum ShellDialect: Equatable {
     }
 }
 
-/// Yardlet's marks in a shell's output, `ESC ] 6973 ; kind ; nonce [; status] BEL`: an operating
-/// system command no terminal acts on. The random nonce keeps output from passing for one.
 struct ShellOutputMarks {
     enum Event: Equatable {
         case output([UInt8])
@@ -43,7 +33,6 @@ struct ShellOutputMarks {
     }
 
     static let introducer: [UInt8] = Array("\u{1B}]6973;".utf8)
-    /// A mark's body is short; anything longer is not one.
     private static let longestBody = 64
     let nonce: String
     private var pending: [UInt8] = []
@@ -52,8 +41,6 @@ struct ShellOutputMarks {
         self.nonce = nonce
     }
 
-    /// The output and marks in arriving bytes, in order. A mark split across reads waits for
-    /// its end.
     mutating func feed(_ bytes: ArraySlice<UInt8>) -> [Event] {
         pending.append(contentsOf: bytes)
         let introducer = Self.introducer
@@ -91,38 +78,19 @@ struct ShellOutputMarks {
     }
 }
 
-/// A task's bash-mode shell: one hidden login shell in a pseudo-terminal, through SwiftTerm's
-/// process as the terminal panel's shell runs, without a view. It starts with the task's first
-/// command, runs its rc files once, and then runs each command in itself, so the directory,
-/// exported and shell variables, functions and aliases carry over, as in the Claude app's bash
-/// mode. Commands it runs stay out of the user's history file.
-///
-/// A command's output is the emulated screen text of what it printed, so carriage-return progress
-/// lines and colours read as a terminal shows them; the shell's prompt, the typed line and the
-/// rc files' output are not part of it. Stopping sends Control-C, as the Claude app's
-/// `interruptBashCommand` does; a program that ignores it has its process group ended, and a
-/// shell that does not answer after that is ended, so the next command starts a new one.
 @MainActor
 final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProcessDelegate,
     NativeSurfaceResource, TaskShell {
-    /// The Claude app's bash-mode pseudo-terminal is 80 by 24.
     static let columns = 80
     static let rows = 24
-    /// Enough lines for the kept output at that width; older lines leave the scrollback.
     static let scrollbackLines = 4_000
 
     let workingDirectory: URL
     let launch: ShellLaunchEnvironment
     let dialect: ShellDialect
-    /// Live screen text while a command runs, at most every `outputInterval`.
     var outputInterval: Duration = .milliseconds(100)
-    /// How long each step of stopping waits: Control-C, then the foreground process group, then
-    /// the shell.
     var stopGracePeriod: Duration = .milliseconds(1_500)
-    /// How long the shell has to start, rc files included; the Claude app waits 30 seconds.
     var readyTimeout: Duration = .seconds(30)
-    /// An unmarked shell's command has ended once its output has been quiet this long, as the
-    /// Claude app reads one.
     var quietPeriod: Duration = .milliseconds(400)
 
     private(set) var wasReset = false
@@ -160,8 +128,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         TaskShellCommand(text: command, note: note, shell: self)
     }
 
-    // MARK: Running a command
-
     fileprivate func begin(_ command: TaskShellCommand) {
         guard current == nil else {
             command.report(ShellCommandResult(output: "", launchError: L10n.string("A shell command is already running")))
@@ -171,7 +137,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue else {
             command.report(ShellCommandResult(output: "", launchError: L10n.format("Working directory “%@” does not exist", folder)))
-            // A shell left in a folder that went away is not reused.
             close()
             return
         }
@@ -201,8 +166,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         let process = LocalProcess(delegate: self, dispatchQueue: .main)
         self.process = process
         NativeSurfaceResourceRegistry.shared.register(self)
-        // zsh can write a line to the history file as it is read, before the line that turns the
-        // history file off has run; this keeps that line out. The line removes it again.
         let start = launch.start(in: workingDirectory,
                                  adding: dialect == .zsh ? ["HISTORY_IGNORE": "( *)"] : [:])
         process.startProcess(
@@ -217,7 +180,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
             failStart(L10n.format("Could not start %@", launch.executable))
             return
         }
-        // Typed ahead: the shell reads it once its rc files have run, at its first prompt.
         send(setupLine)
         let timeout = readyTimeout
         readyTask = Task { @MainActor [weak self] in
@@ -228,7 +190,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         }
     }
 
-    /// The command could not run because the shell did not start; the shell is ended.
     private func failStart(_ message: String) {
         let command = current
         current = nil
@@ -236,8 +197,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         command?.report(ShellCommandResult(output: "", launchError: message))
     }
 
-    /// Run once, after the rc files: no history file, the task's folder (an rc file may have
-    /// changed directory), the prompt mark, and the mark that says the shell is ready.
     private var setupLine: String {
         let builtin = dialect.builtin
         var parts = [" unset HISTFILE" + (dialect == .zsh ? " HISTORY_IGNORE" : ""),
@@ -258,7 +217,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         return parts.joined(separator: "; ") + "\r"
     }
 
-    /// A line that prints one of the marks; with `status`, the last command's exit status.
     private func mark(_ kind: Character, status: Bool = false) -> String {
         status
             ? "\(dialect.builtin)printf '\\033]6973;\(kind);%s;%d\\007' \(nonce) \"$?\""
@@ -271,8 +229,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         ))
         switch dialect {
         case .zsh, .bash, .posix:
-            // Sourced from a file, the command may span lines and quote anything, and the typed
-            // line stays short whatever its length.
             do {
                 guard let file = commandFolder?.appending(path: "command") else { throw CocoaError(.fileNoSuchFile) }
                 try Data(command.text.utf8).write(to: file, options: .atomic)
@@ -295,7 +251,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         guard current === command, !command.stopRequested else { return }
         command.stopRequested = true
         guard command.phase != .waiting else {
-            // Still waiting for the shell to start: nothing ran.
             finish(command, exitCode: nil)
             return
         }
@@ -303,8 +258,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         command.stopTask = Task { @MainActor [weak self] in await self?.escalateStop(of: command) }
     }
 
-    /// Control-C did not end it: end the process group that holds the terminal, then ask the
-    /// shell for a mark, then end the shell.
     private func escalateStop(of command: TaskShellCommand) async {
         let grace = stopGracePeriod
         try? await Task.sleep(for: grace)
@@ -316,8 +269,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
             guard current === command, !Task.isCancelled else { return }
         }
         if dialect != .unmarked, foregroundProcessGroup == processID {
-            // The shell holds the terminal but printed no mark: if it is at its prompt, it
-            // answers this one. Its echo is not part of the output.
             command.isFrozen = true
             command.isSyncing = true
             send(" " + mark("Y") + "\r")
@@ -330,11 +281,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         finish(command, exitCode: nil)
     }
 
-    /// An unmarked shell's command has ended when nothing but the shell has held the terminal and
-    /// the output has been quiet. A program that held it counts as activity, as output does: in
-    /// `sleep 1; echo late` the shell holds the terminal again before it prints the rest. Only time
-    /// this watch saw counts as quiet: when the main thread was held past a look or two, a program
-    /// may have held the terminal and its output may still be on the way, so the quiet starts over.
     private func watchForQuiet(_ command: TaskShellCommand) {
         let quiet = quietPeriod
         command.quietTask = Task { @MainActor [weak self] in
@@ -371,8 +317,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         command.report(result)
     }
 
-    // MARK: Ending
-
     func close() {
         guard !isClosed else { return }
         isClosed = true
@@ -390,7 +334,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         close()
     }
 
-    /// Ends the shell's process tree at once.
     private func endShell() {
         readyTask?.cancel()
         if !hasExited, let process, process.running, process.shellPid > 0 {
@@ -403,8 +346,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         commandFolder = nil
     }
 
-    // MARK: LocalProcessDelegate
-
     func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
         guard source === process, !hasExited else { return }
         hasExited = true
@@ -414,8 +355,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
             endShell()
             return
         }
-        // The exit can arrive before the last of the output has been read. Wait until it has
-        // been quiet briefly, bounded, so the end of the output is not lost.
         Task { @MainActor [weak self] in
             let deadline = ContinuousClock.now + .seconds(1)
             while ContinuousClock.now < deadline, ContinuousClock.now - command.lastDataAt < .milliseconds(80) {
@@ -469,8 +408,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         case "S":
             if let current, current.phase == .typed { current.phase = .capturing }
         case "E", "P":
-            // A prompt mark ends a line Control-C cut short. One from before the command started
-            // comes before its start mark and is not for it.
             if let current, current.phase == .capturing { finish(current, exitCode: status) }
         case "Y":
             if let current, current.isSyncing { finish(current, exitCode: nil) }
@@ -479,8 +416,6 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         }
     }
 
-    /// Outside a command, a primary device-attributes query is answered as the Claude app
-    /// answers it; within one, the command's terminal answers everything.
     private func answerDeviceAttributes(in slice: ArraySlice<UInt8>) {
         let text = String(decoding: slice, as: UTF8.self)
         if text.contains("\u{1B}[c") || text.contains("\u{1B}[0c") { send("\u{1B}[?62;22c") }
@@ -490,15 +425,10 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         winsize(ws_row: UInt16(Self.rows), ws_col: UInt16(Self.columns), ws_xpixel: 0, ws_ypixel: 0)
     }
 
-    // MARK: TerminalDelegate
-
-    /// The emulator's own answers, such as a cursor-position report, go back to the program.
     func send(source: Terminal, data: ArraySlice<UInt8>) {
         guard source === current?.terminal else { return }
         process?.send(data: data)
     }
-
-    // MARK: Helpers
 
     private func send(_ text: String) {
         guard let process, process.running else { return }
@@ -516,12 +446,10 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
         ShellLaunchEnvironment.directoryPath(url)
     }
 
-    /// Single-quoted for any POSIX shell.
     static func quoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    /// An unmarked shell echoes the typed command first, as the Claude app's reading drops it.
     static func droppingEcho(of command: String, from text: String) -> String {
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         let typed = command.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -534,15 +462,11 @@ final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProce
     }
 }
 
-/// One command in a task's shell.
 @MainActor
 final class TaskShellCommand: ShellCommandRunning {
     enum Phase {
-        /// Waiting for the shell to be ready.
         case waiting
-        /// Typed; its start mark has not come yet.
         case typed
-        /// Its output is arriving.
         case capturing
     }
 
@@ -553,11 +477,9 @@ final class TaskShellCommand: ShellCommandRunning {
     private weak var shell: TaskShellProcess?
 
     fileprivate var phase = Phase.waiting
-    /// What the command printed, emulated on its own 80 by 24 terminal.
     fileprivate var terminal: Terminal?
     fileprivate var stopRequested = false
     fileprivate var signal: Int32?
-    /// Output after this point is the shell's, not the command's.
     fileprivate var isFrozen = false
     fileprivate var isSyncing = false
     fileprivate var typedAt = ContinuousClock.now
@@ -600,7 +522,6 @@ final class TaskShellCommand: ShellCommandRunning {
         onFinish?(result)
     }
 
-    /// The task went away: nobody is told.
     fileprivate func discard() {
         cancelTasks()
         terminal = nil
@@ -620,24 +541,17 @@ final class TaskShellCommand: ShellCommandRunning {
         return output.isEmpty ? note : note + "\n" + output
     }
 
-    /// A line without the whitespace it ends with. The output is read again every
-    /// `outputInterval` while a command writes, a line at a time through its whole scrollback;
-    /// a regular expression for this took 80–90 ms for 4,000 lines (2026-10), this a tenth of it.
     private static func droppingTrailingWhitespace(_ line: String) -> String {
         var end = line.endIndex
         while end > line.startIndex, line[line.index(before: end)].isWhitespace { end = line.index(before: end) }
         return end == line.endIndex ? line : String(line[..<end])
     }
 
-    /// The terminal's text from the top of its scrollback: wrapped rows joined into their line,
-    /// trailing blanks and empty lines at either end dropped. An unmarked shell's new prompt, the
-    /// cursor's line, is cut.
     fileprivate func screenText(markingTruncation: Bool = false, cuttingPrompt: Bool = false) -> String {
         guard let terminal else { return "" }
         let first = terminal.buffer.totalLinesTrimmed
         var promptRow = Int.max
         if cuttingPrompt {
-            // The prompt's line starts where the cursor's line does, before any rows it wrapped onto.
             promptRow = first + terminal.buffer.yDisp + terminal.buffer.y
             while promptRow > first, terminal.getScrollInvariantLine(row: promptRow)?.isWrapped == true { promptRow -= 1 }
         }
@@ -657,7 +571,6 @@ final class TaskShellCommand: ShellCommandRunning {
         while lines.last?.isEmpty == true { lines.removeLast() }
         while lines.first?.isEmpty == true { lines.removeFirst() }
         let text = lines.joined(separator: "\n")
-        // Lines that left the scrollback are output Claude will not see either.
         if markingTruncation, first > 0, !text.hasPrefix(ClaudeBashMessage.truncationMarker) {
             return ClaudeBashMessage.truncationMarker + text
         }

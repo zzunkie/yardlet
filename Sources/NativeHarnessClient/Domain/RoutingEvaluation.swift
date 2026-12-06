@@ -1,22 +1,15 @@
 import Foundation
 import Observation
 
-/// One line of the routing ledger: what ran a turn (or a `run_agent` subagent) and how it ended,
-/// kept so the daily evaluation can tell which harness and model suit which work for this person
-/// Only facts Yardlet already holds; no model call writes it.
 struct RoutingLedgerEntry: Codable, Equatable, Sendable {
     enum Kind: String, Codable, Sendable {
-        /// A turn of a sidebar task.
         case turn
-        /// A `run_agent` subagent, start to finish.
         case agentRun
     }
 
-    /// Who set the work going.
     enum Origin: String, Codable, Sendable {
         case person
         case schedule
-        /// A task another task started (`create_task`, a Codex subagent thread).
         case childTask
         case agentRun
     }
@@ -24,9 +17,7 @@ struct RoutingLedgerEntry: Codable, Equatable, Sendable {
     enum Outcome: String, Codable, Sendable {
         case completed
         case failed
-        /// The person stopped it.
         case stopped
-        /// It ended on the account's usage limit.
         case usageLimit
     }
 
@@ -44,33 +35,24 @@ struct RoutingLedgerEntry: Codable, Equatable, Sendable {
 
     var version = 1
     var kind: Kind
-    /// The sidebar task, or for a subagent the task whose conversation shows it.
     var taskID: UUID
     var runID: UUID?
     var parentTaskID: UUID?
     var origin: Origin
     var harness: String
-    /// As the harness names it; nil where it has not said and the task named none.
     var model: String?
     var effort: String?
-    /// The Yardlet account connection; nil for the harness's own default login.
     var account: String?
     var projectID: UUID?
     var workspacePath: String
     var startedAt: Date?
     var endedAt: Date
     var outcome: Outcome
-    /// What the harness reported for the turn: Codex's last-turn breakdown, else the usage the
-    /// harness last reported for the task.
     var tokens: Tokens?
-    /// The folder's commit and uncommitted changes when the work ended, so a later look can see
-    /// whether what it made was kept.
     var head: String?
     var changes: Changes?
 }
 
-/// The evaluation switch and its ledger (Settings): off unless the person turns
-/// it on. Off, nothing is recorded, and turning it off removes what was.
 @MainActor
 @Observable
 final class RoutingEvaluationStore {
@@ -80,7 +62,6 @@ final class RoutingEvaluationStore {
         didSet {
             guard isEnabled != oldValue else { return }
             defaults.set(isEnabled, forKey: Self.enabledKey)
-            // Through the writer, so a line already on its way is written before the folder goes.
             if !isEnabled {
                 timesTurnedOff += 1
                 state = RoutingEvaluationState()
@@ -90,25 +71,20 @@ final class RoutingEvaluationStore {
         }
     }
 
-    /// Counts the times it was turned off: a run that saw it change stops its judge and keeps
-    /// nothing, even when it was turned on again since.
     @ObservationIgnored private(set) var timesTurnedOff = 0
     @ObservationIgnored let directory: URL
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let writer: RoutingLedgerWriter
 
-    /// The last run, its report and the routing it settled on.
     private(set) var state: RoutingEvaluationState
 
     var ledgerURL: URL { directory.appending(path: "ledger.jsonl") }
     var stateURL: URL { directory.appending(path: "state.json") }
     var reportsDirectory: URL { directory.appending(path: "reports", directoryHint: .isDirectory) }
-    /// The empty folder judges run in, so nothing of the person's is in reach.
     var judgeFolder: URL { directory.appending(path: "judges", directoryHint: .isDirectory) }
 
     var lastReportURL: URL? { state.lastReport.map { reportsDirectory.appending(path: $0) } }
 
-    /// What tasks receive with Yardlet instructions while the evaluation is on; nil before it has chosen.
     var routingBlock: String? {
         isEnabled ? RoutingEvaluationAggregation.routingBlock(state.routing) : nil
     }
@@ -129,18 +105,15 @@ final class RoutingEvaluationStore {
             .appending(path: "evaluation", directoryHint: .isDirectory))
     }
 
-    /// Appends one line; nothing while the switch is off.
     func record(_ entry: RoutingLedgerEntry) async {
         guard isEnabled else { return }
         await writer.append(entry)
     }
 
-    /// Every line written so far, oldest first; lines that do not read are skipped.
     func entries() async -> [RoutingLedgerEntry] {
         await writer.entries()
     }
 
-    /// Keeps a finished run: its report, the routing, and how far the ledger was read.
     func finish(_ result: RoutingEvaluationResult, evaluatedThrough: Date?, at now: Date) async {
         guard isEnabled else { return }
         let name = "\(Self.reportName.string(from: now)).md"
@@ -159,7 +132,6 @@ final class RoutingEvaluationStore {
     }()
 }
 
-/// Appends ledger lines in order, off the main thread, readable only by the person.
 actor RoutingLedgerWriter {
     let url: URL
 
@@ -191,7 +163,6 @@ actor RoutingLedgerWriter {
         try? handle.write(contentsOf: line)
     }
 
-    /// Writes a report beside the ledger and the state that names it.
     func write(report: String, named name: String, state: RoutingEvaluationState) {
         let folder = url.deletingLastPathComponent()
         let reports = folder.appending(path: "reports", directoryHint: .isDirectory)
@@ -207,7 +178,6 @@ actor RoutingLedgerWriter {
         try? StateFile.write(data, to: url, isPrivate: true)
     }
 
-    /// Removes the ledger's folder and everything in it.
     func removeAll() {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
@@ -218,7 +188,6 @@ actor RoutingLedgerWriter {
     }
 }
 
-/// The model and effort a task's controls show, read from what the harness advertised.
 enum RoutingModelReading {
     static let effortSelectorIDs: Set<String> = ["effort", "effortLevel", "reasoningEffort", "thinking", "thinkingLevel"]
 

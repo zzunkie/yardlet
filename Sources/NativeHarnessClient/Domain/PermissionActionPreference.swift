@@ -1,8 +1,5 @@
 import Foundation
 
-/// Picks which provider action a plain allow or deny means when the provider offered several.
-/// The narrowest scope wins so "Allow" can never silently become "always allow" because the
-/// provider happened to list the broader option first.
 enum PermissionActionPreference {
     enum Scope: Int, Sendable {
         case once = 0
@@ -11,8 +8,6 @@ enum PermissionActionPreference {
     }
 
     static func scope(id: String, intent: String?) -> Scope {
-        // "allow" contains "all", so the broad scope is matched on whole words a provider
-        // actually uses for a standing decision.
         let token = [intent ?? "", id].joined(separator: " ").lowercased()
         if token.contains("always") || token.contains("session")
             || token.contains("policy") || token.contains("forever") {
@@ -24,7 +19,6 @@ enum PermissionActionPreference {
         return .unspecified
     }
 
-    /// The first narrowest action, keeping the provider's own order as the tiebreak.
     static func preferred<Action>(
         from actions: [Action],
         id: (Action) -> String,

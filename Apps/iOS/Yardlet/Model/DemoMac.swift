@@ -2,9 +2,6 @@ import Foundation
 import YardletRemote
 import YardletRemoteFixtureSupport
 
-/// "Try without a Mac": the fixture Mac the protocol's tests use (docs/REMOTE_PROTOCOL.md §17), served inside the
-/// app on loopback and reached through the same connection, pairing and screens as a real Mac. Its tasks, answers
-/// and files are the fixture's; nothing leaves the phone, and nothing of it is kept once the demo ends.
 actor DemoMac {
     struct Failure: Error {}
 
@@ -13,7 +10,6 @@ actor DemoMac {
     private var folder: URL?
     private var bridge: DemoBridge?
 
-    /// Starts the fixture Mac and returns its pairing link.
     func start() async throws -> RemoteSecurePairingURL {
         let identity = RemoteIdentity.generate()
         let folder = FileManager.default.temporaryDirectory.appending(path: "demo-mac-\(UUID().uuidString)",
@@ -53,8 +49,6 @@ actor DemoMac {
         throw Failure()
     }
 
-    /// The ordinary approval a demo task waits on, as the `attention` change a Mac pushes for it (§5.2, §16), for the
-    /// notification the demo shows once the person leaves the app. Nil when none waits.
     func waitingApproval() async -> RemoteEvent? {
         guard let snapshot = await bridge?.snapshot(),
               let task = snapshot.tasks.first(where: {
@@ -87,9 +81,6 @@ actor DemoMac {
     }
 }
 
-/// The fixture Mac as the demo shows it: what a Mac words itself (its composer's settings and their choices, what it
-/// asks before one, and its cards' answers) comes in the app's language, as a real Mac sends them in its own. Every
-/// call goes to the fixture; only those words change, through the Demo table (the Mac's own translations).
 final class DemoBridge: RemoteBridge {
     private let fixture: RemoteFixtureBridge
 
@@ -184,8 +175,6 @@ final class DemoBridge: RemoteBridge {
         await fixture.composerAction(taskID: taskID, action: action, itemID: itemID, value: value)
     }
 
-    // MARK: - Browser tabs (§15.25)
-
     func browserTabs(taskID: String) async -> Result<[RemoteBrowserTab], RemoteError> {
         await fixture.browserTabs(taskID: taskID)
     }
@@ -212,8 +201,6 @@ final class DemoBridge: RemoteBridge {
     func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
         await fixture.takeTabControl(taskID: taskID, tabID: tabID, permit: permit)
     }
-
-    // MARK: - The Mac's words
 
     static func local(_ setting: RemoteSetting) -> RemoteSetting {
         var setting = setting
@@ -259,7 +246,6 @@ final class DemoBridge: RemoteBridge {
         return conversation
     }
 
-    /// The Mac's words in the app's language, when its catalog has them; as they are otherwise.
     static func word(_ text: String) -> String {
         let saved = "Always allow in this project (saved to "
         if text.hasPrefix(saved), text.hasSuffix(")") {

@@ -1,24 +1,14 @@
 import Foundation
 import UWP
-// WinRT's async operations are not marked Sendable; a dialog's answer comes back on the window's thread.
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
-/// What a task's and a project's menus do, as the Mac's sidebar, task header and Task menu do it: the same model calls,
-/// and the Mac's questions before what cannot be undone, in its words, as Windows' own dialogs. The sidebar's row
-/// menus, the task header's title menu and the window's keys all act through it, so a task's actions are the same
-/// wherever they are chosen. Another computer's tasks (`TaskSource.remote`) are acted on by asking that computer, as
-/// the Mac's host window does, and the items it does not allow, or that change this computer's projects and folders,
-/// are left out or off, as there. The Mac's items that open a task elsewhere (a new tab, a split view, the side panel)
-/// and those for worktrees are the Mac's alone.
 @MainActor
 final class TaskActions {
     private let source: TaskSource
     private let log: QAEventLog
-    /// The window's content, whose root a dialog shows over.
     private let host: () -> UIElement?
-    /// The window's handle, which owns the folder dialog.
     private let windowHandle: () -> UInt64
 
     init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
@@ -33,24 +23,16 @@ final class TaskActions {
         source.session(id)
     }
 
-    /// This computer's model, for what only its own tasks and projects offer.
     private var model: AppModel? {
         if case let .local(model) = source { model } else { nil }
     }
 
-    // MARK: A task's menu
-
-    /// What a task's row menu offers for the sidebar's families, read as the menu opens.
     struct Family {
-        /// Whether the tasks nested under it are hidden, for a task with some; nil for one with none.
         var isCollapsed: Bool?
         var toggle: @MainActor () -> Void = {}
-        /// Its moves among the families of its list (`TaskNesting`).
         var nesting = TaskNesting.Options.none
     }
 
-    /// A task row's menu, as the Mac's row menu lists it: Pin, Rename…, Mark as read or unread, Hide or Show nested
-    /// sessions, the moves among the families (`family`), Archive and Delete.
     func rowMenu(for id: UUID, family: @escaping @MainActor () -> Family?) -> MenuFlyout {
         menu { [weak self] menu in
             guard let self, let session = self.session(id) else { return }
@@ -76,10 +58,6 @@ final class TaskActions {
         }
     }
 
-    /// The Mac's row menu items for a task's family (`SidebarFamilyToggle`, `SidebarNestMenuItems`): Hide or Show
-    /// nested sessions for a task with tasks nested under it, Move up one level for a task listed under one that is
-    /// itself nested, Detach to top level for any nested task, and Move under task with the tasks of its list it can
-    /// go under.
     private func appendFamily(_ family: Family, of id: UUID, to menu: MenuFlyout) {
         if let isCollapsed = family.isCollapsed {
             let toggle = family.toggle
@@ -108,8 +86,6 @@ final class TaskActions {
         }
     }
 
-    /// The task header's title menu, as the Mac's title menu lists it: the account the task runs on, Rename task, Pin,
-    /// Archive, and the task's folder in File Explorer, which another computer's task does not offer.
     func titleMenu(for id: UUID) -> MenuFlyout {
         menu { [weak self] menu in
             guard let self, let session = self.session(id) else { return }
@@ -134,13 +110,9 @@ final class TaskActions {
         }
     }
 
-    /// A menu whose items are made again as it opens, from the task or project as it is then. It holds them from the
-    /// start too: Windows does not open a menu with no items, so one filled only as it opens would never open.
     private func menu(_ fill: @escaping @MainActor (MenuFlyout) -> Void) -> MenuFlyout {
         let menu = MenuFlyout()
         fill(menu)
-        // The menu as the event passes it: the Swift wrapper made here is gone once the row holds the menu, so a weak
-        // reference to it would be nil by the time the menu opens and the menu would keep the items it was made with.
         menu.opening.addHandler { sender, _ in
             guard let menu = sender as? MenuFlyout else { return }
             menu.items.clear()
@@ -156,9 +128,6 @@ final class TaskActions {
         return item
     }
 
-    // MARK: A task's actions
-
-    /// Moves a task under another, or to the top level for nil, as the Mac's row menu and drags do.
     func nest(_ id: UUID, under parent: UUID?) {
         guard let session = session(id) else { return }
         log.write("nested: \(session.title) under \(parent.flatMap { self.session($0)?.title } ?? "top level")")
@@ -203,7 +172,6 @@ final class TaskActions {
         }
     }
 
-    /// The Mac's rename: the title in a field, chosen whole, saved by Rename.
     func rename(_ id: UUID) {
         guard let session = session(id) else { return }
         let field = TextBox()
@@ -226,7 +194,6 @@ final class TaskActions {
         }
     }
 
-    /// The Mac's question before a task is deleted, which says more for a Codex task still attached to the Codex app.
     func delete(_ id: UUID) {
         guard let session = session(id) else { return }
         let key = source.isAttached(session) ? "Delete attached Codex task confirmation" : "Delete task confirmation"
@@ -241,10 +208,6 @@ final class TaskActions {
         }
     }
 
-    // MARK: A project's menu and actions
-
-    /// A project's menu, as the Mac's project menu lists it, with New task in project, which the Mac shows beside the
-    /// project's name. Another computer's project offers only Pin, New task and Archive chats, the rest off, as there.
     func projectMenu(for group: @escaping @MainActor () -> WorkspaceGroup?, newTask: @escaping @MainActor () -> Void) -> MenuFlyout {
         menu { [weak self] menu in
             guard let self, let group = group() else { return }
@@ -306,7 +269,6 @@ final class TaskActions {
         }
     }
 
-    /// The Mac's removal: the project leaves the sidebar and New task, and its tasks stay where they are saved.
     func remove(_ group: WorkspaceGroup) {
         ask(title: L10n.string("Remove project?"),
             content: Self.text(L10n.format("Remove project confirmation", group.displayName)),
@@ -324,8 +286,6 @@ final class TaskActions {
         }
     }
 
-    /// The Mac's project editor in a dialog: the name, saved by Done, and the folders, changed as they are chosen:
-    /// one more from Windows' folder dialog, another made the primary one, or one removed.
     func edit(_ group: WorkspaceGroup) {
         guard let model, let id = group.project?.id, let project = model.projects.project(id: id) else { return }
         let content = StackPanel()
@@ -359,7 +319,6 @@ final class TaskActions {
             }
         }
         add.click.addHandler { [weak self] _, _ in
-            // The folder dialog runs modally until it closes, so it opens after the click returns.
             Task { @MainActor in
                 guard let self, let folder = WindowsFolderPicker.chooseFolder(
                     window: self.windowHandle(), title: L10n.string("Add folder")) else { return }
@@ -419,10 +378,6 @@ final class TaskActions {
         return row
     }
 
-    // MARK: Dialogs
-
-    /// A question in Windows' dialog, over the window: `confirm` carries out `action`, Cancel closes it. What cannot
-    /// be undone does not take Enter; a rename does.
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
                      action: @escaping @MainActor () async -> Void) {
         guard let root = host()?.xamlRoot else { return }

@@ -1,31 +1,23 @@
 import SwiftUI
 import YardletRemote
 
-/// A suggested task's Options (docs/REMOTE_PROTOCOL.md §15.9), as the Mac's chip opens them: the project it starts in,
-/// the agent, its model, effort and permission mode, and the worktree, from the Mac's choices for what the chip's Start
-/// starts with, read again after each pick as the Mac's menus take it. The picks stay on the phone until Start, which
-/// starts the suggestion with what the sheet shows; the Mac checks them as it checks a new task's (§15.16).
 struct SuggestionOptionsView: View {
     let session: HostSession
     let taskID: String
     let suggestionID: String
     let title: String
     @Environment(\.dismiss) private var dismiss
-    /// The Mac's last answer: what the chip starts with after the picks so far.
     @State private var answer: RemoteResponse?
-    /// The person's own picks, over the chip's; nil and empty keep the chip's.
     @State private var harness: String?
     @State private var projectID: String?
     @State private var picks: [String: String] = [:]
     @State private var worktree: Bool?
-    /// The read in flight; an answer to an older one is let go.
     @State private var readID: UUID?
     @State private var isStarting = false
     @State private var error: String?
 
     private var projects: [RemoteProject] { session.projects.filter { $0.canCreateTask == true } }
     private var settings: [RemoteSetting] { answer?.settings ?? [] }
-    /// Where it starts: the person's pick, else the Mac's answer; empty for a folder no listed project holds.
     private var place: String { projectID ?? answer?.projectId ?? "" }
 
     var body: some View {
@@ -50,7 +42,6 @@ struct SuggestionOptionsView: View {
                         ForEach(settings.filter { !$0.choices.isEmpty }, id: \.id) { setting in
                             Picker(setting.name, selection: Binding(get: { picks[setting.id] ?? setting.value },
                                                                     set: { pick(setting.id, $0) })) {
-                                // The chip's Start never sends `confirmed`, so a choice the Mac asks to confirm is not offered here.
                                 ForEach(setting.choices.filter { $0.confirm == nil || $0.value == setting.value },
                                         id: \.value) { Text($0.name).tag($0.value) }
                             }
@@ -117,7 +108,6 @@ struct SuggestionOptionsView: View {
             picks["serviceTier"] = nil
         }
         picks[setting] = value
-        // A setting may depend on another (an effort on its model): read the menus again after the pick.
         reread()
     }
 
@@ -126,8 +116,6 @@ struct SuggestionOptionsView: View {
         Task { await read() }
     }
 
-    /// Reads the Mac's choices after the picks so far. A pick its menus no longer take (an effort the model just
-    /// picked does not offer) is let go, all of them when the Mac does not name it.
     private func read() async {
         let id = UUID()
         readID = id
@@ -156,7 +144,6 @@ struct SuggestionOptionsView: View {
                            projectID: projectID)
     }
 
-    /// Start with what the sheet shows: every setting's value, and the place and worktree the person chose.
     private func start() {
         guard let answer else { return }
         var values = picks
@@ -176,7 +163,6 @@ struct SuggestionOptionsView: View {
             let harnessName = answer.harnesses?.first { $0.harness == choice.harness }?.harnessName
             error = NewTaskView.message(for: response.error, host: session.name, harnessName: harnessName,
                                         settings: settings)
-            // A choice the Mac does not take now: read what it offers again.
             if response.error?.code == .notAllowed, response.error?.reason != .terminal { await read() }
         }
     }

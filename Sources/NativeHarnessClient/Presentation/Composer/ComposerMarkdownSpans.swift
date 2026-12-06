@@ -1,22 +1,15 @@
 import Foundation
 
-/// What a composer draws differently in its Markdown, line by line, while the text stays as typed:
-/// the marks are kept and only dimmed. Ranges are UTF-16.
 struct ComposerMarkdownSpans: Equatable {
     enum Kind: Equatable {
-        /// `**`, `*`, `` ` ``, `#` and the like: kept, dimmed.
         case syntax
         case strong
         case emphasis
         case code
-        /// A line inside a fenced code block.
         case codeBlock
-        /// A fence line (```` ``` ````).
         case fence
         case heading
-        /// A quote's text, after its `>`.
         case quote
-        /// A list item's marker: `-`, `1.`.
         case listMarker
     }
 
@@ -25,14 +18,9 @@ struct ComposerMarkdownSpans: Equatable {
         var kind: Kind
     }
 
-    /// A line's paragraph: what its wrapped lines line up under.
     struct Line: Equatable {
-        /// Without the line break.
         var range: NSRange
-        /// From the line's start to where its text starts (a list item's or a quote's prefix), which wrapped
-        /// lines line up under. Zero for other lines.
         var hangingPrefix: NSRange?
-        /// Leading spaces of a list item or quote, drawn wider so each level reads as a step.
         var indent: NSRange?
         var isCode = false
     }
@@ -40,8 +28,6 @@ struct ComposerMarkdownSpans: Equatable {
     var lines: [Line] = []
     var runs: [Run] = []
 
-    /// The spans of the lines `range` touches, in `text`. Fences are read from the start of the text,
-    /// so a line inside a code block is known as one wherever the range starts.
     init(text: NSString, range: NSRange) {
         var location = text.lineRange(for: NSRange(location: min(range.location, text.length), length: 0)).location
         let fenced = Self.fencedLines(in: text, from: location, through: NSMaxRange(range))
@@ -64,8 +50,6 @@ struct ComposerMarkdownSpans: Equatable {
 
     private enum Fenced { case fence, inside }
 
-    /// The fence lines, and the lines between them from `start` to `end`, of the blocks that open before
-    /// `end`, keyed by their start. Only lines that hold ```` ``` ```` are looked at outside a block.
     private static func fencedLines(in text: NSString, from start: Int, through end: Int) -> [Int: Fenced] {
         var result: [Int: Fenced] = [:]
         var openedAt: Int?
@@ -91,7 +75,6 @@ struct ComposerMarkdownSpans: Equatable {
         return result
     }
 
-    /// How many fence lines `text` holds, by the rule the spans read them with.
     static func fenceLineCount(in text: NSString) -> Int {
         var count = 0
         var search = 0
@@ -147,24 +130,19 @@ struct ComposerMarkdownSpans: Equatable {
         inline(NSRange(location: textStart, length: NSMaxRange(content) - textStart), in: text)
     }
 
-    /// `#` to `######` and the space after them.
     private static func headingLevel(_ line: String) -> Int? {
         let hashes = line.prefix { $0 == "#" }.count
         guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
         return hashes + 1
     }
 
-    // MARK: - Inline
-
     private static let codeSpan = try! NSRegularExpression(pattern: "(`+)(?!`)(.+?)(?<!`)\\1(?!`)")
     private static let strong = try! NSRegularExpression(pattern: "(\\*\\*|__)(?=\\S)(.+?)(?<=\\S)\\1")
     private static let emphasis = try! NSRegularExpression(
-        // `*` marks emphasis inside a word too ("*강조*를"); `_` only at a word's edges, as in CommonMark.
         pattern: "(?<!\\*)\\*(?=[^\\s*])(.+?)(?<=[^\\s*])\\*(?!\\*)|(?<![_\\w])_(?=[^\\s_])(.+?)(?<=[^\\s_])_(?![_\\w])")
 
     private mutating func inline(_ range: NSRange, in text: NSString) {
         guard range.length > 1 else { return }
-        // The line alone is matched, so a long draft is not bridged whole for every line.
         let line = text.substring(with: range)
         let whole = NSRange(location: 0, length: range.length)
         let offset = range.location

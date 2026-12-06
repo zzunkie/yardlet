@@ -3,7 +3,6 @@ import SwiftUI
 import YardletRemote
 
 extension PhoneAccount {
-    /// Signs in through the system's browser sign-in sheet that SwiftUI presents over the current screen.
     func signIn(with provider: String, using session: WebAuthenticationSession) async -> Bool {
         await signIn(with: provider) { url, scheme in
             if #available(iOS 17.4, *) {
@@ -15,8 +14,6 @@ extension PhoneAccount {
     }
 }
 
-/// "Sign in with GitHub", "Sign in with Google": a button for each provider the relay offers, and none when it offers
-/// none (docs/REMOTE_PROTOCOL.md §14.4). `onSignedIn` follows a sign-in that finished.
 struct AccountSignInButtons: View {
     let onSignedIn: () -> Void
     @Environment(PhoneModel.self) private var model
@@ -39,11 +36,7 @@ struct AccountSignInButtons: View {
     }
 }
 
-/// The Macs on the account (§14.4). One paired already is shown; another is asked to let this phone in (§12.1), and
-/// shows the same code as this phone while it waits for someone to allow it there. Before any Mac is paired this is
-/// also where the account is signed out.
 struct AccountMacsView: View {
-    /// Called once a Mac is shown: the one chosen, or the one that let this phone in.
     let onDone: () -> Void
     @Environment(PhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -177,8 +170,6 @@ struct AccountMacsView: View {
     }
 }
 
-/// A link request on its way (§12.1): the code this phone computed, which the Mac shows beside the request, and the
-/// line that says where to allow it.
 private struct LinkCodeView: View {
     let link: PhoneModel.AccountLink
     let retry: () -> Void

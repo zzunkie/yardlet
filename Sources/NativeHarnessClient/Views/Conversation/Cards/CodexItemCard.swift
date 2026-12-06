@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// What only Codex sends, drawn by the card its record has (`ConversationItemSource`): a proposed
-/// plan and a notice. Every other item is drawn from its normalized kind (`ConversationItemView`).
 struct CodexItemCard: View {
     let item: CodexItemState
     let isTurnFinished: Bool
@@ -50,9 +48,6 @@ struct CodexItemCard: View {
 }
 
 
-/// A tool's text, its first lines in place and the rest behind "Show more"; or, for text the person
-/// is asked to approve (`folds: false`), all of it in a reader that scrolls once it passes the same
-/// bound, since a fold would hide part of what is approved.
 struct CodexBoundedOutput: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.yardletCodeFont) private var codeFont
@@ -61,8 +56,6 @@ struct CodexBoundedOutput: View {
     var characterLimit: Int = 2_400
     var monospaced = true
     var folds = true
-    /// Drawn on a waiting request's panel, as what the person approves: primary text in a well of the
-    /// elevated surface with a hairline edge, so it stands off the panel's own shade.
     var onRequestPanel = false
     @State private var isExpanded = false
 
@@ -111,19 +104,13 @@ struct CodexBoundedOutput: View {
 
 }
 
-/// A command's output, ending at its latest line. While the command runs, the newest lines
-/// stream in pinned to the bottom of the box, as in the Codex app's output box; a finished
-/// command keeps the same bounded tail and offers the whole output in a reader.
 struct CodexCommandOutput: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.yardletCodeFont) private var codeFont
     let text: String
     let isRunning: Bool
-    /// The command that wrote it, offered to copy beside it where the card does not show it.
     var command: String? = nil
 
-    /// The command, when the card does not show it on its own, and all of the output, not the lines
-    /// shown: the Codex app's "Copy command" and "Copy output".
     private var copies: [HoverCopyItem] {
         var copies: [HoverCopyItem] = []
         if let command {
@@ -150,7 +137,6 @@ struct CodexCommandOutput: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // The reader opens once the command ends; until then its output is still arriving.
             if !isRunning && window.isTruncated {
                 Button(
                     showsAll
@@ -171,8 +157,6 @@ struct CodexCommandOutput: View {
     }
 }
 
-/// Copy icons at a box's top trailing corner while the pointer is over it, as the Claude and Codex
-/// apps put "Copy command" and "Copy output" on a command; assistive apps reach them as actions.
 struct HoverCopyItem {
     let title: String
     let systemName: String
@@ -219,7 +203,6 @@ private struct HoverCopy: ViewModifier {
 }
 
 extension View {
-    /// Offers what `items` copy from this box while the pointer is over it.
     func hoverCopy(_ items: [HoverCopyItem]) -> some View {
         modifier(HoverCopy(items: items))
     }
@@ -229,13 +212,11 @@ extension View {
     }
 }
 
-/// The end of a command's output that its card shows: the latest lines, not the first ones.
 struct CodexCommandOutputWindow: Equatable {
     let text: String
     let isTruncated: Bool
 
     init(_ source: String, lineLimit: Int = 12, characterLimit: Int = 2_400) {
-        // A trailing line break ends the last line; it does not start an empty one.
         var end = source.endIndex
         if end > source.startIndex, source[source.index(before: end)].isNewline {
             end = source.index(before: end)

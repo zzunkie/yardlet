@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// The test process's physical memory footprint, what Activity Monitor shows as its memory.
 enum Footprint {
     static func current() -> UInt64 {
         var info = task_vm_info_data_t()
@@ -14,7 +13,6 @@ enum Footprint {
         return result == KERN_SUCCESS ? info.phys_footprint : 0
     }
 
-    /// The largest footprint seen while work runs, sampled every 2 ms from its own thread.
     final class Sampler: @unchecked Sendable {
         private let lock = NSLock()
         private var peak: UInt64 = Footprint.current()
@@ -31,7 +29,6 @@ enum Footprint {
             thread.start()
         }
 
-        /// Stops sampling and returns the peak.
         func stop() -> UInt64 {
             let now = Footprint.current()
             return lock.withLock {

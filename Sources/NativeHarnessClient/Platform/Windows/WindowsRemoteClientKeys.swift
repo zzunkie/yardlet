@@ -2,10 +2,6 @@ import Foundation
 import WinSDK
 import YardletRemote
 
-/// This computer's private key for each host it follows as a client (docs/REMOTE_PROTOCOL.md §11.2), each a
-/// generic credential in Windows Credential Manager, as the Mac keeps one in its keychain: target
-/// `<bundle identifier>.remote/client-<host ID>`, kept for this user on this computer and never roamed.
-/// Removing a host deletes its key.
 struct WindowsRemoteClientKeys: RemoteClientKeyStoring {
     let prefix: String
 
@@ -30,8 +26,6 @@ struct WindowsRemoteClientKeys: RemoteClientKeyStoring {
     private func target(_ hostID: String) -> String { "\(prefix)client-\(hostID)" }
 }
 
-/// A generic credential of this user's in Windows Credential Manager, kept on this computer and never roamed:
-/// what the Mac keeps as a generic password in its keychain.
 enum WindowsCredential {
     static func read(_ target: String) -> Data? {
         target.withCString(encodedAs: UTF16.self) { target in
@@ -68,10 +62,6 @@ enum WindowsCredential {
 }
 
 extension RemoteHostDirectory {
-    /// The Windows app's: the hosts in `%LOCALAPPDATA%\Yardlet\remote\hosts.json`, their keys in Credential
-    /// Manager, what their windows last showed under `%LOCALAPPDATA%\Yardlet\Cache\remote`, and this computer
-    /// named as Windows names it. Nothing looks for hosts on the network: a host is reached at the direct
-    /// addresses it named (on the same network or over Tailscale) or through its relay (§11.4).
     static func live() -> RemoteHostDirectory {
         let root = (try? AppModel.windowsStorageRootURL()) ?? FileManager.default.temporaryDirectory
         let file = root.appending(path: "remote", directoryHint: .isDirectory).appending(path: "hosts.json")

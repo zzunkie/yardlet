@@ -14,22 +14,15 @@ struct RemoteTerminalInputAudit {
 }
 
 struct RemoteServerTerminal {
-    /// The connection it belongs to; nil while a kept shell waits for its device to attach again.
     var connection: UUID?
     let deviceID: String
     let taskID: String
     var permit: RemoteTerminalPermit
-    /// Opened with `keepRunning` on a host whose bridge keeps shells: the end of its connection detaches it.
     var keepsRunning = false
-    /// Its place among the server's opens, so kept shells attach again in the order they were opened.
     var order = 0
-    /// Answered for this connection: open, or attached again.
     var opened = false
-    /// The bridge started its shell; it stays started while kept and while attaching again.
     var hasShell = false
-    /// Output not sent yet, each part with the shell's size when it changed just before that part.
     var output: [(data: Data, size: (columns: Int, rows: Int)?)] = []
-    /// A size the bridge gave that goes with the next output.
     var nextSize: (columns: Int, rows: Int)?
     var sentBytes: Int?
     var sequence = 0
@@ -39,8 +32,6 @@ struct RemoteServerTerminal {
 }
 
 extension RemoteServer {
-    /// Acknowledging the single output chunk in flight cannot create more work than that chunk.
-    /// Invalid, duplicate, foreign and future acknowledgements keep the normal traffic budget.
     func isExpectedTerminalAcknowledgement(_ request: RemoteRequest, on connection: UUID) -> Bool {
         guard case let .terminalOutputAck(taskID, terminalID, sequence) = request,
               let session = terminals[terminalID], session.connection == connection, session.taskID == taskID,
@@ -91,7 +82,6 @@ extension RemoteServer {
             let refusal = error ?? currentPermission ?? (permit.isValid ? nil : RemoteError(.notAllowed))
             guard refusal == nil, terminals[terminalID] != nil else {
                 endTerminal(terminalID, reason: refusal?.code.rawValue ?? "notAllowed")
-                // Covers a bridge returning after its connection's entry was removed while opening.
                 permit.revoke()
                 await bridge.closeTerminal(taskID: taskID, terminalID: terminalID)
                 respond(.failure(requestID, refusal ?? RemoteError(.notAllowed)), to: connection)
@@ -111,7 +101,6 @@ extension RemoteServer {
         }
         if case let .closeTerminal(taskID, terminalID) = request, let kept = terminals[terminalID], kept.connection == nil,
            kept.keepsRunning, kept.deviceID == deviceID, kept.taskID == taskID {
-            // A tab closed while its connection was away: its device ends the shell it kept.
             endTerminal(terminalID, reason: "closed")
             respond(RemoteResponse(re: requestID), to: connection)
             return
@@ -160,15 +149,12 @@ extension RemoteServer {
         default: error = RemoteError(.badRequest)
         }
         if !session.permit.isValid, terminals[terminalID] != nil {
-            // Ends it only while this permit still holds it: a connection that ended meanwhile detached a kept shell.
             endTerminal(terminalID, reason: "closed", permit: session.permit)
             error = RemoteError(.notFound)
         }
         respond(error.map { .failure(requestID, $0) } ?? response, to: connection)
     }
 
-    /// What the bridge calls with a shell's output for one connection. A permit replaced by a later attach, or revoked
-    /// when its connection ended, no longer speaks for the shell.
     private func terminalSink(_ terminalID: String, permit: RemoteTerminalPermit) -> @Sendable (RemoteTerminalUpdate) async -> Void {
         { [weak self] update in
             guard let self else { permit.revoke(); return }
@@ -182,7 +168,6 @@ extension RemoteServer {
         }
     }
 
-    /// `id` when this device kept it for `taskID`, or with no `id` the device's earliest shell kept there.
     private func keptTerminal(_ id: String?, deviceID: String, taskID: String) -> String? {
         if let id {
             guard let session = terminals[id], session.deviceID == deviceID, session.taskID == taskID,
@@ -197,8 +182,6 @@ extension RemoteServer {
         terminals.values.count { $0.deviceID == deviceID && $0.taskID == taskID && $0.keepsRunning && $0.connection == nil }
     }
 
-    /// A kept shell goes to `connection`; the bridge's first output repaints its screen. Another connection of the same
-    /// device that still holds it (one whose end the transport has not noticed yet) is told it was detached.
     private func attachKeptTerminal(_ terminalID: String, requestID: String, on connection: UUID, deviceID: String,
                                     columns: Int, rows: Int, counts: Bool) async {
         guard var session = terminals[terminalID] else { return }
@@ -208,7 +191,6 @@ extension RemoteServer {
             auditTerminal("attachTerminal", device: deviceID, task: taskID, result: code.rawValue)
         }
         if let holder = session.connection {
-            // An open or attach still in progress elsewhere, or this connection attaching what it already shows.
             guard session.opened, holder != connection else { return refuse(holder == connection ? .badRequest : .unavailable) }
         }
         guard terminals.values.count(where: { $0.connection == connection }) < RemoteProtocol.maxTerminalsPerConnection else {
@@ -236,7 +218,6 @@ extension RemoteServer {
         guard refusal == nil else {
             permit.revoke()
             if current?.permit === permit {
-                // The shell ended meanwhile; otherwise it stays kept for a later attach.
                 if refusal?.code == .notFound { endTerminal(terminalID, reason: "closed") } else { detachTerminal(terminalID) }
             }
             return refuse(refusal?.code ?? .notAllowed)
@@ -252,9 +233,6 @@ extension RemoteServer {
         flushTerminal(terminalID)
     }
 
-    /// The shell goes on without this connection; output meanwhile reaches only the host's screen. Its own device
-    /// may attach it again (`openTerminal` with its `terminalId`, or `resume`).
-    /// `telling`: the reason the connection is sent in `terminalClosed`, when it may still be listening.
     private func detachTerminal(_ terminalID: String, telling: String? = nil) {
         guard var session = terminals[terminalID], let connection = session.connection else { return }
         let permit = session.permit
@@ -280,7 +258,6 @@ extension RemoteServer {
         Task { [bridge] in await bridge.detachTerminal(taskID: taskID, terminalID: terminalID, permit: permit, ended: ended) }
     }
 
-    /// The bridge saw a kept shell end while no connection showed it.
     private func keptTerminalEnded(_ terminalID: String) {
         guard let session = terminals[terminalID], session.connection == nil else { return }
         endTerminal(terminalID, reason: "exited")
@@ -333,7 +310,6 @@ extension RemoteServer {
 
     private func terminalTimedOut(_ terminalID: String, sequence: Int) {
         guard let session = terminals[terminalID], session.sequence == sequence, session.sentBytes != nil else { return }
-        // A client that went quiet (asleep, or a network that dropped without a word) finds a kept shell still running.
         if session.keepsRunning, session.hasShell {
             detachTerminal(terminalID, telling: "outputTimeout")
         } else {
@@ -348,7 +324,6 @@ extension RemoteServer {
         for id in owned { endTerminal(id, reason: reason) }
     }
 
-    /// The connection ended. Its kept shells wait for their device; the others end.
     func endTerminals(on connection: UUID, reason: String) {
         let owned = terminals.keys.filter { terminals[$0]?.connection == connection }
         for id in owned { terminals[id]?.permit.revoke() }
@@ -358,7 +333,6 @@ extension RemoteServer {
         }
     }
 
-    /// With `permit`, only while that permit still speaks for the shell: a later attach replaced it, or its connection ended.
     func endTerminal(_ terminalID: String, reason: String, exitCode: Int32? = nil, permit: RemoteTerminalPermit? = nil) {
         if let permit {
             guard let session = terminals[terminalID], session.permit === permit, session.connection != nil else { return }
@@ -379,7 +353,6 @@ extension RemoteServer {
         Task { await bridge.closeTerminal(taskID: session.taskID, terminalID: terminalID) }
     }
 
-    /// Keystrokes and paste chunks are one short audit batch, never one line per byte or packet.
     func auditTerminal(_ type: String, device: String?, task: String?, bytes: Int? = nil, result: String) {
         guard let audit, ["openTerminal", "attachTerminal", "detachTerminal", "closeTerminal", "terminalInput"].contains(type) else { return }
         guard type == "terminalInput", let bytes else {
@@ -391,7 +364,6 @@ extension RemoteServer {
             terminalInputAudits[key]?.bytes += bytes
             return
         }
-        // Valid sessions need few keys; arbitrary rejected task IDs cannot grow this buffer without a bound.
         if terminalInputAudits.count >= 128, let oldest = terminalInputAudits.min(by: { $0.value.began < $1.value.began }) {
             flushTerminalInputAudit(oldest.key, generation: oldest.value.id)
         }

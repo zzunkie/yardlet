@@ -2,13 +2,9 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A project's extra roots reach each harness through its own mechanism, and only when there are
-/// extra roots. A single-folder task must send exactly what it always sent.
 final class ProjectWorkspaceRootsTests: XCTestCase {
     private let cwd = URL(filePath: "/tmp/multi-root-a")
     private let extraRoot = URL(filePath: "/tmp/multi-root-b")
-
-    // MARK: - Codex
 
     func testCodexThreadStartOmitsRuntimeWorkspaceRootsForASingleFolderTask() {
         let request = CodexProtocol.startThread(id: 1, workspaceURL: cwd)
@@ -110,8 +106,6 @@ final class ProjectWorkspaceRootsTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    // MARK: - Claude
-
     func testClaudeLaunchAddsAddDirOnlyForAProjectWithExtraRoots() {
         let single = ClaudeProcessTransport.arguments(for: ClaudeLaunchConfiguration(
             providerSessionID: "session-1",
@@ -165,11 +159,6 @@ final class ProjectWorkspaceRootsTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    // MARK: - ACP and Pi
-
-    /// An extra root travels by the CLI's own means. Checked against each runtime's
-    /// `--help` for the subcommand Yardlet launches; none of the ACP or Pi entry points documents
-    /// one, so nothing is appended and nothing is invented on the protocol request.
     func testNoACPOrPiCLIDocumentsAnExtraRootFlagSoNothingIsAppended() {
         for harness in [HarnessKind.openCode, .kimiCode, .grokBuild, .hermes, .kiroCLI, .pi] {
             XCTAssertNil(
@@ -276,10 +265,6 @@ final class ProjectWorkspaceRootsTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    // MARK: - The route the app ships
-
-    /// The product routes every harness through a YHP wrapper, so the optional multi-root and
-    /// instruction-source surfaces have to survive the cast AppModel makes on the routed adapter.
     func testTheAdaptersTheAppRoutesThroughStillOfferTheMultiRootSurfaces() async {
         let registry = HarnessRegistry()
         let executable = URL(filePath: "/tmp/yardlet-multi-root-routing-fixture")
@@ -308,8 +293,6 @@ final class ProjectWorkspaceRootsTests: XCTestCase {
         }
     }
 
-    /// The roots have to survive the wrapper for both families, so that the day a CLI documents
-    /// an extra-root flag the only change needed is the table entry.
     func testTheACPAndPiWrappersHandTheRootsToTheAdapterTheyWrap() async throws {
         let acp = RecordingRootsAdapter(kind: .kimiCode)
         let acpRouted: any HarnessAdapter = YHPProviderCompatibilityAdapter(
@@ -415,8 +398,6 @@ final class ProjectWorkspaceRootsTests: XCTestCase {
         await routed.close(handle)
     }
 
-    // MARK: - Instruction sources
-
     func testDetectedInstructionFilesCoverTheCwdChainAndEveryExtraRoot() throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "instruction-sources-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -458,7 +439,6 @@ final class ProjectWorkspaceRootsTests: XCTestCase {
     }
 }
 
-/// Observes what a YHP wrapper hands down when AppModel configures a task's extra roots.
 private actor RecordingRootsAdapter: HarnessAdapter, HarnessWorkspaceRootsConfiguring {
     nonisolated let kind: HarnessKind
     private(set) var configuredRoots: [UUID: [URL]] = [:]

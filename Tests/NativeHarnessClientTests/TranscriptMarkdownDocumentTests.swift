@@ -49,7 +49,6 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         XCTAssertEqual(quote.strong, ["\"인용\"", "100%"])
         XCTAssertEqual(quote.struck, ["「취소」"])
 
-        // Code, addresses and words without CJK characters read as CommonMark reads them.
         let code = try styled("`**코드안(안변함)**과` foo_bar_baz https://example.com/**a)**b <https://example.com/**x)**가>")
         XCTAssertEqual(code.code, ["**코드안(안변함)**과"])
         XCTAssertEqual(code.text, "**코드안(안변함)**과 foo_bar_baz https://example.com/**a)**b https://example.com/**x)**가")
@@ -57,7 +56,6 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         XCTAssertEqual(TranscriptMarkdownDocument("```\n**값(x)**과\n```\n\n    **값(x)**과").blocks,
                        [.code(language: nil, text: "**값(x)**과"), .code(language: nil, text: "**값(x)**과")])
 
-        // Nothing put in to read the emphasis remains in what is shown, copied or found.
         for source in ["**직접 도구 호출(Direct Tool Calling)**과", "- **항목(A)**은\n\n| **열(B)**은 |\n| --- |\n| **값(C)**이 |",
                        "> **인용(D)**을"] {
             let text = TranscriptMarkdownDocument(source).blocks.map { "\($0)" }.joined()
@@ -65,13 +63,11 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
             XCTAssertFalse(text.unicodeScalars.contains("\u{200B}"), source)
             XCTAssertFalse(text.contains("**"), source)
         }
-        // A source that holds the mark itself keeps it.
         XCTAssertEqual(try styled("a\u{2E19}b").text, "a\u{2E19}b")
     }
 
     func testEmphasisMarksNeverReachCodeAddressesOrPictures() throws {
         let mark = TranscriptCJKEmphasis.mark
-        // Fences and indented code inside quotes and lists keep their code as written.
         let fenced = "```markdown\n- ```\n> ```\n**값(x)**과\n```\n\n**코드 모드(Code Mode)**다."
         let blocks = TranscriptMarkdownDocument(fenced).blocks
         XCTAssertEqual(blocks.first, .code(language: "markdown", text: "- ```\n> ```\n**값(x)**과"))
@@ -80,12 +76,10 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         XCTAssertEqual(TranscriptMarkdownDocument(">     **값(x)**과").blocks, [.blockQuote([.code(language: nil, text: "**값(x)**과")])])
         XCTAssertEqual(TranscriptMarkdownDocument("-     **값(x)**과").blocks,
                        [.unorderedList([TranscriptMarkdownListItem(blocks: [.code(language: nil, text: "**값(x)**과")])])])
-        // An unmatched fence in indented code opens nothing.
         let indented = TranscriptMarkdownDocument("    ```\n    code\n\n**코드 모드(Code Mode)**다.").blocks
         guard case let .paragraph(text)? = indented.last else { return XCTFail("Expected a paragraph") }
         XCTAssertEqual(text.plainText, "코드 모드(Code Mode)다.")
 
-        // Link destinations, from a reference or over two lines, and a picture's source, title and link.
         let links = TranscriptMarkdownDocument("""
             [참조][ref]와 [두 줄](
             /docs/**b(c)**가.md) 그리고 [제목](/t/**d(e)**가.md "제목 (괄호)")
@@ -113,14 +107,11 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
             }
             XCTAssertFalse(text.plainText.contains("**"), source)
         }
-        // A block-level tag still starts an HTML block, kept as written.
         guard case let .paragraph(html)? = TranscriptMarkdownDocument("<div>\n**값(x)**과\n</div>").blocks.first else {
             return XCTFail("Expected the HTML block as text")
         }
         XCTAssertEqual(html.plainText, "<div>\n**값(x)**과\n</div>")
 
-        // A line of unclosed tags is read once: four times the tags take about four times as long, not sixteen.
-        // A ratio, not a time, as CI's debug build is slower than a Mac.
         func seconds(_ count: Int) -> TimeInterval {
             let line = String(repeating: "<a ", count: count) + "**값(x)**과"
             let start = Date()
@@ -277,8 +268,6 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         }
     }
 
-    /// A Mermaid block is a diagram once its closing fence has come, at the top or in a list or a quote; one still
-    /// streaming, closed only by a fence shorter than its opening one, or empty, is code.
     func testAMermaidBlockIsADiagramOnceItsFenceCloses() {
         let flow = "flowchart LR\n  A --> B"
         XCTAssertEqual(TranscriptMarkdownDocument("Before\n\n```mermaid\n\(flow)\n```\n\nAfter").blocks,
@@ -304,8 +293,6 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         XCTAssertTrue(fallback.plainText.hasSuffix("DEEP-END"))
     }
 
-    /// A paragraph's pictures stand where they are written, between its words; pictures with only white space
-    /// between them are one block, a link around a picture alone keeps it a picture, and the same holds in a list.
     func testPicturesSplitTheirParagraphWhereTheyStand() {
         let document = TranscriptMarkdownDocument("""
             Before: ![chart](docs/a.png "Latency") after **it**.

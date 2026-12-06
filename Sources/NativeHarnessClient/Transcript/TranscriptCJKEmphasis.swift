@@ -1,27 +1,12 @@
 import Foundation
 
-/// Lets emphasis close and open next to Chinese, Japanese and Korean words as one writes them.
-///
-/// CommonMark decides whether `**` can open or close by the characters on either side: a run after a
-/// punctuation mark closes only before white space or more punctuation. Korean puts a particle right
-/// after the word (`**코드 모드(Code Mode)**다`, `**"인용"**을`, `**100%**가`), and Japanese and Chinese
-/// write no spaces at all, so such a run neither closes nor opens and the asterisks show. Like the
-/// CJK-friendly amendment to the specification, a run between a punctuation mark and a CJK character
-/// here counts as both: a mark that cmark reads as punctuation goes between the run and the CJK
-/// character before parsing, and the reading leaves it out again (`mark`).
-///
-/// Only Markdown text is touched: not code blocks or spans, HTML, autolinks, link destinations or bare
-/// addresses. A source that already holds the mark is read as written.
 enum TranscriptCJKEmphasis {
-    /// U+2E19 PALM BRANCH: punctuation to cmark, and next to never written.
     static let mark: Unicode.Scalar = "\u{2E19}"
 
-    /// The source to parse, and whether marks were put in it.
     static func prepare(_ source: String) -> (source: String, isMarked: Bool) {
         guard source.utf8.contains(where: { $0 == UInt8(ascii: "*") || $0 == UInt8(ascii: "~") }),
-              source.utf8.contains(where: { $0 >= 0xE1 }), // A CJK character is three UTF-8 bytes or more.
+              source.utf8.contains(where: { $0 >= 0xE1 }),
               !source.unicodeScalars.contains(mark) else { return (source, false) }
-        // Gathered as scalars and made a string once: appending to a string's scalars piece by piece is not linear.
         var output: [Unicode.Scalar] = []
         output.reserveCapacity(source.unicodeScalars.underestimatedCount + 64)
         var inserted = false
@@ -32,7 +17,6 @@ enum TranscriptCJKEmphasis {
             let scalars = Array(source.unicodeScalars[line.text])
             let start = LineStart(scalars)
             let isBlank = scalars[start.content...].allSatisfy { $0 == " " || $0 == "\t" }
-            // A new list item or quote starts its content afresh, as a blank line does.
             let startsBlock = previous.isBlank || start.hasListMarker || start.quotes > previous.quotes
             var verbatim = false
             var isIndentedCode = false
@@ -67,15 +51,12 @@ enum TranscriptCJKEmphasis {
         return inserted ? (String(String.UnicodeScalarView(output)), true) : (source, false)
     }
 
-    /// The text without the marks `prepare` put in.
     static func removingMarks(_ text: String) -> String {
         guard text.unicodeScalars.contains(mark) else { return text }
         var scalars = text.unicodeScalars
         scalars.removeAll { $0 == mark }
         return String(scalars)
     }
-
-    // MARK: - Lines
 
     private static func lines(_ source: String) -> [(text: Range<String.UnicodeScalarIndex>, ending: Range<String.UnicodeScalarIndex>)] {
         var result: [(Range<String.UnicodeScalarIndex>, Range<String.UnicodeScalarIndex>)] = []
@@ -101,18 +82,14 @@ enum TranscriptCJKEmphasis {
     private struct Fence {
         let mark: Unicode.Scalar
         let length: Int
-        /// The quotes it is in, and how far after them it starts.
         let quotes: Int
         let offset: Int
     }
 
-    /// Where a line's own content starts: after the marks of the quotes and list items that start on it.
     private struct LineStart {
         var quotes = 0
         var hasListMarker = false
-        /// The columns of white space before the content after the quotes' marks, list markers included.
         var indentAfterQuotes = 0
-        /// Where the content starts, and the columns of white space before it.
         var content = 0
         var indent = 0
 
@@ -134,7 +111,6 @@ enum TranscriptCJKEmphasis {
                 guard let end = Self.listMarkerEnd(line, at: mark) else { break }
                 hasListMarker = true
                 let after = TranscriptCJKEmphasis.indent(of: line[end...])
-                // Five spaces or more after a marker: one belongs to it, and the content is indented code.
                 index = after >= 5 ? end + 1 : end + line[end...].prefix { $0 == " " || $0 == "\t" }.count
             }
             content = index
@@ -142,8 +118,6 @@ enum TranscriptCJKEmphasis {
             indentAfterQuotes = index - afterQuotes + indent
         }
 
-        /// The end of a list item's marker at `index`: `-`, `+`, `*`, or up to nine digits and `.` or `)`, then
-        /// white space or the line's end.
         private static func listMarkerEnd(_ line: [Unicode.Scalar], at index: Int) -> Int? {
             var end = index
             if line[index] == "-" || line[index] == "+" || line[index] == "*" {
@@ -166,7 +140,6 @@ enum TranscriptCJKEmphasis {
         return columns
     }
 
-    /// The fence a line's content is, if it is one.
     private static func fence(in content: ArraySlice<Unicode.Scalar>) -> (mark: Unicode.Scalar, length: Int, isBare: Bool)? {
         guard let start = content.firstIndex(where: { $0 != " " && $0 != "\t" }),
               content[start] == "`" || content[start] == "~" else { return nil }
@@ -174,7 +147,6 @@ enum TranscriptCJKEmphasis {
         let length = content[start...].prefix { $0 == mark }.count
         guard length >= 3 else { return nil }
         let rest = content[(start + length)...]
-        // A backtick fence's info string has no backtick.
         if mark == "`", rest.contains("`") { return nil }
         return (mark, length, rest.allSatisfy { $0 == " " || $0 == "\t" })
     }
@@ -188,8 +160,6 @@ enum TranscriptCJKEmphasis {
         "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr", "track", "ul"
     ]
 
-    /// Whether a line's content starts an HTML block, as CommonMark starts one. A tag within a paragraph's words,
-    /// or an autolink, is inline and `markText` passes over it.
     private static func startsHTML(_ content: ArraySlice<Unicode.Scalar>, afterBlank: Bool) -> Bool {
         guard let start = content.firstIndex(where: { $0 != " " && $0 != "\t" }), content[start] == "<" else { return false }
         let text = String(String.UnicodeScalarView(content[start...]))
@@ -203,20 +173,14 @@ enum TranscriptCJKEmphasis {
         let lower = name.lowercased()
         if !isClosing, rawTags.contains(lower), next == nil || next == " " || next == "\t" || next == ">" { return true }
         if blockTags.contains(lower), next == nil || next == " " || next == "\t" || next == ">" || next == "/" { return true }
-        // Any other tag starts a block only alone on its line, after a blank line.
         guard afterBlank, next == nil || next == " " || next == "\t" || next == ">" || next == "/",
               let close = text.firstIndex(of: ">") else { return false }
         return text[text.index(after: close)...].allSatisfy { $0 == " " || $0 == "\t" }
     }
 
-    // MARK: - Inline text
-
-    /// Copies a line of Markdown text, putting marks beside the emphasis runs that need one.
     private static func markText(_ line: [Unicode.Scalar], into output: inout [Unicode.Scalar]) -> Bool {
         var inserted = false
         var index = 0
-        // The next `>` from where it was last looked for, or `Int.max` when there is none: each part of the line is
-        // searched once.
         var angleClose = -1
         func copy(to end: Int) {
             output.append(contentsOf: line[index..<min(end, line.count)])
@@ -228,7 +192,6 @@ enum TranscriptCJKEmphasis {
             case "\\":
                 copy(to: index + 2)
             case "`":
-                // A code span, to the closing run of as many backticks; one left open keeps the rest of the line.
                 let length = line[index...].prefix { $0 == "`" }.count
                 var close = index + length
                 var end = line.count
@@ -239,7 +202,6 @@ enum TranscriptCJKEmphasis {
                 }
                 copy(to: end)
             case "<":
-                // An autolink or HTML tag, to its end.
                 let isTag = index + 1 < line.count && (line[index + 1] == "/" || line[index + 1] == "!"
                     || line[index + 1] == "?" || (line[index + 1].isASCII && line[index + 1].properties.isAlphabetic))
                 if isTag, angleClose != Int.max, angleClose < index {
@@ -251,7 +213,6 @@ enum TranscriptCJKEmphasis {
                     copy(to: index + 1)
                 }
             case "]" where index + 1 < line.count && line[index + 1] == "(":
-                // A link's destination and title, to the parenthesis that closes them.
                 var depth = 0
                 var end = line.count
                 var cursor = index + 1
@@ -299,8 +260,6 @@ enum TranscriptCJKEmphasis {
         return rest.hasPrefix("http://") || rest.hasPrefix("https://") || rest.hasPrefix("www.")
     }
 
-    /// Punctuation or a symbol: what cmark reads as punctuation beside a delimiter run, or a mark for which
-    /// a run reads the same either way.
     static func isPunctuation(_ scalar: Unicode.Scalar) -> Bool {
         if scalar.isASCII {
             return 33...47 ~= scalar.value || 58...64 ~= scalar.value || 91...96 ~= scalar.value || 123...126 ~= scalar.value
@@ -314,12 +273,11 @@ enum TranscriptCJKEmphasis {
         }
     }
 
-    /// A Hangul, kana or Han character: the words written without a space before what follows.
     static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
-        case 0x1100...0x11FF, 0x3130...0x318F, 0xA960...0xA97F, 0xAC00...0xD7AF, 0xD7B0...0xD7FF, // Hangul
-             0x3040...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F, // Kana
-             0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x3FFFF: // Han
+        case 0x1100...0x11FF, 0x3130...0x318F, 0xA960...0xA97F, 0xAC00...0xD7AF, 0xD7B0...0xD7FF,
+             0x3040...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F,
+             0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x3FFFF:
             true
         default:
             false

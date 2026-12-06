@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 import YardletRemote
 
-/// The phone apps' wire fixtures (mobile-contract/fixtures/wire) against the Mac's own protocol types: each message
-/// decodes, encodes back as the Mac writes it, and keeps every field it had. A field the Mac renames or drops then fails
-/// here rather than leaving both phone apps checked against a wire the Mac no longer speaks.
 final class MobileContractFixtureTests: XCTestCase {
     private static let directory = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -50,7 +47,6 @@ final class MobileContractFixtureTests: XCTestCase {
         }
     }
 
-    /// The paths in `fixture` that `encoded` lacks or holds another value at.
     private static func missing(_ fixture: Any, from encoded: Any?, at path: String) -> [String] {
         switch fixture {
         case let object as [String: Any]:

@@ -5,18 +5,13 @@ struct CommandPaletteItem: Identifiable {
     let title: String
     let subtitle: String
     let systemName: String
-    /// A task the palette opens, which shows its project (`subtitle`) beside its title.
     var isTask = false
-    /// A setting Settings search found, which shows where it is in Settings (`subtitle`) beside its title.
     var isSetting = false
-    /// The menu bar's key for the same command, shown at the row's end as both apps' palettes do.
     var shortcut: KeyboardShortcut? = nil
     let action: () -> Void
 }
 
 extension CommandPaletteItem {
-    /// The task's harness settings sheet, for every harness: its controls, and its skills and
-    /// plugins with their switches.
     static func harnessSettings(for session: SessionRecord, action: @escaping () -> Void) -> CommandPaletteItem {
         CommandPaletteItem(
             id: "harness-settings-\(session.id)",
@@ -28,13 +23,7 @@ extension CommandPaletteItem {
     }
 }
 
-/// Pure keyboard-selection behavior for the command palette. Keeping the wraparound rule
-/// outside the view makes the native keyboard path deterministic and directly testable.
 enum CommandPaletteSelection {
-    /// What ⌘K lists, as the Codex app's command menu searches chats and commands: with no query the
-    /// commands and then the most recent tasks; with one, the tasks whose title or project has it
-    /// first (the side panel launcher's counts), then the commands that match, then the settings Settings
-    /// search finds for it (`settings`, already ranked), at most `settingLimit`.
     static func shown(commands: [CommandPaletteItem], tasks: [CommandPaletteItem],
                       settings: (String) -> [CommandPaletteItem] = { _ in [] },
                       query: String) -> [CommandPaletteItem] {
@@ -66,9 +55,7 @@ private extension Int {
 struct CommandPaletteView: View {
     @Environment(\.dismiss) private var dismiss
     let items: [CommandPaletteItem]
-    /// The tasks the palette finds, most recent first.
     var tasks: [CommandPaletteItem] = []
-    /// The settings Settings search finds for the words, best first.
     var settings: (String) -> [CommandPaletteItem] = { _ in [] }
     let onSelect: (CommandPaletteItem) -> Void
     @State private var query = ""
@@ -179,7 +166,6 @@ struct CommandPaletteView: View {
         }
         .frame(width: 520, height: 420)
         .background(ParityTheme.canvas)
-        // The palette's keys work wherever its keyboard is, after Tab as in the field.
         .onMacKeyPress(.paletteNext) {
             moveSelection(by: 1)
             return .handled

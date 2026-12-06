@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// The list a typed `@word` opens above the composer text. It only reports a choice; the
-/// composer turns that choice into the same context mention the `@` button adds.
 struct ComposerFileMentionPicker: View {
     let search: ComposerFileMentionSearch
-    /// With more than one root, each row names the root its file comes from.
     var showsRoot = false
     let onSelect: (WorkspaceFileMatch) -> Void
     @State private var rowsHeight: CGFloat = 0
@@ -28,7 +25,6 @@ struct ComposerFileMentionPicker: View {
                     ScrollView {
                         rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
                     }
-                    // A short list keeps its own height; a long one scrolls within the bound.
                     .frame(height: min(rowsHeight, 240))
                     .onChange(of: search.highlightedMatch?.id) { _, id in
                         if let id { proxy.scrollTo(id) }
@@ -62,7 +58,6 @@ struct ComposerFileMentionPicker: View {
     }
 }
 
-/// One file or folder; renderable on its own, outside the scroll container.
 struct ComposerFileMentionRow: View {
     let match: WorkspaceFileMatch
     var showsRoot = false

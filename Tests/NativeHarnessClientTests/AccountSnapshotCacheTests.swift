@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// The accounts list shows each account's last completed reading the moment it opens, and a check
-/// running behind it replaces the reading when its answer arrives.
 @MainActor final class AccountSnapshotCacheTests: XCTestCase {
     private var roots: [URL] = []
 
@@ -53,7 +51,6 @@ import XCTest
             XCTAssertTrue(Set(row.keys).isSubset(of: ["id", "label", "usedFraction", "detail", "resetsAt", "evidence"]))
         }
 
-        // The next launch shows both readings before any check runs.
         let relaunched = store(root)
         let restored = try XCTUnwrap(relaunched.snapshots[connection.id])
         XCTAssertEqual(restored.state, .signedIn)
@@ -156,14 +153,12 @@ import XCTest
         }
         try Data().write(to: signedOutHome.appending(path: ".signed-out"))
         try Data().write(to: brokenHome.appending(path: ".broken"))
-        // A folder whose sign-in expired before Yardlet ever read it still names its account in its config.
         let expiredHome = try accountHome(in: root, email: "expired@example.test")
         let expired = claude(expiredHome)
         try first.save(expired)
         try Data().write(to: expiredHome.appending(path: ".signed-out"))
         try Data(#"{"oauthAccount":{"emailAddress":"expired@example.test","organizationName":"Example Team"},"userID":"x"}"#.utf8)
             .write(to: expiredHome.appending(path: ".claude.json"))
-        // A folder that disappeared is a binding that needs attention.
         try FileManager.default.removeItem(at: attentionHome)
 
         let relaunched = store(root)
@@ -202,7 +197,6 @@ import XCTest
         XCTAssertNil(next.snapshots[attention.id], "Needing attention forgets the remembered reading")
         XCTAssertEqual(next.choice(for: .claudeCode, connection: attention).fullTitle, "gone@example.test (Example Org)",
             "But not the account it named")
-        // Checked again signed out, and after another launch, the accounts keep their names.
         try FileManager.default.removeItem(at: expiredHome.appending(path: ".claude.json"))
         await next.check(defaultsOf: [], savedOf: [.claudeCode], connectionIDs: [signedOut.id, expired.id], policy: .restart,
                          runtimeSelections: try runtime(fakeClaude(in: root)))
@@ -228,7 +222,6 @@ import XCTest
 
     func testAnEarlierCacheFileLoadsAndALoginThatNeedsAttentionKeepsOnlyAnAccount() throws {
         let url = try directory().appending(path: "account-snapshots.json")
-        // A file written before organizations were kept with the last address.
         try Data(#"""
         {"version":1,"entries":{"a":{"harness":"claude-code","state":"signedOut","checkedAt":"2026-11-30T09:00:00Z",
         "usage":[],"lastAccountLabel":"owner@example.test"}}}
@@ -268,7 +261,6 @@ import XCTest
         XCTAssertEqual(AccountFreshnessProjection.text(checkedAt: fiveMinutes, status: .checkFailed, isChecking: true,
             now: now), L10n.format("Updated %@", formatter.localizedString(for: fiveMinutes, relativeTo: now)),
             "While a new check runs the line shows the time, not the last failure")
-        // The Claude app's Korean usage wording for "Updated just now" and "Updated {minutes} min ago".
         XCTAssertEqual(L10n.string("Updated %@", languageCode: "ko"), "%@에 업데이트됨")
         XCTAssertEqual(L10n.string("Updated just now", languageCode: "ko"), "방금 업데이트됨")
 
@@ -403,8 +395,6 @@ import XCTest
         XCTAssertEqual(lines[3]["usageProbeFailed"] as? Bool, true)
     }
 
-    // MARK: - Helpers
-
     private func store(_ root: URL) -> ProviderConnectionStore {
         ProviderConnectionStore(fileURL: root.appending(path: "provider-connections.json"),
             snapshotCacheURL: root.appending(path: ProviderConnectionStore.snapshotCacheFileName))
@@ -449,8 +439,6 @@ import XCTest
         return runtime
     }
 
-    /// Answers `auth status` from marker files in the account folder and the usage probe's two
-    /// control requests; nothing else.
     private func fakeClaude(in root: URL) throws -> URL {
         let url = root.appending(path: "claude")
         try Data(#"""

@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude Code's queued user messages in the shapes 2.1.291 reads and writes: a `user` message
-/// carrying `uuid` and `priority`, the `cancel_async_message` control request, and the
-/// `command_lifecycle` frames that say when the CLI took a message into a turn.
 final class ClaudeFollowUpQueueTests: XCTestCase {
     private let sessionID = "8d0c6b8e-3c9f-4d5e-9a63-0f3b8f1f2a10"
     private let codec = ClaudeWireCodec()
@@ -16,7 +13,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
                 + #""session_id":"8d0c6b8e-3c9f-4d5e-9a63-0f3b8f1f2a10","type":"user"}"#
         )
         let id = "1f0e7a52-6a8c-4d7e-b1c4-0d4f7c2a9e31"
-        // Typed by the user, so stamped as a person's message, which the CLI's Send now requires.
         XCTAssertEqual(
             try line(ClaudeProtocol.userMessage(text: "Use Python instead", images: [], sessionID: sessionID,
                                                 uuid: id, priority: .next)),
@@ -34,8 +30,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         XCTAssertEqual(withImage["priority"]?.stringValue, "now")
         XCTAssertEqual(withImage["origin"]?["kind"]?.stringValue, "human")
         XCTAssertNil(withImage["isSynthetic"])
-        // Another task's message is relayed text: marked synthetic with no origin, so Claude Code 2.1.332
-        // does not count it as the person's in the running turn.
         let relayed = TaskMessage(senderID: "9A3E0C55-7B21-4D2F-8E6A-1C4B5D6E7F80", senderName: "Coordinator",
                                   body: "Merge it.").text(in: .yardlet)
         let relay = ClaudeProtocol.userMessage(text: relayed, images: [], sessionID: sessionID, uuid: id, priority: .next)
@@ -50,7 +44,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
             #"{"request":{"message_uuid":"1f0e7a52-6a8c-4d7e-b1c4-0d4f7c2a9e31","subtype":"cancel_async_message"},"#
                 + #""request_id":"nhc-cancel-message-7","type":"control_request"}"#
         )
-        // Send now is an interrupt that is not a Stop.
         XCTAssertEqual(
             try line(ClaudeProtocol.sendNow(id: "nhc-send-now-8", messageUUID: id)),
             #"{"request":{"message_uuid":"1f0e7a52-6a8c-4d7e-b1c4-0d4f7c2a9e31","send_now":true,"subtype":"interrupt"},"#
@@ -61,7 +54,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         XCTAssertEqual(ClaudeProtocol.commandLifecycle(in: lifecycle)?.messageID, id)
         XCTAssertEqual(ClaudeProtocol.commandLifecycle(in: lifecycle)?.state, "started")
         XCTAssertNil(ClaudeProtocol.commandLifecycle(in: try json(#"{"type":"system","subtype":"status"}"#)))
-        // The projection has nothing to say about a lifecycle frame.
         var projection = ClaudeSessionProjection()
         XCTAssertTrue(projection.payloads(from: lifecycle).isEmpty)
     }
@@ -93,8 +85,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         }
         try await waitForTurnEnd(log)
         var payloads = await log.payloads
-        // Read between the tool result and the text it changed, while the turn kept running: into
-        // that turn (D13).
         let read = try XCTUnwrap(payloads.firstIndex(of: .followUpDelivery(.init(
             messageID: steered, state: .read, joinsRunningTurn: true
         ))))
@@ -106,7 +96,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
                        "Its completion and a command that is not Yardlet's say nothing more")
         XCTAssertEqual(payloads.filter { $0 == .sessionStatusChanged(.running) }.count, 1)
 
-        // The one still held starts the next turn on its own, which is running again.
         await transport.emit(try json(lifecycleFrame(waiting, "started")))
         try await waitFor(log) { $0.last == .sessionStatusChanged(.running) }
         payloads = await log.payloads
@@ -117,10 +106,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// Send now is asked of a CLI only once its `system/init` advertises `interrupt_send_now_v1`, and
-    /// only for a message in its queue: one just written is pressed when the CLI reports it
-    /// `queued`, and one it already took is not pressed at all. The answer's `send_now` says what
-    /// the CLI did. The product route carries the same.
     func testSendNowWaitsForTheCapabilityAndTheQueueAndReportsTheCLIsAnswer() async throws {
         let directTransport = FakeClaudeTransport(), routedTransport = FakeClaudeTransport()
         let direct = ClaudeAdapter(executableURL: URL(filePath: "/tmp/fake-claude"), transportFactory: { _ in directTransport })
@@ -139,7 +124,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
             let id = UUID().uuidString.lowercased()
             try await adapter.sendFollowUp(HarnessUserInput(text: "Use Python instead"), messageID: id, priority: .next, to: handle)
 
-            // Before the CLI said it reads Send now, it is not asked.
             let early = await adapter.canSendFollowUpNow(in: handle)
             XCTAssertFalse(early)
             do {
@@ -149,7 +133,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
             await transport.emit(try json(SendNowFrames.initFrame))
             try await waitUntil { await adapter.canSendFollowUpNow(in: handle) }
 
-            // Pressed before the CLI reported it queued: the request waits for that report.
             await transport.setInterruptResponse(try json(SendNowFrames.receipt(id)))
             let press = Task { try await adapter.sendFollowUpNow(messageID: id, in: handle) }
             try await Task.sleep(for: .milliseconds(100))
@@ -163,7 +146,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
                 "subtype": .string("interrupt"), "send_now": .bool(true), "message_uuid": .string(id)
             ]))
 
-            // The CLI's other answers come back as they are.
             await transport.setInterruptResponse(.object(["still_queued": .array([]), "send_now": .string("stopped")]))
             let stopped = try await adapter.sendFollowUpNow(messageID: id, in: handle)
             XCTAssertEqual(stopped, .stopped)
@@ -171,7 +153,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
             let unreported = try await adapter.sendFollowUpNow(messageID: id, in: handle)
             XCTAssertNil(unreported)
 
-            // Once it took the message, there is nothing to press.
             await transport.emit(try json(SendNowFrames.lifecycle(id, "started")))
             try await waitFor(log) {
                 $0.contains(.followUpDelivery(.init(messageID: id, state: .read, joinsRunningTurn: true)))
@@ -197,7 +178,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         let id = UUID().uuidString.lowercased()
         try await adapter.sendFollowUp(HarnessUserInput(text: "Never mind"), messageID: id, priority: .next, to: handle)
         await transport.emit(try json(lifecycleFrame(id, "queued")))
-        // The CLI reports the cancellation before it answers the request.
         await transport.holdCancelAsyncMessage()
         let cancel = Task { try await adapter.cancelFollowUp(messageID: id, in: handle) }
         try await waitUntil { await transport.hasHeldCancel }
@@ -212,13 +192,11 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         let afterCancel = await log.payloads
         XCTAssertFalse(afterCancel.contains { if case .followUpDelivery = $0 { true } else { false } })
 
-        // Withdrawn, it is no longer the CLI's to cancel.
         let again = try await adapter.cancelFollowUp(messageID: id, in: handle)
         XCTAssertFalse(again)
         let cancelRequests = await transport.requestSubtypes.filter { $0 == "cancel_async_message" }
         XCTAssertEqual(cancelRequests.count, 1)
 
-        // One the CLI already took cannot be withdrawn; one it refuses is let go.
         await transport.setCancelsAsyncMessage(false)
         let taken = UUID().uuidString.lowercased()
         try await adapter.sendFollowUp(HarnessUserInput(text: "Also lint"), messageID: taken, priority: .next, to: handle)
@@ -254,8 +232,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
                           try XCTUnwrap(payloads.lastIndex(of: .sessionStatusChanged(.ready))),
                           "Read before the task is idle, so the queue's next send does not wait for them")
 
-        // The turn such a CLI then starts by itself may be theirs, which they already opened; the next
-        // one it starts by itself, its answer to a background task's notice, opens a turn of its own.
         for frame in [assistantText("Both done."), result, assistantText("The build finished."), result] {
             await transport.emit(try json(frame))
         }
@@ -328,8 +304,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         await routed.close(routedHandle)
     }
 
-    // MARK: - Frames
-
     private func lifecycleFrame(_ id: String, _ state: String) -> String {
         #"{"type":"command_lifecycle","command_uuid":"\#(id)","state":"\#(state)","#
             + #""uuid":"\#(UUID().uuidString.lowercased())","session_id":"\#(sessionID)"}"#
@@ -359,8 +333,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         #"{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"8d0c6b8e-3c9f-4d5e-9a63-0f3b8f1f2a10"}"#
     }
 
-    // MARK: - Helpers
-
     private func line(_ value: JSONValue) throws -> String {
         String(decoding: try codec.encodeLine(value).dropLast(), as: UTF8.self)
     }
@@ -369,7 +341,6 @@ final class ClaudeFollowUpQueueTests: XCTestCase {
         try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
-    /// The ready status a result sets, after the one attaching set.
     private func waitForTurnEnd(_ log: FollowUpPayloadLog) async throws {
         try await waitFor(log) { $0.filter { $0 == .sessionStatusChanged(.ready) }.count == 2 }
     }

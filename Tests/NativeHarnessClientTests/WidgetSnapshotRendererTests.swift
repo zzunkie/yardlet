@@ -4,7 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// A `show_widget` view drawn off screen for the model, in the conversation's sandbox (`WidgetSnapshotRenderer`).
 @MainActor
 final class WidgetSnapshotRendererTests: XCTestCase {
     func testAViewIsPicturedWithItsSizeAndTheme() async throws {
@@ -28,7 +27,6 @@ final class WidgetSnapshotRendererTests: XCTestCase {
             let bitmap = try XCTUnwrap(NSBitmapImageRep(data: jpeg))
             XCTAssertEqual(CGFloat(bitmap.pixelsWide) / CGFloat(bitmap.pixelsHigh), WidgetSnapshotRenderer.width / 240,
                            accuracy: 0.02)
-            // The middle of the picture is the blue rectangle the page drew, not an empty page.
             let middle = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
                 .usingColorSpace(.sRGB))
             XCTAssertGreaterThan(middle.blueComponent, 0.8, "\(middle)")
@@ -61,7 +59,6 @@ final class WidgetSnapshotRendererTests: XCTestCase {
         XCTAssertTrue(text.contains("drawChart"), text)
     }
 
-    /// A page that keeps changing is pictured, at the latest as it is at the limit.
     func testAPageThatKeepsChangingIsPictured() async throws {
         let code = """
         <div id="bar" style="height:100px;background:#3b82f6"></div>
@@ -76,8 +73,6 @@ final class WidgetSnapshotRendererTests: XCTestCase {
         XCTAssertNotNil(render.jpeg)
     }
 
-    /// A page taller than the conversation shows is pictured at the shown height and said to be clipped; a page that
-    /// reports a made-up height cannot overflow it.
     func testATallPageIsClippedAndAMadeUpHeightIsBounded() async throws {
         let tall = await WidgetSnapshotRenderer().render("<div style=\"height:1500px;background:#3b82f6\"></div>",
                                                          isDark: false)
@@ -88,7 +83,6 @@ final class WidgetSnapshotRendererTests: XCTestCase {
                        WidgetSnapshotRenderer.width / WidgetSnapshotRenderer.maximumHeight, accuracy: 0.02)
         XCTAssertTrue(WidgetToolCatalog.result(rendered: render).text.contains("taller than the 1200 pt"))
 
-        // The page rewrites what its bridge posts, as any script in it could.
         let forged = """
         <p>Forged</p>
         <script>
@@ -104,7 +98,6 @@ final class WidgetSnapshotRendererTests: XCTestCase {
         XCTAssertEqual(bounded.height, Int(WidgetSnapshotRenderer.maximumReportedHeight))
     }
 
-    /// A load the view's policy blocks is told as an error.
     func testABlockedLoadIsTold() async throws {
         let drawn = await WidgetSnapshotRenderer().render(
             "<p>Logo</p><img src=\"https://example.com/logo.png\" alt=\"\">", isDark: false)
@@ -113,7 +106,6 @@ final class WidgetSnapshotRendererTests: XCTestCase {
             && $0.contains("example.com") }, "\(render.errors)")
     }
 
-    /// A cancelled drawing ends at once and leaves nothing.
     func testACancelledDrawingEndsAtOnceAndLeavesNothing() async throws {
         let renderer = WidgetSnapshotRenderer(timeLimit: .seconds(60))
         let drawing = Task { await renderer.render("<p>Busy</p><script>while (true) {}</script>", isDark: false) }
@@ -128,8 +120,6 @@ final class WidgetSnapshotRendererTests: XCTestCase {
         try await waitUntil(message: "The web view is released") { webView == nil }
     }
 
-    /// A page that hangs ends at the limit, with the web view and its window gone, and the answer falls back
-    /// to words.
     func testAPageThatHangsEndsAtTheLimitAndLeavesNothing() async throws {
         let renderer = WidgetSnapshotRenderer(timeLimit: .milliseconds(800))
         let drawing = Task { await renderer.render("<p>Busy</p><script>while (true) {}</script>", isDark: false) }

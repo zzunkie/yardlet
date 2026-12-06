@@ -2,10 +2,6 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// Installs a Yardlet build staged by `scripts/stage-update.sh`. A running app cannot replace its
-/// own bundle, so a small installer script waits for Yardlet to quit, swaps the bundles (keeping the
-/// previous one for rollback), and opens the new one. Tasks, drafts and history live outside the
-/// bundle and are not touched.
 enum YardletUpdater {
     struct Candidate: Equatable, Sendable {
         let bundleURL: URL
@@ -14,8 +10,6 @@ enum YardletUpdater {
         let builtAt: Date?
         let executableDigest: String
 
-        /// The build as Install Update… names it: the commit, and "with uncommitted changes" when it was
-        /// built from a changed tree; nil when the manifest names neither.
         var build: String? {
             let words = [commit, hasUncommittedChanges ? L10n.string("with uncommitted changes") : nil].compactMap { $0 }
             return words.isEmpty ? nil : words.joined(separator: " ")
@@ -24,7 +18,6 @@ enum YardletUpdater {
 
     enum Problem: LocalizedError, Equatable {
         case nothingStaged, otherApp, alreadyInstalled, unverifiedSignature, otherSigner, linked
-        /// The staged build's number is below the installed app's (`isEarlier`), each named as its bundle names it.
         case earlier(staged: String, installed: String)
 
         var errorDescription: String? {
@@ -46,14 +39,10 @@ enum YardletUpdater {
             .appending(path: "Library/Application Support/Yardlet/Updates", directoryHint: .isDirectory)
     }
 
-    /// The staged build, if it belongs to this app and differs from the installed one. `digests` reads
-    /// each executable's digest; a caller that looks again and again keeps one `ExecutableDigests`.
     static func pending(root: URL = rootURL, bundleIdentifier: String?, installedBundle: URL,
                         digests: ExecutableDigests = ExecutableDigests()) throws -> Candidate {
         let folder = root.appending(path: "Pending", directoryHint: .isDirectory)
         let bundle = folder.appending(path: "Yardlet.app", directoryHint: .isDirectory)
-        // Moved into place, a link would leave the installed app in a folder anything can change. Read without a
-        // trailing slash, which would follow the link.
         if (try? FileManager.default.destinationOfSymbolicLink(
             atPath: folder.appending(path: "Yardlet.app").path(percentEncoded: false))) != nil {
             throw Problem.linked
@@ -75,12 +64,6 @@ enum YardletUpdater {
             executableDigest: digest)
     }
 
-    /// Whether a staged build's number (`CFBundleVersion`: "33", or numbers between dots) is below the installed
-    /// app's, so installing it would go back. Install Update… only goes forward or sideways, to another build of
-    /// the same number: an earlier build of the same developer passes every signature check and may lack fixes
-    /// the installed one has, and what stages a build may not be the person. An installed app with no number, as
-    /// a build made without one has, is replaced by anything; a staged build with none counts as earlier than one
-    /// that has it. The installer checks the same once the app has quit.
     static func isEarlier(_ staged: String?, than installed: String?) -> Bool {
         guard let installed = buildNumbers(installed) else { return false }
         guard let staged = buildNumbers(staged) else { return true }
@@ -97,20 +80,12 @@ enum YardletUpdater {
         return numbers.contains(nil) ? nil : numbers.compactMap { $0 }
     }
 
-    /// A bundle's version as the person reads it: "0.11.11 (33)".
     private static func versionName(_ info: [String: Any]) -> String {
         let build = info["CFBundleVersion"] as? String
         guard let version = info["CFBundleShortVersionString"] as? String else { return build ?? "-" }
         return build.map { "\(version) (\($0))" } ?? version
     }
 
-    /// The staged build's signature must verify, and when the installed app is signed by a team
-    /// (Developer ID) the staged build must also satisfy the installed app's designated requirement:
-    /// the same identifier from the same team, as Sparkle requires of an update. The keychain items,
-    /// permissions and browser cookie key that trust the installed app then trust the update too,
-    /// and an ad-hoc or someone else's build cannot replace it. An ad-hoc installed app has no
-    /// team, so any verified Yardlet build replaces it, and Install Update… says it cannot tell who
-    /// made the build (`makerIsUnknown`).
     static func verifySignature(of bundle: URL, replacing installed: URL? = nil) throws {
         let path = bundle.path(percentEncoded: false)
         guard try codesign(["--verify", "--strict", "--deep", path]).status == 0 else { throw Problem.unverifiedSignature }
@@ -123,12 +98,10 @@ enum YardletUpdater {
         else { throw Problem.otherSigner }
     }
 
-    /// Whether nothing ties a staged build to the installed app's maker: no team signed it (ad-hoc).
     static func makerIsUnknown(installed: URL) -> Bool {
         ((try? signerRequirement(of: installed)) ?? nil) == nil
     }
 
-    /// The installed app's designated requirement, or nil when no team signed it (ad-hoc).
     static func signerRequirement(of installed: URL) throws -> String? {
         let path = installed.path(percentEncoded: false)
         let details = try codesign(["-dv", path], reading: .error).text
@@ -142,8 +115,6 @@ enum YardletUpdater {
 
     private enum Stream { case none, output, error }
 
-    /// Runs codesign and reads at most one of its streams (`-d` writes details to standard error and
-    /// the requirement to standard output); the other goes nowhere, so neither pipe can fill up.
     private static func codesign(_ arguments: [String], reading stream: Stream = .none) throws -> (status: Int32, text: String) {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/codesign")
@@ -153,7 +124,6 @@ enum YardletUpdater {
         process.standardError = stream == .error ? pipe : FileHandle.nullDevice
         let exit = try ProcessExit(running: process)
         let data = stream == .none ? Data() : pipe.fileHandleForReading.readDataToEndOfFile()
-        // Verifying a whole bundle takes seconds; one that has not ended in minutes counts as failed.
         guard exit.waitBlockingThread(timeout: .seconds(300)) else {
             NativeProcessTree.terminate(process: process)
             return (-1, String(decoding: data, as: UTF8.self))
@@ -161,9 +131,6 @@ enum YardletUpdater {
         return (process.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 
-    /// Starts the installer, which acts only after `processID` has exited. It runs in its own session
-    /// with no inherited descriptors, so ending the app's process group cannot stop it. If the app
-    /// never quits, the installer gives up after two minutes without changing anything.
     @discardableResult
     static func launchInstaller(target: URL, processID: Int32, root: URL = rootURL, relaunch: Bool = true) throws -> pid_t {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -174,9 +141,6 @@ enum YardletUpdater {
                                   target.path(percentEncoded: false), root.path(percentEncoded: false), relaunch ? "1" : "0"])
     }
 
-    /// Opens `target` again once `processID` has exited, as the installer does after an update, for a
-    /// relaunch with nothing to install (Settings › Language). Like the installer it runs in its own
-    /// session and gives up after two minutes if the app never quits.
     @discardableResult
     static func launchReopener(target: URL, processID: Int32) throws -> pid_t {
         try spawnDetached(["/bin/sh", "-c", reopenerScript, "reopen", String(processID), target.path(percentEncoded: false)])
@@ -192,8 +156,6 @@ enum YardletUpdater {
     /usr/bin/open "$2"
     """#
 
-    /// Runs `arguments` with /bin/sh in a session of its own, with no inherited descriptors, so ending
-    /// the app's process group cannot stop it.
     private static func spawnDetached(_ arguments: [String]) throws -> pid_t {
         var attributes: posix_spawnattr_t?
         var actions: posix_spawn_file_actions_t?
@@ -212,9 +174,6 @@ enum YardletUpdater {
         return pid
     }
 
-    /// SHA-256 of each bundle's executable, read again only when the file changes (another file
-    /// number, size or modification date). The staged build is moved into place whole, so a new one
-    /// is a new file; looking at an unchanged one reads its Info.plist and the file's attributes.
     final class ExecutableDigests: @unchecked Sendable {
         private struct Stamp: Equatable {
             let device: Int

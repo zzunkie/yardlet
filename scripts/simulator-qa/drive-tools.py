@@ -119,7 +119,6 @@ def main():
     else:
         drive_ios(call, check, steps, width, height)
 
-    # The fixture answers a handoff by its reason: it leaves the first to time out, then presses I'm done or Decline.
     waited = call("simulator_handoff", {"reason": "QA: wait out the timeout", "timeout": 3})
     check("simulator_handoff: unanswered, it times out and stays handed over", not waited["isError"]
           and "has not answered" in waited["text"] and "waits again" in waited["text"], waited["text"])
@@ -146,14 +145,12 @@ def reference(snapshot, marker):
 
 
 def drive_ios(call, check, steps, width, height):
-    # The Settings icon on an iPhone's first home screen page.
     settings = (round(0.843 * width), round(0.492 * height))
     middle = round(width / 2)
     steps([
         ("simulator_press", {"button": "home"}, 2),
         ("simulator_tap", {"x": settings[0], "y": settings[1]}, 4),
     ])
-    # Settings' rows carry identifiers in any language: General's reference opens General.
     first = call("simulator_snapshot")
     general = reference(first, "[id=com.apple.settings.general]")
     check("simulator_snapshot: Settings' elements with references", not first["isError"] and general is not None,
@@ -170,7 +167,6 @@ def drive_ios(call, check, steps, width, height):
     scrolled = call("simulator_screenshot", {"format": "jpeg"})
     check("simulator_screenshot: jpeg", scrolled["images"] == 1, scrolled["text"])
 
-    # Search on the home screen, a swipe down from its middle.
     steps([
         ("simulator_press", {"button": "home"}, 2),
         ("simulator_swipe", {"x": middle, "y": round(0.3 * height), "x2": middle, "y2": round(0.6 * height)}, 2),
@@ -189,7 +185,6 @@ def drive_ios(call, check, steps, width, height):
 
 def drive_android(call, check, steps, adb, serial, width, height):
     middle = round(width / 2)
-    # Home, a swipe up into the app drawer, Back out of it, Recents, Home, and the volume keys.
     steps([
         ("simulator_press", {"button": "home"}, 2),
         ("simulator_swipe", {"x": middle, "y": round(0.85 * height), "x2": middle, "y2": round(0.3 * height)}, 2),
@@ -204,12 +199,10 @@ def drive_android(call, check, steps, adb, serial, width, height):
         ("simulator_press", {"button": "volume_down"}, 1),
     ])
 
-    # The agent's own tools open Settings' search, whose field takes the keyboard's focus.
     opened = subprocess.run([adb, "-s", serial, "shell", "am start -W -a android.settings.APP_SEARCH_SETTINGS"],
                             capture_output=True, text=True, timeout=30)
     check("adb: Settings' search opens", opened.returncode == 0 and "Complete" in opened.stdout, opened.stderr[:300])
     time.sleep(2)
-    # UI Automator's tree names the search field by its resource id, in any language.
     search = call("simulator_snapshot")
     field = reference(search, "[id=open_search_view_edit_text]")
     check("simulator_snapshot: the search field with a reference", not search["isError"] and field is not None,
@@ -229,7 +222,6 @@ def drive_android(call, check, steps, adb, serial, width, height):
     call("simulator_screenshot")
     refusals(call, check, width, other_button="lock")
 
-    # Power turns the screen off and on; a swipe up passes the lock screen, which has no code.
     steps([
         ("simulator_press", {"button": "back"}, 1),
         ("simulator_press", {"button": "home"}, 1),

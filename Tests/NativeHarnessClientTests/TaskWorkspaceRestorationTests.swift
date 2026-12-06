@@ -5,8 +5,6 @@ import WebKit
 
 @MainActor
 final class TaskWorkspaceRestorationTests: XCTestCase {
-    /// Without the browser engine, each browser tab of the side panel is a WebKit page of its own; only
-    /// its address is saved.
     func testBrowserPagesBelongToTheirTasksAndOnlyAddressPersistsAcrossRestart() throws {
         let repository = repository()
         let store = TaskWorkspaceStore(repository: repository)
@@ -57,8 +55,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         secondBrowser.terminateForApplicationShutdown()
     }
 
-    /// A side chat is temporary: closing its tab says so, and its link is never saved, while the
-    /// reading positions are. A snapshot saved with a side chat link reads as before without it.
     func testReadingPositionsSurviveRestartAndASideChatLinkEndsWithItsTab() throws {
         let repository = repository()
         let workspaces = TaskWorkspaceStore(repository: repository)
@@ -88,9 +84,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         return UserDefaultsTaskWorkspaceRepository(defaults: defaults)
     }
 
-    /// Panels, expansion, reading positions and review choices stay with their task; the side
-    /// panel's width and the terminal's height are one pair for every task, as the Codex app keeps
-    /// them (`TaskWorkspaceSizesTests`).
     func testTaskPanelsAndReadingPositionsRemainIndependentAcrossRestartWhileSizesAreShared() {
         let repository = repository()
         let store = TaskWorkspaceStore(repository: repository)
@@ -148,7 +141,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         state.setPanels(.init())
         state.setPanels(.init(isTerminalPresented: true))
         XCTAssertTrue(state.terminalStartRequested)
-        state.terminalStartRequested = false // Leaving the mounted task ends its process lifetime.
+        state.terminalStartRequested = false
         state.setPanels(.init(trailingSurfaceID: TaskSurfaceNavigationProjection.browserTabID(UUID()), isTerminalPresented: true))
         XCTAssertFalse(state.terminalStartRequested)
     }
@@ -156,7 +149,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
     func testSavedPanelListOpensTheLauncherBesideTerminalWithoutStartingAShellOrLosingReview() throws {
         let repository = repository()
         let id = UUID()
-        // Saved while the old panel list was showing, before side-panel tabs existed.
         var review = DiffReviewPreferences()
         review.scope = .staged
         review.selectedPath = "Sources/한글.swift"
@@ -194,7 +186,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         XCTAssertEqual(firstState.panels.trailingSurfaceID, TaskSurfaceNavigationProjection.launcherID)
         firstState.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: firstState.panels))
         var panels = firstState.panels
-        panels.trailingSurfaceID = "files" // A file link opens the Files tab beside Review.
+        panels.trailingSurfaceID = "files"
         firstState.setPanels(panels)
         firstState.setPanels(TaskSurfaceNavigationProjection.toggledPanelState(current: firstState.panels, targetID: toggle))
         let secondState = store.state(for: second)
@@ -216,9 +208,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         XCTAssertEqual(third.panels.trailingSurfaceID, TaskSurfaceNavigationProjection.launcherID)
     }
 
-    /// Before the launcher, a panel that had never been used opened to Review on its own, so a task
-    /// saved then whose only tab is Review opens to the launcher, once. Review chosen beside another
-    /// tab, or saved since, stays.
     func testReviewTheOldFirstOpenAddedOnItsOwnGivesWayToTheLauncherOnce() throws {
         let repository = repository()
         let lone = UUID(), shownLone = UUID(), beside = UUID(), since = UUID()
@@ -250,7 +239,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
                         "the old Browser tab becomes a side-panel browser tab")
         XCTAssertEqual(store.state(for: since).panels.trailingTabs, ["diff"])
 
-        // Saved again, the lone task keeps what it chose from then on.
         loneState.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: loneState.panels))
         store.persistNow()
         XCTAssertEqual(TaskWorkspaceStore(repository: repository).state(for: lone).panels.trailingTabs, ["diff"])
@@ -332,8 +320,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
                        "second")
     }
 
-    /// The rows' frames are in the conversation's content: the tracker reads where they are in the
-    /// viewport from how far the conversation has scrolled.
     func testRowsFarAboveDoNotWinBookmarkOverVisibleMessageAfterLargeJump() {
         let record = TranscriptReadingPosition()
         let tracker = TranscriptReadingTracker()
@@ -341,7 +327,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         tracker.measure(id: "old-request", frame: CGRect(x: 0, y: -8, width: 600, height: 26))
         tracker.measure(id: "old-answer", frame: CGRect(x: 0, y: 36, width: 600, height: 407))
         tracker.measure(id: "long-answer", frame: CGRect(x: 0, y: 7_800, width: 600, height: 2_400))
-        // A large jump leaves the first rows far above the viewport.
         tracker.updateVisibleItems(["long-answer"])
         tracker.observe(offset: 9_000, height: 10_062, viewport: CGSize(width: 659, height: 531),
                         followsLatest: false, userDriven: true)
@@ -349,8 +334,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         XCTAssertEqual(record.bookmark, .init(anchorID: "long-answer", fraction: 0.5, followsLatest: false))
     }
 
-    /// A scroll tells the tracker only how far it went. The rows say nothing while they move under
-    /// the reader, and the place follows from where they are in the conversation.
     func testAScrollAloneMovesThePlaceThroughRowsThatSaidNothingNew() {
         let record = TranscriptReadingPosition()
         let tracker = TranscriptReadingTracker()
@@ -391,7 +374,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         tracker.measure(id: "row", frame: CGRect(x: 0, y: 1_000, width: 500, height: 800))
         tracker.settleGeometry()
         XCTAssertEqual(tracker.request, .offset(1_200))
-        // The scroll there moves the row in the viewport; the row says nothing new.
         tracker.observe(offset: 1_200, height: 3_000, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         XCTAssertFalse(tracker.isRestoring)
@@ -496,7 +478,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         XCTAssertEqual(tracker.request, .anchor("row"))
         XCTAssertEqual(tracker.anchorRevision, 1)
 
-        // Locating the message replaces the temporary document height with measured geometry.
         tracker.measure(id: "row", frame: CGRect(x: 0, y: 1_000, width: 340, height: 800))
         tracker.observe(offset: 1_000, height: 3_000, viewport: CGSize(width: 340, height: 600), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
@@ -527,7 +508,6 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         state.observe(distance: after.distance, userDriven: after.isUserMovement(
             from: before, interacting: false, positionedByUser: false, restoring: false))
         XCTAssertFalse(state.isFollowing)
-        // An actual accessibility/keyboard scroll still works without a tracking phase.
         state.observe(distance: after.distance, userDriven: after.isUserMovement(
             from: before, interacting: false, positionedByUser: true, restoring: false))
         XCTAssertTrue(state.isFollowing)

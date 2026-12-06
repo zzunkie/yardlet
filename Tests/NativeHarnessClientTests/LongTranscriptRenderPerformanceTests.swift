@@ -4,12 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// How long a long Claude task's transcript takes to draw (plan M9, D11): the first layout of the
-/// conversation in an unshown window, a streamed answer growing, and a new request arriving, each the
-/// main thread's time for one update. The renderer is measured with its 40-turn window and drawing
-/// every turn. Runs only with `NHC_PERF_BENCH=1` (`NHC_PERF_BENCH_TURNS`, default 400 turns of six
-/// entries; a Claude conversation read to its start keeps every entry its transcript holds) and
-/// prints `[perf]` lines; `NHC_PERF_BENCH_VARIANTS` (`all,window`) picks the variants. Nothing is asserted about the times, which depend on the machine and its load.
 @MainActor
 final class LongTranscriptRenderPerformanceTests: XCTestCase {
     @Observable
@@ -18,7 +12,6 @@ final class LongTranscriptRenderPerformanceTests: XCTestCase {
         init(_ entries: [TranscriptEntry]) { self.entries = entries }
     }
 
-    /// The renderer as it is measured: with its turn window, or drawing every turn.
     private struct Variant: Hashable {
         let name: String
         var turnWindowCount = ConversationTurnWindow.initialTurnCount
@@ -48,7 +41,6 @@ final class LongTranscriptRenderPerformanceTests: XCTestCase {
         let rounds = Int(environment["NHC_PERF_BENCH_ROUNDS"] ?? "") ?? 3
         let names = environment["NHC_PERF_BENCH_VARIANTS"].map { Set($0.split(separator: ",").map(String.init)) }
         let variants = Variant.all.filter { names?.contains($0.name) ?? true }
-        // One round of each to warm up, then the measured rounds, alternating.
         for variant in variants { _ = try measure(variant, entries: entries) }
         var mounts: [Variant: Samples] = [:]
         var streams: [Variant: Samples] = [:]
@@ -74,9 +66,6 @@ final class LongTranscriptRenderPerformanceTests: XCTestCase {
             ])
         }
 
-        // The projection's share of an update, as a task publishes a streamed answer: the turns updated
-        // with what the builder says changed (`TranscriptTurns.updated(to:change:)`), projected again
-        // through the renderer's cache (one turn changes; the rest are kept).
         let cache = ConversationProjectionCache()
         var builder = TranscriptBuilder(entries: entries, limit: entries.count + 100)
         builder.appendUser("Keep going")
@@ -102,8 +91,6 @@ final class LongTranscriptRenderPerformanceTests: XCTestCase {
             "streamUpdateMs": projection.median * 1000, "streamUpdateP90Ms": projection.p90 * 1000
         ])
     }
-
-    // MARK: - Measuring
 
     private struct Samples {
         var values: [Double] = []
@@ -147,8 +134,6 @@ final class LongTranscriptRenderPerformanceTests: XCTestCase {
         return (mount, stream, request)
     }
 
-    /// `turns` Claude turns of six entries: a request, commentary, a tool call and the request that
-    /// allowed it, thinking and an answer, the last turn still streaming its answer.
     private static func transcript(turns: Int) -> [TranscriptEntry] {
         var entries: [TranscriptEntry] = []
         for index in 1...turns {

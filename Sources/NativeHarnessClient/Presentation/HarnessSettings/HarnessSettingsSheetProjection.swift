@@ -1,7 +1,5 @@
 import Foundation
 
-/// One section of a task's harness settings sheet (plan B6). Every harness's sheet has the same
-/// layout; which sections it shows comes from what its provider reports.
 enum HarnessSettingsSection: String, CaseIterable, Identifiable, Sendable {
     case controls
     case skills
@@ -18,8 +16,6 @@ enum HarnessSettingsSection: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Where a task's harness settings come from: Codex's App Server capabilities, or the live
-/// controls every other provider reports. The sheet reads and refreshes through this.
 enum HarnessSettingsSource: Equatable, Sendable {
     case codex
     case provider
@@ -29,21 +25,14 @@ enum HarnessSettingsSource: Equatable, Sendable {
     }
 }
 
-/// What choosing a row's control does. The window routes each one to the app model call the
-/// former Codex and provider sheets made (`HarnessSettingsActions`).
 enum HarnessSettingsCommand: Equatable, Sendable {
-    /// A Codex collaboration preset, or nil for the harness default.
     case selectCodexMode(CodexCollaborationPreset.ID?)
     case setProviderOption(id: String, value: String)
     case performProviderAction(id: String)
-    /// The task's fork (`AppModel.branch`), offered when its adapter can branch.
     case fork
     case reviewCodexWorkingTree
-    /// A skill or plugin row's switch, through the harness's own command.
     case setSwitch(HarnessSettingsSwitch, enabled: Bool)
 
-    /// Fork and review continue in the task list and the conversation, so the sheet closes before
-    /// they start, as the Codex sheet did. Selectors, provider actions and switches keep it open.
     var dismissesSheet: Bool {
         switch self {
         case .fork, .reviewCodexWorkingTree: true
@@ -52,9 +41,6 @@ enum HarnessSettingsCommand: Equatable, Sendable {
     }
 }
 
-/// What a skill or plugin row's switch turns on and off. The harness keeps the value: a Codex
-/// skill in the account's `config.toml` (`skills/config/write`), a Claude Code plugin in the
-/// account's user settings (`claude plugin enable|disable --scope user`).
 enum HarnessSettingsSwitch: Equatable, Sendable {
     case codexSkill(path: String)
     case accountPlugin(id: String)
@@ -64,14 +50,10 @@ struct HarnessSettingsChoice: Equatable, Identifiable, Sendable {
     let id: String
     let title: String
     let command: HarnessSettingsCommand
-    /// A divider goes before this choice: Codex's presets follow the harness default.
     var startsGroup = false
-    /// Asked before the command runs, in the words the composer's permissions menu uses.
     var confirmation: ComposerPermissionSlot.Confirmation? = nil
 }
 
-/// A row of the Controls section: a selector (a menu of the provider's own choices) or an action
-/// (a button). Both put their control at the row's trailing edge.
 struct HarnessSettingsControl: Equatable, Identifiable, Sendable {
     enum Kind: Equatable, Sendable {
         case selector(currentTitle: String, choices: [HarnessSettingsChoice])
@@ -85,9 +67,6 @@ struct HarnessSettingsControl: Equatable, Identifiable, Sendable {
     let kind: Kind
 }
 
-/// A row of the Skills or Plugins section: what the provider reports, with a switch where the
-/// harness's own command turns the item on and off (Codex skills, Claude Code plugins). Installing
-/// and removing stay with the harness.
 struct HarnessSettingsListItem: Equatable, Identifiable, Sendable {
     struct SwitchState: Equatable, Sendable {
         let target: HarnessSettingsSwitch
@@ -108,34 +87,26 @@ struct HarnessSettingsListItem: Equatable, Identifiable, Sendable {
     let id: String
     let title: String
     let description: String?
-    /// The skill's scope or the plugin's marketplace.
     let detail: String
     let systemImage: String
     let badges: [Badge]
-    /// Nil for a row the harness gives no switch.
     var switchState: SwitchState? = nil
 }
 
-/// What a task's harness settings sheet shows.
 struct HarnessSettingsSheetContent: Equatable, Sendable {
     var controls: [HarnessSettingsControl] = []
-    /// The provider's notes about its controls, shown under them.
     var notes: [String] = []
-    /// Nil when the provider does not report skills; the section is then absent.
     var skills: [HarnessSettingsListItem]?
-    /// Nil when the provider does not report plugins; the section is then absent.
     var plugins: [HarnessSettingsListItem]?
     var errors: [String] = []
     var actionMessage: String?
     var isLoading = false
-    /// Where the switches reach and when a change takes effect, shown above a list with switches.
     var switchNote: String?
 
     var sections: [HarnessSettingsSection] {
         [.controls] + (skills == nil ? [] : [.skills]) + (plugins == nil ? [] : [.plugins])
     }
 
-    /// The section a fixture or a caller asked for, when this sheet has it; Controls otherwise.
     func section(named name: String?) -> HarnessSettingsSection {
         guard let name, let section = HarnessSettingsSection(rawValue: name), sections.contains(section) else {
             return .controls
@@ -144,9 +115,7 @@ struct HarnessSettingsSheetContent: Equatable, Sendable {
     }
 }
 
-/// Projects a task's Codex or provider capability state into the one harness settings sheet.
 enum HarnessSettingsSheetProjection {
-    /// - Parameter canBranch: whether the task's adapter can fork it (`AppModel.canBranch`).
     static func content(
         source: HarnessSettingsSource,
         codex: CodexCapabilityState,
@@ -200,10 +169,6 @@ enum HarnessSettingsSheetProjection {
         )
     }
 
-    /// Both harnesses keep a running session's skills and plugins as it started with them: a Codex
-    /// thread keeps the skill list its first turn sent, and Claude Code loads plugins when it starts
-    /// (until something asks it to reload them, which Yardlet does not). So a change reaches the
-    /// tasks that start after it, on every account that reads the same settings file.
     static func switchNote(for reach: HarnessSwitchReach) -> String {
         switch reach {
         case .account: L10n.string("Applies to all tasks on this account, starting with new tasks.")
@@ -211,8 +176,6 @@ enum HarnessSettingsSheetProjection {
             L10n.string("Applies to all tasks on the accounts that share these settings, starting with new tasks.")
         }
     }
-
-    // MARK: - Controls
 
     private static let defaultModeChoiceID = "harness-default"
 
@@ -260,7 +223,6 @@ enum HarnessSettingsSheetProjection {
         )
     }
 
-    /// Claude Code's and Antigravity's Bypass permissions ask here too, as in the composer's menu.
     private static func confirmation(for value: String, in selector: ProviderCapabilitySelector)
         -> ComposerPermissionSlot.Confirmation? {
         guard selector.id == ClaudeLaunchOption.permissionMode else { return nil }
@@ -286,8 +248,6 @@ enum HarnessSettingsSheetProjection {
         }
     }
 
-    // MARK: - Skills and plugins
-
     private static func skillItem(_ skill: CodexSkillSummary) -> HarnessSettingsListItem {
         HarnessSettingsListItem(
             id: skill.id,
@@ -300,8 +260,6 @@ enum HarnessSettingsSheetProjection {
         )
     }
 
-    /// A Claude Code plugin the account installed, on or off. Its marketplace is the row's detail,
-    /// as a Codex plugin's is.
     private static func accountPluginItem(_ plugin: HarnessAccountPlugin) -> HarnessSettingsListItem {
         HarnessSettingsListItem(
             id: plugin.id,
@@ -332,8 +290,6 @@ enum HarnessSettingsSheetProjection {
     }
 }
 
-/// The app model calls a harness settings sheet makes, bound to one task by the window. Each
-/// command goes to the same call the former Codex or provider sheet made.
 @MainActor
 struct HarnessSettingsActions {
     var loadCodex: () async -> Void
@@ -347,7 +303,6 @@ struct HarnessSettingsActions {
     var setSwitch: (HarnessSettingsSwitch, Bool) async -> Void
     var dismiss: () -> Void
 
-    /// Rereads the sheet's capabilities from its source, then what its switches stand for.
     func refresh(_ source: HarnessSettingsSource) async {
         switch source {
         case .codex: await loadCodex()
@@ -356,20 +311,15 @@ struct HarnessSettingsActions {
         await loadSwitches()
     }
 
-    /// What the sheet reads as it opens: its source when the task does not have it yet, and what
-    /// its switches stand for every time, since the harness's own app, its CLI or another task may
-    /// have changed that since.
     func open(_ source: HarnessSettingsSource, sourceIsLoaded: Bool) async {
         if sourceIsLoaded { await loadSwitches() } else { await refresh(source) }
     }
 
-    /// Closes the sheet first when the command continues outside it, then starts the command.
     func perform(_ command: HarnessSettingsCommand) {
         if command.dismissesSheet { dismiss() }
         Task { await run(command) }
     }
 
-    /// The app model call for `command`.
     func run(_ command: HarnessSettingsCommand) async {
         switch command {
         case let .selectCodexMode(id): await selectCodexMode(id)
@@ -383,7 +333,6 @@ struct HarnessSettingsActions {
 }
 
 extension HarnessSettingsActions {
-    /// The calls the former sheets made for `session`, from the window's model.
     init(model: AppModel, session: SessionRecord, dismiss: @escaping () -> Void) {
         self.init(
             loadCodex: { await model.loadCodexCapabilities(for: session) },
@@ -401,7 +350,6 @@ extension HarnessSettingsActions {
 }
 
 extension AppModel {
-    /// What a task's harness settings sheet shows now.
     func harnessSettings(for session: SessionRecord) -> HarnessSettingsSheetContent {
         HarnessSettingsSheetProjection.content(
             source: HarnessSettingsSource(harness: session.harness),
@@ -412,10 +360,6 @@ extension AppModel {
         )
     }
 
-    /// Whether the sheet has what it shows for this task; it reads its source when it opens
-    /// otherwise. Codex counts only the sheet's own listing, because the composer stores a Codex
-    /// state with just the model list and skills. A provider's state is used as it is, so a
-    /// detached task's saved metadata (Grok) is shown without waking the runtime.
     func hasLoadedHarnessSettings(for session: SessionRecord) -> Bool {
         switch HarnessSettingsSource(harness: session.harness) {
         case .codex: codexCapabilitiesBySessionID[session.id]?.hasListedCapabilities == true

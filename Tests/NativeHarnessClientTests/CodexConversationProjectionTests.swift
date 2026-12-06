@@ -2,16 +2,11 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// What the Codex projection puts where: requests under their
-/// turn, a turn's outcome and what it offers, the reading fixture's history match, find, and the
-/// cache over a stream of presentation patches. Every step of the reducer and streaming test
-/// sequences also goes through the cache (`CodexReducerSteps`).
 final class CodexConversationProjectionTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
     private let workspace = URL(filePath: "/tmp/yardlet-codex-projection", directoryHint: .isDirectory)
 
     #if DEBUG
-    /// The reading fixture: 80 turns behind a provider cursor, opened at a history result.
     func testTheReadingFixtureOpensAtItsHistoryResult() {
         var reading = decoder.thread(from: .object(["id": .string("reading-fixture")]))!
         reading.turns = (101...180).map(CodexReadingFixtureView.turn)
@@ -27,8 +22,6 @@ final class CodexConversationProjectionTests: XCTestCase {
     }
     #endif
 
-    /// The cache follows every presentation patch step and keeps returning what a fresh projection
-    /// makes.
     func testTheCacheFollowsThePresentationPatchSteps() {
         let steps = CodexPresentationPatchTests.fixtureStream()
         XCTAssertGreaterThan(steps.count, 15)
@@ -40,7 +33,6 @@ final class CodexConversationProjectionTests: XCTestCase {
             turn("turn-1", status: "completed", items: [user("u1", "First"), command("c1", status: "completed", output: "ok\n")]),
             turn("turn-2", status: "inProgress", items: [user("u2", "Second"), command("c2", status: "inProgress", output: nil)])
         ])
-        // An approval that is also a server request is drawn once, as the server request.
         state.approvalsByID["shared"] = approval("shared", turnID: "turn-2", itemID: "c2", resolution: .pending)
         state.serverRequestsByID["shared"] = serverRequest("shared", kind: .commandExecutionApproval, turnID: "turn-2",
                                                            itemID: "c2", resolution: .pending)
@@ -55,18 +47,14 @@ final class CodexConversationProjectionTests: XCTestCase {
                                                             resolution: .rejected(code: -1, message: "Unsupported"))
         state.serverRequestsByID["answered-input"] = serverRequest("answered-input", kind: .dynamicToolCall,
                                                                    turnID: "turn-2", itemID: nil, resolution: .resolved(nil))
-        // A request without a turn, or for a turn the thread does not hold, is not drawn.
         state.serverRequestsByID["no-turn"] = serverRequest("no-turn", kind: .authenticationRefresh, turnID: nil,
                                                             itemID: nil, resolution: .pending)
         state.approvalsByID["elsewhere"] = approval("elsewhere", turnID: "turn-9", itemID: nil, resolution: .pending)
 
         let presentation = project(state)
         XCTAssertEqual(presentation.pendingRequestIDs, ["shared", "alone", "elsewhere"])
-        // Only waiting requests are pinned under the turn, in one order: by the item each asks
-        // about (c2 is the turn's second item), then by ID (D1, M12a).
         XCTAssertEqual(presentation.turns[1].requests.map(\.id), ["shared", "alone"])
         XCTAssertEqual(presentation.turns[1].requests.first { $0.id == "shared" }?.title, L10n.string("Command approval"))
-        // Answered ones join the work: after the item they asked about, or at its end.
         func workRequests(_ turn: ConversationTurn) -> [(id: String, request: ConversationRequest)] {
             turn.work.compactMap { item in
                 if case let .request(request) = item.kind { return (item.id, request) }
@@ -77,16 +65,13 @@ final class CodexConversationProjectionTests: XCTestCase {
         XCTAssertEqual(presentation.turns[1].work.map(\.id), ["c2", "answered-input", "refused"])
         let answered = workRequests(presentation.turns[0])
         XCTAssertEqual(answered.first { $0.id == "expired" }?.request.state, .expired(message: "The runtime ended"))
-        // The answer's own response tells allowed from denied.
         XCTAssertEqual(answered.first { $0.id == "answered" }?.request.state, .allowed)
         XCTAssertEqual(answered.first { $0.id == "answered" }?.request.toolCallID, "c1")
         XCTAssertEqual(workRequests(presentation.turns[1]).first { $0.id == "refused" }?.request.state,
                        .rejected(message: "Unsupported"))
-        // The dictionaries' order does not change the turn.
         var reordered = state
         reordered.approvalsByID = Dictionary(uniqueKeysWithValues: state.approvalsByID.reversed().map { ($0.key, $0.value) })
         XCTAssertEqual(project(reordered), presentation)
-        // A subagent reads its waiting requests, and the line its card shows, without the turns.
         assertReadAloneAsTheTurnsDraw(state, "requests")
         state.approvalsByID["alone"]?.resolution = .resolved(nil)
         state.serverRequestsByID["shared"]?.resolution = .resolved(nil)
@@ -94,8 +79,6 @@ final class CodexConversationProjectionTests: XCTestCase {
         XCTAssertEqual(CodexConversationProjection.pendingRequests(in: state).map(\.id), [])
     }
 
-    /// What a subagent reads on every state it streams (its waiting requests, latest answer and the
-    /// line its card shows) is what the full presentation draws, read without projecting the turns.
     func testASubagentsRequestsAnswerAndLineReadAloneAsTheTurnsDrawThem() {
         let sentWhileWorking = JSONValue.object(["id": .string("async"), "type": .string("agentMessage"),
                                       "text": .string("Started on it."), "phase": .string("final_answer"),
@@ -130,8 +113,6 @@ final class CodexConversationProjectionTests: XCTestCase {
         }
     }
 
-    /// A subagent reads its own Codex thread's requests and answer, named for it, and its
-    /// conversation's transcript until the thread has a turn.
     @MainActor
     func testASubagentReadsItsTranscriptUntilItsThreadHasATurn() {
         let host = UUID()
@@ -154,9 +135,6 @@ final class CodexConversationProjectionTests: XCTestCase {
         XCTAssertEqual(run.progressLine, "Built.")
     }
 
-    /// A saved turn's items carry no times of their own: its request reads as sent when the turn
-    /// started and its closing answer as written when it ended, an item's own time wins, and the
-    /// working notes between them show none rather than one made up.
     func testMessagesReadTheTimesCodexRecorded() throws {
         let started = Date(timeIntervalSince1970: 1_790_000_000)
         let completed = started.addingTimeInterval(42)
@@ -175,8 +153,6 @@ final class CodexConversationProjectionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(project(state([saved])).turns.first).answers.map(\.recordedAt), [written])
     }
 
-    /// A failed latest turn the server was too busy for, on an idle thread, offers retry and edit,
-    /// and reads as the error card.
     func testAServerBusyTurnOffersRetryAndEdit() {
         var busy = state([
             turn("turn-1", status: "completed", durationMs: 2_000, items: [user("u1", "First"), answer("a1", "Done")]),
@@ -195,7 +171,6 @@ final class CodexConversationProjectionTests: XCTestCase {
         )))
     }
 
-    /// Find reads a Codex message as the conversation draws it, its directives included.
     func testFindReadsCodexMessagesWithTheirDirectives() {
         let states = CodexPresentationPatchTests.fixtureStream().map(\.state) + [
             state([
@@ -213,8 +188,6 @@ final class CodexConversationProjectionTests: XCTestCase {
         XCTAssertEqual(units.map(\.id), ["u1", "m1", "a1"])
         XCTAssertEqual(units.map(\.revealID), [nil, "turn-1", nil])
     }
-
-    // MARK: - Fixtures
 
     private func assertReadAloneAsTheTurnsDraw(
         _ state: CodexTaskState, _ step: String, file: StaticString = #filePath, line: UInt = #line

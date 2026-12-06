@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Adds a Google account whose agent tools are connected to the mailbox with a Google app password,
-/// over Gmail's IMAP and SMTP servers whatever the address's domain, so a Workspace address connects
-/// as a gmail.com one does (`ConnectorCenter.addMailAccount`; docs/MAILBOX.md, "Mail accounts over IMAP").
 struct GoogleMailboxAppPasswordSheet: View {
     let center: ConnectorCenter
     let address: String
@@ -83,7 +80,6 @@ struct GoogleMailboxAppPasswordSheet: View {
         }
     }
 
-    /// Adds the address to the mailbox over Gmail's servers, its app password without the spaces Google shows it with.
     @discardableResult
     static func add(_ address: String, password: String, to center: ConnectorCenter) async throws -> ConnectorRecord {
         try await center.addMailAccount(address: address, password: preset.normalizedPassword(password),

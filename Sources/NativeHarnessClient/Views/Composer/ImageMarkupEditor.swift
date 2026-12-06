@@ -3,13 +3,6 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Marking up an image attached to the composer: arrows, rectangles and freehand
-// lines over the image, saved as a copy that takes the attachment's place, as the Codex app's image
-// markup saves `markup.png` beside the original (`ImageMarkupEditor`, `exportImageMarkup`). macOS's
-// own Markup is Quick Look's, which apps cannot ask for on macOS: the editing mode is iOS's
-// `QLPreviewController` alone, and `QLPreviewPanel` keeps its markup to Finder's private delegate.
-
-/// One mark, in the image's pixels with the origin at the top left.
 struct ImageMark: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case arrow(from: CGPoint, to: CGPoint)
@@ -44,7 +37,6 @@ struct ImageMark: Equatable, Sendable {
     var lineWidth: CGFloat
 }
 
-/// What the editor marks: the image's pixels, the marks so far, and the tool and color the next one takes.
 @MainActor
 @Observable
 final class ImageMarkupModel {
@@ -70,7 +62,6 @@ final class ImageMarkupModel {
 
     let image: CGImage
     private(set) var marks: [ImageMark] = []
-    /// The mark being drawn, until the drag ends.
     private(set) var drawing: ImageMark?
     var tool: Tool = .arrow
     var color: ImageMark.Color = .red
@@ -81,7 +72,6 @@ final class ImageMarkupModel {
 
     var size: CGSize { CGSize(width: image.width, height: image.height) }
 
-    /// Lines thick enough to see on a screenshot of any size, in the image's pixels.
     var lineWidth: CGFloat { max(3, (min(size.width, size.height) / 160).rounded()) }
 
     func drag(from start: CGPoint, to point: CGPoint) {
@@ -99,7 +89,6 @@ final class ImageMarkupModel {
         }
     }
 
-    /// The drag ended: a mark too small to see (a click) is not kept.
     func endDrag() {
         defer { drawing = nil }
         guard let drawing, Self.isVisible(drawing, lineWidth: lineWidth) else { return }
@@ -126,9 +115,7 @@ final class ImageMarkupModel {
     }
 }
 
-/// Draws marks over an image, on screen and into the saved copy alike.
 enum ImageMarkupRenderer {
-    /// The marks in a context whose user space is the image's pixels with the origin at the top left.
     static func draw(_ marks: [ImageMark], in context: CGContext) {
         context.setLineCap(.round)
         context.setLineJoin(.round)
@@ -141,7 +128,6 @@ enum ImageMarkupRenderer {
             case let .arrow(from, to):
                 let angle = atan2(to.y - from.y, to.x - from.x)
                 let head = max(mark.lineWidth * 4, 12)
-                // The shaft stops inside the head, so its round cap does not show past the point.
                 let shaftEnd = CGPoint(x: to.x - cos(angle) * head * 0.6, y: to.y - sin(angle) * head * 0.6)
                 context.move(to: from)
                 context.addLine(to: shaftEnd)
@@ -163,14 +149,12 @@ enum ImageMarkupRenderer {
         }
     }
 
-    /// The image with its marks, as PNG data at the image's own size.
     static func png(_ image: CGImage, marks: [ImageMark]) -> Data? {
         let width = image.width, height = image.height
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        // Marks are kept from the top left, as the screen shows them.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: 1, y: -1)
         draw(marks, in: context)
@@ -181,7 +165,6 @@ enum ImageMarkupRenderer {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
-    /// The image a file holds, upright as it is shown (a photo's orientation applied), at its full size.
     static func image(at url: URL) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -194,15 +177,12 @@ enum ImageMarkupRenderer {
         ] as CFDictionary)
     }
 
-    /// Saves the marked copy as a private file of its own, as a pasted image is kept; the original stays.
     static func saveCopy(_ image: CGImage, marks: [ImageMark]) -> URL? {
         guard let data = png(image, marks: marks) else { return nil }
         return try? ComposerAttachmentIntake.storePastedImage(data, fileExtension: "png")
     }
 }
 
-/// Opens the editor for an attached image and hands back its marked copy. A sheet over the composer's
-/// window; DEBUG QA replaces it so that nothing opens on the person's screen.
 @MainActor
 enum ImageMarkupPresenter {
     static var open: @MainActor (_ image: URL, _ window: NSWindow?, _ saved: @escaping (URL) -> Void) -> Void = presentSheet
@@ -228,11 +208,8 @@ enum ImageMarkupPresenter {
     }
 }
 
-/// The editor: the image fitted to the sheet with its marks, the tools and colors above it, Undo,
-/// Cancel and Done. Escape cancels; Return is Done.
 struct ImageMarkupEditor: View {
     let model: ImageMarkupModel
-    /// The marks on Done, nil on Cancel.
     let finish: ([ImageMark]?) -> Void
 
     @State private var dragStart: CGPoint?
@@ -266,7 +243,6 @@ struct ImageMarkupEditor: View {
         .background(ParityTheme.canvas)
     }
 
-    /// The image and its marks, drawn by the renderer the saved copy uses.
     private func canvas(scale: CGFloat) -> some View {
         Canvas { context, size in
             context.draw(Image(decorative: model.image, scale: 1), in: CGRect(origin: .zero, size: size))

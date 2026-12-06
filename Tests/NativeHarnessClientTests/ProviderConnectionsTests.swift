@@ -36,8 +36,6 @@ import XCTest
         XCTAssertEqual(HostSessionEnvironment.hostVariables(in: ["CLAUDE_CONFIG_DIR": "/mine", "ANTHROPIC_API_KEY": "mine",
                                                                  "HOME": "/Users/me"]), [],
             "Without a host session a person's own setting is kept")
-        // Opened with `open` from an SSH shell: the connection's variables would send Antigravity CLI
-        // away from the keychain, so it found no sign-in.
         XCTAssertEqual(HostSessionEnvironment.hostVariables(in: ["SSH_CONNECTION": "10.0.0.2 52000 10.0.0.3 22",
             "SSH_CLIENT": "10.0.0.2 52000 22", "SSH_TTY": "/dev/ttys004", "SSH_AUTH_SOCK": "/tmp/agent", "HOME": "/Users/me"]),
             ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"])
@@ -55,8 +53,6 @@ import XCTest
         let reopened = ProviderConnectionStore(fileURL: url)
         XCTAssertEqual(reopened.connections, [connection])
         XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("fixture-secret"))
-        // A removed harness's saved accounts and remembered readings are dropped when the store
-        // loads; the other accounts stay and the store still reads.
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
         saved.append(["id": "gjc:/tmp/gjc:anthropic/id:1", "name": "Removed", "harness": "gajae-code",
                       "providerID": "anthropic", "homePath": "/tmp/gjc", "credentialSelector": "anthropic/id:1"])
@@ -108,8 +104,6 @@ import XCTest
         XCTAssertEqual(values["CLAUDE_CONFIG_DIR"], "/tmp/account-b")
         XCTAssertThrowsError(try connection.validate(for: .pi))
 
-        // Kimi Code and Grok Build move their login and history with one variable each; Cursor
-        // Agent and Antigravity CLI keep their login in one fixed Keychain item, so they take none.
         for (harness, variable) in [(HarnessKind.kimiCode, "KIMI_CODE_HOME"), (.grokBuild, "GROK_HOME")] {
             let account = ProviderConnection(id: "\(harness.rawValue)-b", name: "B", harness: harness,
                 providerID: nil, homePath: "/tmp/account-b", credentialSelector: nil)

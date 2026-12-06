@@ -13,7 +13,6 @@ final class BrowserPreviewModel: NSObject, @MainActor WKNavigationDelegate, @Mai
         }
     }
     private(set) var addressError: String?
-    /// The page's title, for its side-panel tab.
     private(set) var title = "" {
         didSet { if title != oldValue { onChange?() } }
     }
@@ -25,8 +24,6 @@ final class BrowserPreviewModel: NSObject, @MainActor WKNavigationDelegate, @Mai
     private(set) var errorMessage: String?
     private(set) var hasAttachedWebView = false
 
-    // The task owns the page. Removing its SwiftUI host must not discard DOM input,
-    // scroll position, or back/forward history.
     @ObservationIgnored private var webView: WKWebView?
     @ObservationIgnored private var pendingRequest: URLRequest?
     @ObservationIgnored private var issuedNavigation: WKNavigation?
@@ -34,7 +31,6 @@ final class BrowserPreviewModel: NSObject, @MainActor WKNavigationDelegate, @Mai
     @ObservationIgnored private var navigationAddressRevision = 0
     @ObservationIgnored var onChange: (() -> Void)?
 
-    /// One browser tab's page in the build without the browser engine (`TaskBrowserTabs.preview(for:)`).
     init(preferences: BrowserPreviewPreferences = .init()) {
         address = preferences.address
         super.init()
@@ -167,8 +163,6 @@ final class BrowserPreviewModel: NSObject, @MainActor WKNavigationDelegate, @Mai
             requestedURL = url
             if addressRevision == navigationAddressRevision { address = url.absoluteString }
         } else if requestedURL != nil, errorMessage == nil {
-            // WebKit can finish at about:blank for a blocked destination (for example,
-            // a restricted port). A blank page is not a successfully loaded preview.
             errorMessage = L10n.string("This address cannot be previewed.")
         }
         updateNavigationState(from: webView)
@@ -400,8 +394,6 @@ struct BrowserWebView: NSViewRepresentable {
     }
 }
 
-/// A fresh host keeps delayed SwiftUI teardown from removing a page already
-/// reattached to the next panel. The web view itself remains task-owned.
 final class BrowserWebViewHost: NSView {
     private let webView: WKWebView
 
@@ -431,8 +423,6 @@ final class BrowserWebViewHost: NSView {
     private func resignPageFocus() {
         guard let window, let responder = window.firstResponder as? NSView,
               responder.isDescendant(of: webView) else { return }
-        // WebKit otherwise restores the focused form field by scrolling it into view
-        // when the same page is mounted again, even if the user had scrolled away.
         window.makeFirstResponder(nil)
     }
 }

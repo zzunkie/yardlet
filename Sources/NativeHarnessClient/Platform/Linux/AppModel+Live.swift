@@ -1,12 +1,8 @@
 import Foundation
 import Glibc
 
-/// The Linux host's model: its stores in the data folder (`LinuxHostPaths`), Platform/Portable for the services the
-/// Linux layer does not provide, and no browser host or screens (docs/LINUX_HOST.md).
 extension AppModel {
     static func live() -> AppModel {
-        // The person's login shell sets the PATH the harnesses are found on; a systemd service has none of it
-        // (docs/LINUX_HOST.md, "Finding the harnesses").
         LoginShellPath.startReading(shell: LinuxLoginShell.path())
         let codexEnvironmentManager = CodexEnvironmentManager(
             paths: CodexEnvironmentPaths.live()
@@ -18,8 +14,6 @@ extension AppModel {
             let repository = try SQLiteSessionRepository(
                 databaseURL: storageRootURL.appending(path: "session-index.sqlite3")
             )
-            // One record of the versions runtimes reported, for choosing among installs and for
-            // whether a runtime can run (an Antigravity CLI before `agy acp` cannot).
             let runtimeVersions = RuntimeVersionCache(defaults: defaults)
             let model = AppModel(
                 store: SessionStore(repository: repository),
@@ -67,8 +61,6 @@ extension AppModel {
     }
 }
 
-/// The account's shell from the user database, as the Mac takes it, then `$SHELL`: a systemd service may start without
-/// `$SHELL`, and the shell decides which profile sets the `PATH`.
 enum LinuxLoginShell {
     static func path(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
         if let entry = getpwuid(getuid()), let raw = entry.pointee.pw_shell {

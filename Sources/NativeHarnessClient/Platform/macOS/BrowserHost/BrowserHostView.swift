@@ -2,16 +2,11 @@ import AppKit
 import IOSurface
 import QuartzCore
 
-/// Supplies the page's accessibility elements for a browser view (`BrowserAccessibilityBridge`).
-/// The view asks only this one source, so accessibility stays apart from input and drawing.
 @MainActor
 protocol BrowserAccessibilitySource: AnyObject {
     func accessibilityChildren(for view: BrowserHostView) -> [Any]
-    /// The element at a screen point, or nil for the view itself.
     func accessibilityHitTest(_ point: NSPoint, in view: BrowserHostView) -> Any?
-    /// The page's focused element, or nil for the view itself.
     func accessibilityFocusedElement(in view: BrowserHostView) -> Any?
-    /// The page's title, spoken as the view's label.
     func accessibilityLabel(for view: BrowserHostView) -> String?
 }
 
@@ -21,17 +16,12 @@ extension BrowserAccessibilitySource {
     func accessibilityLabel(for view: BrowserHostView) -> String? { nil }
 }
 
-/// Keyboard shortcuts the panel handles itself rather than the page, and the mouse's back and forward
-/// buttons, which go back and forward in the page's history as the Codex app's browser page sends
-/// them (`browser-sidebar-runtime-mouse-navigation`).
 enum BrowserPanelShortcut: Equatable {
     case find, findNext, findPrevious, focusAddress, reload, reloadIgnoringCache, print, back, forward
-    /// The task's tabs, as the Claude app's Browser pane: ⌘T, ⌘W, ⌘⇧T, ⌃Tab, ⌃⇧Tab, ⌘1…⌘9.
     case newTab, closeTab, reopenClosedTab, nextTab, previousTab
     case selectTab(Int)
 }
 
-/// An item Yardlet puts in a page's context menu beside the page's own: a command, or a submenu of them.
 struct BrowserPanelMenuItem {
     var title: String
     var children: [BrowserPanelMenuItem]?
@@ -44,17 +34,12 @@ struct BrowserPanelMenuItem {
     }
 }
 
-/// Yardlet's items for one context menu, in Chrome's places: the link's and the image's before the page's own items,
-/// a search for the selected text after them, and Yardlet's own (the vault's, importing) last.
 struct BrowserPanelMenuItems {
     var leading: [BrowserPanelMenuItem] = []
     var following: [BrowserPanelMenuItem] = []
     var trailing: [BrowserPanelMenuItem] = []
 }
 
-/// What Yardlet adds to a page's context menu for what it is on, as Chrome offers it: a link's "Open Link in New Tab" and
-/// "Copy Link Address", an image's "Open Image in New Tab", "Save Image As…" and "Copy Image", and a search for the
-/// selected text.
 enum BrowserPageMenuAction: Equatable {
     case openLinkInNewTab(String)
     case copyLinkAddress(String)
@@ -63,12 +48,8 @@ enum BrowserPageMenuAction: Equatable {
     case copyImage(String)
     case searchWeb(String)
 
-    /// Chrome shortens the selection it names to about this many characters.
     static let searchTitleLength = 32
 
-    /// What the menu offers on a page at `pageURL`. A link opens only at `http` and `https` addresses, an image also at a
-    /// `data:` one, and either at a `file:` address only from a `file:` page, as Chromium keeps web pages from local
-    /// files; never another scheme (`javascript:`, `chrome:`, another app's).
     static func actions(for menu: BrowserContextMenu, pageURL: String?) -> [BrowserPageMenuAction] {
         var actions: [BrowserPageMenuAction] = []
         if let link = menu.linkURL, mayOpen(link, image: false, from: pageURL) {
@@ -101,7 +82,6 @@ enum BrowserPageMenuAction: Equatable {
         return scheme.lowercased()
     }
 
-    /// The address or text the action sends out of the page.
     var value: String {
         switch self {
         case .openLinkInNewTab(let value), .copyLinkAddress(let value), .openImageInNewTab(let value), .saveImage(let value),
@@ -110,7 +90,6 @@ enum BrowserPageMenuAction: Equatable {
         }
     }
 
-    /// Whether the action may still run on the page at `pageURL`: its address is one `actions` offers there.
     func mayRun(from pageURL: String?) -> Bool {
         switch self {
         case .openLinkInNewTab(let url), .copyLinkAddress(let url): Self.mayOpen(url, image: false, from: pageURL)
@@ -131,29 +110,22 @@ enum BrowserPageMenuAction: Equatable {
         }
     }
 
-    /// The selection as the menu names it: on one line, and cut with an ellipsis past `searchTitleLength` characters.
     static func shortened(_ text: String) -> String {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return line.count > searchTitleLength ? String(line.prefix(searchTitleLength)) + "…" : line
     }
 }
 
-/// A Yardlet menu item's action, carried by its `NSMenuItem`.
 private final class BrowserPanelMenuAction {
     let perform: () -> Void
     init(_ perform: @escaping () -> Void) { self.perform = perform }
 }
 
-/// The page's own context-menu items as the panel shows them, as Chrome shows its menu: the page's Back, Forward and
-/// Print only where the menu is for the page itself (not a link, an image or selected text), with Chrome's Reload
-/// after Forward, which CEF's menu leaves out; never CEF's "View Source", whose `view-source:` page the browser does
-/// not open (`BrowserURLPolicy`).
 enum BrowserContextMenuEntry: Equatable {
     case page(BrowserContextMenuItem)
     case reload
     case separator
 
-    /// CEF's command IDs (cef_menu_id_t).
     enum Command {
         static let back = 100, forward = 101, reload = 102, print = 131, viewSource = 132
     }
@@ -180,40 +152,24 @@ enum BrowserContextMenuEntry: Equatable {
     }
 }
 
-/// Shows a browser host tab's frames and forwards input to it. The page is drawn by the host into
-/// IOSurfaces; this view only places them in layers. Text input follows cefclient's macOS
-/// off-screen text input client: key presses go out as raw keys, and the input method's marked and
-/// inserted text go out as composition commands.
 @MainActor
 final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHistoryNavigating {
-    /// Sends a command for this view's tab. Nil until the tab exists.
     var tabID: BrowserTabID? {
-        // Another tab's focused field is not this one's; the panel says the new tab's (`isPasswordFieldFocused`).
         didSet { if tabID != oldValue { isPasswordFieldFocused = false } }
     }
     var sendCommand: ((BrowserHostCommand) -> Void)?
     var surfaceProvider: ((UInt64) -> IOSurfaceRef?)?
     var onViewportChange: ((BrowserViewport) -> Void)?
-    /// Called when the view stops or starts being on screen (`isOccluded`).
     var onOcclusionChange: ((Bool) -> Void)?
-    /// Whether the page has the keyboard in the key window: the view is the first responder of its window and the
-    /// window is key. Called when that may have changed.
     var onKeyboardChange: ((Bool) -> Void)?
-    /// The view joined or left a window.
     var onWindowChange: (() -> Void)?
     var onShortcut: ((BrowserPanelShortcut) -> Void)?
-    /// A control of this view's panel (its address field, its find bar) has the keyboard: the panel's commands
-    /// (`MacShortcut.browserPanelCommands`) act on the panel then too, rather than going on to the window's menu.
     var panelControlHasKeyboard: (() -> Bool)?
     var shortcutPreferences = MacShortcutPreferences.shared
-    /// Escape while the panel picks an element ends picking instead of reaching the page; true when it did.
     var onEscape: (() -> Bool)?
     weak var accessibilitySource: BrowserAccessibilitySource?
-    /// The agent holds the shown tab (`BrowserHostPaneController.isAgentHolding`): a key press goes neither to the input
-    /// method nor to the page, only to `onHeldKey`, and the page refuses drops. Shortcuts still work.
     var isInputHeld = false {
         didSet {
-            // Text an input method was composing stays with the person's last use; none builds up while held.
             guard isInputHeld, !oldValue, hasMarkedText() else { return }
             inputContext?.discardMarkedText()
             markedText = ""
@@ -221,12 +177,9 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
     var onHeldKey: (() -> Void)?
 
-    /// Holds the page's frames and popups in the page's own points, placed and scaled where the page is drawn
-    /// (`pageFrame`): the whole view, or an emulated screen size fit into it.
     private let pageLayer = CALayer()
     private let contentLayer = CALayer()
     private let popupLayer = CALayer()
-    /// Shows the page's frames from the event pipe's queue (`MacBrowserHost.showFrames(of:in:)`).
     let frameDisplay: BrowserFrameDisplay
     private(set) var popupRect: BrowserRect?
     var viewSurface: IOSurfaceRef? { frameDisplay.currentSurface }
@@ -240,34 +193,26 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     private var pinchAccumulator: CGFloat = 0
     private var dragOperations: BrowserDragOperations = .copy
 
-    // Text input state.
     private var markedText = ""
     private var markedSelection = NSRange(location: 0, length: 0)
     private var isHandlingKeyDown = false
     private var pendingInsertion: String?
     private var pendingComposition: BrowserComposition?
     private var pendingUnmark = false
-    /// The input method passed the key's command on (`doCommand(by:)`) instead of using the key.
     private var passedCommand = false
 
-    // Context menu state.
     private var menuCommand: Int?
 
-    // Password fields.
-    /// The shown tab's focused field is a password field (the host's `passwordField`).
     var isPasswordFieldFocused = false {
         didSet { if isPasswordFieldFocused != oldValue { updateSecureInput() } }
     }
     var secureInput: any BrowserSecureInputSystem = BrowserSecureInput.system
-    /// Secure keyboard entry and the Roman input sources are on for this view (`updateSecureInput`).
     private(set) var isInSecureInputState = false
 
     override init(frame: NSRect) {
         frameDisplay = BrowserFrameDisplay(layer: contentLayer)
         super.init(frame: frame)
         wantsLayer = true
-        // A frame larger than the panel (the agent's full-page screenshot draws the tab at the page's size
-        // for a moment) stays inside it.
         clipsToBounds = true
         layer?.backgroundColor = NSColor.white.cgColor
         pageLayer.anchorPoint = .zero
@@ -291,8 +236,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    // MARK: Accessibility
-
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityRoleDescription() -> String? { L10n.string("Web content") }
@@ -302,7 +245,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     override func accessibilityLabel() -> String? {
         accessibilitySource?.accessibilityLabel(for: self)
     }
-    // AppKit declares these two nonisolated; it calls them on the main thread.
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
         nonisolated(unsafe) var element: Any?
         MainActor.assumeIsolated { element = accessibilitySource?.accessibilityHitTest(point, in: self) }
@@ -314,10 +256,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         return element ?? self
     }
 
-    // MARK: Viewport
-
-    /// The screen size the shown tab's page is emulated at (`BrowserTab.emulation`): the tab is drawn at it and
-    /// the view fits it in, scaled down when it is larger. Nil: the page takes the view's size.
     var emulatedSize: CGSize? {
         didSet {
             guard emulatedSize != oldValue else { return }
@@ -326,10 +264,8 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         }
     }
 
-    /// Backing scale forced by emulation (2 for mobile emulation, even on 1x displays); nil follows the window's scale.
     private(set) var emulatedScale: CGFloat?
 
-    /// Updates both emulated size and scale together so at most one viewport resize is reported.
     func setEmulation(size: CGSize?, scale: CGFloat? = nil) {
         let sizeChanged = emulatedSize != size
         let scaleChanged = emulatedScale != scale
@@ -374,28 +310,22 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
                                framesPerSecond: window?.screen.map { max(1, $0.maximumFramesPerSecond) })
     }
 
-    /// Where the page is drawn in the view and at what scale: the whole view, or an emulated size scaled down to
-    /// fit, across the middle and from the top (`BrowserViewportEmulation.pageFrame`).
     var pageFrame: (origin: CGPoint, scale: CGFloat) {
         guard let emulatedSize else { return (.zero, 1) }
         return BrowserViewportEmulation.pageFrame(for: emulatedSize, in: bounds.size)
     }
 
-    /// A point in the view as the page's own (its CSS pixels at zoom 1).
     func pagePoint(_ point: NSPoint) -> NSPoint {
         let page = pageFrame
         return NSPoint(x: (point.x - page.origin.x) / page.scale, y: (point.y - page.origin.y) / page.scale)
     }
 
-    /// A rectangle in the page's points as the view shows it.
     func viewRect(_ rect: NSRect) -> NSRect {
         let page = pageFrame
         return NSRect(x: page.origin.x + rect.minX * page.scale, y: page.origin.y + rect.minY * page.scale,
                       width: rect.width * page.scale, height: rect.height * page.scale)
     }
 
-    /// Places the page's layer where `pageFrame` says, with the space around an emulated size in the gray macOS
-    /// puts behind a page (Preview's).
     private func placePage() {
         let page = pageFrame
         let size = emulatedSize ?? bounds.size
@@ -413,14 +343,11 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
             }
         }
         layer?.backgroundColor = backdrop
-        // One point around the page, whatever its scale.
         pageLayer.borderColor = edge
         pageLayer.borderWidth = edge == nil ? 0 : 1 / max(page.scale, 0.01)
         CATransaction.commit()
     }
 
-    /// Nobody can see the view: it has no window, its window is miniaturized, covered, on another
-    /// space or in a hidden app, or the view itself is hidden.
     var isOccluded: Bool {
         guard let window else { return true }
 #if DEBUG
@@ -430,9 +357,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
 
 #if DEBUG
-    /// QA bundles launch in the background (`open -g`) and their window often sits under other
-    /// windows or on another space; the panel checks of scripts/browser-host-qa/run-check.sh need it
-    /// to paint anyway. Occlusion itself is covered by BrowserHostVisibilityTests and run-perf.sh.
     static let qaIgnoresWindowOcclusion = CommandLine.arguments.contains("--ui-fixture-browser-ignore-occlusion")
 #endif
 
@@ -477,23 +401,18 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportOcclusionIfChanged() }
         })
-        // Another display may have another refresh rate at the same scale.
         windowObservers.append(center.addObserver(forName: NSWindow.didChangeScreenNotification, object: window,
                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportViewportIfChanged() }
         })
-        // A move changes the view's screen position and may cross to a different monitor rect.
         windowObservers.append(center.addObserver(forName: NSWindow.didMoveNotification, object: window,
                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportViewportIfChanged() }
         })
-        // A display configuration change (dock resize, resolution switch) can change the available rect
-        // without moving the window or changing its screen.
         windowObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportViewportIfChanged() }
         })
-        // Secure keyboard entry follows the key window: another window, a sheet, another app.
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             windowObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -523,15 +442,12 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         popupLayer.contentsScale = scale
     }
 
-    /// Sends the current size and position again, for a tab that was just attached.
     func resendViewport() {
         lastViewport = nil
         reportViewportIfChanged()
     }
 
     private func reportViewportIfChanged() {
-        // Out of every window, or before layout, the view has no size to give: the tab keeps the one it has until the
-        // view is laid out in a window (a task's kept views make a panel for a handoff out of the window).
         guard window != nil, !bounds.isEmpty else { return }
         let viewport = viewport
         guard viewport != lastViewport else { return }
@@ -540,10 +456,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         if let tabID { sendCommand?(.resize(tab: tabID, viewport: viewport)) }
     }
 
-    // MARK: Frames
-
-    /// A frame event on the main thread. The page's frames are normally on screen already
-    /// (`frameDisplay`); popup frames, and a page frame no display showed, are placed here.
     func show(_ frame: BrowserFrame) {
         guard frame.layer == .popup || !frameDisplay.hasShown(frame),
               let surface = surfaceProvider?(frame.surface) else { return }
@@ -595,8 +507,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         dragOperations = BrowserDragOperations(rawValue: raw)
     }
 
-    // MARK: Cursor
-
     func setCursor(_ value: BrowserCursor) {
         cursor = switch value {
         case .hand: .pointingHand
@@ -621,8 +531,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: cursor)
     }
-
-    // MARK: Mouse
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -649,8 +557,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
     override func rightMouseUp(with event: NSEvent) { sendMouse(.up, .right, event) }
     override func rightMouseDragged(with event: NSEvent) { sendMouse(.move, nil, event) }
-    /// Chromium's mouse input knows left, middle and right only; the back and forward buttons go to the
-    /// page's history on release instead of reaching the page as a middle click.
     override func otherMouseDown(with event: NSEvent) {
         finishComposition()
         guard MouseNavigationButton(event) == nil else { return }
@@ -665,8 +571,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
     override func otherMouseDragged(with event: NSEvent) { sendMouse(.move, nil, event) }
 
-    /// Trackpad scrolling arrives with precise deltas through its phases and the momentum that
-    /// follows, so inertia continues in the page; mouse wheels send line deltas.
     override func scrollWheel(with event: NSEvent) {
         guard let tabID else { return }
         let point = pagePoint(convert(event.locationInWindow, from: nil))
@@ -685,7 +589,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         )))
     }
 
-    /// Pinch to zoom, in the same steps as ⌘+ and ⌘−.
     override func magnify(with event: NSEvent) {
         guard let tabID else { return }
         if event.phase == .began { pinchAccumulator = 0 }
@@ -702,7 +605,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     private func sendMouse(_ kind: BrowserMouseInput.Kind, _ button: BrowserMouseButton?, _ event: NSEvent) {
         guard let tabID else { return }
         let point = pagePoint(convert(event.locationInWindow, from: nil))
-        // A press beside an emulated screen size is not on the page.
         if kind == .down, emulatedSize != nil, let size = emulatedSize,
            !CGRect(origin: .zero, size: size).contains(point) { return }
         var modifiers = Self.modifiers(event.modifierFlags)
@@ -718,11 +620,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         )))
     }
 
-    /// Keeps the text the input method is composing where it was typed and starts the input method afresh, before
-    /// a press and when the view gives up the keyboard, as Chrome does. A press can move the page's focus to another
-    /// field while the view stays first responder, so the input method would go on composing the same word there; a
-    /// page that has lost focus takes no text the input method commits afterwards, so cancelling the composition
-    /// then lost the word. An input method may finish the text itself when asked to discard it.
     private func finishComposition() {
         guard hasMarkedText() else { return }
         inputContext?.discardMarkedText()
@@ -730,8 +627,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         markedText = ""
         if let tabID { sendCommand?(.composition(tab: tabID, composition: .finish(keepSelection: false))) }
     }
-
-    // MARK: Drag and drop (files from Finder onto the page)
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         let files = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
@@ -777,9 +672,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         )))
     }
 
-    // MARK: Focus
-
-    /// The view is its window's first responder: the shown tab's page has the keyboard.
     var hasKeyboardFocus: Bool { window?.firstResponder === self }
 
     override func becomeFirstResponder() -> Bool {
@@ -797,17 +689,10 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         return true
     }
 
-    /// `hasKeyboard` stands in for the first responder inside becoming and resigning it, as for secure input.
     private func reportKeyboard(_ hasKeyboard: Bool? = nil) {
         onKeyboardChange?((hasKeyboard ?? hasKeyboardFocus) && window?.isKeyWindow == true)
     }
 
-    /// Secure keyboard entry and Roman input sources only, exactly while the page's password field has the
-    /// keyboard: the view shows a tab whose focused field is a password field and is the first responder of
-    /// the key window (WebKit's `WebViewImpl::updateSecureInputState`). Leaving the field or the view (a
-    /// hidden view gives up the first responder), another tab, a removed view, another window or app, and
-    /// the tab's renderer or host ending turn both off; each enable has one disable. `hasKeyboard` stands
-    /// in for the first responder inside becoming and resigning it, before the window has switched.
     private func updateSecureInput(hasKeyboard: Bool? = nil) {
         let secure = isPasswordFieldFocused && tabID != nil && (hasKeyboard ?? hasKeyboardFocus)
             && window.map(secureInput.isKeyWindow) == true
@@ -821,8 +706,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
             secureInput.setSecureEventInput(false)
         }
     }
-
-    // MARK: Keys
 
     override func keyDown(with event: NSEvent) {
         if MacShortcut.browserEscape.matches(MacShortcutEvent(event), in: shortcutPreferences), !hasMarkedText(), onEscape?() == true { return }
@@ -839,8 +722,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         }
     }
 
-    /// `interpret` runs the input method on the key; its marked and inserted text and the commands it
-    /// passes on arrive meanwhile through NSTextInputClient.
     func keyDown(_ event: NSEvent, interpret: () -> Void) {
         guard let tabID else { return }
         let hadMarkedText = hasMarkedText()
@@ -854,7 +735,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
 
         let imeConsumed = hadMarkedText || pendingComposition != nil || hasMarkedText()
         var key = Self.keyInput(.rawDown, event)
-        // Chromium reports a key an input method used as "Process" (229).
         if imeConsumed { key.windowsKeyCode = BrowserKeyCodes.inputMethodProcessKey }
         sendCommand?(.key(tab: tabID, input: key))
 
@@ -867,8 +747,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
                 sendCommand?(.key(tab: tabID, input: character))
             }
         } else if !imeConsumed, let code = event.characters?.utf16.first, code == 13 || code == 3 || code == 9 {
-            // Return, Enter and Tab also produce a character event, which inserts a line, submits a
-            // form or inserts a tab where the page allows it.
             var character = Self.keyInput(.character, event)
             character.character = code == 3 ? 13 : code
             sendCommand?(.key(tab: tabID, input: character))
@@ -878,9 +756,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         } else if pendingUnmark, pendingInsertion == nil {
             sendCommand?(.composition(tab: tabID, composition: .finish(keepSelection: false)))
         }
-        // The input method finished its text with this key and passed the key on (Korean commits the
-        // syllable, then Return, an arrow or Tab acts): as in Chrome, the page gets the key itself
-        // after the text. Before, it got only "Process" and the first Return after Hangul was lost.
         if imeConsumed, passedCommand, !hasMarkedText() {
             sendCommand?(.key(tab: tabID, input: Self.keyInput(.rawDown, event)))
             if let code = event.characters?.utf16.first, code == 13 || code == 3 || code == 9 {
@@ -896,8 +771,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         sendCommand?(.key(tab: tabID, input: Self.keyInput(.up, event)))
     }
 
-    /// Shift, Control, Option, Command and Caps Lock arrive as flag changes; pages see them as
-    /// key presses and releases.
     override func flagsChanged(with event: NSEvent) {
         guard let tabID, let modifier = BrowserKeyCodes.modifierKeys[event.keyCode] else { return }
         var input = Self.keyInput(.rawDown, event)
@@ -915,7 +788,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
         if window?.firstResponder !== self {
-            // The panel's address field or find bar: its field editor has the keyboard, and no input method composes there.
             if panelControlHasKeyboard?() == true, let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor,
                !editor.hasMarkedText(), performPageShortcut(event, customizedOnly: false, among: MacShortcut.browserPanelCommands) {
                 return true
@@ -980,8 +852,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         guard let tabID else { return }
         sendCommand?(.zoom(tab: tabID, action: action))
     }
-
-    // MARK: NSTextInputClient
 
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
@@ -1066,15 +936,9 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
 
     override func doCommand(by selector: Selector) {
-        // Editing keys (Delete, arrows) reach the page as raw key presses (`keyDown`), also when an
-        // input method passes one on.
         if isHandlingKeyDown { passedCommand = true }
     }
 
-    // MARK: Context menu
-
-    /// Yardlet's items for the menu a page asked for (`BrowserPanelMenuItems`): the link's and the image's before the
-    /// page's own items, a search for the selection after them, and the vault's and "Import from Another Browser…" last.
     var contextMenuItems: ((BrowserContextMenu) -> BrowserPanelMenuItems)?
     private var extraMenuAction: (() -> Void)?
 
@@ -1102,7 +966,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
             return
         }
         menuCommand = nil
-        // Show after the current event finishes; popUp runs its own tracking loop.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             menu.popUp(positioning: nil, at: self.viewRect(NSRect(x: contextMenu.x, y: contextMenu.y, width: 0, height: 0)).origin,
@@ -1116,7 +979,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         }
     }
 
-    /// A separator between groups: none first, and never two together.
     private func separate(_ menu: NSMenu) {
         guard let last = menu.items.last, !last.isSeparatorItem else { return }
         menu.addItem(.separator())
@@ -1129,7 +991,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         menuItem.isEnabled = item.isEnabled
         menuItem.state = item.isChecked ? .on : .off
         if let children = item.children {
-            // A submenu of the page's (spelling, writing direction): its items answer the page's menu as the others do.
             let submenu = NSMenu(title: item.title)
             submenu.autoenablesItems = false
             for child in children {
@@ -1166,8 +1027,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         extraMenuAction = (sender.representedObject as? BrowserPanelMenuAction)?.perform
     }
 
-    // MARK: Conversions
-
     static func modifiers(_ flags: NSEvent.ModifierFlags) -> BrowserModifiers {
         var modifiers: BrowserModifiers = []
         if flags.contains(.shift) { modifiers.insert(.shift) }
@@ -1199,7 +1058,6 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         range.location == NSNotFound ? nil : BrowserTextRange(location: range.location, length: range.length)
     }
 
-    /// A thin underline under each clause the input method marks, thick under the selected one.
     static func underlines(for text: NSAttributedString, selectedRange: NSRange) -> [BrowserCompositionUnderline] {
         var underlines: [BrowserCompositionUnderline] = []
         text.enumerateAttribute(.markedClauseSegment, in: NSRange(location: 0, length: text.length)) { _, range, _ in

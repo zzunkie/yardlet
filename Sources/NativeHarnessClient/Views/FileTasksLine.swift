@@ -1,16 +1,11 @@
 import SwiftUI
 
-/// What a view showing a file reads its related tasks with, and opens one with.
 struct FileTaskServices {
-    /// The task whose panel shows the file, which its list names "This task".
     let currentTaskID: UUID?
     let lookup: @MainActor (URL) async -> FileTasks
-    /// Opens the task's conversation where it last edited, or read, the file.
     let open: @MainActor (FileTasks.Item) -> Void
 }
 
-/// A place in this task's conversation another view asked to show (`AppModel.revealCall`), and what
-/// tells the app it was shown.
 struct ConversationPlace {
     let request: ConversationPlaceRequest
     let done: @MainActor () -> Void
@@ -25,7 +20,6 @@ private struct ConversationPlaceKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Nil where files show without tasks to relate them to (tests, fixtures).
     var fileTaskServices: FileTaskServices? {
         get { self[FileTaskServicesKey.self] }
         set { self[FileTaskServicesKey.self] = newValue }
@@ -38,8 +32,6 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Reads `fileURL`'s related tasks into `tasks` when the file or `refresh` changes. A nil file (the
-    /// view is still loading it) keeps what is shown; another file's tasks are cleared first.
     func loadsFileTasks(for fileURL: URL?, refresh: String = "", into tasks: Binding<FileTasks>) -> some View {
         modifier(FileTasksLoader(fileURL: fileURL, refresh: refresh, tasks: tasks))
     }
@@ -66,18 +58,9 @@ private struct FileTasksLoader: ViewModifier {
     }
 }
 
-/// A file's related tasks in one line under its name: "Edited in" and the two tasks that edited it
-/// last, each with the day, opening its conversation where it last edited the file; the other tasks
-/// that edited it and the tasks that only read it in a menu beside them. A file only read shows the
-/// menu alone; a file no task touched shows nothing.
-///
-/// Reads are kept out of the line: nearly every task reads the files that guide the work (AGENTS.md,
-/// the project's notes), which would push out the few that changed them.
 struct FileTasksLine: View {
     let tasks: FileTasks
-    /// Tasks named in the line; the rest are in the menu.
     static let lineLimit = 2
-    /// Tasks of each kind the menu lists, the latest first: about the sessions one works with at once.
     static let menuLimit = 10
 
     @Environment(\.fileTaskServices) private var services
@@ -131,7 +114,6 @@ struct FileTasksLine: View {
                 }
             }
         } label: {
-            // The label's own font: a borderless menu draws its label apart from the line around it.
             Text(tasks.edited.isEmpty ? L10n.format("Read in %d tasks", tasks.readOnly.count)
                                       : L10n.format("%d more", count))
                 .font(.caption)
@@ -156,7 +138,6 @@ struct FileTasksLine: View {
         "\(item.title) · \(item.harness.displayName) · \(item.at.formatted(date: .abbreviated, time: .shortened))"
     }
 
-    /// The day as a list of recent work says it: "today", "yesterday", "3 days ago", then the date.
     static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
                                            to: calendar.startOfDay(for: now)).day ?? 0

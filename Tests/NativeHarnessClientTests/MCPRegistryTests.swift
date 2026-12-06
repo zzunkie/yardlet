@@ -3,11 +3,6 @@ import Foundation
 import XCTest
 import YardletAgentTools
 
-/// The MCP registries as Add connector reads them, from recorded answers (Fixtures/
-/// mcp-registry-github-page.json, a GitHub MCP Registry page cut to nine entries and short
-/// READMEs; mcp-registry-official-search.json, the official registry's `search=notion`, both
-/// 2026-10-27), and the programs a registry entry or another app's settings start
-/// (docs/CONNECTORS.md, "Registries" and "Programs on this Mac"). No request leaves the machine.
 @MainActor
 final class MCPRegistryTests: XCTestCase {
     private func fixture(_ name: String) throws -> Data {
@@ -27,14 +22,12 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertEqual(page.entries.count, 9)
         XCTAssertEqual(page.nextCursor, "mcp.cursor.recorded")
 
-        // A server at the service: it signs in by itself (Context7's optional header is not asked for).
         XCTAssertEqual(try entry("io.github.upstash/context7", in: page).reach, .signIn(URL(string: "https://mcp.context7.com/mcp")!))
         let omnara = try entry("com.omnara/omnara", in: page)
         XCTAssertTrue(omnara.isPublishedByService(), "com.omnara runs at app.omnara.com, its own domain")
         XCTAssertEqual(omnara.publisherDomain, "omnara.com")
         XCTAssertFalse(try entry("io.github.upstash/context7", in: page).isPublishedByService(), "A GitHub account's namespace names no domain")
 
-        // A key: in Authorization after Bearer, or as is in the header the server names.
         guard case .key(_, let bearer) = try entry("io.github.netdata/mcp-server", in: page).reach else { return XCTFail() }
         XCTAssertTrue(bearer.isBearer)
         guard case .key(let skyvern, let header) = try entry("io.github.Skyvern-AI/skyvern", in: page).reach else { return XCTFail() }
@@ -42,18 +35,15 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertEqual(header.name, "x-api-key")
         XCTAssertFalse(header.isBearer)
 
-        // Programs on this Mac show only in a search.
         let markitdown = try entry("microsoft/markitdown", in: page)
         guard case .local(let package) = markitdown.reach else { return XCTFail() }
         XCTAssertEqual([package.kind.rawValue, package.identifier, package.version], ["pypi", "markitdown-mcp", "0.0.1a4"])
         XCTAssertFalse(markitdown.showsWithoutSearch)
 
-        // What cannot be connected says why.
         XCTAssertEqual(try entry("zapier/zapier-mcp", in: page).reach, .unavailable(.oldTransport))
         XCTAssertEqual(try entry("io.github.basicmachines-co/basic-memory", in: page).reach, .unavailable(.packageKind),
                        "Bare runtime arguments change what runs in ways the format does not say")
 
-        // The official search: active entries, the directory's own Notion left out of the list.
         let official = try XCTUnwrap(MCPRegistryFormat.page(fixture("mcp-registry-official-search.json"), source: .official))
         XCTAssertEqual(official.entries.count, 8)
         let directory = Set(ConnectorPreset.all.map { MCPServerAddress.canonical($0.serverURL) })
@@ -61,7 +51,6 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertFalse(merged.contains { $0.name == "com.notion/mcp" }, "mcp.notion.com is the directory's Notion")
         XCTAssertFalse(merged.contains { $0.name == "io.github.github/github-mcp-server" }, "GitHub is in the directory")
 
-        // Order: servers at a service, then programs, then the rest; in each, the service's own first.
         let ranked = MCPRegistryEntry.ranked(merged)
         let order = ranked.map { entry -> [Int] in
             let group = switch entry.reach {
@@ -77,10 +66,6 @@ final class MCPRegistryTests: XCTestCase {
                        "Programs follow every server at a service, their verified publishers first")
     }
 
-    /// Someone else's data: a name that is not one, a deleted entry, an address that is not https
-    /// or carries a password, words with control and direction characters, a package name that
-    /// cannot be one, Docker mounts and another npm registry are left out or cleaned; an answer
-    /// past the size limit is not read.
     func testRegistryDataIsCheckedBeforeYardletKeepsIt() throws {
         let long = String(repeating: "word ", count: 200)
         let answer: [String: Any] = ["servers": [
@@ -116,8 +101,6 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertNil(MCPRegistryFormat.page(Data(count: MCPRegistryFormat.maximumAnswerSize + 1), source: .github))
     }
 
-    /// What runs: npx with a pinned package, uvx with `==`, and `docker run` whose `-e NAME=value`
-    /// passes the value through the environment, not the arguments; a secret shows as dots.
     func testRegistryPackagesBecomeTheCommandThePersonConfirms() throws {
         let page = try githubPage()
         let context7 = try entry("io.github.upstash/context7", in: page)
@@ -153,7 +136,6 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertTrue(shown.hasPrefix("docker run -i --rm -e TFE_ADDRESS"), shown)
     }
 
-    /// The GitHub registry for the list, both for a search; one registry failing leaves the other's.
     func testTheClientAsksGitHubToBrowseAndBothToSearch() async throws {
         let github = try fixture("mcp-registry-github-page.json")
         let official = try fixture("mcp-registry-official-search.json")
@@ -187,7 +169,6 @@ final class MCPRegistryTests: XCTestCase {
         }
     }
 
-    /// The list without a search shows servers at a service; a search shows programs too.
     func testTheDirectoryShowsServersAtAServiceUntilASearch() throws {
         let page = try githubPage()
         let directory = MCPRegistryDirectory(client: nil)
@@ -199,8 +180,6 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertFalse(shown.contains { $0.name == "io.github.upstash/context7" }, "Context7 is in the directory")
         XCTAssertEqual(directory.entries(query: "markitdown", excludingAddresses: excluded).map(\.name), ["microsoft/markitdown"])
     }
-
-    // MARK: Programs as connectors
 
     private func makeCenter(server: FakeStdioServer, credentials: InMemoryConnectorCredentialStore,
                             repository: InMemoryConnectorRepository = InMemoryConnectorRepository(),
@@ -214,9 +193,6 @@ final class MCPRegistryTests: XCTestCase {
         return ConnectorCenter(environment: environment)
     }
 
-    /// A confirmed program connects, its tools reach tasks, and its values stay in the keychain;
-    /// a harness that starts the same package keeps its own; disconnecting keeps what it starts
-    /// with, and removing deletes that and the folder its runtime downloaded into.
     func testAConfirmedProgramRunsAsAConnectorAndLeavesNothingWhenRemoved() async throws {
         let folders = FileManager.default.temporaryDirectory.appending(path: "yardlet-programs-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folders) }
@@ -277,7 +253,6 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertEqual(server.launches, 0)
     }
 
-    /// A pasted key goes in the header the registry names, as is, and not in Authorization.
     func testAKeyGoesInTheHeaderTheServerNames() async throws {
         let transport = ScriptedRegistry { request in
             guard request.value(forHTTPHeaderField: "x-api-key") == "sky-key", request.value(forHTTPHeaderField: "Authorization") == nil
@@ -301,11 +276,6 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertEqual(center.record(record.id)?.tools.count, 1)
     }
 
-    // MARK: Other apps' settings
-
-    /// The Claude app, Cursor and VS Code (with comments and an input reference) and Codex's
-    /// TOML: their program servers are offered once each, read in full only when asked, the
-    /// references left for the person; the files stay as they were.
     func testOtherAppsProgramsAreOfferedAndReadOnlyWhenAsked() throws {
         let home = FileManager.default.temporaryDirectory.appending(path: "yardlet-apps-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }
@@ -389,7 +359,6 @@ private extension MCPRegistryEntry.Reach {
     }
 }
 
-/// Answers each request with a status and body the test chooses, and keeps the requests.
 final class ScriptedRegistry: ConnectorHTTPTransport, @unchecked Sendable {
     private let answer: @Sendable (URLRequest) throws -> (Int, Data)
     private let lock = NSLock()

@@ -3,20 +3,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The decided differences the conversation renderer draws (plan A10, M12): each test draws a
-/// conversation in an unshown window and checks the decision in the accessibility list. Review
-/// images go to `.build/conversation-m12-qa/`.
 @MainActor
 final class ConversationIntendedDifferenceTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
     private let workspace = URL(filePath: "/tmp/yardlet-m12")
 
-    // MARK: - M12a: one request card, D1
-
-    /// A Codex thread with requests in every state. In a side panel the renderer pins only waiting
-    /// requests under their turn, in one order, with the one request card's answers; an answered request
-    /// is in the work where it happened, so a finished turn folds it. A task's own conversation docks the
-    /// waiting ones above its composer instead: the first of them whole, the others behind it.
     func testCodexRequestsUseTheOneCardAndOnlyWaitingOnesStayUnderTheTurn() throws {
         let state = codexRequestsFixture()
         let actions = ConversationActions(retryTurn: { _ in }, forkCodexTurn: { _ in }, implementCodexPlan: { _ in })
@@ -43,10 +34,7 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
             guard appearance == .light else { continue }
             let text = new.elements.map(\.description)
 
-            // The finished turn's answered approval folds with its work.
             XCTAssertFalse(text.contains { $0.contains("answered-reason") }, text.joined(separator: "\n"))
-            // The running turn: its command, then its refused request in the work, then the waiting
-            // ones by the item they ask about (the command first), then by ID.
             let command = try XCTUnwrap(text.firstIndex { $0.contains("rm -rf .build") && $0.hasPrefix("AXStaticText") })
             let refused = try XCTUnwrap(text.firstIndex { $0.contains("refused-reason") })
             let shared = try XCTUnwrap(text.firstIndex { $0.contains("shared-reason") })
@@ -55,17 +43,13 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
             XCTAssertLessThan(refused, shared)
             XCTAssertLessThan(shared, alone)
             XCTAssertTrue(text.contains("AXStaticText = “\(L10n.string("Rejected"))”"))
-            // The command approval offers its three answers in the card's one order.
             let buttons = text[shared...].filter { $0.hasPrefix("AXButton") }.prefix(3)
             XCTAssertEqual(Array(buttons), [L10n.string("Deny"), L10n.string("Allow for session"), L10n.string("Allow")]
                 .map { "AXButton “\($0)”" })
-            // A request Yardlet cannot answer fails closed in the card's words.
             XCTAssertTrue(text.contains { $0.contains(L10n.string("This Codex request needs a structured response.")) })
         }
     }
 
-    /// A Claude request waiting in the middle of a turn is pinned under the turn, after the answer
-    /// (D1).
     func testAClaudeRequestWaitingMidTurnIsPinnedUnderTheTurn() throws {
         let entries = [
             TranscriptEntry(content: .user(text: "Check it")),
@@ -96,10 +80,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
         }
     }
 
-    // MARK: - M12d: notices (B7, D6, D7)
-
-    /// Claude Code retrying its request reads on the running turn's status line, as Codex's
-    /// reconnects do, instead of above the composer (D6).
     func testAClaudeRetryReadsOnTheRunningTurnsStatusLine() throws {
         let retry = HarnessProviderRetry(attempt: 3, maxRetries: 10, cause: .overloaded)
         let notices = TaskProviderNotices(retry: retry)
@@ -120,9 +100,7 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
             let retryLine = try XCTUnwrap(listed.firstIndex { $0.contains(text) }, listed.joined(separator: "\n"))
             XCTAssertGreaterThan(retryLine, try XCTUnwrap(listed.firstIndex { $0.contains("Running them first.") }))
         }
-        // The lines above the composer leave the retry out.
         XCTAssertFalse(ProviderNoticeLines.showsAnything(notices))
-        // A finished turn has no status line, and a limit warning still reads above the composer.
         let finished = ConversationTimeline(
             source: .transcript(entries: entries, harness: .claudeCode, status: .ready, latestTurnIsComplete: true),
             actions: ConversationActions(providerNotices: notices)
@@ -133,9 +111,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
         XCTAssertTrue(ProviderNoticeLines.showsAnything(warning))
     }
 
-    /// A Codex plan limit reads as the limit card every harness shows (D7): the provider's words, no
-    /// automatic continue (the turn error names no reset) and no other account. A Codex compaction
-    /// reads as the compaction marker.
     func testACodexLimitUsesTheLimitCardAndACompactionTheMarker() throws {
         let message = "You've hit your usage limit. Try again later."
         var limited = turn("limited", status: "failed", durationMs: 3_000, items: [user("u1", "Fix the tests")], error: .object([
@@ -170,7 +145,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
             XCTAssertTrue(new.contains { $0.contains(L10n.string("Compacted session")) }, listed)
         }
 
-        // The card's ID names the turn's limit the same way every time.
         let first = CodexConversationProjection.outcome(limited)
         guard case let .usageLimit(limit, entryID)? = first, case let .usageLimit(_, again)? = CodexConversationProjection.outcome(limited)
         else { return XCTFail("the limit is not a limit card") }
@@ -179,15 +153,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
         XCTAssertEqual(limit.message, message)
     }
 
-    // MARK: - M12e: the turn header (D4) and the turn's actions on its messages (D10, 2026-10-23)
-
-    /// Two finished Claude Code turns: the first worked for twelve seconds by its entries' times, the
-    /// second's entries share one second. Every harness draws the same header: the work time where
-    /// the times give one (D4), and no menu. What the turn offers to do with its messages sits under
-    /// them beside their copy, shown on hover (here always, as `revealsSentMessageActions` shows it),
-    /// as the Claude app's Code tab and the Codex app put it: Claude Code's latest request offers its
-    /// edit and the restore of its files, its answer the fork of the latest turn (D10). A harness that
-    /// offers none draws none.
     func testTheTurnHeaderReadsTheWorkTimeAndTheMessagesHoldTheProvidersActions() throws {
         let entries = timedTurns()
         var actions = ClaudeConversationFixture.actions()
@@ -208,11 +173,9 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
                                               to: directory.appending(path: "\(name)-\(appearance.suffix).png"))
                 let new = drawing.elements.map(\.description)
                 let listed = new.joined(separator: "\n")
-                // The first turn reads its work time; the second, whose entries share one second, none.
                 XCTAssertEqual(new.filter { ConversationDrawing.isWorkTime(drawingLabel($0)) }, ["AXButton “\(worked)”"], listed)
                 XCTAssertFalse(drawing.elements.contains { $0.role == "AXMenuButton" }, listed)
                 if harness == .claudeCode {
-                    // The latest request's edit and restore right under it, then its answer and the fork.
                     for action in [edit, restore, fork] {
                         XCTAssertEqual(new.filter { $0.hasPrefix(action) }.count, 1, listed)
                     }
@@ -226,7 +189,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
             }
         }
 
-        // The turn's items per provider.
         let claude = TranscriptConversationProjection.presentation(
             from: entries, harness: .claudeCode, status: .ready, latestTurnIsComplete: true
         ).turns
@@ -243,7 +205,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
             from: entries, harness: .openCode, status: .ready, latestTurnIsComplete: true
         ).turns
         XCTAssertFalse(openCode.contains { $0.actions.canFork })
-        // Codex keeps its own items: the fork on every finished turn, and the edit of its latest request.
         let codex = CodexConversationProjection.presentation(
             thread([turn("t1", status: "completed", durationMs: 2_000, items: [user("u1", "Go"), answer("a1", "Done")])]),
             workspaceURL: workspace, historySelection: nil
@@ -252,8 +213,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
         XCTAssertEqual(ConversationTurnAction.items(for: codex.actions, handlers: handlers), [.fork, .editTurn])
     }
 
-    /// The transcript draws a turn in the same order as Codex (plan A5.1): a failed turn's error card
-    /// after its work, where the turn ended (it was under the header, above the work, until 2026-10-28).
     func testATranscriptTurnPutsItsOutcomeAfterItsWork() throws {
         let entries = ClaudeConversationFixture.failed()
         let size = NSSize(width: 760, height: 1_300)
@@ -265,15 +224,11 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
         func position(_ list: [String], _ matches: (String) -> Bool) throws -> Int {
             try XCTUnwrap(list.lastIndex(where: matches), list.joined(separator: "\n"))
         }
-        // The read is its status line, or inside the summary line of the calls around it (2026-10-15).
         let readCard: (String) -> Bool = { $0.contains("“Read") || $0.contains(L10n.string("Read a file")) }
         let error: (String) -> Bool = { $0.contains("Internal server error") }
         XCTAssertLessThan(try position(new, readCard), try position(new, error))
     }
 
-    /// The decided differences in one place for review: a Codex thread, a Claude Code task waiting on
-    /// its requests, a failed Claude Code task, and an ACP harness (OpenCode), each in both
-    /// appearances (`.build/conversation-m12-qa/`).
     func testReviewRenders() throws {
 #if DEBUG
         let directory = try WindowlessRender.directory("conversation-m12-qa")
@@ -317,7 +272,6 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
 #endif
     }
 
-    /// Two finished turns: twelve seconds of work, then a request and its answer in one second.
     private func timedTurns() -> [TranscriptEntry] {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         func at(_ seconds: Double, _ content: TranscriptEntryContent) -> TranscriptEntry {
@@ -340,14 +294,8 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
         return String(description[start.upperBound..<end.lowerBound])
     }
 
-    // MARK: - Fixtures
-
-    /// Two turns: a finished one with an answered approval and an expired question, and a running
-    /// one with a waiting command approval (also an approval), a waiting approval of its own, a
-    /// refused elicitation, and a request without a turn, which is never drawn.
     func codexRequestsFixture() -> CodexTaskState {
         var state = thread([
-            // The finished turn answered, so its work folds (`ConversationTurnLayout`).
             turn("turn-1", status: "completed", durationMs: 4_000, items: [user("u1", "First"),
                 command("c1", "swift test", status: "completed", output: "ok\n", exitCode: 0), answer("a1", "Tests pass.")]),
             turn("turn-2", status: "inProgress", items: [user("u2", "Second"),

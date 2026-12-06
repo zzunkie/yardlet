@@ -2,13 +2,8 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The sidebar's projection at the size people actually run Yardlet at — over a hundred tasks
-/// across a few dozen projects: what it keeps answers as a fresh projection does.
-/// `SidebarProjectionPerformanceTests` times a redraw of the same sidebar.
 @MainActor
 final class SidebarProjectionTests: XCTestCase {
-    /// The kept groups and chats answer exactly as a fresh projection does, and follow any change to
-    /// the tasks or the projects.
     func testTheKeptSidebarFollowsEveryChangeToTasksAndProjects() throws {
         let (projects, sessions) = sidebarFixture()
         let store = ProjectStore(repository: InMemoryProjectRepository(snapshot: ProjectSnapshot(projects: projects)),
@@ -20,13 +15,11 @@ final class SidebarProjectionTests: XCTestCase {
         XCTAssertEqual(store.visibleGroups(sessions: sessions), fresh(sessions).0)
         XCTAssertEqual(store.chats(sessions: sessions), fresh(sessions).1)
 
-        // A task with new activity brings its group to the top.
         var moved = sessions
         moved[3].updatedAt = Date(timeIntervalSince1970: 1_900_000_000)
         XCTAssertNotEqual(store.visibleGroups(sessions: moved), store.visibleGroups(sessions: sessions))
         XCTAssertEqual(store.visibleGroups(sessions: moved), fresh(moved).0)
 
-        // A new project takes the loose folder's tasks; a renamed one shows its new name.
         let loose = try XCTUnwrap(sessions.first { $0.workspaceURL.lastPathComponent.hasPrefix("loose-folder") })
         let added = store.ensureProject(forRoot: loose.workspaceURL, name: "Loose")
         XCTAssertTrue(store.visibleGroups(sessions: sessions).contains { $0.project?.id == added.id })
@@ -37,7 +30,6 @@ final class SidebarProjectionTests: XCTestCase {
         XCTAssertEqual(store.chats(sessions: sessions), fresh(sessions).1)
     }
 
-    /// A folder spelled relative to different bases is two folders, whatever was asked before.
     func testAKeptFolderSpellingIsTheFoldersOwn() {
         let first = URL(filePath: "repo", relativeTo: URL(filePath: "/Users/sidebar-test/a/"))
         let second = URL(filePath: "repo", relativeTo: URL(filePath: "/Users/sidebar-test/b/"))
@@ -48,11 +40,8 @@ final class SidebarProjectionTests: XCTestCase {
     }
 }
 
-/// That sidebar redrawn the way the main window redraws it: the groups and chats read by several
-/// views in one pass, and each task row asking for its move options.
 @MainActor
 final class SidebarProjectionPerformanceTests: XCTestCase {
-    /// One main-window redraw's worth of sidebar reads.
     private func redraw(_ store: ProjectStore, sessions: [SessionRecord]) -> Int {
         var work = 0
         for _ in 0..<5 { work += store.visibleGroups(sessions: sessions).count }
@@ -65,10 +54,6 @@ final class SidebarProjectionPerformanceTests: XCTestCase {
         return work
     }
 
-    /// Before the sidebar kept its projection, this took about 7 seconds per redraw in a debug
-    /// build (every read projected every task against every project root again); kept, it takes a
-    /// few milliseconds. The bound leaves room for a loaded machine and still catches a return to
-    /// projecting per read.
     func testARedrawOfAHundredTasksStaysWithinAFewFrames() {
         let (projects, sessions) = sidebarFixture()
         let store = ProjectStore(repository: InMemoryProjectRepository(snapshot: ProjectSnapshot(projects: projects)),
@@ -87,7 +72,6 @@ final class SidebarProjectionPerformanceTests: XCTestCase {
 
 private let sidebarHome = URL(filePath: "/Users/sidebar-test")
 
-/// 130 tasks across 30 projects: worktrees, chats, loose folders and tasks moved into a project.
 private func sidebarFixture() -> (projects: [Project], sessions: [SessionRecord]) {
     let workspace = sidebarHome.appending(path: "Desktop/workspace")
     let projects = (0..<30).map { index in
@@ -103,7 +87,6 @@ private func sidebarFixture() -> (projects: [Project], sessions: [SessionRecord]
         var origin: String?
         switch index % 5 {
         case 0:
-            // A worktree of the project's repository.
             workspaceURL = project.primaryRoot.appending(path: ".claude/worktrees/agent-\(index)")
             origin = project.primaryRoot.path(percentEncoded: false)
         case 1:

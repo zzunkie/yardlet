@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// The days the calendar shows side by side: each day's name, its all-day events, and its hours with the events
-/// and Yardlet's one-off scheduled runs at their times, overlapping ones side by side. The runs of schedules that come
-/// due again stay out of the hours: the all-day row sums up each day's in one line, which shows that day with its
-/// runs listed (`CalendarDayRunsList`). The hours scroll; the names and all-day events stay above them.
 struct CalendarDaysView: View {
     let days: [Date]
     let today: Date
@@ -14,15 +10,12 @@ struct CalendarDaysView: View {
     let calendar: Calendar
     let onSelect: (CalendarEvent) -> Void
     let onOpenSchedule: (UUID) -> Void
-    /// A day's line of recurring runs was chosen.
     let onShowDay: (Date) -> Void
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.colorScheme) private var colorScheme
-    /// The hour at the top of the hours: the morning's work hours at first, or an earlier event's.
     @State private var topHour: Int?
 
     static let gutter: CGFloat = 60
-    /// Room above each hour's line for its name, so the hour scrolled to the top shows it.
     static let hourNameRoom: CGFloat = 10
     static let hourHeight: CGFloat = 46
     static let allDayLimit = 3
@@ -39,8 +32,6 @@ struct CalendarDaysView: View {
             hours(runs)
         }
     }
-
-    // MARK: - Names and all-day events
 
     private var dayNames: some View {
         HStack(spacing: 0) {
@@ -79,7 +70,6 @@ struct CalendarDaysView: View {
         }
     }
 
-    /// The all-day events, then each day's line of recurring runs.
     private func allDayRow(_ runs: [CalendarDayRuns]) -> some View {
         let perDay = allDayEvents
         let summed = runs.contains { !$0.recurring.isEmpty }
@@ -118,7 +108,6 @@ struct CalendarDaysView: View {
         .frame(height: max(26, CGFloat(rows) * 22 + 6) * scale, alignment: .top)
     }
 
-    /// A day's recurring runs: how many, and on today's how many are still to come, as the minutes pass.
     @ViewBuilder
     private func recurringLine(_ runs: [CalendarScheduleSlot], day: Date) -> some View {
         if calendar.isDate(day, inSameDayAs: today) {
@@ -130,8 +119,6 @@ struct CalendarDaysView: View {
         }
     }
 
-    // MARK: - Hours
-
     private var firstHour: Int {
         let earliest = events.filter { !$0.isAllDay }.map { calendar.component(.hour, from: $0.start) }.min() ?? 8
         return max(0, min(8, earliest))
@@ -139,7 +126,6 @@ struct CalendarDaysView: View {
 
     private func hours(_ runs: [CalendarDayRuns]) -> some View {
         ScrollView(.vertical) {
-            // One place to scroll to an hour, with the hours drawn over them.
             VStack(spacing: 0) {
                 ForEach(0..<24, id: \.self) { hour in Color.clear.frame(height: Self.hourHeight * scale).id(hour) }
             }
@@ -209,7 +195,6 @@ struct CalendarDaysView: View {
         case slot(String)
     }
 
-    /// One day's events and one-off runs, each cut to the day, side by side where they overlap.
     private func dayItems(_ day: Date, once runs: [CalendarScheduleSlot], x: CGFloat, width: CGFloat,
                           perHour: CGFloat) -> some View {
         let end = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
@@ -247,7 +232,6 @@ struct CalendarDaysView: View {
     }
 }
 
-/// The red line at the time now, on today's column. Only it redraws as the minutes pass.
 private struct CalendarNowLine: View {
     let day: Date
     let calendar: Calendar
@@ -268,8 +252,6 @@ private struct CalendarNowLine: View {
     }
 }
 
-/// An event at its time: its calendar's color, and an invitation not answered yet drawn as an outline in it, as
-/// Calendar draws one.
 struct CalendarEventBlock: View {
     let event: CalendarEvent
     let color: Color
@@ -326,7 +308,6 @@ struct CalendarEventBlock: View {
     }
 }
 
-/// An all-day event in the row above the hours.
 struct CalendarAllDayBlock: View {
     let event: CalendarEvent
     let color: Color
@@ -366,7 +347,6 @@ struct CalendarAllDayBlock: View {
     }
 }
 
-/// Subtle diagonal hatch pattern distinguishing scheduled agent runs and pending invitations.
 struct CalendarDiagonalStripes: Shape {
     var spacing: CGFloat = 7
 
@@ -383,7 +363,6 @@ struct CalendarDiagonalStripes: Shape {
     }
 }
 
-/// A Yardlet scheduled run on its layer: diagonal hatch with a clock, which opens the schedule.
 struct CalendarRunBlock: View {
     let slot: CalendarScheduleSlot
     let calendar: Calendar
@@ -421,11 +400,8 @@ struct CalendarRunBlock: View {
     }
 }
 
-/// A day's recurring runs in the all-day row: "12 recurring runs · 5 left". Choosing it shows the
-/// day, whose runs stand listed beside its hours.
 struct CalendarRecurringLine: View {
     let count: Int
-    /// How many are still to come: some on today's, all on a day to come, none on a day gone.
     let left: Int
     let action: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
@@ -463,7 +439,6 @@ struct CalendarRecurringLine: View {
 }
 
 extension Color {
-    /// A calendar's `#RRGGBB` color, as its service gives it.
     init?(calendarHex: String?) {
         guard let hex = calendarHex?.trimmingCharacters(in: CharacterSet(charactersIn: "#")), hex.count == 6,
               let value = UInt32(hex, radix: 16) else { return nil }

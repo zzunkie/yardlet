@@ -3,26 +3,11 @@ import Observation
 import UWP
 import WinUI
 
-/// The shown task's composer, as the Mac's (`PromptComposer`): the card at most as wide as the conversation, its text
-/// above and a bottom row with the task's session controls (`ComposerOptionChips`), the context ring, and Send, which
-/// Stop replaces while the turn runs. While it runs, what Enter sends follows the follow-up setting, steered into the
-/// turn or queued for after it (Codex steers, Claude Code takes it at its next step), Ctrl+Enter sends the other way,
-/// and the queue-or-steer button beside Stop chooses either; the queued messages stand above the text, each with its
-/// actions (`ComposerQueueChip`). "+" and a paste add files and pictures, which stand as chips above the text
-/// (`ComposerAttachments`). Everything it shows is the Mac's reading of the task
-/// (`ComposerSessionOptionsProjection`), and it sends through the model's draft (`AppModel.sendDraft`), which takes the
-/// message as the Mac's composer takes it (`TaskComposerDraft.takeMessage`).
-///
-/// It follows the task through Observation and redraws only what changed: a conversation streams many events, and the
-/// controls are made again only when the options they show change.
 @MainActor
 final class TaskComposer {
-    /// Above the card: that the task's folder is gone, as the Mac's banner says it.
     let noticeView = TextBlock()
-    /// Above the card while a sent message is being edited (`ComposerEditBanner`).
     var editBanner: Grid { edit.view }
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
-    /// The card in its gutter.
     let view: FrameworkElement
 
     private let model: AppModel
@@ -35,26 +20,19 @@ final class TaskComposer {
     private let followUpButton = ComposerFollowUpButton()
     private var sessionID: SessionRecord.ID?
     private let answersInHome: Bool
-    /// The text as it last went to the task's draft or came from it, which tells the person's typing from a message
-    /// the model put back in the draft.
     private var textInDraft: String?
-    /// Ends the following of a task no longer shown.
     private var generation = 0
     private var shown: Shown?
     private var shownDraftNotice: String?
 
-    /// While New task answers the task in its composer's place (`NewTaskHomeReplyPane`): each message sent tells it,
-    /// and Escape goes back to New task's composer rather than stopping the turn, as the Mac's reply composer does.
     var onSent: (() -> Void)?
     var onEscape: (() -> Void)?
 
-    /// The window "+"'s dialogs belong to, as an `HWND`'s value.
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
         set { attachments.windowHandle = newValue }
     }
 
-    /// What the composer last drew, so a change redraws only its part.
     private struct Shown: Equatable {
         var id: SessionRecord.ID
         var options: ComposerSessionOptions
@@ -67,8 +45,6 @@ final class TaskComposer {
         var missingFolder: String?
     }
 
-    /// `answersInHome`: the composer of a task New task answers in its composer's place, which takes the keyboard when
-    /// it is shown there and does not stand for the window being ready.
     init(model: AppModel, log: QAEventLog, answersInHome: Bool = false) {
         self.model = model
         self.log = log
@@ -115,7 +91,6 @@ final class TaskComposer {
             guard let self, let id = self.sessionID, let shown = self.shown, shown.id == id else { return nil }
             return (self.model.composerDrafts.tasks.draft(for: id), shown.options.input)
         }
-        // Enter sends what the field shows, the syllable being composed included, and Shift+Enter starts a new line.
         ComposerKeys.prepare(field, send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
@@ -133,14 +108,10 @@ final class TaskComposer {
         chips.prepare = { [weak self] in await self?.prepare() }
     }
 
-    // MARK: Following the task
-
-    /// Gives the text the keyboard.
     func focus() {
         _ = try? card.field.focus(.programmatic)
     }
 
-    /// Shows `id`'s composer, or an empty one with no task.
     func show(_ id: SessionRecord.ID?) {
         guard id != sessionID else { return }
         sessionID = id
@@ -152,9 +123,6 @@ final class TaskComposer {
         refreshFolder()
     }
 
-    /// Looks at the task's folder again, which the line above the card names when it is gone: when the task is shown
-    /// and when the window comes to the front, as on the Mac.
-    /// Opens the task's model menu, as the Mac's Control+Shift+M does in its composer.
     func openModelMenu() {
         chips.openModelMenu()
     }
@@ -220,7 +188,6 @@ final class TaskComposer {
         showSendable()
     }
 
-    /// What the composer shows of the task, read where the Mac's task surface reads it.
     private func read(_ id: SessionRecord.ID) -> Shown? {
         guard let session = model.store.sessions.first(where: { $0.id == id }) else { return nil }
         let isRunning = session.status == .running || session.status == .waitingForApproval
@@ -228,8 +195,6 @@ final class TaskComposer {
         let codexState = session.harness == .codex ? model.codexPresentationBySessionID[id] : nil
         let codexUsage = codexState?.thread?.turns.last(where: { $0.tokenUsage != nil })?.tokenUsage
             ?? model.restoredCodexTokenUsageBySessionID[id]
-        // The requests that wait name the permission control; they are read only while one may wait, since the
-        // transcript changes with every event a turn streams.
         let entries = session.status == .waitingForApproval ? model.transcriptBySessionID[id] ?? [] : []
         let options = ComposerSessionOptionsProjection.make(
             harness: session.harness, session: session, codexCapabilities: model.composerCodexCapabilities(for: session),
@@ -244,12 +209,10 @@ final class TaskComposer {
                      missingFolder: model.missingTaskFolders[id]?.localizedDescription)
     }
 
-    /// The banner of a message being edited: Cancel edit while the provider has not taken the edit yet.
     private func showEdit(_ editing: ConversationEditState?) {
         edit.show(canCancel: editing.map { $0.preparedProviderSessionID == nil })
     }
 
-    /// Cancel edit: the composer gets back what it held before the edit (`AppModel.cancelConversationEdit`).
     private func cancelEdit() {
         guard let session else { return }
         log.write("cancel edit")
@@ -263,9 +226,6 @@ final class TaskComposer {
         if !text.isEmpty { log.write("notice: \(text)") }
     }
 
-    // MARK: The bottom row
-
-    /// The follow-up a message typed now takes: while the turn runs, where the harness keeps a queue.
     private var runningFollowUp: ComposerFollowUpOptions? {
         guard let shown, shown.isRunning else { return nil }
         return shown.options.followUp
@@ -310,8 +270,6 @@ final class TaskComposer {
         card.fitTaskControls(modelLabel: chips.modelLabel)
     }
 
-    /// The context window's "Compact session": Claude Code's `/compact` as the next message, or Codex's Compact,
-    /// once the turn has finished, as the Mac's ring offers it.
     private func compact(_ options: ComposerSessionOptions, _ shown: Shown)
         -> (title: String, isAvailable: Bool, reason: String, run: () -> Void)? {
         guard let path = options.compact else { return nil }
@@ -328,7 +286,6 @@ final class TaskComposer {
         })
     }
 
-    /// Send is on while the draft holds something and the task's conversation or account is not changing.
     private func showSendable() {
         let held = shown?.isHeld ?? true
         let carries = sessionID.map { !model.composerDrafts.tasks.draft(for: $0).attachments.isEmpty } ?? false
@@ -336,16 +293,10 @@ final class TaskComposer {
             && (ComposerKeys.canSend(card.field.text) || carries))
     }
 
-    // MARK: The queue
-
-    /// The queue's messages the person wrote; one another task sent waits only until the harness reads it,
-    /// unless it could not be sent.
     private var personQueue: [QueuedFollowUp] {
         (shown?.queue ?? []).filter(\.isListedInComposer)
     }
 
-    /// The queued messages, one row each above the text as the Codex and Claude apps list them, and above them that
-    /// the queue paused when the person stopped the turn.
     private func redrawQueue() {
         card.top.children.clear()
         guard let shown, let followUp = shown.options.followUp else {
@@ -368,7 +319,6 @@ final class TaskComposer {
         card.top.visibility = rows == 0 ? .collapsed : .visible
     }
 
-    /// One queued message's row (`ComposerFollowUps.queueRow`), its actions through the model's queue.
     private func queueRow(_ item: QueuedFollowUp, chip: ComposerQueueChip, at index: Int) -> UIElement {
         let id = item.id
         var actions = ComposerFollowUps.RowActions()
@@ -386,7 +336,6 @@ final class TaskComposer {
 
     private enum QueuedAction { case sendNow, stopAndSend, retry, edit, remove }
 
-    /// A queued message's action, through the model's queue as the Mac's row takes it.
     private func queued(_ id: UUID, _ action: QueuedAction) {
         guard let session else { return }
         switch action {
@@ -403,10 +352,6 @@ final class TaskComposer {
         model.moveQueued(id, in: session, to: index)
     }
 
-    // MARK: Typing and sending
-
-    /// What the person types goes to the task's draft, which keeps it while another task is shown and across
-    /// launches, as the Mac's composer does.
     private func textChanged() {
         let text = card.field.text
         if let sessionID, text != textInDraft {
@@ -416,14 +361,11 @@ final class TaskComposer {
         showSendable()
     }
 
-    /// Enter: in the empty composer while a tool approval waits, allows it once, as the Mac's send key does; otherwise
-    /// sends as the follow-up setting says.
     private func enter() {
         if answersWaitingApproval(allowing: true) { return }
         submit(.automatic)
     }
 
-    /// Ctrl+Enter while the turn runs: the other way than Enter, where the harness can steer.
     private func alternate() -> Bool {
         guard let action = runningFollowUp?.alternateAction(preferred: model.followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }
@@ -431,8 +373,6 @@ final class TaskComposer {
         return true
     }
 
-    /// Escape while the turn runs: a waiting tool approval is denied first, as the Codex app's Escape denies one;
-    /// otherwise the turn stops.
     private func escape() -> Bool {
         if let onEscape {
             onEscape()
@@ -449,8 +389,6 @@ final class TaskComposer {
         return model.answerOldestApproval(in: sessionID, allowing: allowing)
     }
 
-    /// Sends the draft through the model, which takes the message as the Mac's composer does and puts back, with
-    /// why, a message the task does not take, such as one for a task whose folder is gone (`AppModel.sendDraft`).
     private func submit(_ action: CodexComposerAction) {
         let text = card.field.text
         guard let session else {
@@ -458,11 +396,7 @@ final class TaskComposer {
             card.field.text = ""
             return
         }
-        // The Mac's composer is off while a change of the task's conversation or account is under way; what was
-        // written waits.
         guard !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
-        // The draft takes the text as shown, the syllable being composed included, which TextChanged may not have
-        // brought yet.
         let draft = model.composerDrafts.tasks.draft(for: session.id)
         draft.text = text
         guard let sending = model.sendDraft(of: session, action: action) else { return }
@@ -470,8 +404,6 @@ final class TaskComposer {
         let noticeAsSent = draft.notice
         textInDraft = draft.text
         if card.field.text != draft.text { card.field.text = draft.text }
-        // The log says what became of the message once the model has it: a message the task did not take is back
-        // in the draft with why.
         let sent = (action == .automatic ? "sent" : "sent (\(action.rawValue))") + ": "
             + text.trimmingCharacters(in: .whitespacesAndNewlines)
         Task { [log] in
@@ -484,14 +416,11 @@ final class TaskComposer {
         }
     }
 
-    /// The harness's own cancel stops the turn (`AppModel.interrupt`), as the Mac's Stop does.
     private func stop() {
         guard let session, session.status == .running || session.status == .waitingForApproval else { return }
         log.write("stop: \(session.title)")
         Task { await model.interrupt(session) }
     }
-
-    // MARK: Session controls
 
     private func choose(_ id: String, _ value: String, _ apply: ComposerApplyPath) {
         guard let session, let choice = apply.choice(id: id, value: value) else { return }
@@ -505,7 +434,6 @@ final class TaskComposer {
         }
     }
 
-    /// Reads a control's choices: a detached task's saved settings, or Codex's model list. No turn starts.
     private func prepare() async {
         guard let session else { return }
         switch ComposerSessionOptionsProjection.wiring(for: session.harness).settings {

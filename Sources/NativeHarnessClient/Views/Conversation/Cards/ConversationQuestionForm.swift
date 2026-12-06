@@ -1,32 +1,15 @@
 import SwiftUI
 
-/// A request's questions as the Claude app's Code question card and the Codex app's input panel ask
-/// them (`ConversationQuestionStepper`): one question at a time, the provider's options, and the
-/// person's own answer under them where the provider takes one. Its place among several ("2 of 3"),
-/// between the previous and next question, is in the panel's header band (`ConversationQuestionBand`).
-/// Skip and Next lead to the last question, whose row ends with the caller's answer buttons, which
-/// send every answer at once. A question whose options have previews shows the picked option's
-/// preview beside the options (`ConversationQuestionPreview`).
-///
-/// Keys, once the person has clicked into the form, are the Codex app's: 1–9 picks an option (the
-/// number after the options goes to the person's own answer), ← → move between questions, and
-/// Return goes on (Next, or the answer on the last question). Return in the answer field does the
-/// same.
 struct ConversationQuestionStepsView<Finish: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let steps: [ConversationQuestionStep]
     @Binding var input: ConversationRequestFormInput
     @Binding var index: Int
-    /// The form takes input; otherwise it reads as the questions and their options.
     let isAnswerable: Bool
-    /// Sends the answers: Return, or Skip on the last question, once every question is settled.
-    /// Called when the person goes on, so the caller decides then whether it can send them.
     let submit: () -> Void
-    /// The last question's answer buttons.
     @ViewBuilder let finish: () -> Finish
 
     @FocusState private var focus: Focus?
-    /// The option row under the pointer, drawn a shade lighter than the chosen one.
     @State private var hovered: String?
 
     private enum Focus: Hashable {
@@ -39,10 +22,8 @@ struct ConversationQuestionStepsView<Finish: View>: View {
     var body: some View {
         let stepper = stepper
         if let step = stepper.current {
-            // One container for every question, so the keys keep reaching it as the questions change.
             VStack(alignment: .leading, spacing: ParitySpace.s8) {
                 if let text = step.text, !text.isEmpty {
-                    // The card's headline, at the conversation's own size.
                     Text(text)
                         .font(.parity(.body, weight: .semibold, scale: interfaceScale))
                         .textSelection(.enabled)
@@ -74,10 +55,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         }
     }
 
-    // MARK: - Options
-
-    /// The options, then the person's own answer. With `previewUnderPicked`, the picked option's
-    /// preview follows it.
     private func optionList(_ step: ConversationQuestionStep, previewUnderPicked: Bool) -> some View {
         let pickedPreview = previewUnderPicked ? step.preview(for: input.answer(for: step)) : nil
         let picked = input.answer(for: step)?.options.first
@@ -94,10 +71,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         }
     }
 
-    /// Claude Code's layout for options with previews: the options on the left and the picked
-    /// option's preview on the right, which says when the option has none. A card too narrow for
-    /// both shows the preview under the picked option instead, as the Claude app's question card
-    /// does.
     private func optionsWithPreview(_ step: ConversationQuestionStep) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: ConversationQuestionPreview.spacing) {
@@ -111,7 +84,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         }
     }
 
-    /// The key that picks the option, at the row's end as the Codex app shows it: 1–9, while the form takes input.
     @ViewBuilder
     private func numberHint(_ number: Int) -> some View {
         if isAnswerable, number <= 9 {
@@ -163,8 +135,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
-    /// The person's own answer, as the last option: Claude Code's "Other", the Codex app's field
-    /// under the options. Typing chooses it over the options of a question that takes one answer.
     private func customAnswerRow(_ step: ConversationQuestionStep, number: Int) -> some View {
         let isChosen = input.isCustomAnswerChosen(for: step)
         return HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
@@ -190,13 +160,11 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         .background(Self.rowFill(isSelected: isChosen, isHovered: false), in: RoundedRectangle(cornerRadius: ParityRadius.row))
     }
 
-    /// A question with no options, answered only in the person's words.
     private func answerField(_ step: ConversationQuestionStep) -> some View {
         textField(step, placeholder: L10n.string("Answer"), isBordered: true)
             .accessibilityLabel(step.text ?? L10n.string("Answer"))
     }
 
-    /// The person's words for `step`, up to four lines, or a hidden field for a secret. Return goes on.
     @ViewBuilder
     private func textField(_ step: ConversationQuestionStep, placeholder: String, isBordered: Bool) -> some View {
         let text = Binding(
@@ -222,7 +190,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         }
     }
 
-    /// Both apps' option rows: no fill at rest, a light one under the pointer, the selection's fill when chosen.
     static func rowFill(isSelected: Bool, isHovered: Bool) -> Color {
         isSelected ? ParityTheme.selectedFill : (isHovered ? ParityTheme.hoverFill : .clear)
     }
@@ -232,10 +199,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         return isOn ? "largecircle.fill.circle" : "circle"
     }
 
-    // MARK: - Skip, Next and the answer
-
-    /// Skip where the provider allows it, then Next, or on the last question the caller's answer
-    /// buttons. Next waits for an answer or a skip, and says so.
     private func stepButtons(_ step: ConversationQuestionStep, stepper: ConversationQuestionStepper) -> some View {
         HStack(spacing: ParitySpace.s8) {
             Spacer(minLength: 0)
@@ -266,8 +229,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         focus = .form
     }
 
-    /// Next, or on the last question the answer once every question is settled; nothing while the
-    /// question waits.
     private func goOn(from step: ConversationQuestionStep) {
         guard input.isSettled(step) else { return }
         let stepper = stepper
@@ -280,8 +241,6 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         }
     }
 
-    /// Both apps' Skip: the question is left out and the card goes on; on the last question the
-    /// answers go, or the card goes back to a question still waiting.
     private func skip(_ step: ConversationQuestionStep) {
         input.skip(step)
         goOn(from: step)
@@ -324,15 +283,11 @@ struct ConversationQuestionStepsView<Finish: View>: View {
     }
 }
 
-/// A waiting question panel's header band (`ConversationRequestSurface`): the accent symbol and who asks
-/// (`ConversationRequestBandTitle`), the provider's label for the question, and, among several, the
-/// question's place between the previous and next question.
 struct ConversationQuestionBand: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
     let steps: [ConversationQuestionStep]
     @Binding var index: Int
-    /// The requests waiting behind this one in the dock (`ConversationRequestsBehindLabel`).
     var waitingBehind = 0
 
     var body: some View {
@@ -391,8 +346,6 @@ struct ConversationQuestionBand: View {
     }
 }
 
-/// The start of a waiting request's header band: the accent symbol for what the request waits for, and its
-/// title.
 struct ConversationRequestBandTitle: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let symbol: String
@@ -407,16 +360,10 @@ struct ConversationRequestBandTitle: View {
             .font(.parity(.control, weight: .semibold, scale: interfaceScale))
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
-            // Selectable text reads as a text area whose words are its value, which a combined heading leaves
-            // out: named by its words, the band's heading reads the title.
             .accessibilityLabel(title)
     }
 }
 
-/// An answered form as both apps show one: each question, and under it what it was answered with
-/// (the options picked, joined, then the person's own words), or that it was not answered, and
-/// beside it the picked option's preview where the question shows previews. Nothing on it can be
-/// pressed. With no answers known (`answers` nil) it lists the questions alone.
 struct ConversationQuestionSummary: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let steps: [ConversationQuestionStep]
@@ -426,7 +373,6 @@ struct ConversationQuestionSummary: View {
         VStack(alignment: .leading, spacing: ParitySpace.s12) {
             ForEach(steps) { step in
                 if let preview = step.preview(for: answers?[step.id]) {
-                    // The Claude app keeps the picked option's preview beside the answer.
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: ConversationQuestionPreview.spacing) {
                             questionAndAnswer(step)
@@ -447,10 +393,7 @@ struct ConversationQuestionSummary: View {
         }
     }
 
-    /// The question in the quiet secondary line, and under it the answer in the conversation's own colour after a
-    /// check, or "Not answered" after a dash, so the answers line up down the block.
     private func questionAndAnswer(_ step: ConversationQuestionStep) -> some View {
-        // A selection across the conversation takes the question and its answer as they read.
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             let question = step.text ?? step.header ?? L10n.string("Question")
             Text(question)
@@ -484,7 +427,6 @@ struct ConversationQuestionSummary: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Read as the question and its answer: selectable text does not combine into one.
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(step.text ?? step.header ?? L10n.string("Question"))
@@ -494,23 +436,16 @@ struct ConversationQuestionSummary: View {
         } ?? "")
     }
 
-    /// What a question was answered with as the card reads it: the values joined with ", ", a
-    /// secret hidden.
     static func text(_ answer: ConversationQuestionAnswer, isSecret: Bool) -> String {
         answer.text(isSecret: isSecret)
     }
 }
 
-/// An option's preview, in the provider's Markdown as the transcript draws it, read-only and
-/// selectable, in a box like Claude Code's. Without one it says there is none, as Claude Code does
-/// beside an option that has none.
 struct ConversationQuestionPreview: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let markdown: String?
 
-    /// The options' column beside a preview, about Claude Code's 30 columns.
     static let optionsWidth: CGFloat = 220
-    /// The narrowest preview drawn beside the options; a card with less room shows it under them.
     static let minimumWidth: CGFloat = 280
     static let spacing = ParitySpace.s12
 

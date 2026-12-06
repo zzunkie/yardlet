@@ -3,22 +3,13 @@ import Observation
 import UWP
 import WinUI
 
-/// Signing in to a harness from the Windows app, where the Mac signs in from a terminal inside Yardlet. Each harness
-/// keeps its own login, and Yardlet runs only the harness's own sign-in and reads the result: Codex's browser
-/// sign-in through its App Server, as the Codex app starts it (`CodexBrowserSignIn`), and every other harness's
-/// sign-in command, or Codex's `codex login` where its App Server starts none, in a console window of its own
-/// (`WindowsSignInConsole`). The login is read again as the Mac's console reads it: once the window closes, and
-/// while it is open for a CLI that stays open after signing in (Antigravity, Pi).
 @MainActor
 @Observable
 final class HarnessSignIn {
     enum Phase: Equatable {
-        /// Codex's browser sign-in waits for the browser.
         case browser
-        /// The harness's sign-in command runs in a console window.
         case console
         case signedIn
-        /// The sign-in ended without a login, with why when it is known.
         case notSignedIn(String?)
     }
 
@@ -32,19 +23,16 @@ final class HarnessSignIn {
         self.model = model
     }
 
-    /// The account a new task with `harness` starts on, as the Mac's new task reads it.
     func account(_ harness: HarnessKind) -> AccountChoice? {
         let connections = model.connections
         return connections.choices(for: [harness]).first { $0.connection?.id == connections.selection[harness] }
     }
 
-    /// The account's last reading says it needs a sign-in, which the Mac's new task offers then.
     func needsSignIn(_ harness: HarnessKind) -> Bool {
         guard let choice = account(harness) else { return false }
         return choice.snapshot?.state == .signedOut && AccountListProjection.offersConnect(choice, mode: .newTask(harness))
     }
 
-    /// Reads the account unless its reading is fresh.
     func check(_ harness: HarnessKind) async {
         guard let choice = account(harness) else { return }
         await model.connections.check(choice, runtimeSelections: model.runtimeSelections)
@@ -58,7 +46,6 @@ final class HarnessSignIn {
         }
     }
 
-    /// Ends Codex's browser sign-in while it waits for the browser.
     func cancel(_ harness: HarnessKind) {
         guard harness == .codex, let codex else { return }
         Task { await codex.cancel() }
@@ -90,7 +77,6 @@ final class HarnessSignIn {
                 phases[harness] = .notSignedIn(reason)
                 return
             case let .unavailable(reason):
-                // An App Server that starts no browser sign-in: `codex login` in a window, as below.
                 log.write("browser sign-in unavailable: \(reason ?? "")")
             }
         }
@@ -135,9 +121,6 @@ final class HarnessSignIn {
     }
 }
 
-/// A harness's sign-in where a task starts or failed for it: what the harness needs and Sign in while its login
-/// reads signed out, then how the sign-in goes. It shows nothing while the login needs nothing, except where a turn
-/// already failed for its sign-in (`offersAlways`), which the login's reading may not know yet.
 @MainActor
 final class SignInRow {
     let view = StackPanel()
@@ -146,14 +129,10 @@ final class SignInRow {
     private let signIn: HarnessSignIn
     private let offersAlways: Bool
     private var harness: HarnessKind?
-    /// Ends the following of a harness no longer shown.
     private var generation = 0
     private var action: (() -> Void)?
-    /// The panel the row was placed in, which it leaves when it is placed again.
     private var host: StackPanel?
 
-    /// `inline` draws it as the Mac's new task says what it needs, inside its composer: the words small and dim
-    /// on one line, Sign in after them.
     init(signIn: HarnessSignIn, offersAlways: Bool = false, inline: Bool = false) {
         self.signIn = signIn
         self.offersAlways = offersAlways
@@ -175,7 +154,6 @@ final class SignInRow {
         view.children.append(button)
     }
 
-    /// Puts the row at the end of `panel`, out of the panel it was in, as a turn that redraws places it again.
     func place(in panel: StackPanel) {
         if let host {
             var index: UInt32 = 0
@@ -185,7 +163,6 @@ final class SignInRow {
         host = panel
     }
 
-    /// Follows `harness`'s sign-in, reading its login unless the reading is fresh.
     func show(_ harness: HarnessKind?) {
         guard harness != self.harness else { return }
         self.harness = harness

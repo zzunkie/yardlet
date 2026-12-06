@@ -1,18 +1,11 @@
 import Foundation
 
-/// Why a message was not sent, with the server's reply code and words where it gave them. The account's
-/// password never appears in it.
 enum SMTPFailure: Error, Equatable, LocalizedError {
-    /// The server turned down a step with a 4xx (try again later) or 5xx (will not) reply.
     case refused(code: Int, text: String)
-    /// The server turned down the account's name and password: 535, or another failed AUTH reply.
     case signInRefused(code: Int, text: String)
-    /// The server lacks what the client needs: STARTTLS on a connection that starts plain, or AUTH.
     case missingCapability(String)
-    /// An address the client will not put in a command: empty, or holding CR, LF, `<` or `>`.
     case invalidAddress(String)
     case noRecipients
-    /// The server sent something the client could not read or did not expect.
     case unexpected(String)
 
     var errorDescription: String? {
@@ -27,10 +20,6 @@ enum SMTPFailure: Error, Equatable, LocalizedError {
     }
 }
 
-/// Hands messages to a service's submission server (RFC 6409 over RFC 5321), for the services the
-/// mailbox sends through without an API. Each `send` is a connection of its own: greeting, EHLO,
-/// STARTTLS when the connection starts plain, AUTH PLAIN (or AUTH LOGIN) only over TLS, the envelope,
-/// the message and QUIT.
 struct SMTPClient: Sendable {
     let opener: any MailSocketOpening
     let host: String
@@ -38,8 +27,6 @@ struct SMTPClient: Sendable {
     let security: MailSocketSecurity
     let username: String
     let password: String
-    /// The name the client gives in EHLO. An address literal, as other mail apps send, rather than the
-    /// computer's own name, which submission servers do not check.
     var clientName = "[127.0.0.1]"
 
     init(opener: any MailSocketOpening, host: String, port: Int, security: MailSocketSecurity,
@@ -52,9 +39,6 @@ struct SMTPClient: Sendable {
         self.password = password
     }
 
-    /// Sends `message`, a whole RFC 5322 message, from `from` to every address in `recipients` (Bcc
-    /// included: they are the envelope, not the header). Line ends become CRLF on the way. A refused
-    /// recipient stops the whole send, so no one gets a message others did not.
     func send(message: Data, from: String, recipients: [String]) async throws {
         try Self.checkAddress(from)
         guard !recipients.isEmpty else { throw SMTPFailure.noRecipients }
@@ -65,8 +49,6 @@ struct SMTPClient: Sendable {
         }
     }
 
-    /// Signs in and says goodbye without sending anything, to confirm an account's server and password.
-    /// A refused password throws `SMTPFailure.signInRefused`, as `send` does.
     func check() async throws {
         try await converse { connection in
             _ = try await signIn(connection)
@@ -74,7 +56,6 @@ struct SMTPClient: Sendable {
         }
     }
 
-    /// One connection for `body`, closed after it. A server that turned a step down hears QUIT first.
     private func converse(_ body: (SMTPConnection) async throws -> Void) async throws {
         let socket = try await opener.open(host: host, port: port, tls: security == .tls)
         defer { socket.close() }
@@ -90,8 +71,6 @@ struct SMTPClient: Sendable {
         }
     }
 
-    /// The greeting, EHLO, STARTTLS and EHLO again when the connection starts plain, and AUTH; returns
-    /// the extensions the server offers once TLS is on.
     private func signIn(_ connection: SMTPConnection) async throws -> [String: [String]] {
         try await connection.expect(connection.reply(), 220)
         var extensions = try await hello(connection)
@@ -126,15 +105,12 @@ struct SMTPClient: Sendable {
         await connection.quitQuietly()
     }
 
-    /// EHLO's extensions by keyword, uppercased, each with its parameters uppercased: `AUTH` with
-    /// `PLAIN`, `LOGIN`; `SIZE` with its limit.
     private func hello(_ connection: SMTPConnection) async throws -> [String: [String]] {
         let reply = try await connection.command("EHLO \(clientName)", expecting: 250)
         var extensions: [String: [String]] = [:]
         for line in reply.lines.dropFirst() {
             let words = line.split(separator: " ").map { $0.uppercased() }
             guard let keyword = words.first else { continue }
-            // Some servers still write the AUTH line of an early draft: `AUTH=PLAIN LOGIN`.
             if keyword.hasPrefix("AUTH=") {
                 extensions["AUTH", default: []] += [String(keyword.dropFirst(5))] + words.dropFirst()
             } else {
@@ -150,7 +126,6 @@ struct SMTPClient: Sendable {
         }
         if mechanisms.contains("PLAIN") {
             var reply = try await connection.reply(to: "AUTH PLAIN \(plainResponse)")
-            // A server may ask for the response again after an empty challenge.
             if reply.code == 334 { reply = try await connection.reply(to: plainResponse) }
             try connection.expectSignedIn(reply, 235)
         } else if mechanisms.contains("LOGIN") {
@@ -166,7 +141,6 @@ struct SMTPClient: Sendable {
         Data([0] + Array(username.utf8) + [0] + Array(password.utf8)).base64EncodedString()
     }
 
-    /// What a server's words must not repeat in an error: the password and the AUTH responses carrying it.
     private var secrets: [String] {
         password.isEmpty ? [] : [plainResponse, Self.base64(password), password]
     }
@@ -175,8 +149,6 @@ struct SMTPClient: Sendable {
         Data(text.utf8).base64EncodedString()
     }
 
-    /// An address goes inside `<…>` on a command line, so one that could end the line or the brackets is
-    /// refused before anything is sent.
     private static func checkAddress(_ address: String) throws {
         guard !address.isEmpty, !address.unicodeScalars.contains(where: {
             $0.value < 0x20 || $0.value == 0x7F || $0 == "<" || $0 == ">"
@@ -184,7 +156,6 @@ struct SMTPClient: Sendable {
     }
 }
 
-/// A server's reply: its three-digit code and the text of each line, the code taken off.
 struct SMTPReply: Equatable, Sendable {
     var code: Int
     var lines: [String]
@@ -192,7 +163,6 @@ struct SMTPReply: Equatable, Sendable {
     var text: String { lines.joined(separator: "\n") }
 }
 
-/// One SMTP connection's reading and writing, for a single `send`.
 private final class SMTPConnection {
     private let socket: any MailSocket
     private var buffer = MailReadBuffer()
@@ -209,7 +179,6 @@ private final class SMTPConnection {
         try await socket.write(Data(bytes))
     }
 
-    /// Sends one command line and reads the server's reply.
     func reply(to line: String) async throws -> SMTPReply {
         try await write(Array("\(line)\r\n".utf8))
         return try await reply()
@@ -242,7 +211,6 @@ private final class SMTPConnection {
         throw SMTPFailure.unexpected("\(reply.code) \(redacted(reply.text))")
     }
 
-    /// Reads a reply of one line or several (`250-…` lines ending with `250 …`).
     func reply() async throws -> SMTPReply {
         var lines: [String] = []
         while true {
@@ -257,15 +225,12 @@ private final class SMTPConnection {
         }
     }
 
-    /// Upgrades the connection after the server's 220 to STARTTLS. Whatever the server sent before TLS
-    /// began is dropped: bytes sent in plain text after the 220 are not the server's to trust.
     func startTLS() async throws {
         buffer.removeAll()
         try await socket.startTLS()
         isTLS = true
     }
 
-    /// Says goodbye where the server can still hear it; a server that has gone is no failure here.
     func quitQuietly() async {
         _ = try? await reply(to: "QUIT")
     }

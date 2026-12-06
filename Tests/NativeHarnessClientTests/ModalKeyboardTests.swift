@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The keys every sheet and popover shares (`ModalKeyboardScope`, `ModalConfirmBehavior`): Escape goes
-/// back a step before it closes, a sheet with a multi-line editor confirms with Command-Return, and
-/// none of them takes a key from an input method's composition.
 @MainActor
 final class ModalKeyboardTests: XCTestCase {
     func testEscapeLeavesACompositionThenGoesBackThenCloses() {

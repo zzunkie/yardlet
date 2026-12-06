@@ -1,10 +1,6 @@
 import Darwin
 import Foundation
 
-// Read-only process sampler. No command arguments, environment, or conversation text are emitted.
-// Compile with swiftc -O; observe <app bundle> <seconds> [interval seconds] emits JSON lines.
-// Each snapshot drains Foundation's autoreleased bridge objects before sleeping, as an app's run loop
-// would. Keep only the live process identities and the previous counters, never the sample history.
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard arguments.count >= 2, let duration = Double(arguments[1]), duration.isFinite, duration > 0,
       arguments.count < 3 || Double(arguments[2]).map({ $0.isFinite && $0 > 0 }) == true else {
@@ -46,7 +42,6 @@ func cpuSeconds() -> Double {
     var r = rusage(); getrusage(RUSAGE_SELF, &r)
     return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6
 }
-// Verify the time unit against getrusage rather than assume a machine's timebase.
 let rawBefore = reading(getpid())!.cpu, cpuBefore = cpuSeconds()
 let calibrationEnd = ProcessInfo.processInfo.systemUptime + 0.03
 while ProcessInfo.processInfo.systemUptime < calibrationEnd { _ = getpid() }

@@ -3,8 +3,6 @@ import Darwin
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in native CLI probes. They create anonymous homes and synthetic histories, deny
-/// networking/keychain/account-home access, and never send a model input or restore real files.
 final class NativeConversationRewindProbeTests: XCTestCase {
     func testNativeClaudePlannedEmptyEditIdentityInitializesThroughBothRoutesWithoutAResumeOrModelInput() async throws {
         let binary = try binaryPath("NHC_CLAUDE_REWIND_PROBE_BINARY")
@@ -72,7 +70,6 @@ final class NativeConversationRewindProbeTests: XCTestCase {
                     XCTAssertEqual(after.turns.map(\.id), expectedIDs)
                     XCTAssertEqual(handle.providerSessionID, original.providerSessionID)
                     XCTAssertEqual(try Data(contentsOf: fixture.workingFile), fixture.workingBytes)
-                    // A lost acknowledgement/retry at this retained head must not remove it again.
                     if expectedIDs == [previousID] {
                         try await controller.prepareConversationEdit(edit, in: handle)
                         let retried = try await direct.loadTurns(for: handle, cursor: nil, limit: 50)
@@ -181,8 +178,6 @@ private struct NativeRewindFixture {
 
     func writeCodexHistory(path: String, providerID: String, previousID: String,
         targetID: String, paginated: Bool) throws {
-        // Foundation normalizes /private/var to /var, while the native CLI reports realpath.
-        // Compare the CLI's raw absolute path to the existing anonymous home's POSIX path.
         guard let canonical = realpath(root.appending(path: "codex").path, nil) else {
             throw HarnessAdapterError.invalidProviderEvent("Cannot resolve the anonymous probe home")
         }
@@ -207,8 +202,6 @@ private struct NativeRewindFixture {
                 rows.append(["timestamp": "2026-10-04T00:00:00.000Z", "ordinal": rows.count,
                     "type": "event_msg", "payload": payload])
                 if paginated, payload["type"] as? String == "user_message" {
-                    // Paginated full-item pages use the native item lifecycle, while legacy
-                    // narrative events alone populate only the summary projection.
                     rows.append(["timestamp": "2026-10-04T00:00:00.000Z", "ordinal": rows.count,
                         "type": "event_msg", "payload": ["type": "item_completed",
                             "thread_id": providerID, "turn_id": id,

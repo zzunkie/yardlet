@@ -3,7 +3,6 @@ import XCTest
 
 @MainActor
 final class SubtaskConversationActionsTests: XCTestCase {
-    /// The subtask pane shows a child conversation; its menus must not edit or restore the parent.
     func testAReadOnlyChildConversationGetsNoRewindActions() {
         var parent = ConversationActions()
         parent.rewind = ConversationRewindActions(

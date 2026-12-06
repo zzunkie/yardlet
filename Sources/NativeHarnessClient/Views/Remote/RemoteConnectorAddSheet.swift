@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import YardletRemote
 
-/// Keeps one browser operation alive as account snapshots redraw the remote Settings sheet.
 struct RemoteConnectorSetupSheet: View {
     let model: RemoteHostModel
     let reconnecting: ConnectorRecord?
@@ -21,7 +20,6 @@ struct RemoteConnectorSetupSheet: View {
     }
 }
 
-/// Adds to the host, while the default browser on this computer handles the person's sign-in.
 struct RemoteConnectorAddSheet: View {
     let hostName: String
     @Bindable var client: RemoteConnectorSetupClient
@@ -37,7 +35,6 @@ struct RemoteConnectorAddSheet: View {
     @State private var clientSecret = ""
     @State private var tenant = ""
     @State private var auth = Authentication.automatic
-    /// The directory row ↑ and ↓ moved to, which Return opens.
     @State private var highlighted: String?
     @FocusState private var isSearchFocused: Bool
 
@@ -148,7 +145,6 @@ struct RemoteConnectorAddSheet: View {
         auth = .automatic
     }
 
-    /// Escape's step back: a service's page to the directory, then the search's text.
     private func goBack() -> Bool {
         if selectedID != nil, reconnecting == nil, !client.isRunning {
             backToDirectory()
@@ -165,7 +161,6 @@ struct RemoteConnectorAddSheet: View {
         ConnectorPreset.all.filter { Self.supports($0) && ConnectorSetupGuide.matches($0, query: query) }
     }
 
-    /// The directory's rows in order, the custom connector last; none on a service's page.
     private var directoryIDs: [String] {
         guard reconnecting == nil, selectedID == nil else { return [] }
         return directoryPresets.map(\.id) + ["custom"]

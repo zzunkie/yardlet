@@ -1,15 +1,4 @@
 #!/bin/sh
-# Installs the Yardlet host for this account, without root (docs/LINUX_HOST.md, "Installing"): the program in
-# ~/.local/lib/yardlet and the command at ~/.local/bin/yardlet. A release carries this script as
-# yardlet-host-install.sh beside the packages it installs:
-#
-#   curl -fsSL https://github.com/zzunkie/yardlet/releases/latest/download/yardlet-host-install.sh | sh
-#
-# It checks that the computer can run the host (Linux on x86_64 or aarch64, glibc 2.35 or later, libcurl and SQLite),
-# downloads yardlet-host-linux-ARCH.tar.gz and its .sha256 from YARDLET_HOST_DOWNLOAD (the latest release by default),
-# checks the package against it, and puts the program in place of any installed before it. A package the same as the
-# one installed is left as it is. When the host runs as a systemd user service, it is restarted on the new program.
-# `yardlet host update` runs this script from the latest release.
 set -eu
 
 base=${YARDLET_HOST_DOWNLOAD:-https://github.com/zzunkie/yardlet/releases/latest/download}
@@ -28,7 +17,6 @@ case $(uname -m) in
   *) fail "There is no Yardlet host for $(uname -m); it runs on x86_64 and aarch64." ;;
 esac
 
-# glibc 2.35 or later: the host is built on Ubuntu 22.04's.
 glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }') || glibc=
 [ -n "$glibc" ] || fail "The Yardlet host needs glibc; this system's C library is another (musl, as on Alpine)."
 major=${glibc%%.*}
@@ -38,7 +26,6 @@ if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 35 ]; }; then
   fail "The Yardlet host needs glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or later); this system has $glibc."
 fi
 
-# The libraries the program links that are not part of glibc.
 ldconfig=$(command -v ldconfig || echo /sbin/ldconfig)
 missing=
 for library in libcurl.so.4 libsqlite3.so.0; do
@@ -82,8 +69,6 @@ tar -xzf "$work/$package" -C "$work/package"
 new=$("$work/package/yardlet/yardlet" --version) || fail "The downloaded program does not run on this computer."
 echo "$expected" > "$work/package/yardlet/.package-sha256"
 
-# The new program goes in beside the old one and takes its place in one rename; a host running keeps its own until it
-# restarts.
 mkdir -p "$(dirname "$lib")" "$bin"
 old=
 if [ -d "$lib" ]; then

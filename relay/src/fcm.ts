@@ -6,7 +6,6 @@ const encoder = new TextEncoder();
 
 export type PushError = "unregistered" | "invalid" | "rateLimited" | "unavailable" | "notConfigured";
 
-/** Where a push goes: FCM, or APNs for an iOS build signed for production or for development. */
 export type PushProvider = "fcm" | "apns" | "apns-sandbox";
 const PROVIDERS: readonly string[] = ["fcm", "apns", "apns-sandbox"] satisfies PushProvider[];
 
@@ -46,7 +45,6 @@ export function fcmCredentials(env: Env): FcmCredentials | null {
   }
 }
 
-/** Reads a relay `push` message; null when a field is missing or wrong. No `provider` means FCM. */
 export function parsePush(message: Record<string, unknown>): Push | null {
   const { provider = "fcm", to, urgent, collapse, ttl, data } = message;
   if (!isPushProvider(provider)) return null;
@@ -59,7 +57,6 @@ export function parsePush(message: Record<string, unknown>): Push | null {
   return { provider, to, urgent: urgent === true, collapse, ttl, data: data as Record<string, string> };
 }
 
-// One access token per isolate, reused until shortly before it expires.
 let cachedToken: { clientEmail: string; token: Promise<string>; expires: number } | undefined;
 
 function accessToken(credentials: FcmCredentials): Promise<string> {
@@ -114,7 +111,6 @@ async function requestAccessToken(credentials: FcmCredentials): Promise<{ token:
   return { token: body.access_token, expiresIn: typeof body.expires_in === "number" ? body.expires_in : 3600 };
 }
 
-/** Sends `push.data` as an FCM HTTP v1 data message; null when FCM accepted it. */
 export async function sendFcmPush(credentials: FcmCredentials, push: Push): Promise<PushError | null> {
   try {
     const token = await accessToken(credentials);

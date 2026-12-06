@@ -3,8 +3,6 @@ import QuartzCore
 import XCTest
 @testable import NativeHarnessClient
 
-/// Page frames reach the panel's layer from the event pipe's queue, and the main thread gets at
-/// most one already-shown frame per tab per turn.
 final class BrowserFrameDisplayTests: XCTestCase {
     private func surface(width: Int = 8, height: Int = 6) -> IOSurfaceRef {
         IOSurfaceCreate([
@@ -62,8 +60,6 @@ final class BrowserFrameDisplayTests: XCTestCase {
         XCTAssertTrue(display.currentSurface === onScreen, "the last frame stays while the next tab paints")
         XCTAssertTrue((layer.contents as AnyObject?) === onScreen)
 
-        // A cached frame of the next tab with a lower sequence than the one last shown is not skipped,
-        // so `showFrames(of:in:)` can place the latest cached frame of a tab the engine still draws.
         display.show(frame(2), surface: cached)
         XCTAssertTrue(display.currentSurface === cached)
     }
@@ -88,7 +84,6 @@ final class BrowserFrameDisplayTests: XCTestCase {
             batches.append(batch)
             delivered.fulfill()
         }
-        // All enqueued before the main thread runs the first delivery.
         events.enqueue([.frame(tab: 1, frame: frame(1)), .address(tab: 1, url: "https://a.example/")])
         events.enqueue([.frame(tab: 2, frame: frame(2)), .frame(tab: 1, frame: frame(3))])
         events.enqueue([.frame(tab: 1, frame: frame(4, layer: .popup)), .frame(tab: 1, frame: frame(5))])

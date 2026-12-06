@@ -3,8 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// The Yardlet MCP server speaks just enough MCP for a harness to list and call its tools. These
-/// pin the JSON-RPC a harness sees, and the local connection that carries each call to the app.
 final class YardletMCPServerTests: XCTestCase {
     private actor RecordingInvoker: AgentToolInvoking {
         private(set) var calls: [(tool: String, arguments: ToolJSON)] = []
@@ -104,8 +102,6 @@ final class YardletMCPServerTests: XCTestCase {
         let recorded = await invoker.calls
         XCTAssertEqual(recorded.last?.arguments, .object([:]), "Missing arguments are an empty object")
 
-        // The app lists the password manager's fill tool only while it is on, so the server forwards it
-        // rather than refusing a browser tool it does not list itself.
         let fill = try await reply(server, #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"browser_fill_credential","arguments":{"ref":"@e7"}}}"#)
         XCTAssertNil(fill?["error"])
         let forwarded = await invoker.calls
@@ -142,10 +138,7 @@ final class YardletMCPServerTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty, "No malformed call reaches the app")
     }
 
-    // MARK: - Local connection
-
     private func privateDirectory() -> URL {
-        // Unix socket paths are short; the per-user temporary folder leaves room.
         FileManager.default.temporaryDirectory.appending(path: "ytl-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
     }
 
@@ -185,8 +178,6 @@ final class YardletMCPServerTests: XCTestCase {
         }
     }
 
-    /// An endpoint that does not answer says whether the Yardlet that started the server has quit or still runs
-    /// with the connection gone; a server from an earlier build, which does not know, says either.
     func testTheServerSaysSoWhenYardletIsNotRunningOrDidNotStartIt() async throws {
         let missing = privateDirectory().appending(path: "tools.sock").path(percentEncoded: false)
         func call(appProcess: Int32?) async -> AgentToolResult {
@@ -220,8 +211,6 @@ final class YardletMCPServerTests: XCTestCase {
         XCTAssertEqual(unmanaged.failure?.kind, .refused)
     }
 
-    /// A call that went out and got no answer may have run: it says so, rather than that Yardlet could not be
-    /// reached. The server waits longer than the app runs a connector call, so the app's own answer comes first.
     func testACallYardletDoesNotAnswerHasAnUnknownOutcome() async throws {
         let directory = privateDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -251,8 +240,6 @@ final class YardletMCPServerTests: XCTestCase {
         XCTAssertThrowsError(try UnixSocketListener(path: file.appending(path: "tools.sock").path(percentEncoded: false)) { _, _ in Data() })
     }
 
-    /// The executable a harness starts, spoken to exactly as a harness would: JSON-RPC lines on
-    /// standard input, replies on standard output.
     func testTheBuiltServerAnswersOverStandardInputAndOutput() throws {
         let executable = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
             .appending(path: AgentToolEnvironment.executableName)
@@ -300,9 +287,6 @@ final class YardletMCPServerTests: XCTestCase {
             .contains("Yardlet is not running") == true)
     }
 
-    /// When a harness (such as a shared Codex app-server or Antigravity daemon) keeps standard input
-    /// open after its task is archived, `yardlet-mcp` still exits cleanly once the app answers its
-    /// `tools/watch` with `released: true`.
     func testTheBuiltServerExitsWhenItsTaskIsReleasedEvenWhileInputStaysOpen() async throws {
         let executable = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
             .appending(path: AgentToolEnvironment.executableName)
@@ -344,16 +328,11 @@ final class YardletMCPServerTests: XCTestCase {
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
             #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
         ]
-        // Keep `input` intentionally open to mirror a shared harness keeping the pipe open.
         try input.fileHandleForWriting.write(contentsOf: Data((requests.joined(separator: "\n") + "\n").utf8))
         try await waitUntil(timeout: .seconds(10)) { !process.isRunning }
         XCTAssertEqual(process.terminationStatus, 0)
     }
 
-    /// When a harness (such as Antigravity CLI replaying a saved conversation after a Yardlet
-    /// restart) starts a stale `yardlet-mcp` whose `YARDLET_TOOLS_APP_PID` has already exited, the
-    /// server omits duplicate instructions, returns an empty `tools/list` instead of falling back
-    /// to the 45-tool built-in catalog, and exits cleanly even while standard input stays open.
     func testTheBuiltServerReturnsNoToolsAndExitsWhenItsYardletAppHasExited() async throws {
         let executable = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
             .appending(path: AgentToolEnvironment.executableName)
@@ -402,7 +381,6 @@ final class YardletMCPServerTests: XCTestCase {
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
             #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
         ]
-        // Keep `input` intentionally open to mirror `agy acp` keeping a restored MCP server open.
         try input.fileHandleForWriting.write(contentsOf: Data((requests.joined(separator: "\n") + "\n").utf8))
         try await waitUntil(timeout: .seconds(10)) { !process.isRunning }
         XCTAssertEqual(process.terminationStatus, 0)

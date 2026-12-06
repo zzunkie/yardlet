@@ -13,7 +13,6 @@ final class NativeForkMenuRenderingTests: XCTestCase {
         let directory = try WindowlessRender.directory("native-fork-qa")
         for appearance in [ColorScheme.light, .dark] {
             let view = VStack(alignment: .leading, spacing: 12) {
-                // The turn's actions as its messages draw them, shown as on hover.
                 HStack(spacing: 12) {
                     ConversationMessageActionButtons(actions: [ConversationTurnAction.fork, .editTurn].map {
                         $0.messageAction(turn: ConversationTurn(id: "turn-qa", status: .completed, timing: ConversationTurnTiming()),
@@ -24,12 +23,10 @@ final class NativeForkMenuRenderingTests: XCTestCase {
                 Divider()
                 ComposerCommandRow(command: command)
             }.padding(12).frame(width: 340).background(ParityTheme.input).environment(\.colorScheme, appearance)
-            // The actions are AppKit buttons, as the copy beside them is, which only a window draws.
             let capture = try WindowlessRender.hosted(view, size: NSSize(width: 340, height: 140),
                                                       appearance: WindowlessRender.Appearance(appearance))
             let bitmap = capture.bitmap
             XCTAssertEqual(bitmap.pixelsWide, Int(340 * capture.backingScaleFactor))
-            // Unsupported native render nodes used to produce a yellow/black placeholder.
             var placeholder = 0
             for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
                 for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {

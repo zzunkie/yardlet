@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The change a Claude tool request would make, read from the tool inputs a real Claude Code
-/// 2.1.291 task sent (Edit, Bash) and the documented MultiEdit and Write shapes.
 final class ClaudePermissionPreviewTests: XCTestCase {
     private let calcPath = "/Users/someone/Desktop/workspace/yardlet-sandbox/calc.py"
 
@@ -15,8 +13,6 @@ final class ClaudePermissionPreviewTests: XCTestCase {
             "new_string": .string("def add(a, b):\n    return a + b")
         ])
     }
-
-    // MARK: - Reading the tool input
 
     func testEditReadsAsOneReplacementInItsFile() throws {
         let preview = try XCTUnwrap(ClaudeProtocol.preview(toolName: "Edit", input: editInput))
@@ -70,11 +66,9 @@ final class ClaudePermissionPreviewTests: XCTestCase {
         XCTAssertEqual(bounded.text.split(separator: "\n").count, 200)
         XCTAssertEqual(bounded.omittedLineCount, 50)
 
-        // Stopping at the final newline leaves nothing out.
         let exact = (1...200).map { "line \($0)" }.joined(separator: "\n") + "\n"
         XCTAssertEqual(PermissionPreviewText(bounding: exact), PermissionPreviewText(text: exact, omittedLineCount: 0))
 
-        // A line cut by the character bound is not shown in full, so it counts as left out.
         let wide = String(repeating: "x", count: 30) + "\nsecond"
         let cut = PermissionPreviewText(bounding: wide, characterLimit: 10)
         XCTAssertEqual(cut.text, String(repeating: "x", count: 10))
@@ -90,8 +84,6 @@ final class ClaudePermissionPreviewTests: XCTestCase {
         XCTAssertEqual(edits.count, PermissionRequestPreview.editLimit)
         XCTAssertEqual(omitted, 5)
     }
-
-    // MARK: - Diff lines
 
     func testTheRealEditsReadAsCompactDiffs() throws {
         guard case let .edits(_, edits, _)? = ClaudeProtocol.preview(toolName: "Edit", input: editInput) else {
@@ -120,7 +112,6 @@ final class ClaudePermissionPreviewTests: XCTestCase {
         new[4] = "changed 5"
         new[34] = "changed 35"
         let rows = PermissionRequestPreviewProjection.changedLines(from: old, to: new)
-        // Three lines each side of each change, and one rule for the long unchanged run between.
         XCTAssertEqual(rows.map(\.kind), [.context, .context, .context, .deletion, .addition, .context, .context, .context,
                                           .separator,
                                           .context, .context, .context, .deletion, .addition, .context, .context, .context])
@@ -175,8 +166,6 @@ final class ClaudePermissionPreviewTests: XCTestCase {
         XCTAssertFalse(bash.repeats("Network access"))
     }
 
-    // MARK: - Saved transcripts
-
     func testThePreviewAndToolCallSurviveASavedTranscriptAndOldCardsKeepDecoding() throws {
         let request = PermissionRequest(
             id: "permission-1", title: "Edit", detail: "calc.py", command: nil,
@@ -195,8 +184,6 @@ final class ClaudePermissionPreviewTests: XCTestCase {
         XCTAssertEqual(unreadable.toolCallID, "toolu_02")
         XCTAssertNil(unreadable.preview)
     }
-
-    // MARK: - Folding an answered request into its tool card
 
     func testAnAllowedRequestReadsOnItsToolCardWhileOthersKeepTheirCards() {
         let user = TranscriptEntry(content: .user(text: "Fix the tests"))
@@ -232,7 +219,6 @@ final class ClaudePermissionPreviewTests: XCTestCase {
             XCTAssertTrue(shown.contains(kept.id.uuidString))
         }
 
-        // Folded inside a finished turn's work details as well.
         let final = TranscriptEntry(content: .assistant(text: "Done", isStreaming: false))
         let finished = TranscriptConversationProjection.presentation(
             from: [user, editTool, allowed, final], harness: .claudeCode, status: .ready, latestTurnIsComplete: true
@@ -240,8 +226,6 @@ final class ClaudePermissionPreviewTests: XCTestCase {
         XCTAssertTrue(finished.foldsWork, "the finished turn's work was not folded")
         XCTAssertEqual(finished.work.map(\.id), [editTool.id.uuidString])
     }
-
-    // MARK: - The route the app ships
 
     func testThePreviewAndToolCallCrossTheYHPRouteTheAppShips() async throws {
         let transport = FakeClaudeTransport()

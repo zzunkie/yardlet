@@ -1,18 +1,11 @@
 import Foundation
 import WinSDK
 
-/// `ApplicationAttention` for the Windows app, as `MacApplicationAttention` is the Dock's: whether a Yardlet window
-/// is in front, the count of tasks that need the person over the main window's taskbar button (`WindowsTaskbarBadge`,
-/// as the Dock badge counts them), the button flashing for a new approval while Yardlet is behind other apps (until
-/// the window comes forward, as Windows apps ask for attention), and the main window brought forward for a
-/// notification's click.
 @MainActor
 final class WindowsApplicationAttention: ApplicationAttention {
-    /// The main window's handle, once it is open; the count waiting until then goes on its button.
     var mainWindow: HWND? {
         didSet { showBadge() }
     }
-    /// Shows the task the click chose, once the window is forward.
     var onBringForward: (() -> Void)?
     private let badge = WindowsTaskbarBadge()
     private var badgeLabel: String?
@@ -47,7 +40,6 @@ final class WindowsApplicationAttention: ApplicationAttention {
         onBringForward?()
     }
 
-    /// The main window, while it is a window of this process.
     private var ownWindow: HWND? {
         guard let mainWindow, IsWindow(mainWindow) else { return nil }
         var process: DWORD = 0

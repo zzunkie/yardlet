@@ -1,9 +1,6 @@
 import AppKit
 import Foundation
 
-/// The question Settings › General › Simulator asks as it turns off, when Yardlet installed something for the
-/// simulators that is still as it left it: Remove first, Keep second. What Xcode, Android Studio or the person
-/// installed is never listed.
 struct SimulatorRemovalQuestion: Equatable {
     let title: String
     let message: String
@@ -25,7 +22,6 @@ struct SimulatorRemovalQuestion: Equatable {
         return alert
     }
 
-    /// What could not be removed, and why.
     @MainActor
     static func failureAlert(_ failures: [(SimulatorInstalledItem, String)]) -> NSAlert {
         let alert = NSAlert()

@@ -4,7 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletRemote
 
-/// The real remote add form, with no network or sign-in, drawn in `.build/remote-connectors-qa`.
 @MainActor
 final class RemoteConnectorSetupRenderingTests: XCTestCase {
     private func client() -> RemoteConnectorSetupClient {

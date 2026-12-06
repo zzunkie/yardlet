@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The exact content used by the native link buttons. Kept independently renderable because
-/// ImageRenderer does not render AppKit's link-button backing view.
 struct HarnessSubtaskActionLabel: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
@@ -11,13 +9,10 @@ struct HarnessSubtaskActionLabel: View {
     }
 }
 
-/// The same task-owned panel chrome as Changes/Files. It has no composer: an agent's log does
-/// not establish an independently writable chat or transfer ownership of the agent loop.
 struct HarnessSubtaskPane: View {
     let activity: HarnessActivity
     let session: SessionRecord
     let readingPosition: TranscriptReadingPosition
-    /// What the child conversation offers; by default nothing beyond reading it.
     var actions = ConversationActions()
     let load: @MainActor @Sendable () async throws -> HarnessSubtaskTranscript
     let onClose: () -> Void

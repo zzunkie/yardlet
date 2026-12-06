@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A menu item that runs a closure, for AppKit menus built around views that have no responder action of their own.
 @MainActor
 final class ActionMenuItem: NSMenuItem {
     private let run: () -> Void
@@ -19,15 +18,12 @@ final class ActionMenuItem: NSMenuItem {
     @objc private func runAction() { run() }
 }
 
-/// What a right-click menu does with a file on disk, the same everywhere a file is shown: its own app, Finder and
-/// its path.
 @MainActor
 enum FileMenuActions {
     static func open(_ url: URL) { NSWorkspace.shared.open(url) }
 
     static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
-    /// A directory link opens in Finder. A package is revealed there without launching it.
     static func openFolderLink(_ url: URL, in workspace: URL) -> Bool {
         guard let folder = WorkspaceFileLocation.folder(url, in: workspace) else { return false }
         if NSWorkspace.shared.isFilePackage(atPath: folder.path(percentEncoded: false)) { reveal(folder) }
@@ -37,7 +33,6 @@ enum FileMenuActions {
 
     static func copyPath(_ url: URL) { TranscriptClipboard.copy(url.path(percentEncoded: false)) }
 
-    /// Opens the file in Preview, falling back to its own app where Preview is missing.
     static func openInPreview(_ url: URL) {
         guard let preview = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") else {
             return open(url)
@@ -46,14 +41,10 @@ enum FileMenuActions {
     }
 }
 
-/// The right-click menu of an image anywhere in the app: viewing it over the window, copying or saving its bytes,
-/// and, for a file on disk, its app, Finder and its path. The bytes are read when a copy or a save asks for them.
 struct ImageContextMenu: View {
     let name: String
     let data: @MainActor @Sendable () async -> Data?
-    /// The image's file, when it is one on disk.
     var file: URL?
-    /// Opens the image over the window (`openImageViewer`); nil where it is already shown that way.
     var view: (() -> Void)?
 
     init(name: String, file: URL? = nil, view: (() -> Void)? = nil,
@@ -64,7 +55,6 @@ struct ImageContextMenu: View {
         self.data = data
     }
 
-    /// The menu of an image the viewer can show.
     init(_ item: ImageViewerItem, view: (() -> Void)? = nil) {
         var file: URL?
         if case let .url(url) = item.source, url.isFileURL { file = url }

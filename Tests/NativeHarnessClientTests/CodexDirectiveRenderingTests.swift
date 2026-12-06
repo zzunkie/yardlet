@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a Codex answer's directives as the Codex app draws them, offscreen into
-/// `.build/codex-directive-qa/`, light and dark.
 @MainActor
 final class CodexDirectiveRenderingTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
@@ -13,7 +11,6 @@ final class CodexDirectiveRenderingTests: XCTestCase {
     func testACodexAnswerDrawsItsDirectivesAsTheCodexAppDoes() throws {
         let directory = try WindowlessRender.directory("codex-directive-qa")
         for appearance in WindowlessRender.Appearance.allCases {
-            // The window offers a new task, so the suggested task's card offers its suggestion.
             let drawing = try ConversationDrawing.draw(conversation().environment(\.startSuggestedTask, { _ in }),
                                                       size: NSSize(width: 760, height: 1_100), appearance: appearance)
             try WindowlessRender.writePNG(drawing.capture.bitmap,
@@ -55,18 +52,15 @@ final class CodexDirectiveRenderingTests: XCTestCase {
         host.settle(passes: 10)
         func texts() -> String { host.accessibilityElements().map(\.description).joined(separator: "\n") }
 
-        // "Use suggestion" hands the prompt to a new task.
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Use suggestion")))
         XCTAssertEqual(opened.prompts, ["Add fuzz tests for the parser that feed it random byte strings and check it never crashes."])
 
-        // A comment opens its file at its line.
         let label = L10n.format("View %@ in %@", "Off by one", "Sources/Parser.swift:40-44")
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: label), texts())
         let commentLink = try XCTUnwrap(opened.urls.last)
         XCTAssertEqual(commentLink.path(percentEncoded: false), "/work/app/Sources/Parser.swift")
         XCTAssertEqual(commentLink.fragment, "L40-L44")
 
-        // The fourth comment shows on request, and folds again.
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show 1 more comment")))
         host.settle(passes: 8)
         XCTAssertTrue(texts().contains("Long function"), texts())
@@ -77,7 +71,6 @@ final class CodexDirectiveRenderingTests: XCTestCase {
         host.settle(passes: 8)
         XCTAssertFalse(texts().contains("Long function"), texts())
 
-        // A closed disclosure opens on its summary.
         XCTAssertFalse(texts().contains("The build failed in"))
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "Build log"))
         host.settle(passes: 8)
@@ -119,7 +112,6 @@ final class CodexDirectiveRenderingTests: XCTestCase {
             .appending(path: "codex-answer-find-opened-light.png"))
     }
 
-    /// Claude writing the same words gets no Codex cards: they are its text.
     func testAnotherHarnessDrawsTheDirectivesAsText() throws {
         let directory = try WindowlessRender.directory("codex-directive-qa")
         let entries = [TranscriptEntry(content: .user(text: "Fix the parser crash on empty input")),
@@ -138,9 +130,6 @@ final class CodexDirectiveRenderingTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
-    /// An answer in the shapes the real threads hold, with made-up words.
     private static let answer = """
     I fixed the parser. The bug was in :codex-file-citation{path="/work/app/Sources/Parser.swift" line_range_start=40 line_range_end=44}, \
     and the report is in :codex-file-citation{path="/work/app/out/report.pdf" artifact_kind="document" page_number="3" purpose="output"}. \
@@ -197,7 +186,6 @@ final class CodexDirectiveRenderingTests: XCTestCase {
         return CodexTaskState(thread: thread)
     }
 
-    /// What the cards asked the window to do. Only the main thread touches it.
     private final class Recorder: @unchecked Sendable {
         var urls: [URL] = []
         var prompts: [String] = []

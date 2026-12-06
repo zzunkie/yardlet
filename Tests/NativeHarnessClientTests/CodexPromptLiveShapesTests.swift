@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in, read-only: reads the Codex user messages in the rollout files listed in
-/// `NHC_PROMPT_LIVE_FILES` (one path a line; `.jsonl`, or `.jsonl.zst` read through `zstd -dc`) and
-/// counts how many carry each context section, what the conversation draws of them, and any context
-/// left in the request it shows. It prints counts only, never a message's words.
 final class CodexPromptLiveShapesTests: XCTestCase {
     func testRealSentMessagesShowTheirRequest() throws {
         guard let list = ProcessInfo.processInfo.environment["NHC_PROMPT_LIVE_FILES"] else {
@@ -36,11 +32,9 @@ final class CodexPromptLiveShapesTests: XCTestCase {
     private func count(_ prompt: CodexUserPrompt, text: String, into counts: inout [String: Int]) {
         counts["read as prompt", default: 0] += 1
         if text.contains("## My request for Codex:") { counts["marker for Codex", default: 0] += 1 }
-        // The sections the context holds, by their headers.
         for (name, header) in Self.sections where prompt.requestPrefix.contains(header) {
             counts["section \(name)", default: 0] += 1
         }
-        // What the conversation draws of them.
         let drawn = prompt.attachments
         let drawnCounts: [(String, Int)] = [
             ("files", drawn.files.filter { !$0.isPasted }.count), ("pasted files", drawn.files.filter(\.isPasted).count),
@@ -56,7 +50,6 @@ final class CodexPromptLiveShapesTests: XCTestCase {
         }
         if drawn.files.contains(where: { $0.lineInfo != nil }) { counts["messages drawing files with lines", default: 0] += 1 }
         if prompt.request.isEmpty { counts["empty request", default: 0] += 1 }
-        // Context left in what the bubble shows.
         let request = prompt.request
         for (name, header) in Self.sections where request.split(separator: "\n").contains(where: { $0.hasPrefix(header) }) {
             counts["left raw \(name)", default: 0] += 1
@@ -82,7 +75,6 @@ final class CodexPromptLiveShapesTests: XCTestCase {
         ("response annotations", "# Response annotations:"), ("review", "## Code review guidelines:")
     ]
 
-    /// Lines that open a request, outside fenced code blocks.
     private static func markerLinesOutsideCode(_ text: String) -> Int {
         var inFence = false
         var count = 0
@@ -93,7 +85,6 @@ final class CodexPromptLiveShapesTests: XCTestCase {
         return count
     }
 
-    /// A user message's text: a completed `UserMessage` item's text parts, or a `user_message` event.
     private static func userMessage(in line: Data) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               object["type"] as? String == "event_msg",
@@ -104,7 +95,6 @@ final class CodexPromptLiveShapesTests: XCTestCase {
         return content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
     }
 
-    /// Each line of a rollout that may hold a user message, read in pieces.
     private func forEachLine(of path: String, _ body: (Data) -> Void) throws {
         let handle: FileHandle
         var process: Process?

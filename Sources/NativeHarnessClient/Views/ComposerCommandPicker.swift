@@ -1,13 +1,10 @@
 import SwiftUI
 
-/// The same provider-owned choices serve the + menu and a typed slash prefix. This view has no
-/// submission or provider action: its only action returns a choice to the draft's composer.
 struct ComposerCommandPicker: View {
     let commands: [ProviderComposerCommand]
     var query = ""
     var isLoading = false
     var error: String?
-    /// The row Return and Tab choose; arrow keys in the composer move it.
     var highlightedIndex: Int? = nil
     let onSelect: (ProviderComposerCommand) -> Void
     @State private var rowsHeight: CGFloat = 0
@@ -32,7 +29,6 @@ struct ComposerCommandPicker: View {
                         ComposerCommandRows(commands: matches, highlightedIndex: highlightedIndex, onSelect: onSelect)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
                     }
-                    // A short list keeps its own height; a long one scrolls within the bound.
                     .frame(height: min(rowsHeight, 240))
                     .onChange(of: highlightedIndex) { _, index in
                         if let index, matches.indices.contains(index) { proxy.scrollTo(matches[index].id) }
@@ -45,8 +41,6 @@ struct ComposerCommandPicker: View {
     }
 }
 
-/// The rows with their group headings (the Codex app lists Skills under its own heading).
-/// Renderable outside the scroll container.
 struct ComposerCommandRows: View {
     let commands: [ProviderComposerCommand]
     var highlightedIndex: Int? = nil
@@ -55,7 +49,6 @@ struct ComposerCommandRows: View {
     private struct Line: Identifiable {
         let index: Int
         let command: ProviderComposerCommand
-        /// The group heading shown above this row, when the row starts a group.
         let heading: String?
         var id: String { command.id }
     }
@@ -91,7 +84,6 @@ struct ComposerCommandRows: View {
     }
 }
 
-/// Shared row content, also renderable independently of the platform's scroll container.
 struct ComposerCommandRow: View {
     let command: ProviderComposerCommand
     var isHighlighted = false

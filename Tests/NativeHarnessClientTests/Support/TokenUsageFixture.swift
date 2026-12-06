@@ -1,11 +1,7 @@
 import Foundation
 @testable import NativeHarnessClient
 
-/// A month of usage shaped like a heavy Claude Code user's on a Mac (the last eight days' API
-/// cost per day and the token and cost mix by kind follow a real local count), with a little
-/// Codex beside it, three accounts' limits and one window running out before it resets.
 enum TokenUsageFixture {
-    /// Claude Code's API-equivalent cost per day, oldest first; the last is today so far.
     private static let claudeCost: [Double] = [
         1420, 1980, 2310, 870, 640, 1750, 2480, 2890, 1960, 2140, 1120, 760, 1530, 2650, 3120,
         2240, 1870, 980, 1340, 2760, 2410, 1690, 3606, 1898, 2255, 1231, 1267, 2073, 3021, 2050
@@ -15,7 +11,6 @@ enum TokenUsageFixture {
         0, 47, 112, 74
     ]
 
-    /// Claude Code (Opus 5.5) per dollar: tokens and requests, and how a dollar splits by kind.
     private static func claude(_ dollars: Double) -> TokenUsageAmount {
         let tokens = dollars * 2_645_000
         return TokenUsageAmount(
@@ -26,7 +21,6 @@ enum TokenUsageFixture {
                        .freshInput: dollars * 0.000_06])
     }
 
-    /// Codex (GPT-6 Astra) per dollar.
     private static func codex(_ dollars: Double) -> TokenUsageAmount {
         let tokens = dollars * 727_000
         return TokenUsageAmount(
@@ -53,7 +47,6 @@ enum TokenUsageFixture {
             requests: Int(Double(amount.requests) * share), kindCost: amount.kindCost.mapValues { $0 * share })
     }
 
-    /// A harness's count whose model has no price.
     private static func tokensOnly(_ amount: TokenUsageAmount) -> TokenUsageAmount {
         var amount = amount
         amount.kindCost = [:]

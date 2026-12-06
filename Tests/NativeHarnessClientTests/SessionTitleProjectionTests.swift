@@ -38,8 +38,6 @@ final class SessionTitleProjectionTests: XCTestCase {
             ),
             "Fix the OAuth callback race"
         )
-        // A request the fallback cannot shorten is told apart from the provisional label by
-        // its folder; a provider title that arrives later replaces it.
         XCTAssertEqual(
             SessionTitleProjection.fallbackTitle(
                 firstUserMessage: "test_calc.py를 실행해서 고쳐줘",

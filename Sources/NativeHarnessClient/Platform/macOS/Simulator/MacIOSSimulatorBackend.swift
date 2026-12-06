@@ -1,12 +1,6 @@
 import Darwin
 import Foundation
 
-/// The Mac's iOS simulators, through the selected or newest Xcode's `simctl`. Simulator.app is never opened: a
-/// device boots without a window, and the simulator host shows its screen in the panel.
-///
-/// xcode-select is never changed; an Xcode other than the selected one is named to `xcrun` with `DEVELOPER_DIR`.
-/// `simctl` runs only once that Xcode's first launch is done (`xcodebuild -checkFirstLaunchStatus`), as Xcode's
-/// `simctl` would otherwise start the first launch's installation itself.
 struct MacIOSSimulatorBackend: SimulatorBackend {
     var runner: any CLICommandRunning = LiveCLICommandRunner()
     var applicationsFolder = URL(filePath: "/Applications", directoryHint: .isDirectory)
@@ -55,29 +49,22 @@ struct MacIOSSimulatorBackend: SimulatorBackend {
     func boot(_ device: SimulatorDevice, with toolchain: SimulatorToolchain) async throws -> SimulatorBootStart {
         let result = await simctl(["boot", device.identity.value], with: toolchain, timeout: .seconds(120))
         if result.succeeded { return .started }
-        // `simctl` answers a device already on, or starting, with "Unable to boot device in current state: Booted".
         if result.stderr.contains("current state: Boot") { return .alreadyOn }
         throw SimulatorCommandError(message: result.failureSummary)
     }
 
     func waitUntilReady(_ device: SimulatorDevice, with toolchain: SimulatorToolchain) async throws {
-        // `bootstatus` waits for a device that is off to be started by someone, so it runs only after a boot, and
-        // never longer than a first boot after a new runtime's data migration takes.
         let result = await simctl(["bootstatus", device.identity.value], with: toolchain, timeout: .seconds(300))
         guard result.succeeded else { throw SimulatorCommandError(message: result.failureSummary) }
     }
 
     func shutDown(_ device: SimulatorDevice, with toolchain: SimulatorToolchain) async throws {
-        // Short: the quit waits for it. A device stops in about four seconds.
         let result = await simctl(["shutdown", device.identity.value], with: toolchain, timeout: .seconds(20))
         guard result.succeeded || result.stderr.contains("current state: Shutdown") else {
             throw SimulatorCommandError(message: result.failureSummary)
         }
     }
 
-    /// A new device of the original's device type and runtime, in the default device set beside the person's own:
-    /// Xcode's build and run (`xcodebuild -destination id=<UDID>`) and `simctl` without `--set` find only devices
-    /// there, and the agent hands the copy's UDID to them. Its name says Yardlet made it; `deleteCopy` removes it.
     func makeCopy(of device: SimulatorDevice, with toolchain: SimulatorToolchain) async throws -> SimulatorDevice {
         guard let type = device.deviceTypeIdentifier, let runtime = device.runtimeIdentifier else {
             throw SimulatorCommandError(message: "simctl did not list \(device.name)'s device type")
@@ -97,18 +84,13 @@ struct MacIOSSimulatorBackend: SimulatorBackend {
         guard device.kind == .iOSSimulator else { return }
         _ = await simctl(["shutdown", device.value], with: toolchain, timeout: .seconds(20))
         let result = await simctl(["delete", device.value], with: toolchain, timeout: .seconds(60))
-        // A copy already gone, removed in Xcode, is as good as deleted.
         guard result.succeeded || result.stderr.contains("Invalid device") else {
             throw SimulatorCommandError(message: result.failureSummary)
         }
     }
 
-    /// "iPhone 17 (Yardlet)": the name Xcode's list shows while the copy exists.
     static func copyName(of name: String) -> String { "\(name) (Yardlet)" }
 
-    /// The device's `launchd_sim`: CoreSimulator runs each booted device as a launchd job of the person's own,
-    /// `com.apple.CoreSimulator.SimDevice.<UDID>`, whose process is the device's `launchd_sim`, and removes the job
-    /// when the device stops. The process's start time goes with its ID, which repeats after the Mac restarts.
     func bootIdentity(of device: SimulatorDeviceIdentity, with toolchain: SimulatorToolchain) async
         -> SimulatorBootIdentity? {
         guard device.kind == .iOSSimulator else { return nil }
@@ -126,15 +108,11 @@ struct MacIOSSimulatorBackend: SimulatorBackend {
     }
 }
 
-/// An Xcode on this Mac.
 struct XcodeInstall: Equatable, Sendable {
     var developerDirectory: URL
-    /// Its version ("27.2"), from `Contents/version.plist`.
     var version: String?
 }
 
-/// Which Xcode the simulators run with: the one xcode-select names when it is a full Xcode, else the newest in
-/// /Applications. The Command Line Tools have no simulators.
 enum XcodeLocator {
     static func choose(selected: String?, installs: [XcodeInstall]) -> XcodeInstall? {
         if let selected, let install = install(developerDirectory: URL(filePath: selected, directoryHint: .isDirectory)) {
@@ -145,7 +123,6 @@ enum XcodeLocator {
         }
     }
 
-    /// The `Xcode*.app` in the folder, beta or not.
     static func installs(in applications: URL) -> [XcodeInstall] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: applications.path(percentEncoded: false))) ?? []
         return names.filter { $0.hasPrefix("Xcode") && $0.hasSuffix(".app") }.sorted().compactMap {
@@ -153,7 +130,6 @@ enum XcodeLocator {
         }
     }
 
-    /// The Xcode whose developer folder this is, when it is a full Xcode's, with `simctl`.
     static func install(developerDirectory: URL) -> XcodeInstall? {
         let contents = developerDirectory.deletingLastPathComponent()
         guard developerDirectory.lastPathComponent == "Developer", contents.lastPathComponent == "Contents",
@@ -167,7 +143,6 @@ enum XcodeLocator {
     }
 }
 
-/// `simctl list`'s JSON.
 enum SimctlList {
     struct Runtime: Decodable, Equatable {
         var identifier: String
@@ -196,8 +171,6 @@ enum SimctlList {
         try JSONDecoder().decode(Listing.self, from: data).runtimes ?? []
     }
 
-    /// `simctl list devices -j`: the available devices of the iOS runtimes, by runtime, newest first, each runtime's
-    /// in `simctl`'s order. A device of a runtime that is missing or not available is not available itself.
     static func devices(from data: Data) throws -> [SimulatorDevice] {
         let listing = try JSONDecoder().decode(Listing.self, from: data)
         let runtimes = (listing.devices ?? [:]).compactMap { key, devices -> (identifier: String, version: String, [Device])? in
@@ -212,7 +185,6 @@ enum SimctlList {
         }
     }
 
-    /// "27.2" for `com.apple.CoreSimulator.SimRuntime.iOS-27-2`; nil for another platform's runtime.
     static func iOSVersion(ofRuntime identifier: String) -> String? {
         let prefix = "com.apple.CoreSimulator.SimRuntime.iOS-"
         guard identifier.hasPrefix(prefix) else { return nil }
@@ -230,7 +202,6 @@ enum SimctlList {
         }
     }
 
-    /// The `"PID" = 1234;` line of `launchctl list <label>`, which a job that is not running has none of.
     static func launchdJobProcessID(_ output: String) -> Int32? {
         for line in output.split(whereSeparator: \.isNewline) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -242,7 +213,6 @@ enum SimctlList {
     }
 }
 
-/// A process's name and start time, from the kernel (`proc_pidinfo`, `PROC_PIDTBSDINFO`).
 enum MacProcessStart {
     static func read(_ processID: Int32) -> (name: String, startMicroseconds: Int64)? {
         var info = proc_bsdinfo()

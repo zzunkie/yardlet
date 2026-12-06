@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The conveniences the Claude and Codex apps both offer inside a conversation: a message's menu
-/// with what is under the pointer (a code block, a web link, a file link, a link to another task) and
-/// the whole message, a table's "Expand table" and "Copy table", and a command's "Copy command" and
-/// "Copy output".
 @MainActor
 final class ConversationConveniencesTests: XCTestCase {
     static let otherTask = UUID(uuidString: "4EBD4D44-7698-409A-A317-9F7AAD442C2E")!
@@ -56,7 +52,6 @@ final class ConversationConveniencesTests: XCTestCase {
         return host
     }
 
-    /// The menu's titles, a separator as "—".
     private func menu(at word: String, in text: TranscriptProseTextView, atEnd: Bool = false) throws -> [String] {
         try menuItems(at: word, in: text, atEnd: atEnd).map { $0.isSeparatorItem ? "—" : $0.title }
     }
@@ -87,8 +82,6 @@ final class ConversationConveniencesTests: XCTestCase {
         defer { host.close() }
         let text = try text(in: host)
 
-        // A web link opens in the task's browser panel, or in the default browser. The menu over a link is
-        // the link's alone: the text system's own link, writing and font items give way.
         let link = try menu(at: "the docs", in: text)
         XCTAssertEqual(link, [L10n.string("Open in the browser panel"), L10n.string("Open in default browser"),
                               "—", L10n.string("Copy link"), L10n.string("Copy message")], "\(link)")
@@ -101,7 +94,6 @@ final class ConversationConveniencesTests: XCTestCase {
         try menuItems(at: "the parser", in: text).first { $0.title == L10n.string("Open file") }.map(perform)
         XCTAssertEqual(opened.map { $0.path(percentEncoded: false) }, ["/tmp/yardlet-conveniences/Sources/Parser.swift"])
 
-        // A link to another task opens it as its sidebar row's menu does, and copies as it was written.
         let task = try menu(at: "the other task", in: text)
         XCTAssertEqual(task, [L10n.string("Open task"), L10n.string("Open in New Tab"), L10n.string("Open in Split View"),
                               L10n.string("Open in Side Panel"), "—", L10n.string("Copy link"), L10n.string("Copy message")],
@@ -114,7 +106,6 @@ final class ConversationConveniencesTests: XCTestCase {
         XCTAssertEqual(opened.last, TaskLink.url(Self.otherTask))
         try menuItems(at: "the other task", in: text).first { $0.title == L10n.string("Copy link") }.map(perform)
         XCTAssertEqual(TranscriptClipboard.pasteboard.string(forType: .string), "[the other task](#\(Self.otherTask.uuidString))")
-        // With words selected, their Copy heads the copies.
         text.setSelectedRange((text.string as NSString).range(of: "See"))
         let selected = try menuItems(at: "the other task", in: text)
         XCTAssertEqual(selected.firstIndex { $0.action == #selector(NSText.copy(_:)) }, 5, "\(selected.map(\.title))")
@@ -122,7 +113,6 @@ final class ConversationConveniencesTests: XCTestCase {
 
         let code = try menu(at: "print(answer)", in: text)
         XCTAssertEqual(Array(code.prefix(2)), [L10n.string("Copy code"), L10n.string("Copy message")], "\(code)")
-        // The app's copies go to the test process's own pasteboard, never the person's.
         let pasteboard = TranscriptClipboard.pasteboard
         XCTAssertNotEqual(pasteboard.name, NSPasteboard.general.name)
         try menuItems(at: "print(answer)", in: text).first { $0.title == L10n.string("Copy code") }.map(perform)
@@ -131,9 +121,6 @@ final class ConversationConveniencesTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), Self.message)
     }
 
-    /// A record of work on another computer names that computer's files: a file link there offers only
-    /// its path, and a click on it opens nothing on this Mac. Web links are as before. Only the menu is
-    /// built; nothing is shown or opened in Finder.
     func testAFileOnAnotherComputerIsNamedNotOpened() throws {
         var opened: [URL] = []
         let host = makeHost(Message(opened: { opened.append($0) }, opensLocalFiles: false))
@@ -142,7 +129,6 @@ final class ConversationConveniencesTests: XCTestCase {
         let file = try menu(at: "the parser", in: text)
         XCTAssertEqual(Array(file.prefix(2)), [L10n.string("Copy path"), L10n.string("Copy message")], "\(file)")
         XCTAssertFalse(file.contains(L10n.string("Open file")) || file.contains(L10n.string("Reveal in Finder")), "\(file)")
-        // Without the window's places, a web link and a task link offer what needs none.
         let link = try menu(at: "the docs", in: text)
         XCTAssertEqual(Array(link.prefix(3)), [L10n.string("Open in default browser"), "—", L10n.string("Copy link")], "\(link)")
         let task = try menu(at: "the other task", in: text)
@@ -169,13 +155,10 @@ final class ConversationConveniencesTests: XCTestCase {
         XCTAssertEqual(ConversationLinkKind(URL(string: "codex://threads/thread_1")!), .task(.codexThread("thread_1")))
         XCTAssertEqual(ConversationLinkKind(URL(string: "conversation://\(Self.otherTask.uuidString.lowercased())")!),
                        .task(.conversation(Self.otherTask)))
-        // One Yardlet cannot read names nothing another app opens, so it is not handed to the system.
         for malformed in ["conversation://not-a-uuid", "conversation:\(Self.otherTask.uuidString)",
                           "conversation://\(Self.otherTask.uuidString)#section"] {
             XCTAssertEqual(ConversationLinkKind(URL(string: malformed)!), .place, malformed)
         }
-        // A task link offers the places the window has: all of them in this Mac's window, a new tab alone in another
-        // Mac's, which has no split view or side chat.
         let task = TaskLink.url(Self.otherTask)
         var places = ConversationLinkPlaces(task: { _, _, _ in })
         XCTAssertEqual(ConversationLinkMenu.items(for: task, opensLocalFiles: true, places: places),
@@ -184,19 +167,15 @@ final class ConversationConveniencesTests: XCTestCase {
         XCTAssertEqual(ConversationLinkMenu.items(for: task, opensLocalFiles: false, places: places),
                        [[.open, .openInNewTab], [.copyLink]])
         XCTAssertNotEqual(places, ConversationLinkPlaces(task: { _, _, _ in }), "A window with other places draws its menus again")
-        // A heading's anchor names nothing outside the message, so its menu offers nothing of its own.
         let heading = URL(string: "#usage")!
         XCTAssertEqual(ConversationLinkKind(heading), .place)
         XCTAssertEqual(ConversationLinkMenu.items(for: heading, opensLocalFiles: true, places: ConversationLinkPlaces()), [])
-        // Another computer's file is named, never opened or shown at its path here; where that computer's files can
-        // be read (another Mac's task), it opens once read from there.
         let elsewhere = URL(string: "reports/crash-notes.txt")!
         XCTAssertEqual(ConversationLinkMenu.items(for: elsewhere, opensLocalFiles: false, places: ConversationLinkPlaces()),
                        [[.copyPath]])
         var readable = ConversationLinkPlaces()
         readable.fileElsewhere = { _ in }
         XCTAssertEqual(ConversationLinkMenu.items(for: elsewhere, opensLocalFiles: false, places: readable), [[.open], [.copyPath]])
-        // A task-relative host file keeps its remote-only menu even in a local-files environment.
         let remoteFile = RemoteConversationFileLink.url("Sources/Parser.swift")!
         XCTAssertEqual(ConversationLinkKind(remoteFile), .file)
         XCTAssertEqual(ConversationLinkMenu.items(for: remoteFile, opensLocalFiles: true, places: ConversationLinkPlaces()), [[.copyPath]])
@@ -206,13 +185,10 @@ final class ConversationConveniencesTests: XCTestCase {
         readable.fileElsewhere = { hostOpened = $0 }
         ConversationLinkMenu.perform(.open, url: remoteFile, text: nil, places: readable) { _ in XCTFail("Opened on this Mac") }
         XCTAssertEqual(hostOpened, remoteFile)
-        // A Codex thread copies as the address the Codex app opens.
         XCTAssertEqual(ConversationLinkMenu.copiedLink(URL(string: "codex://threads/thread_1")!, text: "the thread"),
                        "codex://threads/thread_1")
     }
 
-    /// A link to an HTML file of this Mac also opens as a page in the task's browser panel, read from where a
-    /// click reads it and without the line a source link points at; its own app already is the default browser.
     func testAnHTMLFileLinkOffersTheBrowserPanel() throws {
         let workspace = FileManager.default.temporaryDirectory.appending(path: "html-link-\(UUID())")
         try FileManager.default.createDirectory(at: workspace.appending(path: "site"), withIntermediateDirectories: true)
@@ -235,7 +211,6 @@ final class ConversationConveniencesTests: XCTestCase {
         XCTAssertNil(opened.first?.fragment)
         XCTAssertEqual(ConversationLinkMenu.items(for: page, opensLocalFiles: true, places: places)[0],
                        [.open, .openInBrowserPanel, .openInItsApp, .revealInFinder])
-        // Not without a browser panel, for another file, a relative link with no folder, or another computer's file.
         XCTAssertEqual(ConversationLinkMenu.items(for: page, opensLocalFiles: true, places: ConversationLinkPlaces())[0],
                        [.open, .openInItsApp, .revealInFinder])
         XCTAssertFalse(ConversationLinkMenu.items(for: URL(string: "Sources/Parser.swift")!, opensLocalFiles: true,
@@ -337,7 +312,6 @@ final class ConversationConveniencesTests: XCTestCase {
         XCTAssertTrue(labels.contains(L10n.string("Copy table")), "\(labels)")
         XCTAssertTrue(labels.contains(L10n.string("Expand table")), "\(labels)")
 
-        // A failed command starts open, so its command and output show.
         var ran = ConversationCommand(command: "swift test --filter ParserTests", status: "failed")
         ran.output = "Test Suite 'ParserTests' failed"
         ran.exitCode = 1
@@ -357,9 +331,6 @@ final class ConversationConveniencesTests: XCTestCase {
                                       to: WindowlessRender.directory("conversation-text").appending(path: "command-copy-light.png"))
     }
 
-    /// The links' menus, each as the items the message's text gives for it, drawn as a menu lists them
-    /// beside the message, in both appearances. AppKit draws a real menu only on the screen, so the items
-    /// are drawn in a view of their own.
     func testTheLinkMenusDrawInBothAppearances() throws {
         let directory = try WindowlessRender.directory("conversation-text")
         let places = ConversationLinkPlaces(task: { _, _, _ in }, browserPanel: { _ in })

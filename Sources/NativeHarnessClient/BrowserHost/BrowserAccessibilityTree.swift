@@ -1,33 +1,22 @@
 import Foundation
 
-/// A node's identity across a page's frame trees (each frame document has its own tree).
 struct BrowserAccessibilityKey: Hashable, Sendable {
     var tree: String
     var id: Int
 }
 
-/// What applying a change did, so a platform layer can post the right notifications.
 struct BrowserAccessibilityChangeSummary: Equatable, Sendable {
-    /// Nodes appeared or went away, children changed, or the page's main tree changed.
     var structureChanged = false
     var added: Set<BrowserAccessibilityKey> = []
     var removed: Set<BrowserAccessibilityKey> = []
-    /// Existing nodes whose value, checked, selected or range value changed.
     var valueChanged: Set<BrowserAccessibilityKey> = []
     var nameChanged: Set<BrowserAccessibilityKey> = []
     var moved: Set<BrowserAccessibilityKey> = []
     var focusChanged = false
     var loadCompleted = false
-    /// A new main document replaced the previous one.
     var documentChanged = false
 }
 
-/// The page's accessibility tree built from a host's `accessibilityTree` and
-/// `accessibilityLocations` events, following Chromium's update rules. It also decides which nodes
-/// a platform exposes: containers without meaning (generic `div`s, paragraphs, ignored nodes) are
-/// flattened into their parent, hidden subtrees are skipped, and controls whose content is only
-/// their label (buttons, check boxes, text fields) or only text (links, headings) are leaves.
-/// Engine code: platform layers turn exposed nodes into their own accessibility objects.
 final class BrowserAccessibilityTree {
     typealias Key = BrowserAccessibilityKey
     typealias Node = BrowserAccessibilityNode
@@ -43,14 +32,9 @@ final class BrowserAccessibilityTree {
     }
 
     private var trees: [String: FrameTree] = [:]
-    /// Child tree → the node hosting it (an iframe) in its parent tree.
     private var hosts: [String: Key] = [:]
     private var parents: [Key: Key] = [:]
-    /// Trees dropped as stale; a frame whose parent is among them goes too. A frame whose parent
-    /// has not arrived yet stays (Chromium may send an iframe's tree before the page's).
     private var droppedTrees: Set<String> = []
-    /// The page's scroll offset in page pixels, newer than the root node's own scroll values
-    /// (Chromium does not re-send the root for plain scrolling). Cleared when the root is re-sent.
     private(set) var mainScroll: (x: Double, y: Double)?
     private(set) var mainTree: String?
 
@@ -64,7 +48,6 @@ final class BrowserAccessibilityTree {
         return Key(tree: mainTree, id: root)
     }
 
-    /// The focused node: the main tree names the focused frame tree, which names its node.
     var focus: Key? {
         guard let mainTree, let main = trees[mainTree] else { return nil }
         let tree = main.focusedTree ?? mainTree
@@ -82,8 +65,6 @@ final class BrowserAccessibilityTree {
         mainScroll = nil
         mainTree = nil
     }
-
-    // MARK: Applying changes
 
     @discardableResult
     func apply(_ change: BrowserAccessibilityTreeChange) -> BrowserAccessibilityChangeSummary {
@@ -147,7 +128,6 @@ final class BrowserAccessibilityTree {
                 frame.nodes[node.id] = node
             }
         }
-        // Without tree data yet, the first tree seen is taken as the main one.
         if mainTree == nil, frame.parent == nil, frame.root != nil { mainTree = treeID }
         trees[treeID] = frame
         if touched {
@@ -165,7 +145,6 @@ final class BrowserAccessibilityTree {
         return summary
     }
 
-    /// The page scrolled (page pixels).
     func setMainScroll(x: Double, y: Double) {
         mainScroll = (x, y)
     }
@@ -195,7 +174,6 @@ final class BrowserAccessibilityTree {
         return result
     }
 
-    /// Removes nodes of `treeID` no longer reachable from its root and rebuilds their parents.
     private func sweep(_ treeID: String, into summary: inout BrowserAccessibilityChangeSummary) {
         guard var frame = trees[treeID] else { return }
         parents = parents.filter { $0.key.tree != treeID }
@@ -221,7 +199,6 @@ final class BrowserAccessibilityTree {
         trees[treeID] = frame
     }
 
-    /// Drops old main documents and frames whose parent tree was dropped.
     private func dropStaleTrees(into summary: inout BrowserAccessibilityChangeSummary) {
         var changed = true
         while changed {
@@ -239,9 +216,6 @@ final class BrowserAccessibilityTree {
         }
     }
 
-    // MARK: Structure a platform exposes
-
-    /// Roles flattened into their parent unless they carry a name or can take focus.
     static let flattenedRoles: Set<String> = [
         "none", "genericContainer", "paragraph", "labelText", "abbr", "time", "mark", "strong", "emphasis",
         "subscript", "superscript", "code", "ruby", "rubyAnnotation", "section", "group", "iframe",
@@ -249,10 +223,8 @@ final class BrowserAccessibilityTree {
         "contentDeletion", "contentInsertion", "legend", "caption", "form", "sectionHeader", "sectionFooter"
     ]
 
-    /// Roles never exposed, with their subtrees.
     static let skippedRoles: Set<String> = ["listMarker", "lineBreak", "caret", "inlineTextBox", "menuListPopup"]
 
-    /// Roles whose content is only their label or value; their children are not exposed.
     static let leafRoles: Set<String> = [
         "button", "toggleButton", "checkBox", "radioButton", "switch", "image", "meter", "progressIndicator",
         "scrollBar", "slider", "splitter", "tab", "menuItemCheckBox", "menuItemRadio", "menuListOption",
@@ -261,7 +233,6 @@ final class BrowserAccessibilityTree {
         "math", "svgRoot", "canvas"
     ]
 
-    /// Roles whose children are dropped when they are only text (the text is the label).
     static let textCollapsingRoles: Set<String> = [
         "link", "heading", "listItem", "cell", "gridCell", "columnHeader", "rowHeader", "menuItem", "term",
         "definition", "label", "status", "alert", "tooltip", "treeItem", "listBoxOption"
@@ -274,12 +245,10 @@ final class BrowserAccessibilityTree {
     func isExposed(_ node: Node) -> Bool {
         if node.has("ignored") { return false }
         guard Self.flattenedRoles.contains(node.role) else { return true }
-        // A frame's document is always lifted into the page around it.
         if node.role == "rootWebArea" || node.role.hasPrefix("iframe") { return false }
         return !(node.name ?? "").isEmpty || node.has("focusable")
     }
 
-    /// Children in document order, including a hosted frame's root.
     func childKeys(of key: Key) -> [Key] {
         guard let node = node(key) else { return [] }
         var keys = (node.children ?? []).map { Key(tree: key.tree, id: $0) }
@@ -289,8 +258,6 @@ final class BrowserAccessibilityTree {
         return keys
     }
 
-    /// The exposed children of `key` (the page's root when nil), with flattened containers'
-    /// children lifted into place.
     func exposedChildren(of key: Key?) -> [Key] {
         guard let key = key ?? root, let node = node(key) else { return [] }
         if key != root, Self.leafRoles.contains(node.role) || isRichTextField(node) { return [] }
@@ -315,7 +282,6 @@ final class BrowserAccessibilityTree {
         }
     }
 
-    /// The nearest exposed ancestor; nil when that is the page itself.
     func exposedParent(of key: Key) -> Key? {
         var current = key
         var steps = 0
@@ -334,7 +300,6 @@ final class BrowserAccessibilityTree {
         return nil
     }
 
-    /// Whether `key` and all its ancestors are shown (a node under a hidden subtree is not).
     func isShown(_ key: Key) -> Bool {
         var current: Key? = key
         var steps = 0
@@ -347,13 +312,11 @@ final class BrowserAccessibilityTree {
         return true
     }
 
-    /// A contenteditable region: a text field whose content is the page's own nodes.
     func isRichTextField(_ node: Node) -> Bool {
         node.has("richlyEditable") && (node.role == "textField" || node.role == "textFieldWithComboBox"
             || node.role == "searchBox" || node.has("editable") && node.role == "genericContainer")
     }
 
-    /// The text of a node's subtree (static text in document order), up to `limit` characters.
     func text(of key: Key, limit: Int = 2000) -> String {
         var parts: [String] = []
         var length = 0
@@ -371,7 +334,6 @@ final class BrowserAccessibilityTree {
         return String(parts.joined().prefix(limit))
     }
 
-    /// The label a platform shows: the node's name, else the text of a text-only node.
     func label(of key: Key) -> String? {
         guard let node = node(key) else { return nil }
         if let name = node.name, !name.isEmpty { return name }
@@ -382,7 +344,6 @@ final class BrowserAccessibilityTree {
         return nil
     }
 
-    /// Options of a `<select>` (its popup's `menuListOption`s), in order.
     func options(of key: Key) -> [Key] {
         var result: [Key] = []
         func visit(_ key: Key, depth: Int) {
@@ -397,11 +358,6 @@ final class BrowserAccessibilityTree {
         return result
     }
 
-    // MARK: Geometry
-
-    /// Bounds in page pixels relative to the main frame's viewport, following Chromium's rule: add
-    /// each offset container's bounds and take off its scroll offset, up to the frame's root, then
-    /// continue from the iframe hosting the frame.
     func pageBounds(of key: Key) -> BrowserRect? {
         pageBounds(of: key, depth: 0)
     }
@@ -436,8 +392,6 @@ final class BrowserAccessibilityTree {
         return rect
     }
 
-    /// The smallest exposed node whose bounds contain a page point (the later one on ties).
-    /// Every node is checked: positioned content often lies outside its parent's bounds.
     func exposedNode(at point: (x: Double, y: Double)) -> Key? {
         var found: (key: Key, area: Double)?
         for key in exposedNodes() {
@@ -449,7 +403,6 @@ final class BrowserAccessibilityTree {
         return found?.key
     }
 
-    /// Every exposed node in document order (for dumps and counts).
     func exposedNodes(limit: Int = .max) -> [Key] {
         var result: [Key] = []
         func visit(_ keys: [Key], depth: Int) {

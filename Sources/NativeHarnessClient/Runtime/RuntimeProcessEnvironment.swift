@@ -1,9 +1,6 @@
 import Foundation
 
 enum RuntimeProcessEnvironment {
-    /// The app's own environment, with `PATH` as the person's login shell sets it once that has been
-    /// read (`LoginShellPath`): the shell's folders first, then any of the app's it lacks. The base
-    /// of every program Yardlet starts, agents included.
     static var app: [String: String] {
         withLoginShellPath(LoginShellPath.value, base: ProcessInfo.processInfo.environment)
     }
@@ -18,7 +15,6 @@ enum RuntimeProcessEnvironment {
         return values
     }
 
-    /// Account checks and interactive account commands should run the selected CLI version.
     static func accountCommand(for harness: HarnessKind, connection: ProviderConnection?) -> [String: String] {
         var values = connection?.environment ?? [:]
         switch harness {
@@ -47,8 +43,6 @@ enum RuntimeProcessEnvironment {
             .filter { !$0.isEmpty && seen.insert(lookup.isWindows ? $0.lowercased() : $0).inserted }
             .joined(separator: lookup.separator), in: &values)
         if CLIRuntimeOverrides.isYardletCopy(executableURL) {
-            // An earlier version Yardlet kept after an update failed its check must stay that
-            // version: its own updater would replace it with the one that failed.
             lookup.set("AGY_CLI_DISABLE_AUTO_UPDATE", to: "true", in: &values)
             lookup.set("DISABLE_AUTOUPDATER", to: "1", in: &values)
         }
@@ -58,7 +52,6 @@ enum RuntimeProcessEnvironment {
         return accountScoped(values, lookup: lookup)
     }
 
-    /// The runtime's own folder, the folders installers put programs in and the system's, ahead of `PATH`.
     private static func posixPreferredPaths(executableURL: URL, base: [String: String]) -> [String] {
         let home = base["HOME"].flatMap { $0.isEmpty ? nil : $0 }
             ?? FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
@@ -75,9 +68,6 @@ enum RuntimeProcessEnvironment {
         ].map { normalizedPath($0) }
     }
 
-    /// On Windows, the runtime's own folder, then where Claude Code's installer, bun and npm put programs
-    /// (`%USERPROFILE%\.local\bin`, `%USERPROFILE%\.bun\bin`, `%APPDATA%\npm`), ahead of `Path`, which on
-    /// Windows already holds the system's folders.
     private static func windowsPreferredPaths(executableURL: URL, base: [String: String],
                                               lookup: ExecutableLookup) -> [String] {
         let home = normalizedPath(lookup.homePath(in: base)
@@ -89,10 +79,6 @@ enum RuntimeProcessEnvironment {
         return paths.map { normalizedPath($0, lookup: lookup) }
     }
 
-    /// Where Yardlet looks for a program a GUI app's `PATH` does not have, as a person's shell
-    /// would find it: the package managers' own folders, Homebrew, nvm's Node versions newest
-    /// first, Docker Desktop, then `path` (with the login shell's folders once read) and the system. Harness runtimes and connector programs
-    /// are both looked for here. Windows has its own folders (`windowsSearchDirectories`).
     static func searchDirectories(home: URL,
                                   path: String = ExecutableLookup.current.searchPath(in: RuntimeProcessEnvironment.app),
                                   fileManager: FileManager = .default, lookup: ExecutableLookup = .current) -> [URL] {
@@ -100,7 +86,6 @@ enum RuntimeProcessEnvironment {
             return windowsSearchDirectories(home: home, path: path, environment: ProcessInfo.processInfo.environment,
                                             lookup: lookup)
         }
-        // `.claude/local` is Claude Code's older local install, which a shell alias alone reaches.
         var directories = [".local/bin", ".bun/bin", ".volta/bin", ".cargo/bin", ".deno/bin", ".npm-global/bin",
                            "Library/pnpm", ".asdf/shims", ".local/share/mise/shims", ".claude/local"]
             .map { home.appending(path: $0) }
@@ -117,10 +102,6 @@ enum RuntimeProcessEnvironment {
         return directories.filter { seen.insert($0.standardizedFileURL.path(percentEncoded: false)).inserted }
     }
 
-    /// On Windows, the folders installers put programs in, which `Path` may not reach (a program installed
-    /// after Yardlet started): Claude Code's installer's `.local\bin`, bun's, npm's global folder
-    /// (`%APPDATA%\npm`), pnpm's (`%LOCALAPPDATA%\pnpm`), Cargo's, Deno's and Scoop's shims, then `path`,
-    /// which holds the system's folders.
     private static func windowsSearchDirectories(home: URL, path: String, environment: [String: String],
                                                  lookup: ExecutableLookup) -> [URL] {
         var directories = [".local/bin", ".bun/bin"].map { home.appending(path: $0) }
@@ -145,11 +126,9 @@ enum RuntimeProcessEnvironment {
             "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
             "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"
         ]
-        // Windows reads a variable's name in any case.
         return environment.filter { !removed.contains(lookup.isWindows ? $0.key.uppercased() : $0.key) }
     }
 
-    /// `path` without a trailing separator, except where it is the root (`/`, on Windows `C:\`).
     private static func normalizedPath(_ path: String, lookup: ExecutableLookup = .posix) -> String {
         guard lookup.isWindows else {
             guard path.count > 1, path.hasSuffix("/") else { return path }

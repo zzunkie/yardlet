@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// What the Simulator tab shows for a missing part: what is missing and what to do, with Install where Yardlet can get
-/// it (`SimulatorInstalls`). Install reads the download first; the tab shows its size and the licenses to accept, and
-/// only Download starts it, with progress and Cancel. Without Xcode, the button opens Xcode's App Store page instead.
 struct SimulatorMissingPart: View {
     let platform: SimulatorPlatform
     let check: SimulatorPlatformCheck
@@ -37,7 +34,6 @@ struct SimulatorMissingPart: View {
         }
     }
 
-    /// Whether the install has gone past Install, so it shows instead of what is missing.
     static func isUnderWay(_ state: SimulatorInstalls.State) -> Bool {
         switch state {
         case .idle, .offered(.openStore): false
@@ -110,7 +106,6 @@ struct SimulatorMissingPart: View {
     }
 }
 
-/// Install, or Open App Store without Xcode, where Yardlet can get what is missing.
 struct SimulatorInstallButton: View {
     let platform: SimulatorPlatform
     let check: SimulatorPlatformCheck

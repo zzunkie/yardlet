@@ -3,16 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Input method composition in the composer's text view (`ComposerMarkdownTextView`): range
-/// normalization that keeps an overflow `replacementRange` from crashing the text storage,
-/// draft synchronization when a composition is cancelled with an empty `setMarkedText`, the
-/// selection notification guard that leaves a composing input method alone, cleanup when
-/// the view leaves the window or loses focus while composing, and `replaceText` isolation
-/// that avoids synchronous state mutation during `updateNSView`.
 @MainActor
 final class ComposerIMETests: XCTestCase {
-
-    // MARK: - Helpers
 
     private func makeController(text: String = "") -> (ComposerTextController, Binding<String>) {
         var value = text
@@ -27,8 +19,6 @@ final class ComposerIMETests: XCTestCase {
     private func textView(_ controller: ComposerTextController) -> ComposerMarkdownTextView {
         controller.textView
     }
-
-    // MARK: - 1. Overflow / out-of-bounds replacementRange
 
     func testInsertTextWithOverflowReplacementRangeDoesNotCrash() {
         let (controller, _) = makeController(text: "hello world")
@@ -73,8 +63,6 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertNotNil(tv.layoutManager, "The layout manager survived")
     }
 
-    // MARK: - safeReplacementRange unit tests
-
     func testSafeReplacementRangeNormalizesNegativeAndOverflow() {
         let safe = ComposerMarkdownTextView.safeReplacementRange
         let sentinel = NSRange(location: NSNotFound, length: 0)
@@ -92,8 +80,6 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertEqual(safe(NSRange(location: NSNotFound, length: -1), 10), sentinel, "NSNotFound with bad length")
         XCTAssertEqual(safe(NSRange(location: NSNotFound, length: Int.max), 0), sentinel)
     }
-
-    // MARK: - safeSelectedRange unit tests
 
     func testSafeSelectedRangeNormalizesNegativeAndOverflow() {
         let safe = ComposerMarkdownTextView.safeSelectedRange
@@ -136,15 +122,12 @@ final class ComposerIMETests: XCTestCase {
                          replacementRange: NSRange(location: NSNotFound, length: 0))
         if tv.hasMarkedText() { tv.unmarkText() }
 
-        // "😀" is 2 UTF-16 code units
         tv.setMarkedText("😀", selectedRange: NSRange(location: 10, length: 10),
                          replacementRange: NSRange(location: NSNotFound, length: 0))
         if tv.hasMarkedText() { tv.unmarkText() }
 
         XCTAssertNotNil(tv.layoutManager, "NSAttributedString and emoji cases handled safely")
     }
-
-    // MARK: - 2. setMarkedText("") composition cancellation syncs the draft
 
     func testEmptySetMarkedTextAfterSelectionReplacementSyncsDraft() {
         let (controller, binding) = makeController(text: "hello ai")
@@ -186,8 +169,6 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertFalse(tv.hasMarkedText(), "The composition ended")
         XCTAssertEqual(binding.wrappedValue, tv.string, "The draft synced immediately")
     }
-
-    // MARK: - 3. compositionEnded callback and selection notification guard
 
     func testSelectionNotificationsFireDuringCompositionButAppKitSuppliesTheRange() {
         let (controller, _) = makeController(text: "hello")
@@ -272,8 +253,6 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertEqual(binding.wrappedValue, "hellox", "The draft synced through textDidChange")
     }
 
-    // MARK: - 4. View detach during composition
-
     func testViewMovingToNilWindowCommitsComposition() {
         let (controller, binding) = makeController(text: "hello ")
         let tv = textView(controller)
@@ -304,8 +283,6 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertTrue(binding.wrappedValue.contains("ㄴ"),
                       "The composed character was not lost")
     }
-
-    // MARK: - 5. replaceText isolation
 
     func testReplaceTextClearsCompositionWithoutWritingBindingOrFiringCallback() {
         var bindingWrites = 0
@@ -339,8 +316,6 @@ final class ComposerIMETests: XCTestCase {
                        "The binding still holds the caller's value, not the old composition")
         XCTAssertEqual(callbackCount, 0, "compositionEnded callback was not fired during replaceText")
     }
-
-    // MARK: - Combined scenarios
 
     func testRepeatedCompositionCancellationsKeepDraftConsistent() {
         let (controller, binding) = makeController(text: "start ")

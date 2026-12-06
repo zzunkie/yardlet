@@ -1,13 +1,9 @@
 import Foundation
 import Observation
 
-/// Settings › Mailbox: off until the person turns it on.
 enum MailboxPreference {
     static let key = "YardletMailbox"
-    /// Settings › Notifications › New mail, on by default while the mailbox is on.
     static let notificationsKey = "YardletMailNotifications"
-    /// Where each account's history was last read up to (`MailChanges.cursor`), so mail that came while
-    /// Yardlet was closed is told once it opens. No message is kept; turning the mailbox off removes it.
     static let cursorsKey = "Yardlet.mailboxCursors"
 
     static func isOn(in defaults: UserDefaults = .yardlet) -> Bool {
@@ -19,52 +15,32 @@ enum MailboxPreference {
     }
 }
 
-/// The app's one mailbox: the inboxes of the accounts it shows, read from each service and kept in
-/// memory only. Nothing of a message is written to disk; turning the mailbox off forgets it all. Windows
-/// keep their own selection and search (`MailWindowState`) and read threads through here, so a thread
-/// opened in one window is not read again for another.
 @MainActor @Observable
 final class MailboxCenter {
-    /// Whether the person turned the mailbox on (`MailboxPreference`); off, it holds nothing.
     private(set) var isEnabled = false
-    /// The accounts shown, in the order the person connected them.
     private(set) var accounts: [MailAccount] = []
-    /// Every account's inbox, newest first, merged.
     private(set) var threads: [MailThreadSummary] = []
     private(set) var isLoading = false
-    /// Accounts whose inbox could not be read, with why.
     private(set) var failures: [UUID: MailFailure] = [:]
-    /// Each account's folders and labels, as its service gives them.
     private(set) var folders: [UUID: [MailFolder]] = [:]
-    /// Folders other than an inbox, read when a window shows them.
     private(set) var folderLists: [MailboxSelection: [MailThreadSummary]] = [:]
     private(set) var loadingFolders: Set<MailboxSelection> = []
-    /// New mail arrived since a window last showed the mailbox; the sidebar's word reads only this.
     private(set) var hasUnseenMail = false
 
-    /// Where each list goes on: each account's inbox, and each folder read.
     private(set) var inboxNextPages: [UUID: String] = [:]
     private(set) var folderNextPages: [MailboxSelection: String] = [:]
     @ObservationIgnored private var loadingMore: Set<MailboxSelection> = []
     @ObservationIgnored private var transports: [UUID: any MailAccountTransport] = [:]
-    /// Each account's inbox as its service listed it, the first page and any read after it.
     private(set) var inboxes: [UUID: [MailThreadSummary]] = [:]
-    /// Opened threads, the most recently opened last; the oldest go past `openedLimit`.
     @ObservationIgnored private var opened: [MailThreadKey: MailThread] = [:]
     @ObservationIgnored private var openedOrder: [MailThreadKey] = []
     @ObservationIgnored private var generation = 0
-    /// Each account's watch for new mail, while `startWatching` has them run.
     @ObservationIgnored private var watches: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var isWatching = false
-    /// Windows that show the mailbox now.
     @ObservationIgnored private var visibleWindows: Set<UUID> = []
-    /// Where each account's history was read up to is kept; nil keeps it in memory only, as another Mac's window does
-    /// over its host's mailbox.
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var memoryCursors: [String: String] = [:]
-    /// Told the threads new mail arrived in, newest first, after their inbox was read again.
     @ObservationIgnored var announce: (@MainActor ([MailThreadSummary]) -> Void)?
-    /// How often each account is asked what changed (`MailAccountTransport.changes(since:)`).
     @ObservationIgnored var watchInterval: Duration = .seconds(60)
 
     static let openedLimit = 30
@@ -74,10 +50,8 @@ final class MailboxCenter {
         self.defaults = defaults
     }
 
-    /// How the account's service is reached, for another Mac's window to read the host's mailbox (§15.38).
     func transport(for accountID: UUID) -> (any MailAccountTransport)? { transports[accountID] }
 
-    /// Whether a window shows the mailbox now.
     var isShown: Bool { !visibleWindows.isEmpty }
 
     func setVisible(_ visible: Bool, window: UUID) {
@@ -89,8 +63,6 @@ final class MailboxCenter {
         }
     }
 
-    /// Shows these accounts, read through their transports. Accounts no longer listed are forgotten
-    /// with everything read from them.
     func setAccounts(_ entries: [(MailAccount, any MailAccountTransport)]) {
         keepCursors(for: Set(entries.map { $0.0.id }))
         generation += 1
@@ -136,25 +108,21 @@ final class MailboxCenter {
 
     func account(_ id: UUID) -> MailAccount? { accounts.first { $0.id == id } }
 
-    /// The folder a selection names; nil for every inbox together.
     func folder(_ selection: MailboxSelection) -> MailFolder? {
         guard case let .folder(accountID, folderID) = selection else { return nil }
         return folders[accountID]?.first { $0.id == folderID }
     }
 
-    /// What a selection's list holds: the inboxes merged, one account's inbox, or a folder as last read.
     func threads(for selection: MailboxSelection) -> [MailThreadSummary] {
         guard case let .folder(accountID, _) = selection else { return threads }
         if folder(selection)?.role == .inbox { return inboxes[accountID] ?? [] }
         return folderLists[selection] ?? []
     }
 
-    /// Unread threads of every inbox, as their services count them.
     var unreadInInboxes: Int {
         folders.values.reduce(0) { sum, list in sum + (list.first { $0.role == .inbox }?.unreadCount ?? 0) }
     }
 
-    /// Reads a folder that is not an inbox, for a window that shows it; inboxes are kept read already.
     func load(_ selection: MailboxSelection) async {
         guard let folder = folder(selection), folder.role != .inbox, let accountID = selection.accountID,
               let transport = transports[accountID] else { return }
@@ -166,7 +134,6 @@ final class MailboxCenter {
         folderNextPages[selection] = page.nextPageToken
     }
 
-    /// Whether a list goes on past what was read.
     func hasMore(_ selection: MailboxSelection) -> Bool {
         switch selection {
         case .allInboxes: !inboxNextPages.isEmpty
@@ -175,7 +142,6 @@ final class MailboxCenter {
         }
     }
 
-    /// Reads the next page of a list: of each account's inbox for every inbox together.
     func loadMore(_ selection: MailboxSelection) async {
         guard !loadingMore.contains(selection) else { return }
         loadingMore.insert(selection)
@@ -204,7 +170,6 @@ final class MailboxCenter {
         folderNextPages[selection] = page.nextPageToken
     }
 
-    /// Reads the first page of every account's inbox again, and its folders.
     func refresh() async {
         let generation = generation
         isLoading = true
@@ -236,14 +201,11 @@ final class MailboxCenter {
         }
         guard generation == self.generation else { return }
         merge()
-        // A watch a refused sign-in stopped starts again once the account answers.
         if isWatching {
             for (id, transport) in transports where watches[id] == nil && failures[id] == nil { watches[id] = watch(id, transport) }
         }
     }
 
-    /// An inbox's first page over what was read of it: threads read further down stay, with the page
-    /// token past them, so new mail does not take the list back to its first page.
     private func takeFirstPage(_ page: MailPage, for id: UUID) {
         let existing = inboxes[id] ?? []
         guard existing.count > page.threads.count, page.nextPageToken != nil, inboxNextPages[id] != page.nextPageToken,
@@ -256,7 +218,6 @@ final class MailboxCenter {
         inboxes[id] = page.threads + existing.filter { !fresh.contains($0.id) && $0.date < oldest }
     }
 
-    /// Searches every account with its service's own search; nothing is kept once the search is left.
     func search(_ query: String, accountID: UUID? = nil) async -> [MailThreadSummary] {
         let targets = transports.filter { accountID == nil || $0.key == accountID }
         var found: [MailThreadSummary] = []
@@ -269,11 +230,8 @@ final class MailboxCenter {
         return found.sorted { $0.date > $1.date }
     }
 
-    /// The thread as last read, if it was opened.
     func openedThread(_ key: MailThreadKey) -> MailThread? { opened[key] }
 
-    /// Reads a thread for showing, and marks it read on the service when it was unread
-    /// (`MailReadSync`).
     func open(_ key: MailThreadKey) async throws -> MailThread {
         guard let transport = transports[key.accountID] else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
@@ -283,7 +241,6 @@ final class MailboxCenter {
         guard generation == self.generation else { return thread }
         remember(thread, for: key)
         if MailReadSync.marksOpenedThreadsRead, thread.summary.isUnread || summary(key)?.isUnread == true {
-            // Shown read at once; the request is its own, so choosing another thread does not stop it.
             let previous = state(of: key)
             update(key, with: .read(true))
             Task { [weak self] in try? await self?.send(.read(true), to: key, restoring: previous) }
@@ -291,23 +248,18 @@ final class MailboxCenter {
         return opened[key] ?? thread
     }
 
-    /// Changes a thread on its service, showing the change at once and taking it back if the service
-    /// refuses it.
     func apply(_ change: MailThreadChange, to key: MailThreadKey) async throws {
         let previous = state(of: key)
         update(key, with: change)
         try await send(change, to: key, restoring: previous)
     }
 
-    /// The thread's read and star state as shown before a change.
     private func state(of key: MailThreadKey) -> (isUnread: Bool, isStarred: Bool)? {
         let summary = summary(key) ?? folderLists.values.lazy.compactMap { $0.first { $0.id == key } }.first
             ?? opened[key]?.summary
         return summary.map { ($0.isUnread, $0.isStarred) }
     }
 
-    /// Asks the service for a change already shown. A refusal takes back only that thread's change: its
-    /// read or star state, or, for a move, its lists read again.
     private func send(_ change: MailThreadChange, to key: MailThreadKey,
                       restoring previous: (isUnread: Bool, isStarred: Bool)?) async throws {
         guard let transport = transports[key.accountID] else { return }
@@ -333,14 +285,10 @@ final class MailboxCenter {
         if !enabled { forget() }
     }
 
-    /// Mail arrived that no window has shown yet.
     func noteNewMail() {
         if !hasUnseenMail { hasUnseenMail = true }
     }
 
-    // MARK: - Writing
-
-    /// Saves what is being written as a draft on its account's service; the draft's ID comes back on it.
     func save(_ composition: MailComposition) async throws -> MailComposition {
         guard let transport = transports[composition.accountID] else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
@@ -350,7 +298,6 @@ final class MailboxCenter {
         return saved
     }
 
-    /// Sends a saved draft and reads its thread again.
     func sendDraft(_ draftID: String, of composition: MailComposition) async throws {
         guard let transport = transports[composition.accountID] else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
@@ -359,15 +306,12 @@ final class MailboxCenter {
         await afterWriting(composition)
     }
 
-    /// Removes the draft a composition was saved as, if it was.
     func discard(_ composition: MailComposition) async throws {
         guard let id = composition.draftID, let transport = transports[composition.accountID] else { return }
         try await transport.discardDraft(id)
         await afterWriting(composition)
     }
 
-    /// A thread's draft, from the person or an agent, opened to edit: its recipients, subject and words
-    /// over the draft it is on the service.
     func composition(editing message: MailMessage, in thread: MailThread) async throws -> MailComposition {
         let key = thread.summary.id
         guard let transport = transports[key.accountID] else {
@@ -385,7 +329,6 @@ final class MailboxCenter {
         return composition
     }
 
-    /// The thread written in is read again, so a saved or sent reply, or a discarded draft, shows in it.
     func afterWriting(_ composition: MailComposition) async {
         guard let thread = composition.threadID else { return }
         let key = MailThreadKey(accountID: composition.accountID, threadID: thread)
@@ -395,13 +338,10 @@ final class MailboxCenter {
         _ = await reread(key.accountID, arrived: [])
     }
 
-    /// A window shows the mailbox: what arrived until now has been seen.
     func noteShown() {
         if hasUnseenMail { hasUnseenMail = false }
     }
 
-    /// Forgets everything read, as when the mailbox is turned off: the lists, the opened threads and
-    /// where each account's history was read up to.
     func forget() {
         stopWatching()
         setAccounts([])
@@ -410,8 +350,6 @@ final class MailboxCenter {
         defaults?.removeObject(forKey: MailboxPreference.cursorsKey)
     }
 
-    /// Asks every account what changed, now and every `watchInterval`, while Yardlet runs. No model
-    /// is asked anything; a change reads that account's inbox again.
     func startWatching() {
         guard !isWatching else { return }
         isWatching = true
@@ -424,9 +362,6 @@ final class MailboxCenter {
         watches = [:]
     }
 
-    /// One account's watch: the cursor kept from the last run, or the account's present one, then what
-    /// changed after it. A failure waits twice as long each time, up to ten minutes; a refused sign-in
-    /// shows on the account and stops its watch. An answer reads again what could not be read of it.
     private func watch(_ id: UUID, _ transport: any MailAccountTransport) -> Task<Void, Never> {
         let interval = watchInterval
         return Task { [weak self] in
@@ -437,7 +372,6 @@ final class MailboxCenter {
                     if let cursor = self.cursor(for: id) {
                         let changes = try await transport.changes(since: cursor)
                         guard !Task.isCancelled else { return }
-                        // The cursor moves on only once the inbox was read, so what arrived is told.
                         let read = changes.changed ? await self.reread(id, arrived: changes.arrivedThreadIDs) : true
                         if read, !Task.isCancelled { self.setCursor(changes.cursor, for: id) }
                     } else {
@@ -462,9 +396,6 @@ final class MailboxCenter {
         }
     }
 
-    /// Reads again what could not be read of an account, its folders or its inbox, once its watch hears from
-    /// it: a read that failed before the network was up, as at login, does not stay on the account until new
-    /// mail or Refresh. A refresh under way reads it anyway.
     private func readMissed(_ id: UUID) async {
         guard !isLoading, failures[id] != nil || folders[id] == nil, let transport = transports[id] else { return }
         let generation = generation
@@ -472,8 +403,6 @@ final class MailboxCenter {
         if failures[id] != nil { await reread(id, arrived: []) }
     }
 
-    /// Reads one account's inbox again after a change, and tells of the threads mail arrived in;
-    /// false when the inbox could not be read.
     @discardableResult
     private func reread(_ id: UUID, arrived: [String]) async -> Bool {
         guard let transport = transports[id] else { return false }
@@ -506,8 +435,6 @@ final class MailboxCenter {
         defaults.set(cursors, forKey: MailboxPreference.cursorsKey)
     }
 
-    // MARK: - Private
-
     private func summary(_ key: MailThreadKey) -> MailThreadSummary? {
         inboxes[key.accountID]?.first { $0.id == key }
     }
@@ -535,7 +462,6 @@ final class MailboxCenter {
             inboxes[key.accountID] = changed(inbox, leaves: change == .archived)
             merge()
         }
-        // A thread leaves the folder a move takes it out of; the inbox it goes to is read again.
         for (selection, list) in folderLists where selection.accountID == key.accountID {
             let role = folder(selection)?.role
             let leaves = (change == .notSpam && role == .spam) || (change == .untrash && role == .trash)
@@ -558,9 +484,6 @@ final class MailboxCenter {
         }
     }
 
-    /// Every inbox together, newest first. An account with more to read ends at the oldest thread read
-    /// of it, so other accounts' older threads wait until it is read that far too, and the list has no
-    /// gap in time.
     private func merge() {
         var merged = accounts.flatMap { inboxes[$0.id] ?? [] }.sorted { $0.date > $1.date }
         let readTo = accounts.compactMap { inboxNextPages[$0.id] != nil ? inboxes[$0.id]?.last?.date : nil }.max()
@@ -568,7 +491,6 @@ final class MailboxCenter {
         if merged != threads { threads = merged }
     }
 
-    /// A refused sign-in: a Gmail or Outlook token that no longer refreshes, or a password an IMAP server refused.
     static func isSignInRefusal(_ error: Error) -> Bool {
         if case OAuthAPISession.Failure.signInRequired = error { return true }
         return (error as? MailFailure)?.kind == .signInRequired
@@ -579,33 +501,22 @@ final class MailboxCenter {
     }
 }
 
-/// One window's view of the mailbox: the mailbox it lists, the thread chosen and what is searched.
 @MainActor @Observable
 final class MailWindowState {
-    /// Every inbox together, or one folder of one account.
     var mailbox: MailboxSelection = .allInboxes
-    /// The sidebar shows the accounts and their folders rather than a list.
     var showsFolders = false
-    /// Accounts the person folded or opened in the sidebar, against where each starts: with more than
-    /// one account each starts folded to its own line, as a long list of accounts reads best that way.
     var toggledAccounts: Set<UUID> = []
-    /// Accounts whose labels are folded in the sidebar.
     var foldedLabels: Set<UUID> = []
     var selection: MailThreadKey?
     var searchText = ""
-    /// The services' answer to the search last run, nil while none is shown.
     private(set) var searchResults: [MailThreadSummary]?
     private(set) var isSearching = false
-    /// The opened thread, once read.
     private(set) var thread: MailThread?
     private(set) var isOpening = false
     private(set) var failure: MailFailure?
 
-    /// What the person is writing, shown in the thread's place while it is.
     var composition: MailComposition?
-    /// When the message just sent leaves, unless the person takes it back first.
     private(set) var sendsAt: Date?
-    /// The undo time is over and the message is on its way: Undo is gone.
     private(set) var isSending = false
     private(set) var isSaving = false
     private(set) var writingFailure: String?
@@ -623,12 +534,10 @@ final class MailWindowState {
 
     @ObservationIgnored private var drafts: [UUID: [UUID: DraftState]] = [:]
 
-    /// How long Undo stays after Send.
     @ObservationIgnored var undoWindow: Duration = .seconds(5)
 
     init() {}
 
-    /// Starts a new message from `account`, or a reply, reply to all or forward of `message`.
     func write(_ kind: MailComposition.Kind, account: MailAccount, message: MailMessage? = nil, in thread: MailThread? = nil) {
         writingFailure = nil
         let started = message.flatMap { message in thread.map { MailComposition.answering(message, in: $0, as: kind, from: account) } }
@@ -641,12 +550,10 @@ final class MailWindowState {
         composition = started
     }
 
-    /// Whether the message holds anything other than what it was opened with.
     func isChanged(_ composition: MailComposition) -> Bool {
         drafts[composition.accountID]?[composition.id]?.openedContent.map { $0 != composition.content } ?? true
     }
 
-    /// Opens a thread's draft to go on writing it.
     func edit(_ message: MailMessage, in thread: MailThread, center: MailboxCenter) {
         writingFailure = nil
         Task {
@@ -659,15 +566,11 @@ final class MailWindowState {
         }
     }
 
-    /// Saves what is written as a draft on the service, as the person writes and when they close it;
-    /// a message left as it was opened is not saved.
     func save(in center: MailboxCenter) async {
         guard let current = composition, sendsAt == nil, isChanged(current) else { return }
         await enqueueSave(current, in: center).value
     }
 
-    /// Saves one after another, so a save that is under way when the person closes or sends gives its
-    /// draft to the next, and no message ends up as two drafts.
     @discardableResult
     private func enqueueSave(_ snapshot: MailComposition, in center: MailboxCenter) -> Task<Void, Never> {
         let previous = lastSave
@@ -689,7 +592,6 @@ final class MailWindowState {
                     self.composition?.draftID = saved.draftID
                 }
                 self.writingFailure = nil
-                // The thread shows the draft as it now is.
                 await center.afterWriting(saved)
                 if let thread = saved.threadID, self.selection == MailThreadKey(accountID: saved.accountID, threadID: thread) {
                     self.thread = center.openedThread(MailThreadKey(accountID: saved.accountID, threadID: thread)) ?? self.thread
@@ -703,14 +605,12 @@ final class MailWindowState {
         return task
     }
 
-    /// Closes the message, keeping it as a draft when anything was written.
     func close(in center: MailboxCenter) {
         guard let current = composition, sendsAt == nil, !isSending else { return }
         composition = nil
         if isChanged(current) { enqueueSave(current, in: center) }
     }
 
-    /// Throws the message away, with the draft it was saved as.
     func discard(in center: MailboxCenter) {
         guard let current = composition, sendsAt == nil, !isSending else { return }
         composition = nil
@@ -723,7 +623,6 @@ final class MailWindowState {
         }
     }
 
-    /// Sends what is written after `undoWindow`, during which Undo takes it back.
     func send(in center: MailboxCenter) {
         guard let current = composition, sendsAt == nil, !isSending else { return }
         guard !MailComposition.recipients(current.to + "," + current.cc + "," + current.bcc).isEmpty else {
@@ -737,7 +636,6 @@ final class MailWindowState {
         sending = Task { [weak self] in
             try? await Task.sleep(for: wait)
             guard let self, !Task.isCancelled, self.sendsAt != nil else { return }
-            // From here the message goes: Undo is gone and nothing takes it back.
             self.sendsAt = nil
             self.isSending = true
             defer { if !Task.isCancelled { self.isSending = false } }
@@ -746,7 +644,6 @@ final class MailWindowState {
             var current = current
             if current.draftID == nil { current.draftID = self.drafts[current.accountID]?[current.id]?.draftID }
             do {
-                // A draft sent as it was saved is not saved over, so a draft an agent wrote in HTML goes as it is.
                 if current.draftID == nil || self.isChanged(current) {
                     let saved = try await center.save(current)
                     guard !Task.isCancelled else { return }
@@ -764,7 +661,6 @@ final class MailWindowState {
         }
     }
 
-    /// Takes back the message just sent, before it leaves.
     func undoSend() {
         guard sendsAt != nil, !isSending else { return }
         sending?.cancel()
@@ -772,7 +668,6 @@ final class MailWindowState {
         sendsAt = nil
     }
 
-    /// Sends a thread's draft as it is, as its Send button does.
     func sendDraft(_ message: MailMessage, in thread: MailThread, center: MailboxCenter) {
         Task {
             do {
@@ -786,7 +681,6 @@ final class MailWindowState {
         }
     }
 
-    /// Discards a thread's draft.
     func discardDraft(_ message: MailMessage, in thread: MailThread, center: MailboxCenter) {
         Task {
             do {
@@ -799,8 +693,6 @@ final class MailWindowState {
         }
     }
 
-    /// The rows the list shows: the search's answer while there is one, else the mailbox's threads,
-    /// narrowed at once to what the typed words match.
     func rows(in center: MailboxCenter) -> [MailThreadSummary] {
         let source = searchResults ?? center.threads(for: mailbox)
         let words = searchText.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
@@ -812,7 +704,6 @@ final class MailWindowState {
         }
     }
 
-    /// Lists a mailbox, reading it from its service when it is a folder other than an inbox.
     func show(_ mailbox: MailboxSelection, in center: MailboxCenter) {
         self.mailbox = mailbox
         showsFolders = false
@@ -854,7 +745,6 @@ final class MailWindowState {
         }
     }
 
-    /// Forgets all the window read and wrote, as when the mailbox is turned off.
     func reset() {
         forgetAccounts(keeping: [])
         for task in [opening, searching, sending, lastSave] { task?.cancel() }
@@ -873,7 +763,6 @@ final class MailWindowState {
         writingFailure = nil
     }
 
-    /// Shows a thread; choosing the one shown reads it again.
     func select(_ key: MailThreadKey?, in center: MailboxCenter) {
         guard key != selection || (key != nil && !isOpening) else { return }
         opening?.cancel()
@@ -895,7 +784,6 @@ final class MailWindowState {
         }
     }
 
-    /// Changes the chosen thread; a thread that leaves the list leaves the window showing the next one.
     func apply(_ change: MailThreadChange, in center: MailboxCenter) {
         guard let key = selection else { return }
         let before = rows(in: center)
@@ -917,7 +805,6 @@ final class MailWindowState {
         }
     }
 
-    /// Asks the services of the mailbox listed (every account for every inbox) for the typed words.
     func runSearch(in center: MailboxCenter) {
         searching?.cancel()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)

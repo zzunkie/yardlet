@@ -3,72 +3,49 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The Mac's side of the relay (docs/REMOTE_PROTOCOL.md §14.2): one outgoing WebSocket that opens the
-/// Mac's room with a signature, then carries every phone that comes in through the relay as numbered
-/// binary frames, each phone a `RemoteSecureConnection`. The relay never sees inside a frame. It also
-/// sends pushes. It reconnects on its own until stopped: at once when a room that stayed open drops, since
-/// every phone on it is waiting, then with backoff. With a second address of the same relay, every attempt opens
-/// a socket to each at once and keeps the first that answers.
 public final class RemoteRelayClient: @unchecked Sendable {
     public enum State: Equatable, Sendable {
         case off
         case connecting
         case connected
-        /// Why the last attempt failed; it tries again.
         case failed(String)
     }
 
     private let server: RemoteServer
     private let identity: RemoteIdentity
     private let baseURL: URL
-    /// Another address of the same relay, raced against `baseURL` on every attempt (§14.2).
     private let alternateURL: URL?
     private let joinsPieces: Bool
     private let queue = DispatchQueue(label: "yardlet.remote.relay")
     private var task: RemoteClientWebSocket?
-    /// One of the attempt's sockets, the address it went to, and the piece of a relay message it holds: each socket
-    /// is a stream of its own, so a piece joins only the next one from the same socket (`RemoteFramePieces`).
     private struct Entrant {
         let task: RemoteClientWebSocket
         let address: URL
         var text: RemoteFramePieces
     }
-    /// The attempt's sockets until one of them brings a whole relay message, the challenge.
     private var racing: [Entrant] = []
-    /// Why the attempt's sockets ended so far, `baseURL`'s when it ended.
     private var raceFailure: (reason: String, detail: String)?
-    /// Bumped on every new socket, so callbacks from an old one are ignored.
     private var generation = 0
     private var streams: [UInt32: RemoteRelayStream] = [:]
-    /// The room's socket's frames and relay messages put back together where Foundation hands one over in pieces
-    /// (`RemoteFramePieces`): a phone's frame is joined with the stream number that leads it, then read again.
     private var framePieces: RemoteFramePieces
     private var textPieces: RemoteFramePieces
-    /// The phone whose frame is held for its next piece.
     private var heldStream: RemoteSecureConnection?
     static let textLimit = 64 * 1024
-    /// What waits for the socket, in order, and the phone each message is for.
     private var outbox: [(message: RemoteClientWebSocket.Message, stream: UInt32?, bytes: Int)] = []
-    /// Bytes each phone has waiting in `outbox` or on its way into the socket.
     private var unsent: [UInt32: Int] = [:]
     private var isSending = false
     private var pushWaiters: [String: CheckedContinuation<RemotePushResult, Never>] = [:]
     private var pushCounter = 0
-    /// Failures in a row; a room that stayed open for `stableAfter` starts the count again.
     private var attempt = 0
     private var startedAt = Date()
-    /// When the relay said the room was open, for the socket now.
     private var readyAt: Date?
     private var lastHeard = Date()
     private var keepalive: DispatchSourceTimer?
     private var retry: DispatchWorkItem?
     private var running = false
     private var state = State.off
-    /// Told on the client's queue whenever its state changes.
     public var onStateChange: (@Sendable (State) -> Void)?
 
-    /// A way to the relay can die without a word: the next ping is what finds it, so pings come often
-    /// enough that a phone waits seconds, not half a minute (§14.2).
     public static let pingInterval: TimeInterval = 15
     public static let silenceLimit: TimeInterval = 45
     static let stableAfter: TimeInterval = 10
@@ -84,7 +61,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         textPieces = RemoteFramePieces(limit: Self.textLimit, joinsPieces: joinsPieces)
     }
 
-    /// The room's address for phones, which message 2 and the QR code name.
     public var relayInfo: RemoteHandshakeReply.Relay {
         RemoteHandshakeReply.Relay(url: baseURL.absoluteString, room: identity.room, alternate: alternateURL?.absoluteString)
     }
@@ -109,7 +85,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         }
     }
 
-    /// The network changed: try now rather than when the backoff says.
     public func reconnectSoon() {
         queue.async { [self] in
             guard running, state != .connected else { return }
@@ -124,10 +99,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         queue.sync { state }
     }
 
-    // MARK: - Socket
-
-    /// Opens a socket to every address at once. The first that brings the relay's challenge keeps the room; the
-    /// others close before answering it, since an answered socket would replace the room's (§14.2).
     private func connect() {
         drop(reason: nil)
         generation += 1
@@ -153,7 +124,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         keepalive = timer
     }
 
-    /// The Mac's socket on the relay at `base`, a `ws` or `wss` address.
     static func hostURL(base: URL, room: String) -> URL {
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
         if components?.scheme == "https" { components?.scheme = "wss" }
@@ -211,7 +181,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
                 outcome = try framePieces.add(piece) { bytes in
                     guard bytes.count >= 4 else { return false }
                     let id = bytes.prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-                    // A phone that has left has nothing to read its frame with.
                     guard let secure = streams[id]?.secure else { return true }
                     if secure.receive(Data(bytes.dropFirst(4))) { return true }
                     undecrypted = secure
@@ -237,17 +206,14 @@ public final class RemoteRelayClient: @unchecked Sendable {
         }
     }
 
-    /// `pong`, or a JSON object: what the relay sends as text.
     static func readsAsRelayMessage(_ bytes: Data) -> Bool {
         bytes == Data("pong".utf8) || (try? JSONSerialization.jsonObject(with: bytes)) is [String: Any]
     }
 
-    /// The first thing the relay sends on a socket (§14.2).
     static func readsAsChallenge(_ bytes: Data) -> Bool {
         ((try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any])?["t"] as? String == "challenge"
     }
 
-    /// A whole relay message the room's socket brought.
     private func handleRelayText(_ text: String, on task: RemoteClientWebSocket) {
         guard text != "pong" else { return }
         guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
@@ -291,22 +257,15 @@ public final class RemoteRelayClient: @unchecked Sendable {
     }
 
     private enum RaceStep {
-        /// The socket is no longer in the race.
         case gone
-        /// It holds a piece of a message and is read on.
         case holding
-        /// It is the room's socket now, with the challenge it brought.
         case won(String)
     }
 
-    /// A socket of the attempt brought something other than the relay's challenge.
     private struct NotTheRelay: LocalizedError {
         var errorDescription: String? { "The relay's address answered with something else" }
     }
 
-    /// A message one of the attempt's sockets brought. The first socket to bring the relay's challenge, pieces of it
-    /// joined on that socket alone, becomes the room's socket and the others close. A socket that brings anything else
-    /// leaves the race, so what answers at an address but is not the relay cannot end the socket that is.
     private func race(_ task: RemoteClientWebSocket, _ message: RemoteClientWebSocket.Message) -> RaceStep {
         guard let index = racing.firstIndex(where: { $0.task === task }) else { return .gone }
         var challenge: String?
@@ -333,8 +292,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         return .won(challenge)
     }
 
-    /// One of the attempt's sockets ended. Once all have ended the attempt failed, for `baseURL`'s reason when it
-    /// ended.
     private func leaveRace(_ task: RemoteClientWebSocket, error: Error) {
         guard let index = racing.firstIndex(where: { $0.task === task }) else { return }
         let address = racing[index].address
@@ -348,7 +305,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         }
     }
 
-    /// The socket ended or could not open; `reason` is what Settings shows, `detail` what the log adds.
     private func fail(_ reason: String, detail: String? = nil) {
         let openFor = readyAt.map { Date().timeIntervalSince($0) }
         let phones = streams.count
@@ -369,14 +325,11 @@ public final class RemoteRelayClient: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// The wait before trying again after `failures` failures in a row: next to none after the first, since every
-    /// phone on the room waits for it to open again, then 1, 2, 4 … 32 s, each spread by a fifth.
     static func retryDelay(afterFailures failures: Int) -> TimeInterval {
         guard failures > 1 else { return Double.random(in: 0...0.25) }
         return pow(2, Double(min(failures, 7) - 2)) * Double.random(in: 0.8...1.2)
     }
 
-    /// How a socket ended, for the log: the relay's close code and reason when it sent one, and the error.
     private static func ending(of task: RemoteClientWebSocket, error: Error) -> String {
         let code = task.closeCode.rawValue
         guard code != RemoteClientWebSocket.CloseCode.invalid.rawValue else { return RemoteLog.error(error) }
@@ -384,7 +337,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         return "close code \(code) \"\(reason)\", \(RemoteLog.error(error))"
     }
 
-    /// Ends the socket and every phone on it.
     private func drop(reason: String?) {
         keepalive?.cancel()
         keepalive = nil
@@ -407,8 +359,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         state = new
         onStateChange?(new)
     }
-
-    // MARK: - Sending (in order, one at a time)
 
     private func enqueue(_ message: RemoteClientWebSocket.Message, on task: RemoteClientWebSocket,
                          stream: UInt32? = nil, bytes: Int = 0) {
@@ -443,8 +393,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
             guard state == .connected, streams[id] != nil, let task else { return }
             var data = Data([UInt8(id >> 24 & 0xFF), UInt8(id >> 16 & 0xFF), UInt8(id >> 8 & 0xFF), UInt8(id & 0xFF)])
             data.append(frame)
-            // A phone that asks and never reads would leave every answer here: past the limit its stream closes,
-            // and what it had waiting goes (§7).
             let waiting = unsent[id, default: 0] + data.count
             guard waiting <= RemoteProtocol.maxUnsentBytes else {
                 RemoteLog.notice("Relay: closing phone c\(id), which left \(waiting) bytes untaken")
@@ -468,9 +416,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         }
     }
 
-    // MARK: - Push
-
-    /// Sends a push through the relay (§14.2) and says how it went.
     public func push(_ request: RemotePushRequest) async -> RemotePushResult {
         await withCheckedContinuation { (continuation: CheckedContinuation<RemotePushResult, Never>) in
             queue.async { [self] in
@@ -489,7 +434,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
         }
     }
 
-    /// The relay's `push` message (§14.2): the relay sends it through the provider the device registered with.
     static func pushMessage(_ request: RemotePushRequest, id: String) -> String {
         json([
             "t": "push", "id": id, "provider": request.provider, "to": request.token, "urgent": request.urgent,
@@ -503,7 +447,6 @@ public final class RemoteRelayClient: @unchecked Sendable {
     }
 }
 
-/// One phone on the relay socket, as its secure connection's transport.
 final class RemoteRelayStream: RemoteFrameChannel, @unchecked Sendable {
     let id: UInt32
     private weak var client: RemoteRelayClient?

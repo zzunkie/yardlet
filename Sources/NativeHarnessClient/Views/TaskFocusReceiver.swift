@@ -25,7 +25,6 @@ private struct TaskFocusReceiver: ViewModifier {
     func body(content: Content) -> some View {
         content.task(id: Delivery(request: focus?.request, enabled: enabled)) {
             guard enabled, let request = focus?.request, request.target == target else { return }
-            // Wait for the newly opened panel's control to join the window's focus system.
             await Task.yield()
             guard !Task.isCancelled, focus?.consume(request) == true else { return }
             isFocused.wrappedValue = true

@@ -3,13 +3,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a task's pull request marks offscreen into `.build/pr-badge-qa/`, light and dark.
 @MainActor
 final class TaskPullRequestRenderingTests: XCTestCase {
     private static let workspace = URL(filePath: "/tmp/pr-badge-qa/yardlet", directoryHint: .isDirectory)
     private static let url = URL(string: "https://github.com/example-org/yardlet/pull/123")!
 
-    /// Each state the badge draws, named for its image row.
     static let states: [(name: String, pullRequest: TaskPullRequest)] = [
         ("no gh", .init(number: 123, url: url, repository: nil)),
         ("open", .init(number: 123, url: url, repository: nil, state: .open)),
@@ -49,7 +47,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
             try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "title-bar-\(appearance.suffix).png"))
         }
 
-        // The badge is a link named for its pull request, valued with what GitHub said.
         let failing = try XCTUnwrap(Self.states.first { $0.name == "open, checks failing" }?.pullRequest)
         let host = WindowlessRender.Host(TitleBarShowcase(session: session, pullRequest: failing).frame(width: width),
                                          size: NSSize(width: width, height: ParityTheme.titleBarHeight), appearance: .light)
@@ -60,7 +57,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
         XCTAssertEqual(badge.value, [L10n.string("Pull request state open"), L10n.string("Checks failing")]
             .joined(separator: ", "))
 
-        // No pull request, no badge.
         let none = WindowlessRender.Host(TitleBarShowcase(session: session, pullRequest: nil).frame(width: width),
                                          size: NSSize(width: width, height: ParityTheme.titleBarHeight), appearance: .light)
         defer { none.close() }
@@ -74,15 +70,11 @@ final class TaskPullRequestRenderingTests: XCTestCase {
         let host = WindowlessRender.Host(badge.padding(4), size: NSSize(width: 120, height: 30), appearance: .light)
         defer { host.close() }
         host.settle(passes: 2)
-        // As an assistive app presses it; a click takes the same action.
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.format("Pull request #%@", String(123))))
         host.settle(passes: 2)
         XCTAssertEqual(opened, [Self.url])
     }
 
-    /// Rows mark their pull request with the Claude app's state glyph and no number, for every state
-    /// GitHub gave (2026-10-16, the person asked for no number in the list); the number stays in
-    /// the row's help and accessibility value.
     func testSidebarRowsShowTheStateGlyphWithoutTheNumber() throws {
         let directory = try WindowlessRender.directory("pr-badge-qa")
         let home = URL(filePath: "/tmp/pr-badge-qa/home", directoryHint: .isDirectory)
@@ -137,10 +129,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
         }
     }
 
-    /// The menu of a task with tasks nested under it offers to archive those whose pull request
-    /// merged, saying how many, and hands them to the window, which asks first. A nested task's menu
-    /// offers nothing, and neither does a window that cannot archive them (another Mac's). The family
-    /// and its top task's menu items are drawn side by side, light and dark.
     func testAFamilysTopTaskOffersToArchiveItsTasksWithMergedPullRequests() throws {
         let directory = try WindowlessRender.directory("pr-badge-qa")
         let home = URL(filePath: "/tmp/pr-badge-qa/home", directoryHint: .isDirectory)
@@ -171,7 +159,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
         let family = try XCTUnwrap(layout.sections.first?.rows.first)
         XCTAssertEqual(family.children.count, children.count)
         var asked: [[UUID]] = []
-        // The row as the sidebar makes it (`TaskSidebar.rowEntry`).
         func entry(_ row: SidebarRow, archive: (([UUID]) -> Void)?) throws -> SidebarTaskEntry {
             let session = try XCTUnwrap(row.sessions.first)
             return SidebarTaskEntry(
@@ -198,7 +185,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
                     .frame(width: ParityTheme.sidebarWidth)
                     .background(ParityTheme.sidebar)
                 ParityTheme.separator.frame(width: 1)
-                // Borderless items dim when disabled, as the menu's do.
                 VStack(alignment: .leading, spacing: 8) { menu.menuContents }
                     .buttonStyle(.borderless).font(.system(size: 13))
                     .padding(12)
@@ -220,7 +206,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
             XCTAssertEqual(asked, [[sessions[1].id, sessions[3].id]], "The merged ones, in the list's order")
         }
 
-        // A nested task's menu, and a window that cannot archive them, offer no such item.
         let single = L10n.string("Archive 1 task with a merged pull request…")
         let others = try family.children.map { try entry($0) { _ in } } + [try entry(family, archive: nil)]
         for other in others {
@@ -246,7 +231,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
         let runtimes = RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false)
         runtimes.select(URL(filePath: "/usr/bin/true"), for: .claudeCode)
         let running = Self.session(status: .running, title: "Fix the parser", in: repository)
-        // The warning is now the "In this folder" row, the Claude app's first-turn line.
         let warning = L10n.string("Another session is running here")
 
         func host(worktree: Bool, sessions: [SessionRecord], scheme: ColorScheme) -> (WindowlessRender.Host<some View>, NewTaskDraft) {
@@ -280,7 +264,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
                 path: "new-task-warning-\(WindowlessRender.Appearance(scheme).suffix).png"))
             XCTAssertTrue(showsWarning(shown), "\(shown.accessibilityElements())")
         }
-        // Starting in a new worktree, or nothing running there: no warning.
         let (worktree, _) = host(worktree: true, sessions: [running], scheme: .light)
         defer { worktree.close() }
         XCTAssertFalse(showsWarning(worktree))
@@ -293,11 +276,6 @@ final class TaskPullRequestRenderingTests: XCTestCase {
 }
 
 extension TaskPullRequestRenderingTests {
-    /// The servers a task's processes listen on, after its pull request, in the title bar and in a split
-    /// pane's header, light and dark, into `.build/task-servers-qa/`. A click on the address, in a window
-    /// that is transparent and far off every screen with the app never activated, opens it in a browser
-    /// tab of the task; a second click shows that tab again rather than opening another. With Settings ›
-    /// General's switch off, nothing shows.
     func testTheTitleBarShowsTheTasksServersAndAClickOpensOneInTheTasksBrowser() throws {
         let directory = try WindowlessRender.directory("task-servers-qa")
         let width: CGFloat = 1_000
@@ -312,10 +290,8 @@ extension TaskPullRequestRenderingTests {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     TitleBarShowcase(session: session, pullRequest: row.0, servers: row.1).frame(width: width)
                 }
-                // A narrower window: the list goes before the title is pushed.
                 TitleBarShowcase(session: session, pullRequest: Self.states[2].pullRequest, servers: two).frame(width: 880)
                 TitleBarShowcase(session: session, pullRequest: Self.states[2].pullRequest, servers: two).frame(width: 780)
-                // A long title shortens only once the servers are gone; the harness and pull request stay.
                 TitleBarShowcase(session: Self.session(title: "Investigate why paid bookings were left pending after the refund webhook"),
                                  pullRequest: Self.states[2].pullRequest, servers: two).frame(width: width)
                 SplitPaneHeader(isFocused: true, onFocus: {}, onClose: {}, identity: { _ in
@@ -330,7 +306,6 @@ extension TaskPullRequestRenderingTests {
             try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "title-bar-\(appearance.suffix).png"))
         }
 
-        // The address the test's own socket listens on, so the tab's page reaches no one else's server.
         let listener = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         XCTAssertGreaterThanOrEqual(listener, 0)
         defer { Darwin.close(listener) }
@@ -375,7 +350,6 @@ extension TaskPullRequestRenderingTests {
         XCTAssertEqual(TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels), keys)
         XCTAssertEqual(workspace.panels.trailingSurfaceID, keys.first.map(TaskSurfaceNavigationProjection.browserTabID))
 
-        // Settings › General's switch off: no address.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("TaskServersOff")))
         defaults.set(false, forKey: TaskServersPreference.key)
         let off = WindowlessRender.Host(
@@ -388,8 +362,6 @@ extension TaskPullRequestRenderingTests {
         XCTAssertFalse(TaskServersPreference.isOn(in: defaults))
     }
 
-    /// The frame of the element labelled `label`, in the window from its top-left, as assistive technologies
-    /// find it (with the app's enhanced interface on, as a screen reader turns it on).
     private func frame(of label: String, in host: WindowlessRender.Host<some View>) -> NSRect? {
         host.hosting.layoutSubtreeIfNeeded()
         return WindowlessRender.withAccessibilityTree {
@@ -408,7 +380,6 @@ extension TaskPullRequestRenderingTests {
         }
     }
 
-    /// A click at the middle of `frame` (in the window, from its top-left), sent to the window.
     private func click(_ frame: NSRect, in host: WindowlessRender.Host<some View>) throws {
         let point = NSPoint(x: frame.midX, y: host.window.frame.height - frame.midY)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -423,7 +394,6 @@ extension TaskPullRequestRenderingTests {
     }
 }
 
-/// The title bar as the window puts it, without an app model.
 private struct TitleBarShowcase: View {
     let session: SessionRecord
     let pullRequest: TaskPullRequest?

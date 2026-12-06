@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Account migrations and Calendar sign-in use an in-memory Keychain and a local Google stand-in.
 @MainActor
 final class GoogleBuiltInAppTests: XCTestCase {
     private static let otherClientID = "999-builtin.apps.googleusercontent.com"
@@ -83,7 +82,6 @@ final class GoogleBuiltInAppTests: XCTestCase {
         let reopened = makeCenter(builtIn: builtIn, credentials: credentials, repository: repository)
         XCTAssertEqual(reopened.connectors, center.connectors)
 
-        // Setting up one migrated account must leave the other six on the setup path.
         try await reopened.saveGoogleClient(account: records[0].id, clientID: Self.otherClientID, secret: nil)
         for record in reopened.agentConnectors {
             XCTAssertEqual(reopened.needsAccountApp(for: record), record.credentialID != records[0].id)
@@ -285,7 +283,6 @@ final class GoogleBuiltInAppTests: XCTestCase {
     }
 }
 
-/// Pause a write long enough to remove its account while the system Keychain would be waiting.
 private final class PausedGoogleCredentialStore: ConnectorCredentialStoring, @unchecked Sendable {
     let values = InMemoryConnectorCredentialStore()
     private let lock = NSLock()

@@ -4,7 +4,6 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// Sends one HTTP request. Connectors use URLSession; tests stand in a scripted server.
 protocol ConnectorHTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> (Data, HTTPURLResponse)
@@ -19,8 +18,6 @@ extension ConnectorHTTPTransport {
     }
 }
 
-/// An ephemeral session: no cookies, no cache, nothing written to disk. A connector's only
-/// credential is the bearer token Yardlet adds itself.
 struct URLSessionConnectorTransport: ConnectorHTTPTransport {
     let session: URLSession
 
@@ -43,7 +40,6 @@ struct URLSessionConnectorTransport: ConnectorHTTPTransport {
     }
 }
 
-/// The parameters of a `WWW-Authenticate: Bearer …` challenge that MCP authorization uses.
 struct BearerChallenge: Equatable, Sendable {
     var resourceMetadata: URL?
     var scope: String?
@@ -55,7 +51,6 @@ struct BearerChallenge: Equatable, Sendable {
         self.error = error
     }
 
-    /// Nil when the header is absent or names another scheme.
     init?(header: String?) {
         guard let header, let range = header.range(of: "bearer", options: [.caseInsensitive, .anchored]) else {
             return nil
@@ -84,12 +79,10 @@ struct BearerChallenge: Equatable, Sendable {
 }
 
 enum MCPHTTPError: Error, Equatable, LocalizedError {
-    /// 401, or 403 `insufficient_scope`: the credential is missing, expired, or not enough.
     case unauthorized(BearerChallenge?)
     case http(status: Int, body: String)
     case rpc(code: Int64, message: String)
     case invalidResponse(String)
-    /// The server forgot the MCP session this client was using (404 with a session ID).
     case sessionExpired
 
     var errorDescription: String? {
@@ -103,12 +96,6 @@ enum MCPHTTPError: Error, Equatable, LocalizedError {
     }
 }
 
-/// The client half of MCP's Streamable HTTP transport, for tools and the views they name:
-/// `initialize`, `tools/list` (every page), `tools/call`, and `resources/read` for an MCP App's
-/// view. Each request is a POST whose answer is JSON or a short event stream; the server's
-/// `Mcp-Session-Id` is sent back until the server forgets it, and then the client initializes
-/// again once. The client declares no capabilities, so a server has no reason to send it requests
-/// of its own, and does not say it draws MCP Apps views (docs/CONNECTORS.md, "MCP Apps").
 actor MCPHTTPClient {
     static let protocolVersion = "2025-11-25"
 
@@ -119,11 +106,9 @@ actor MCPHTTPClient {
     private var sessionID: String?
     private var negotiatedVersion: String?
     private var initialized = false
-    /// The icons the server gave for itself in its last `initialize`.
     private(set) var serverIcons: [MCPServerIcon] = []
     private var initialization: Task<Void, Error>?
     private var nextID: Int64 = 1
-    /// Shorter than Codex's 120-second MCP call limit, so a slow server ends as a tool error.
     private let requestTimeout: TimeInterval
 
     init(endpoint: URL, transport: any ConnectorHTTPTransport, clientVersion: String, requestTimeout: TimeInterval = 100) {
@@ -137,8 +122,6 @@ actor MCPHTTPClient {
         bearer = token
     }
 
-    /// Sends the token in the address's query instead of a header, for a server that takes its key
-    /// there (Browserbase). The endpoint the client keeps stays without it.
     func setQueryToken(name: String, value: String?) {
         queryToken = value.map { (name, $0) }
         bearer = nil
@@ -146,8 +129,6 @@ actor MCPHTTPClient {
 
     private var queryToken: (name: String, value: String)?
 
-    /// Sends the token as is in a header of the server's choosing (`x-api-key`) instead of
-    /// `Authorization: Bearer`.
     func setHeaderToken(name: String, value: String?) {
         headerToken = value.map { (name, $0) }
         bearer = nil
@@ -177,17 +158,14 @@ actor MCPHTTPClient {
         return tools
     }
 
-    /// The server's `CallToolResult` as sent.
     func callTool(name: String, arguments: ToolJSON) async throws -> ToolJSON {
         try await request("tools/call", .object(["name": .string(name), "arguments": arguments]))
     }
 
-    /// The server's `ReadResourceResult` for one URI, as sent: an MCP App's view (`MCPAppView`).
     func readResource(uri: String) async throws -> ToolJSON {
         try await request("resources/read", .object(["uri": .string(uri)]))
     }
 
-    /// Forgets the MCP session, as when the credential changes.
     func reset() {
         sessionID = nil
         negotiatedVersion = nil
@@ -205,7 +183,6 @@ actor MCPHTTPClient {
         }
     }
 
-    /// Concurrent first calls share one `initialize`.
     private func initializeIfNeeded() async throws {
         guard !initialized else { return }
         if let initialization { return try await initialization.value }
@@ -283,7 +260,6 @@ actor MCPHTTPClient {
         }
     }
 
-    /// The JSON-RPC response with this ID, from a JSON body or from the `data:` of an event stream.
     static func reply(to id: Int64, in data: Data, contentType: String?) throws -> ToolJSON {
         let messages: [ToolJSON]
         if contentType?.lowercased().contains("text/event-stream") == true {
@@ -301,7 +277,6 @@ actor MCPHTTPClient {
         return reply
     }
 
-    /// Each event's `data:` lines joined, decoded as JSON; other fields and bad events are skipped.
     static func eventStreamMessages(_ data: Data) -> [ToolJSON] {
         let text = String(decoding: data, as: UTF8.self)
         var messages: [ToolJSON] = []

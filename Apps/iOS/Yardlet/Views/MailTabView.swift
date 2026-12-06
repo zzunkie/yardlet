@@ -1,14 +1,11 @@
 import SwiftUI
 import YardletRemote
 
-/// Live Mail tab consuming `mailCalendarV2` over the connected Mac's remote channel.
 struct MailTabView: View {
     let session: HostSession
     let store: MailCalendarStore
     let isActive: Bool
     var onOpenConnectors: () -> Void = {}
-    /// The search field took or left the keyboard: the home screen hides its bars above the keyboard meanwhile, as
-    /// the task search does.
     var onSearchFocusChange: (Bool) -> Void = { _ in }
 
     @State private var searchInput = ""
@@ -64,8 +61,6 @@ struct MailTabView: View {
             }
         }
     }
-
-    // MARK: - Ready State
 
     private var readyContent: some View {
         VStack(spacing: 0) {
@@ -286,7 +281,6 @@ struct MailTabView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        // Room under the last row, so the list's end clears the bars below it instead of meeting them.
         .contentMargins(.bottom, 24, for: .scrollContent)
         .background(YardletPalette.background)
         .refreshable {
@@ -357,7 +351,6 @@ struct MailTabView: View {
                             .multilineTextAlignment(.leading)
                     }
                 }
-                // The divider under the row starts where its words do, as Mail draws it.
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -472,8 +465,6 @@ struct MailTabView: View {
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
     }
-
-    // MARK: - Gate Cards
 
     private var gateContent: some View {
         ScrollView {
@@ -604,8 +595,6 @@ struct MailTabView: View {
         }
     }
 }
-
-// MARK: - Thread Detail Sheet
 
 private struct MailThreadDetailSheet: View {
     let store: MailCalendarStore
@@ -977,8 +966,6 @@ private struct MailThreadDetailSheet: View {
         }
     }
 }
-
-// MARK: - Compose New Message Sheet
 
 private struct MailComposeSheet: View {
     let store: MailCalendarStore

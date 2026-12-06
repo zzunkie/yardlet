@@ -4,16 +4,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The Codex app's `/status` command in a Codex task: where it is listed, the read-only
-/// `account/rateLimits/read` it sends, and the panel's rows built from the task's thread, context
-/// and the account's rate limits.
 @MainActor
 final class CodexStatusPanelTests: XCTestCase {
     private let english = CodexStatusProjection.Words(languageCode: "en", locale: Locale(identifier: "en_US"))
     private let korean = CodexStatusProjection.Words(languageCode: "ko", locale: Locale(identifier: "ko_KR"))
     private let now = Date(timeIntervalSince1970: 1_791_000_000)
-
-    // MARK: - Command
 
     func testStatusIsListedInEveryCodexComposerWithTheAppWording() {
         var context = CodexComposerCommandContext(hasThread: true, workspaceURL: URL(filePath: "/tmp/codex-status"))
@@ -53,8 +48,6 @@ final class CodexStatusPanelTests: XCTestCase {
         XCTAssertEqual(english.format("Show %lld more threads", Int64(3)), "Show 3 more threads")
     }
 
-    // MARK: - Native request
-
     func testStatusReadsTheTaskAccountRateLimitsWithoutATurnThroughBothRoutes() async throws {
         for routed in [false, true] {
             let fixture = try CommandFixture(routed: routed)
@@ -77,7 +70,6 @@ final class CodexStatusPanelTests: XCTestCase {
             XCTAssertEqual(draft.text, "keep this", "Status sends nothing and leaves the draft")
             XCTAssertNil(draft.notice)
 
-            // A later reading that fails keeps the last one; closing forgets the panel.
             await model.runCodexComposerCommand(.status, in: try current(model, session))
             XCTAssertEqual(model.codexStatusBySessionID[session.id]?.rateLimits, reading.rateLimits)
             XCTAssertEqual(model.codexStatusBySessionID[session.id]?.isReading, false)
@@ -107,7 +99,6 @@ final class CodexStatusPanelTests: XCTestCase {
         let fixture = try CommandFixture(routed: false, providerSessionID: nil)
         defer { fixture.cleanup() }
         let model = fixture.model, session = fixture.session
-        // Signed out or an API key: the App Server answers with an error.
         await model.runCodexComposerCommand(.status, in: session)
         let reading = try XCTUnwrap(model.codexStatusBySessionID[session.id])
         XCTAssertNil(reading.rateLimits)
@@ -128,8 +119,6 @@ final class CodexStatusPanelTests: XCTestCase {
         XCTAssertNil(model.codexStatusBySessionID[session.id], "A panel closed while reading stays closed")
         await model.shutdown()
     }
-
-    // MARK: - Projection
 
     func testPanelRowsFollowTheCodexAppFieldByField() throws {
         let limits = CodexAccountRateLimits(response: rateLimitResponse())
@@ -157,7 +146,6 @@ final class CodexStatusPanelTests: XCTestCase {
         XCTAssertEqual(koreanRows[5], .rateLimit(label: "5시간 한도:", remainingPercent: 100, text: "100% 남음",
                                                  metadata: "(초기화 시간 사용할 수 없음)"))
 
-        // Another model shows only the general limit; so does a task whose model is unknown.
         for model in ["gpt-5.5", nil] {
             let general = projection(rateLimits: limits, selectedModel: model).rows
             XCTAssertFalse(general.contains { if case .section = $0 { return true } else { return false } })
@@ -165,8 +153,6 @@ final class CodexStatusPanelTests: XCTestCase {
         }
     }
 
-    /// The shape the installed App Server (codex-cli 0.157.1) returned for a personal account on
-    /// 2026-10-08: one weekly window, no second window, and only the general `codex` bucket.
     func testTheInstalledServersWeeklyOnlyResponseShowsOneSevenDayRow() throws {
         let response = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
         {"ordinaryUsageAllowed":true,
@@ -191,16 +177,13 @@ final class CodexStatusPanelTests: XCTestCase {
     }
 
     func testMissingDataLeavesItsRowOutOrSaysUnavailable() throws {
-        // No thread yet, no context reading, and no rate limits read.
         XCTAssertEqual(CodexStatusProjection(threadID: nil, descendantThreadIDs: [], tokenUsage: nil, rateLimits: nil,
                                              selectedModel: nil, now: now, words: english).rows,
                        [.value(label: "Rate limit:", text: "Unavailable", metadata: nil)])
-        // A context reading without the model window says nothing about what is left.
         XCTAssertEqual(CodexStatusProjection(threadID: "t", descendantThreadIDs: [],
                                              tokenUsage: usage(last: 1_000, window: nil), rateLimits: nil,
                                              isReadingRateLimits: true, selectedModel: nil, words: english).rows,
                        [.identifiers(label: "Session/Thread:", ids: ["t"])])
-        // A full window, a window under 1,000 tokens, and usage past the window.
         func context(_ last: Int64, _ window: Int64) -> CodexStatusProjection.Row? {
             CodexStatusProjection(threadID: nil, descendantThreadIDs: [], tokenUsage: usage(last: last, window: window),
                                   rateLimits: nil, isReadingRateLimits: true, selectedModel: nil, words: english).rows.first
@@ -209,7 +192,6 @@ final class CodexStatusPanelTests: XCTestCase {
         XCTAssertEqual(context(100, 400), .value(label: "Context:", text: "75% left", metadata: "(100 used / 400)"))
         XCTAssertEqual(context(1_234, 128_000), .value(label: "Context:", text: "99% left", metadata: "(1,234 used / 128K)"))
 
-        // Windows without a length are not listed; a nearly spent one is still mentioned.
         let unlisted = CodexAccountRateLimits(general: CodexRateLimitSnapshot(
             primary: CodexRateLimitWindow(usedPercent: 93, windowDurationMinutes: nil, resetsAt: nil),
             secondary: CodexRateLimitWindow(usedPercent: 40, windowDurationMinutes: 0, resetsAt: nil)))
@@ -219,7 +201,6 @@ final class CodexStatusPanelTests: XCTestCase {
         ])
         XCTAssertEqual(projection(rateLimits: unlisted, withContext: false, threadID: nil, words: korean).rows.last,
                        .value(label: "경고:", text: "요금 한도에 7% 남음", metadata: nil))
-        // An over-spent window has nothing left; an empty response is unavailable.
         let spent = CodexAccountRateLimits(general: CodexRateLimitSnapshot(
             primary: CodexRateLimitWindow(usedPercent: 130, windowDurationMinutes: 300, resetsAt: Int64(now.timeIntervalSince1970))))
         XCTAssertEqual(projection(rateLimits: spent, withContext: false, threadID: nil).rows,
@@ -239,7 +220,6 @@ final class CodexStatusPanelTests: XCTestCase {
                        [.identifiers(label: "Session:", ids: ["root"]), .identifiers(label: "Threads:", ids: ["fork", "a", "b"])])
         XCTAssertEqual(ids(session: nil, thread: "only", descendants: []), [.identifiers(label: "Session/Thread:", ids: ["only"])])
 
-        // Spawned agents come from the thread's own items, in the order they started.
         let state = taskState(items: [
             .collaboration(CodexCollaborationItem(tool: "spawnAgent", status: "completed", senderThreadID: "root",
                 receiverThreadIDs: ["agent-1", "agent-2"], prompt: nil, model: nil, reasoningEffort: nil, agentStates: [:])),
@@ -276,9 +256,6 @@ final class CodexStatusPanelTests: XCTestCase {
         XCTAssertEqual(CodexStatusProjection.normalizedLimitName(" GPT_5.3 Codex-Spark "), "gpt-5-3-codex-spark")
     }
 
-    // MARK: - Rendering
-
-    /// The panel alone, and attached above a composer card, drawn without a window.
     func testWindowlessPanelRenderInLightAndDark() throws {
         let directory = try WindowlessRender.directory("codex-status-qa")
         let limits = CodexAccountRateLimits(response: rateLimitResponse())
@@ -299,8 +276,6 @@ final class CodexStatusPanelTests: XCTestCase {
         }
     }
 
-    /// The panel above the real Codex composer, and a narrow panel that drops its bars once laid
-    /// out, in an unshown window.
     func testPanelAboveTheRealComposerAndNarrowInAnUnshownWindow() throws {
         let limits = CodexAccountRateLimits(response: rateLimitResponse())
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -322,9 +297,6 @@ final class CodexStatusPanelTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
-    /// The composer card's own shape, so the tray's tuck under it shows without a window.
     private var composerStandIn: some View {
         RoundedRectangle(cornerRadius: ParityTheme.composerCornerRadius)
             .fill(ParityTheme.input)
@@ -339,7 +311,6 @@ final class CodexStatusPanelTests: XCTestCase {
         let host = WindowlessRender.Host(content.frame(width: size.width, height: size.height).background(ParityTheme.canvas),
                                          size: size, appearance: appearance == .darkAqua ? .dark : .light)
         defer { host.close() }
-        // Layout settles the panel's width before it is drawn.
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         try WindowlessRender.writePNG(host.capture().bitmap,
                                       to: WindowlessRender.directory("codex-status-qa").appending(path: name))
@@ -371,8 +342,6 @@ final class CodexStatusPanelTests: XCTestCase {
         return CodexThreadTokenUsage(total: breakdown(last * 3), last: breakdown(last), modelContextWindow: window)
     }
 
-    /// The installed App Server's `GetAccountRateLimitsResponse`: the general `codex` bucket and
-    /// a model's own.
     private func rateLimitResponse() -> JSONValue {
         let seconds = Int64(now.timeIntervalSince1970)
         let general = JSONValue.object([

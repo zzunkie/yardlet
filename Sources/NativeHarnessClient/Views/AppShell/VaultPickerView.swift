@@ -1,24 +1,16 @@
 import SwiftUI
 
-/// The key button's list in the browser panel (docs/BROWSER_VAULT_DESIGN.md §16): the page's own sign-ins or codes,
-/// whichever its field takes, and a search over the others by name, username or site, as Chrome's "Select password"
-/// and the toolbar lists of 1Password and Bitwarden offer. A row names the account first and says what it fills.
-/// Choosing a row fills the page for the person; the list never goes to an agent.
 struct VaultPickerView: View {
     static let width: CGFloat = 372
 
     @ObservedObject var vault: VaultCenter
-    /// The page's origin as the browser reports it.
     let origin: String?
-    /// What the page's field takes, or codes from the code bar; nil offers every item.
     var kind: VaultPickerKind? = nil
-    /// The item the person filled on the sign-in's earlier step, listed first (design §17).
     var first: UUID? = nil
     @Binding var query: String
     let onPick: (VaultItem) -> Void
     let onCopyPassword: (VaultItem) -> Void
     @State private var selected: UUID?
-    /// The row the arrow keys moved to, which the list scrolls to (a row the pointer is over is in view already).
     @State private var keyed: UUID?
     @State private var listHeight: CGFloat = 0
     @FocusState private var isSearchFocused: Bool
@@ -30,7 +22,6 @@ struct VaultPickerView: View {
         let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 8) {
             searchField(rows)
-            // A popover takes its content's own height, so the list is measured and scrolls past 320 points.
             ScrollViewReader { proxy in
                 ScrollView {
                     list(found, searching: searching)
@@ -42,7 +33,6 @@ struct VaultPickerView: View {
         }
         .padding(10)
         .frame(width: Self.width)
-        // ↑ ↓ and Return work wherever the keyboard is in the list; the first row starts chosen.
         .modalListNavigation(rows.map(\.id), selection: Binding(get: { selected }, set: { selected = $0; keyed = $0 }),
                              choose: { id in if let item = rows.first(where: { $0.id == id }) { onPick(item) } })
         .modalInitialFocus($isSearchFocused)
@@ -51,7 +41,6 @@ struct VaultPickerView: View {
             query = ""
             return true
         }, dismiss: { dismiss() })
-        // A new search starts on its best match, not on a row the pointer rested on before.
         .onChange(of: query) { selected = rows.first?.id }
         .onChange(of: rows.map(\.id), initial: true) { _, ids in
             if selected.map(ids.contains) != true { selected = ids.first }
@@ -134,8 +123,6 @@ struct VaultPickerView: View {
             .padding(.vertical, 4)
     }
 
-    /// A row: the account, what choosing it fills, and what tells it apart from the site's others; an item saved for
-    /// other sites also says where.
     private func row(_ item: VaultItem, here: Bool) -> some View {
         HStack(spacing: 2) {
             fillButton(item, here: here)
@@ -197,16 +184,12 @@ struct VaultPickerView: View {
 }
 
 extension VaultItem {
-    /// What tells the item apart from others of its account in the key button's list and the code bar's menu (design
-    /// §16, §17): its other fields' values, such as an AWS account ID, then its name, or that it has no username.
     var accountDetail: String {
         let named = username.isEmpty ? L10n.string("No username")
             : name.caseInsensitiveCompare(username) == .orderedSame ? "" : name
         return ((fields ?? []).map(\.value) + [named]).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// What choosing the item in a list of this kind fills: its password (or passkey) at a sign-in field, its code at
-    /// a code field, and what it holds where the field says neither.
     func kindTitle(for kind: VaultPickerKind?) -> String {
         switch kind {
         case .code: L10n.string("Verification code")
@@ -217,7 +200,6 @@ extension VaultItem {
         }
     }
 
-    /// The row's symbol for what it fills: a key for a password, a person with a key for a passkey, digits for a code.
     func symbolName(for kind: VaultPickerKind?) -> String {
         if kind == .code || !hasPassword && !hasPasskey { return "number" }
         return hasPassword ? "key.horizontal" : "person.badge.key"

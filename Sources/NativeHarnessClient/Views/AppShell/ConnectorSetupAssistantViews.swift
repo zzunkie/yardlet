@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The steps the person has opened or ticked in a setup assistant, kept across launches so the
-/// checks stay while they work in the console (`ConnectorSetupAssistant`).
 struct ConnectorSetupProgress {
     static let key = "YardletConnectorSetupOpened"
 
@@ -15,7 +13,6 @@ struct ConnectorSetupProgress {
     }
 }
 
-/// An assistant's heading: what it sets up and how far along it is.
 struct ConnectorSetupHeader: View {
     let title: String
     let assistant: ConnectorSetupAssistant
@@ -32,15 +29,11 @@ struct ConnectorSetupHeader: View {
     }
 }
 
-/// One step: a check (or its number) the person can tick, the title and a line of detail, the
-/// button that opens its console page, copy buttons for what it asks to paste, and any fields.
 struct ConnectorSetupStepRow<Content: View>: View {
     let number: Int
     let step: ConnectorSetupAssistant.Step
     let isCurrent: Bool
-    /// Ticks or unticks a console step; nil for a step Yardlet decides itself.
     let onToggle: (() -> Void)?
-    /// The step's console page was opened from here.
     let onOpen: () -> Void
     @ViewBuilder var content: () -> Content
 
@@ -117,7 +110,6 @@ struct ConnectorSetupStepRow<Content: View>: View {
     }
 }
 
-/// A small button that copies a value the person pastes into a console, and says it did.
 struct ConnectorCopyButton: View {
     let label: String
     let value: String
@@ -143,14 +135,11 @@ struct ConnectorCopyButton: View {
     }
 }
 
-/// A text field whose value is checked as it is typed: a red line says what is wrong, a green
-/// check says it looks right.
 struct ConnectorValidatedField: View {
     let title: String
     @Binding var text: String
     var secure = false
     let validation: ConnectorSetupAssistant.Validation
-    /// The sheet's first field, which has the keyboard when the sheet opens.
     var takesInitialFocus = false
     @FocusState private var isFocused: Bool
 

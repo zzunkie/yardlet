@@ -5,8 +5,6 @@ import XCTest
 @testable import YardletRemote
 
 extension RemoteHostWindowRenderingTests {
-    /// ⌘K in another Mac's window lists the host's tasks and the commands the window carries out through the host, and
-    /// leaves out what acts on this Mac alone. Drawn as `remote-palette-*.png`.
     func testCommandPaletteListsTheHostsTasksAndCommands() async throws {
         let folder = URL(filePath: "/tmp/remote-palette-render")
         let shown = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
@@ -30,7 +28,6 @@ extension RemoteHostWindowRenderingTests {
         try await waitUntil { model.hasSnapshot && model.taskActions && model.sidebar.sessions.count == 2 }
         model.select(.task(shown.id.uuidString))
 
-        // The window's own Task and View menu commands for its shown task, its panels closed.
         var commands = YardletTaskCommandSet()
         commands.shownTaskID = shown.id
         commands.newTask = {}

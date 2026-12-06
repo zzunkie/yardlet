@@ -202,8 +202,6 @@ final class CodexEnvironmentManagerTests: XCTestCase {
         XCTAssertTrue(effective.contains("model = \"second\""))
     }
 
-    /// Sign-in on a computer where Codex never ran: Codex ends at once when `CODEX_HOME` names no folder, so the home
-    /// it names, written as the file system writes it (the root's name has a space and Hangul), is made first.
     func testCodexAccountCommandsUseNativeHomeWithoutMaterializingIsolation() async throws {
         let root = temporaryRoot()
         let native = root.appending(path: "native", directoryHint: .isDirectory)

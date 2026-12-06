@@ -1,9 +1,4 @@
 #!/bin/zsh
-# Retires a QA bundle: unregisters it and its nested browser host and helper apps from
-# LaunchServices (so they do not appear in app lists), then moves the bundle and the preference
-# files of its bundle identifiers into a Trash folder. Refuses while any of its processes run.
-# A notification registration has no public way out, so QA bundles never make one (docs/BROWSER_HOST.md §11).
-# usage: cleanup-qa.sh <qa app> <trash folder name, e.g. "Yardlet QA builds 2026-09-28">
 set -uo pipefail
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 app=$1

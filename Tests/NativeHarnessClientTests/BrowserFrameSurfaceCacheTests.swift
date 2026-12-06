@@ -1,7 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Yardlet keeps a host's frame surfaces only while the host can still paint into them.
 final class BrowserFrameSurfaceCacheTests: XCTestCase {
     private func frame(_ surface: UInt64, layer: BrowserFrameLayer = .view, width: Int = 800, height: Int = 600) -> BrowserFrame {
         BrowserFrame(layer: layer, surface: surface, pixelWidth: width, pixelHeight: height, sequence: surface,
@@ -17,7 +16,6 @@ final class BrowserFrameSurfaceCacheTests: XCTestCase {
         XCTAssertEqual(cache.count, 3)
         XCTAssertEqual(cache.surface(for: 2), "s2")
 
-        // The panel grew: the host paints into a new ring; the old one is dropped on both sides.
         cache.store("s4", token: 4)
         cache.noteFrame(frame(4, width: 900, height: 700), tab: 1)
         XCTAssertEqual(cache.count, 1)

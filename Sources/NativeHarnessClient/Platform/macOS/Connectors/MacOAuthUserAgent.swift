@@ -3,9 +3,6 @@ import CryptoKit
 import Foundation
 import Network
 
-/// Signs in to a connector in the user's default browser, with the redirect coming back to a
-/// listener on 127.0.0.1 (RFC 8252). The browser keeps the user's existing sessions with the
-/// service, and Yardlet never sees the password.
 struct MacOAuthUserAgent: OAuthUserAgent {
     func startLoopback(port: UInt16?, state: String) async throws -> any OAuthLoopbackReceiving {
         try await MacOAuthLoopback.start(port: port, state: state)
@@ -13,8 +10,6 @@ struct MacOAuthUserAgent: OAuthUserAgent {
 
     func open(_ url: URL) async -> Bool {
 #if DEBUG
-        // QA without a browser: fetch the page and follow its redirects, which works with a
-        // stand-in authorization server that approves at once.
         if ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_QA_FOLLOW_SIGN_IN"] == "1" {
             Task.detached { _ = try? await URLSession(configuration: .ephemeral).data(from: url) }
             return true
@@ -33,7 +28,6 @@ struct MacOAuthUserAgent: OAuthUserAgent {
 }
 
 extension ConnectorSignInConfirmation {
-    /// The warning alert: Continue first, Cancel second.
     @MainActor
     func alert() -> NSAlert {
         let alert = NSAlert()
@@ -46,10 +40,6 @@ extension ConnectorSignInConfirmation {
     }
 }
 
-/// One redirect's listener: the first `GET /callback` that carries the sign-in's `state` ends the
-/// wait, gets a short page telling the user to return to Yardlet, and brings Yardlet forward. Any
-/// page in the browser can send a request here, so one without the state is answered 404 like any
-/// other path and the wait goes on.
 final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     static let callbackPath = "/callback"
 
@@ -68,8 +58,6 @@ final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
         redirectURI = URL(string: "http://127.0.0.1:\(port)\(Self.callbackPath)")!
     }
 
-    /// Listens on 127.0.0.1: on `port` when a registered redirect URI names one, else on any. The port
-    /// is this listener's alone while it waits.
     static func start(port fixedPort: UInt16? = nil, state: String) async throws -> MacOAuthLoopback {
         let parameters = NWParameters.tcp
         let endpointPort = fixedPort.flatMap { NWEndpoint.Port(rawValue: $0) } ?? .any
@@ -167,7 +155,6 @@ final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
         let failed = items.contains { $0.name == "error" }
         respond(on: connection, status: "200 OK", body: Self.page(failed: failed))
         finish(.success(url))
-        // Back from the browser to Yardlet, as after any sign-in; a background QA run stays put.
         guard !QABackground.isOn else { return }
         DispatchQueue.main.async { NSApp?.activate() }
     }
@@ -191,7 +178,6 @@ final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     }
 }
 
-/// Resumes a continuation the first time only; the listener reports states more than once.
 private final class ResumeOnce<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Value, Error>?

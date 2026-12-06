@@ -1,7 +1,6 @@
 import Foundation
 
 enum CalendarTime {
-    /// A parsed argument: the instant, and whether it named its own offset or only a date.
     static func parse(_ text: String, in zone: TimeZone) -> (date: Date, hasOffset: Bool, dateOnly: Bool)? {
         let value = text.trimmingCharacters(in: .whitespaces)
         if let date = absolute(value) { return (date, true, false) }
@@ -18,7 +17,6 @@ enum CalendarTime {
         return nil
     }
 
-    /// A time with its own offset or `Z`.
     static func absolute(_ text: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -57,7 +55,6 @@ enum CalendarTime {
         return calendar
     }
 
-    /// Working hours, "HH:mm" to "HH:mm", as minutes into the day.
     struct Window: Equatable {
         var start: Int?
         var end: Int?
@@ -80,9 +77,6 @@ enum CalendarTime {
         }
     }
 
-    /// Free times of `minutes` between `from` and `to` outside every busy period, within the
-    /// window each day and on weekdays if asked, starting on a quarter hour, at most one an hour
-    /// apart so they spread over the free time, `limit` at most.
     static func freeSlots(from: Date, to: Date, busy: [DateInterval], minutes: Int, window: Window,
                           excludeWeekends: Bool, zone: TimeZone, limit: Int) -> [DateInterval] {
         let calendar = calendar(zone)
@@ -117,7 +111,6 @@ enum CalendarTime {
         return slots
     }
 
-    /// The next quarter hour from `date`, or `date` itself on one.
     private static func quarterHour(_ date: Date, calendar: Calendar) -> Date {
         let parts = calendar.dateComponents([.minute, .second, .nanosecond], from: date)
         let into = TimeInterval((parts.minute ?? 0) * 60 + (parts.second ?? 0)) + TimeInterval(parts.nanosecond ?? 0) / 1e9

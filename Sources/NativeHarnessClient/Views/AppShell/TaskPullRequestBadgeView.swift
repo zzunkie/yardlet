@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A task's pull request as a small pill: its glyph and "PR #123" tinted by its state, and a dot
-/// for its checks (`TaskPullRequestBadge`). Clicking it opens the pull request in the default
-/// browser; its help gives the state, checks and review.
 struct TaskPullRequestBadgeView: View {
     let badge: TaskPullRequestBadge
     var onOpen: (URL) -> Void = { NSWorkspace.shared.open($0) }
@@ -46,7 +43,6 @@ struct TaskPullRequestBadgeView: View {
         return base.opacity(isHovered ? 0.16 : badge.tone == .neutral ? 0.06 : 0.11)
     }
 
-    /// Yardlet's status colours, as the title bar and cards already use them.
     static func color(_ tone: TaskPullRequestBadge.Tone) -> Color {
         switch tone {
         case .neutral: .secondary

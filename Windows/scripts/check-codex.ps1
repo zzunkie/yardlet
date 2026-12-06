@@ -1,16 +1,6 @@
-# Installs the Codex CLI with npm, as a person installs it, and opens the Windows app with
-# YARDLET_QA_HARNESS_CHECK=codex. The app finds it as a new task would and starts its App Server in the environment a
-# task gives it, Codex's home (CODEX_HOME) among it, for `initialize` and one page of `thread/list`, which need no
-# sign-in (WinUI/QAHarnessCheck.swift). Codex ends at once when CODEX_HOME names no folder Windows can open, so the
-# check fails unless the app names the home as Windows writes it; the runner's profile has no .codex folder, as on a
-# PC where Codex never ran, so it also shows the app makes one. The check passes when the app found npm's shim, named
-# the home in the profile folder as Windows writes it, and the App Server answered. Codex is removed again so that
-# later checks find only the stand-in harness. Writes the log and a summary to -OutDirectory.
-# Runs in PowerShell 7; the file stays ASCII, as the other scripts here.
 param(
     [Parameter(Mandatory)] [string] $Executable,
     [Parameter(Mandatory)] [string] $OutDirectory,
-    # The version the first check on a real PC ran.
     [string] $Version = '0.169.0'
 )
 $ErrorActionPreference = 'Stop'

@@ -3,10 +3,6 @@ import Observation
 import UWP
 import WinUI
 
-/// One line above a host's task while the host cannot be reached, closed its connection or removed this computer, as
-/// the Mac's host window draws it (`RemoteConnectionBanner`): why, in orange, and Try Again, or once the host removed
-/// this computer, Remove, which forgets the host here. What was last read stays below it; sending waits for the
-/// connection.
 @MainActor
 final class RemoteConnectionBanner {
     let view = Border()
@@ -76,7 +72,6 @@ final class RemoteConnectionBanner {
         log.write("remote banner: \(text)")
     }
 
-    /// Why the host is not there, in the Mac's words; nil while it is, or while connecting.
     private static func text(_ connection: RemoteHostModel.Connection, reason: String?, host: String) -> String? {
         switch connection {
         case .unreachable:

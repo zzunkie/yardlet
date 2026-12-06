@@ -3,9 +3,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Which profile each task's tabs use and which folders go (docs/BROWSER_SESSION_ISOLATION.md): a task that moves to
-/// another profile without a sign signs the person out or in as someone else, removing the wrong folder loses a
-/// task's own sign-in, and copying one profile's cookies over another's loses the accounts it lacked.
 @MainActor
 final class BrowserTaskProfilesTests: XCTestCase {
     private var folder: URL!
@@ -26,9 +23,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
-    /// The host's folders are made and named as Chromium resolves them, so a task's profile stays inside the root cache;
-    /// one that cannot be made stops the start with its name, before Chromium, which ends its process at once without
-    /// its cache folder.
     func testTheHostsFoldersAreMadeAsRealPathsAndOneThatCannotBeMadeIsAnError() throws {
         let real = folder.appending(path: "real")
         try makeFolder(real)
@@ -52,9 +46,7 @@ final class BrowserTaskProfilesTests: XCTestCase {
 
     func testTasksShareTheDefaultProfileUntilTheySignInThemselvesAndKeepOnlyTheirOwnFolders() async throws {
         let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
-        // Said here rather than left to the default, which another domain in the preferences search list could answer.
         profiles.storage = .perTask
-        // A write that holds the writer stands for a disk that takes a second to sync a file.
         let disk = DispatchSemaphore(value: 0)
         StateFileWriter.shared.write(folder.appending(path: "busy")) { _ = disk.wait(timeout: .now() + 10) }
         XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: folder.appending(path: "Trash/Aside")) { _ in
@@ -67,18 +59,15 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertNil(profiles.opening(for: signer), "a task uses the default profile")
         XCTAssertNil(profiles.opening(for: sharedChild), "a child of a task in the default profile stays there")
         XCTAssertFalse(profiles.takeOwnProfile(for: TaskWorkspaceStore.draftID), "the new-task screen has no agent")
-        // The mailbox's panel is no task's: mail's links open with the person's own sign-ins.
         XCTAssertFalse(profiles.takeOwnProfile(for: TaskWorkspaceStore.mailID), "the mailbox's panel has no agent")
         XCTAssertNil(profiles.opening(for: TaskWorkspaceStore.mailID), "the mailbox's panel opens in the default profile")
 
-        // Before its agent signs in itself, a task takes a profile of its own, once, which starts from the default one.
         XCTAssertTrue(profiles.takeOwnProfile(for: signer))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "TaskProfiles.json").path),
                        "an agent's tab opens without the main thread waiting for the disk: the file is written on the writer's queue")
         disk.signal()
         XCTAssertFalse(profiles.takeOwnProfile(for: signer))
         XCTAssertEqual(profiles.profile(for: signer), BrowserTabProfile(key: signer.uuidString, seedFrom: nil))
-        // Chromium opens a profile on disk only in a direct child of its root cache.
         XCTAssertEqual(profiles.folder(for: signer.uuidString).deletingLastPathComponent().standardizedFileURL,
                        folder.standardizedFileURL)
         try makeFolder(profiles.folder(for: signer.uuidString))
@@ -89,14 +78,12 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertTrue(profiles.takeOwnProfile(for: plain))
         XCTAssertNil(profiles.opening(for: sharedChild), "a child whose first tab opened in the default profile stays there")
 
-        // A folder left from before is no copy of the default profile: the task's profile of its own gets another key.
         try makeFolder(profiles.folder(for: stale.uuidString))
         XCTAssertTrue(profiles.takeOwnProfile(for: stale))
         let staleKey = profiles.key(for: stale)
         XCTAssertNotEqual(staleKey, stale.uuidString)
         XCTAssertEqual(profiles.profile(for: stale), BrowserTabProfile(key: staleKey, seedFrom: nil))
 
-        // Opened again, the profiles read the file once the saves handed over before are written.
         let reread = BrowserTaskProfiles(root: folder, defaults: defaults)
         reread.parentOf = profiles.parentOf
         for task in [signer, child, plain, stale] {
@@ -104,12 +91,10 @@ final class BrowserTaskProfilesTests: XCTestCase {
         }
         XCTAssertNil(reread.opening(for: sharedChild))
 
-        // The root cache also holds the default profile and Chromium's own folders; they stay.
         XCTAssertTrue(profiles.takeOwnProfile(for: archived))
         try makeFolder(profiles.folder(for: archived.uuidString))
         let chromium = ["Default", archived.uuidString, "Profile 1", "Safe Browsing"].map { folder.appending(path: $0) }
         for url in chromium { try makeFolder(url) }
-        // Chromium lists the profiles it opened in Local State and keeps a removed one there.
         let gone = "Task-" + archived.uuidString, stays = "Task-" + signer.uuidString
         let entry: [String: Any] = ["name": "Person"], groups: [Any] = []
         let localState: [String: Any] = [
@@ -143,10 +128,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertFalse(profiles.takeOwnProfile(for: UUID()))
     }
 
-    /// While the host runs, archived tasks' profiles go only once none of the host's processes has a file open in them,
-    /// as the kernel reports it (to which a temporary folder under /var is in /private/var), and `Local State`, which
-    /// the running host writes over, is left for its end. The folder a kept task's new profile is about to start from
-    /// stays, and what a quit cut short of deleting goes at the next removal, as at launch.
     func testWhileTheHostRunsOnlyTheFoldersItHasLetGoOfGo() async throws {
         let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
         profiles.storage = .perTask
@@ -167,7 +148,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
 
-        // The parent, `open` and `closed` are archived; the child, whose first tab is opening, is kept.
         let unused = profiles.unusedFolders(keeping: [child])
         XCTAssertEqual(Set(unused), [open.uuidString, closed.uuidString],
                        "the folder the child's new profile starts from stays until the child's folder is there")
@@ -184,9 +164,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertEqual(BrowserProfileFolderUse.keys(of: folders, openInTreeOf: getpid()), [])
     }
 
-    /// An idle profile loses only what Chromium rebuilds: a cookie, a saved history or a site's own storage removed
-    /// with its cache signs the person out or loses their work. A profile used within the day keeps its caches, and
-    /// the budget takes the least recently used first.
     func testIdleProfilesLoseOnlyTheirRebuildableCachesLeastRecentlyUsedFirst() async throws {
         let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
         let idle = BrowserTaskProfiles.folderPrefix + UUID().uuidString
@@ -232,7 +209,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         try await waitUntil { !FileManager.default.fileExists(atPath: removing.path(percentEncoded: false)) }
     }
 
-    /// A profile whose files were all last changed `daysAgo`, with a cache.
     private func makeProfile(_ name: String, daysAgo: Double, files: [String] = ["Preferences", "Network/Cookies",
                                                                                 "Cache/Cache_Data/data_0"]) throws -> URL {
         let profile = folder.appending(path: name)
@@ -253,8 +229,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         FileManager.default.fileExists(atPath: profile.appending(path: "Cache").path(percentEncoded: false))
     }
 
-    /// A profile is in use while its pages change its cookies, storage or cache, though nothing directly in its folder
-    /// changes: such a profile is no idle one.
     func testAProfilesLastUseIncludesChangesInsideItsFolders() throws {
         let name = BrowserTaskProfiles.folderPrefix + UUID().uuidString
         let profile = try makeProfile(name, daysAgo: 10)
@@ -268,9 +242,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         }
     }
 
-    /// The look at idle profiles' caches against the host: a host that ends lets them go once it has, a profile the
-    /// host opens during the look keeps its caches, and an open profile neither loses its caches nor counts toward
-    /// the budget. Overlapping looks are one.
     func testIdleCachesGoOnlyFromProfilesTheHostHasNotOpenedDuringTheLook() async throws {
         let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
         let idle = try makeProfile(BrowserTaskProfiles.folderPrefix + UUID().uuidString, daysAgo: 10)
@@ -292,7 +263,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         let fixed = now
         pruner.now = { fixed }
 
-        // The host ended: the app hears of it while the ended host's process object is still there.
         let ending = try XCTUnwrap(pruner.prune())
         state.process = nil
         await ending.value
@@ -322,23 +292,18 @@ final class BrowserTaskProfilesTests: XCTestCase {
         }
     }
 
-    /// The task profiles from before tasks shared the default profile, sorted once: one that had signed in to a site
-    /// itself stays; one of copies moves its task to the default profile, which first takes the sites it holds and the
-    /// default profile has no cookie of, never over the default profile's own, and its folder goes to the Trash, where the
-    /// person can take it back; one that cannot be taken stays.
     func testEarlierProfilesKeepTheirOwnSignInsAndTheRestFillTheDefaultProfileWithoutOverwritingIt() throws {
         let own = UUID().uuidString, copies = UUID().uuidString, older = UUID().uuidString, other = UUID().uuidString
         try makeDatabase("Default", [("accounts.example.com", "sid", "person", "", 1, 10)])
         try makeDatabase("Task-" + copies, [
-            ("accounts.example.com", "sid", "copy", "", 1, 20),        // the default profile has the site: it stays the person's
-            ("only.example.org", "token", "copies", "", 1, 30),         // a site only this task signed in to
+            ("accounts.example.com", "sid", "copy", "", 1, 20),
+            ("only.example.org", "token", "copies", "", 1, 30),
             (".only.example.org", "pref", "copies", "", 1, 30),
-            ("embed.example.org", "chips", "copies", "https://a.test", 1, 30),  // partitioned: stays behind
-            ("gone.example.net", "old", "copies", "", -1, 30)           // expired
+            ("embed.example.org", "chips", "copies", "https://a.test", 1, 30),
+            ("gone.example.net", "old", "copies", "", -1, 30)
         ])
         try makeDatabase("Task-" + older, [("only.example.org", "token", "older", "", 1, 5), ("z.example.net", "z", "older", "", 1, 5)])
         try makeDatabase("Task-" + own, [("x.example.com", "x", "own", "", 1, 5)])
-        // Another table: its rows cannot go over column for column, so its task keeps its profile.
         try makeDatabase("Task-" + other, [("w.example.info", "w", "other", "", 1, 5)], schema: 23)
         let earlier: [String: Any] = ["aliases": [String: String](), "draftKey": UUID().uuidString, "following": [
             "own": [own: ["example.com"], copies: []], "signIns": ["example.com": 3], "received": [copies: ["example.com": 3]],
@@ -381,8 +346,6 @@ final class BrowserTaskProfilesTests: XCTestCase {
         })
     }
 
-    /// A `Cookies` database with Chromium 154's table and version (23 leaves out `has_cross_site_ancestor`): host, name,
-    /// value, partition, hours until it expires (negative: expired) and when it was used last, in hours.
     private func makeDatabase(_ profile: String, _ rows: [(String, String, String, String, Int64, Int64)], schema: Int = 24) throws {
         let directory = folder.appending(path: profile)
         try makeFolder(directory)

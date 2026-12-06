@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Prints the relay's and the edge Worker's anonymous counts for the last days (default 7) as plain tables, read
-// from Workers Analytics Engine's SQL API (relay/README.md, "What is counted"). Read-only.
-//
-//   CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… node scripts/metrics.mjs [--days 7] [--json]
-//
-// The token needs only "Account Analytics: Read". METRICS_DATASET names another dataset (default yardlet_metrics).
 
 const args = process.argv.slice(2);
 const daysIndex = args.indexOf("--days");
@@ -29,7 +23,6 @@ if (!/^[A-Za-z0-9_]+$/.test(dataset)) {
 
 const RELAY_EVENTS = ["relay.host", "relay.client", "relay.close", "relay.push"];
 const ACCOUNT_EVENTS = ["account.signUp", "account.signIn", "account.signInFailed", "account.mac", "account.deleted"];
-// Each point counts double1, and a sampled point stands for _sample_interval of them.
 const n = "SUM(_sample_interval * double1) AS n";
 const since = `timestamp > NOW() - INTERVAL '${days}' DAY`;
 const day = "formatDateTime(toStartOfInterval(timestamp, INTERVAL '1' DAY), '%Y-%m-%d') AS day";

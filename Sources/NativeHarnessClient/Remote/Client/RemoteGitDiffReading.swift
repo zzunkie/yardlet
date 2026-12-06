@@ -4,7 +4,6 @@ import YardletRemote
 struct RemoteGitDiffReading: GitDiffReading {
     let isRemote = true
     let taskID: String
-    /// An older host reads its Review for this window but does not change it (§15.26).
     let mutationUnavailableReason: String?
     private let hostName: String
     let read: @MainActor @Sendable (RemoteRequest) async -> RemoteResponse
@@ -32,7 +31,6 @@ struct RemoteGitDiffReading: GitDiffReading {
         return review
     }
 
-    /// A refusal in the local Review's words where it has them: no repository, or changes that changed since.
     private func failure(_ error: RemoteError?) async -> any Error {
         if error?.code == .notFound { return GitDiffServiceError.notARepository }
         if error?.code == .notAllowed, error?.reason == .changing { return GitDiffServiceError.changedSinceReview }
@@ -44,7 +42,6 @@ struct RemoteGitDiffReading: GitDiffReading {
         return ReadFailure(errorDescription: message)
     }
 
-    /// Names no path: the host acts on its own diff when it is still the one `expected` shows (§15.26).
     func mutate(_ action: GitMutation, workspaceURL: URL, expected: DiffSnapshot) async throws {
         if let mutationUnavailableReason { throw ReadFailure(errorDescription: mutationUnavailableReason) }
         let kind: RemoteReviewChange.Action = switch action {
@@ -54,7 +51,6 @@ struct RemoteGitDiffReading: GitDiffReading {
         }
         let change = RemoteReviewChange(kind, repository: workspaceURL.path,
                                         expected: RemoteReviewChange.fingerprint(expected.text))
-        // Discard reaches here only from its confirmation sheet.
         let response = await read(.writeReview(taskID: taskID, change: change, confirmed: action == .discard))
         if !response.ok { throw await failure(response.error) }
     }

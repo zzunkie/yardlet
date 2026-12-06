@@ -5,10 +5,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletRemote
 
-/// The Mac's side of the relay's accounts (docs/REMOTE_PROTOCOL.md §14.4, §12.1): signing in with PKCE
-/// in the default browser, with remote connections on or off, putting this Mac on the account with a
-/// signature the relay can check, taking link requests only while signed in, and signing out. The relay
-/// is a stub on `relay.example.test`.
 @MainActor
 final class RemoteAccountTests: XCTestCase {
     override func setUp() {
@@ -50,7 +46,6 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(store.writes, 0, "Disabling while loading must not create an identity or start serving")
         XCTAssertFalse(store.usedMainThread)
 
-        // Concurrent first-use requests share one stored key, including its creation.
         async let first: Void = service.startPairing()
         async let second: Void = service.startPairing()
         _ = await (first, second)
@@ -88,7 +83,6 @@ final class RemoteAccountTests: XCTestCase {
         service.setEnabled(false)
         await service.shutdown()
 
-        // A relay set elsewhere does not take this second address, which may reach another relay.
         let developer = RemoteControlService(
             bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil, defaults: defaults,
             environment: [RemoteControlService.relayURLEnvironmentKey: "ws://127.0.0.1:3"], interfaces: { [] },
@@ -96,8 +90,6 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(developer.relayURL?.absoluteString, "ws://127.0.0.1:3")
         XCTAssertNil(developer.relayAlternateURL)
 
-        // A Windows build carries its relay in files beside its executable (Windows/scripts/place-relay.ps1), the
-        // second address only with the first; with nothing set by hand the remote takes both.
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-relay-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -189,8 +181,6 @@ final class RemoteAccountTests: XCTestCase {
             defaults: defaults, environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false,
             macName: "MacBook Pro", appVersion: "test")
         await service.start()
-        // Remote connections off: Settings › Yardlet Account reads the providers as it opens, and nothing
-        // else reaches the relay until the person signs in.
         StubRelay.providers = []
         await service.refreshAccountPage()
         XCTAssertEqual(service.accountProvidersRead, true)
@@ -231,14 +221,12 @@ final class RemoteAccountTests: XCTestCase {
         let accountMacs = try await service.otherAccountMacs()
         XCTAssertEqual(accountMacs.map(\.name), ["Mac Studio"], "Outgoing connections work with hosting off and omit this Mac")
 
-        // The next launch names the account before anything reaches the Keychain or the relay.
         let relaunched = RemoteControlService(
             bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil, defaults: defaults,
             environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false)
         XCTAssertEqual(relaunched.account?.name, "octocat")
         XCTAssertEqual(YardletAccountSettingsView.summary(relaunched), "GitHub · octocat")
 
-        // Signed in with remote connections on: a phone of the account may ask to link.
         service.setEnabled(true)
         await service.refreshAccount()
         let asking = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
@@ -270,16 +258,11 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(refused.reply.error?.code, .linkUnavailable)
     }
 
-    /// Signing in opens the default browser directly and finishes from the `yardlet-remote://auth` link the
-    /// app gets, taking only the latest pending sign-in's state. Starting a second sign-in replaces the pending
-    /// state and URL, `signOut()` clears a pending browser sign-in, and a long computer name is cut to what the
-    /// relay keeps.
     func testBrowserSignInReplacesPendingStateRejectsOldReturnAndClearsOnSignOut() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteAccountBrowser")))
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
         let token = RemoteMemorySecret()
         var opened: [URL] = []
-        // 55 + 13 + 5 = 73 UTF-16 code units: the relay refuses it whole.
         let longName = String(repeating: "가", count: 55) + " MacBook Pro 👩‍💻"
         XCTAssertGreaterThan(longName.utf16.count, RemoteAccountClient.maxNameLength)
         let service = RemoteControlService(
@@ -300,7 +283,6 @@ final class RemoteAccountTests: XCTestCase {
         let firstState = try XCTUnwrap(URLComponents(url: firstStart, resolvingAgainstBaseURL: false)?.queryItems?
             .first { $0.name == "state" }?.value)
 
-        // A second sign-in replaces the pending state and link, and rejects the first sign-in's return.
         await service.signIn(with: "google")
         let secondStart = try XCTUnwrap(opened.last)
         XCTAssertEqual(opened.count, 2)
@@ -312,7 +294,6 @@ final class RemoteAccountTests: XCTestCase {
         let state = try XCTUnwrap(items.first { $0.name == "state" }?.value)
         XCTAssertNotEqual(state, firstState)
 
-        // A pairing link, the replaced sign-in's return, or an unknown state are not taken.
         let pairing = try XCTUnwrap(URL(string: "yardlet-remote://pair?k=x"))
         XCTAssertFalse(RemoteAccountClient.isSignInCallback(pairing))
         XCTAssertFalse(service.receiveSignInCallback(pairing))
@@ -340,12 +321,10 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(RemoteAccountClient.relayName(edge), String(repeating: "m", count: 62),
                        "A character that doesn't fit whole is left out, not split")
 
-        // The relay refuses an uncut name (the stub as the relay does), so the cut above is what made it through.
         let refused = try await StubRelay.status(posting: ["code": "C1", "codeVerifier": "v", "deviceName": longName],
                                                  to: "https://relay.example.test/v1/auth/token")
         XCTAssertEqual(refused, 400)
 
-        // Signing out while a browser sign-in is waiting clears the pending state and link.
         await service.signIn(with: "github")
         let pendingStart = try XCTUnwrap(service.browserSignInURL)
         let pendingState = try XCTUnwrap(URLComponents(url: pendingStart, resolvingAgainstBaseURL: false)?.queryItems?
@@ -357,8 +336,6 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertFalse(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(pendingState)")!))
     }
 
-    /// What Settings shows and a problem report carries when signing in fails: a sentence instead of
-    /// "Failure error 1", and a code naming the step and the error without the code, token or state.
     func testSignInFailuresReadAsSentencesAndReportOnlyTheirCode() async throws {
         XCTAssertEqual(RemoteAccountClient.Failure(status: 401, code: "unauthorized").localizedDescription,
                        L10n.string("Your Yardlet sign-in has expired. Sign in again."))
@@ -372,7 +349,6 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertNil(RemoteControlService.failureCode(RemoteAccountClient.Failure(status: 400, code: "token ACC.secret")),
                      "A relay's error text that isn't a code is left out")
 
-        // When the browser won't open, Settings reports it without hanging and still exposes the link to copy.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteAccountFailure")))
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
         var shouldOpen = false
@@ -390,13 +366,11 @@ final class RemoteAccountTests: XCTestCase {
         let fallbackItems = URLComponents(url: fallbackStart, resolvingAgainstBaseURL: false)?.queryItems ?? []
         StubRelay.challenge = fallbackItems.first { $0.name == "code_challenge" }?.value
         let fallbackState = try XCTUnwrap(fallbackItems.first { $0.name == "state" }?.value)
-        // Finishing manually from the copied link clears the error and signs in.
         XCTAssertTrue(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(fallbackState)")!))
         try await waitUntil { service.account != nil && !service.isSigningIn }
         XCTAssertNil(service.accountError)
         XCTAssertNil(service.browserSignInURL)
 
-        // The relay sent its error back instead of a code.
         shouldOpen = true
         await service.signIn(with: "github")
         let start = try XCTUnwrap(service.browserSignInURL)
@@ -410,7 +384,6 @@ final class RemoteAccountTests: XCTestCase {
     }
 }
 
-/// The relay's account endpoints on `relay.example.test`, as the tests need them.
 final class StubRelay: URLProtocol {
     struct Registration {
         var room: String
@@ -427,7 +400,6 @@ final class StubRelay: URLProtocol {
     nonisolated(unsafe) static var providers = ["github"]
     nonisolated(unsafe) static var deviceName: String?
 
-    /// The HTTP status the stub answers a JSON body with.
     static func status(posting body: [String: String], to address: String) async throws -> Int {
         var request = URLRequest(url: URL(string: address)!)
         request.httpMethod = "POST"
@@ -551,7 +523,6 @@ private final class DelayedRemoteIdentityStore: RemoteIdentityStoring, @unchecke
             onMain = onMain || Thread.isMainThread
             return readCount == blockedRead
         }
-        // A regression must fail rather than hang the test's main actor.
         if first && !Thread.isMainThread { gate.wait() }
         return lock.withLock { identity }
     }

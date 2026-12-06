@@ -1,9 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// File › Connect to Mac…: the Macs this one paired with, each opening its window, and a field for a new
-/// Mac's connection link (Settings › Remote › Pair… › Copy link on that Mac). A link opened with Yardlet
-/// lands in the field; nothing pairs until the person chooses Connect.
 struct RemoteConnectWindow: View {
     static let sceneID = "remote-connect"
 
@@ -171,7 +168,6 @@ struct RemoteConnectWindow: View {
     }
 }
 
-/// File › Connect to Mac… and the Macs paired before, each opening its window.
 struct RemoteHostCommands: Commands {
     let directory: RemoteHostDirectory
     @Environment(\.openWindow) private var openWindow
@@ -191,8 +187,6 @@ struct RemoteHostCommands: Commands {
     }
 }
 
-/// Lets the app open host windows from outside a view (a notification's click, a `yardlet-remote` link):
-/// the main window hands its `openWindow` to the directory once it shows.
 struct RemoteWindowOpening: ViewModifier {
     let directory: RemoteHostDirectory?
     @Environment(\.openWindow) private var openWindow

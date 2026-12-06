@@ -1,8 +1,6 @@
 import Foundation
 
 extension CLIUpdateCenter {
-    /// The app's CLI update center: the selected runtimes, the running tasks, real processes, and
-    /// copies of earlier versions under `~/.yardlet/cli-previous`.
     static func live(model: AppModel) -> CLIUpdateCenter {
         CLIUpdateCenter(dependencies: Dependencies(
             runtimes: { [weak model] in

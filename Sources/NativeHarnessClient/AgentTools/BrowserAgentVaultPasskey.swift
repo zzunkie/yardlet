@@ -1,26 +1,18 @@
 import Foundation
 import YardletAgentTools
 
-/// Yardlet's own passkeys (docs/BROWSER_VAULT_DESIGN.md §5.2) over CDP's virtual authenticator, which
-/// CEF 154 carries (QA 2026-10-24): one authenticator per tab for a short while, holding one saved
-/// credential to answer the page's next passkey request, or none to receive a new one.
 @MainActor
 enum VaultPasskeyAuthenticator {
-    /// A platform authenticator that verifies its user and is present without a touch.
     nonisolated static let options: JSONValue = .object([
         "protocol": .string("ctap2"), "ctap2Version": .string("ctap2_1"), "transport": .string("internal"),
         "hasResidentKey": .bool(true), "hasUserVerification": .bool(true), "isUserVerified": .bool(true),
         "automaticPresenceSimulation": .bool(true)
     ])
 
-    /// Whether a page on `host` may use a credential for `relyingPartyID` (WebAuthn: the RP ID is the
-    /// host or a registrable suffix of it).
     nonisolated static func host(_ host: String, mayUse relyingPartyID: String) -> Bool {
         !relyingPartyID.isEmpty && (host == relyingPartyID || host.hasSuffix("." + relyingPartyID))
     }
 
-    /// Whether a page at `origin` is a secure context WebAuthn runs in: `https`, or `http` on the Mac itself
-    /// (`localhost`, `127.0.0.1`, `[::1]`).
     nonisolated static func isSecure(_ origin: String) -> Bool {
         guard let url = URL(string: origin), let scheme = url.scheme?.lowercased(),
               let host = url.host(percentEncoded: false)?.lowercased(), !host.isEmpty else { return false }
@@ -50,7 +42,6 @@ enum VaultPasskeyAuthenticator {
         ])
     }
 
-    /// Waits for an event of `method` after `mark` in the tab's event log; nil after `limit`.
     static func event(_ method: String, on cdp: any BrowserAgentCDP, after mark: Int, limit: Duration,
                       stop: @MainActor () -> Bool = { false }) async -> JSONValue? {
         let deadline = ContinuousClock.now + limit
@@ -67,29 +58,19 @@ enum VaultPasskeyAuthenticator {
     }
 }
 
-/// The person's sign-in with a passkey from the vault in one browser panel (docs/BROWSER_VAULT_DESIGN.md §8.3): the
-/// passkey goes into a virtual authenticator on the tab for the page's next request, and comes out once the page used
-/// it, after `window`, when the page leaves the origin it was armed for, or when `disarm` is called. One sign-in at a
-/// time: a new one first waits until the previous authenticator is gone, so taking one off never meets the next.
 @MainActor
 final class VaultPersonPasskeySignIn {
-    /// The origin the armed passkey is for, while one is armed or being armed.
     private(set) var origin: String?
     private var task: Task<Void, Never>?
     private var generation = 0
 
     enum Outcome: Equatable {
-        /// The page left the origin, the tab or vault went, or another sign-in replaced this one before it was armed.
         case stopped
         case failed(String)
-        /// The page used it; its new signature count.
         case used(signCount: Int?)
         case unused
     }
 
-    /// Arms `passkey` on `cdp` for the page at `origin`, which the person confirmed it for. `currentOrigin` reads the
-    /// page's origin again just before the authenticator goes in (the page may have moved during Touch ID), and
-    /// `isLive` says the tab and vault are still there. `onArmed` says it is ready; `done` how it ended.
     func arm(_ passkey: VaultPasskey, origin: String, on cdp: any BrowserAgentCDP, window: Duration,
              timeout: Duration = .seconds(10), currentOrigin: @escaping @MainActor () async -> String?,
              isLive: @escaping @MainActor () -> Bool, onArmed: @escaping @MainActor () -> Void,
@@ -116,8 +97,6 @@ final class VaultPersonPasskeySignIn {
             } catch {
                 return await finish(.failed(L10n.string("The browser did not make an authenticator for the passkey.")))
             }
-            // Taken off in a task of its own, which a cancelled sign-in does not stop, and waited for, so the next
-            // sign-in attaches only after it.
             @MainActor func detach() async {
                 await Task { @MainActor in await VaultPasskeyAuthenticator.detach(cdp, authenticator, timeout: timeout) }.value
             }
@@ -150,24 +129,20 @@ final class VaultPersonPasskeySignIn {
         }
     }
 
-    /// Takes the armed passkey off (its authenticator goes once the waiting task sees it).
     func disarm() {
         task?.cancel()
         generation += 1
         origin = nil
     }
 
-    /// The page moved: a passkey armed for another origin comes off.
     func pageMoved(to address: String) {
         guard let origin, VaultSite.origin(of: address) != origin else { return }
         disarm()
     }
 
-    /// Waits until the current sign-in is over (tests).
     func settled() async { await task?.value }
 }
 
-/// A passkey the vault put into a tab's authenticator, until the page uses it or its time runs out.
 struct BrowserAgentArmedPasskey {
     var authenticatorID: String
     var itemID: UUID
@@ -175,10 +150,8 @@ struct BrowserAgentArmedPasskey {
 }
 
 extension BrowserAgentTools {
-    /// How long an armed passkey waits for the page's request.
     static let passkeyWindow: Duration = .seconds(60)
 
-    /// `browser_fill_credential` with `kind: passkey`.
     func armPasskey(itemName: String?, on page: BrowserAgentPage, sessionID: UUID) async throws -> AgentToolResult {
         guard let vault else { throw BrowserAgentToolError("Yardlet's password manager is not available in this build.") }
         let tree = try await send(page, "Page.getFrameTree")
@@ -222,7 +195,6 @@ extension BrowserAgentTools {
         page.armedPasskey = BrowserAgentArmedPasskey(authenticatorID: authenticator, itemID: grant.item.id, generation: generation)
         vault.record(grant, for: request, filled: ["passkey"])
         let mark = page.cdp.eventLogMark
-        // The authenticator answers one request, then goes; unused, it goes after the window.
         Task { @MainActor [weak self, weak page] in
             guard let page else { return }
             let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", on: page.cdp, after: mark,
@@ -241,7 +213,6 @@ extension BrowserAgentTools {
             + Self.chosenNote(grant, host: host))
     }
 
-    /// The vault was turned off or emptied: every armed passkey goes.
     func disarmAllPasskeys() async {
         for page in pagesWithPasskeys.values.compactMap({ $0() }) {
             await disarmPasskey(on: page)
@@ -249,7 +220,6 @@ extension BrowserAgentTools {
         pagesWithPasskeys = [:]
     }
 
-    /// Takes the vault's authenticator off the tab, if one is there.
     func disarmPasskey(on page: BrowserAgentPage) async {
         guard let armed = page.armedPasskey else { return }
         page.armedPasskey = nil

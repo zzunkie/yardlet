@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders Task Resource Usage offscreen into `.build/resource-usage-qa`, light and dark.
 @MainActor
 final class TaskResourceRenderingTests: XCTestCase {
     func testSidebarRowsShowTheCPUMarkOnlyForBusyTasks() throws {
@@ -61,7 +60,6 @@ final class TaskResourceRenderingTests: XCTestCase {
             XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6))
         }
 
-        // The rows say it to assistive apps too: busy rows carry the CPU in their value, idle ones do not.
         let host = WindowlessRender.Host(
             TaskSidebar(layout: layout, allGroups: groups, isRestoring: false, selection: .session(selected.id),
                 searchText: .constant(""), onNewTask: {}, onActivate: { _ in }, onNewTaskInProject: { _ in },
@@ -75,8 +73,6 @@ final class TaskResourceRenderingTests: XCTestCase {
         )
         defer { host.close() }
         host.settle()
-        // A row with the running spinner exposes the spinner under the row's label instead of the
-        // row's value (as before this change), so the rows checked here are ones without it.
         let elements = host.accessibilityElements()
         func value(of label: String) -> String? { elements.first { $0.label.hasPrefix(label) }?.value }
         XCTAssertEqual(value(of: heldByClaudeApp.title)?.contains(L10n.format("CPU %lld%%", 142)), true,
@@ -133,7 +129,6 @@ final class TaskResourceRenderingTests: XCTestCase {
         let empty = TaskResourceMonitor(table: FakeProcessTable())
         try WindowlessRender.hostedInBothAppearances("list-empty", in: directory, size: NSSize(width: 720, height: 160)) {
             appearance in
-            // The window behind the view, which the offscreen host does not draw.
             TaskResourceUsageWindow(monitor: empty)
                 .environment(\.colorScheme, appearance.colorScheme)
                 .frame(width: 720, height: 160)
@@ -141,7 +136,6 @@ final class TaskResourceRenderingTests: XCTestCase {
         }
     }
 
-    /// A monitor that shows `usages` for `sessions`: the task, its CPU, and whether it is busy.
     private static func monitor(sessions: [SessionRecord],
                                 usages: [(SessionRecord, Double, Bool)]) -> TaskResourceMonitor {
         let monitor = TaskResourceMonitor(table: FakeProcessTable())

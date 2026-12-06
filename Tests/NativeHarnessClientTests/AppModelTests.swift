@@ -30,7 +30,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(first.hasSuffix("Explain the storage choice"))
         XCTAssertFalse(first.contains("Later main conversation"))
         XCTAssertEqual(model.store.sessions.first(where: { $0.id == child.id })?.inheritedContext?.isDelivered, true)
-        // The side chat's first turn ends; a message sent while it ran would wait for that.
         await adapter.emit(.sessionStatusChanged(.ready), for: child.id, sequence: 1)
         try await waitUntil { model.store.sessions.first(where: { $0.id == child.id })?.status == .ready }
         await model.send("A follow-up", to: child)
@@ -63,8 +62,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A task records the runtime it was created with; the harness's runtime stays the person's
-    /// choice or its newest install, so a task made from an older runtime does not pin it.
     func testCreatingATaskDoesNotChooseItsRuntimeForTheHarness() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
         let adapter = FakeHarnessAdapter(kind: .codex)
@@ -124,7 +121,6 @@ final class AppModelTests: XCTestCase {
             model.store.sessions.first(where: { $0.id == child.id })?.completionState == .completed
         }
         XCTAssertFalse(try XCTUnwrap(model.store.sessions.first(where: { $0.id == child.id })).hasUnreadUpdate)
-        // The panel hidden, its side chat tab kept: the side chat goes on off screen.
         workspace.setPanels(.init(trailingTabs: ["sideChat"]))
         XCTAssertFalse(model.isSessionVisible(child.id))
         XCTAssertTrue(model.isAttached(child.id))
@@ -151,14 +147,11 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.store.sessions.count, 2)
         XCTAssertEqual(model.store.selectedSessionID, parent.id)
         XCTAssertEqual(model.composerDrafts.tasks.draft(for: parent.id).text, "Keep parent input")
-        // A side chat is temporary: it goes with its task.
         await model.delete(parent)
         XCTAssertFalse(model.store.sessions.contains { $0.id == replacement?.id })
         await model.shutdown()
     }
 
-    /// Branch support follows the task's adapter, not its harness name: a Claude task whose adapter
-    /// has no native fork offers no fork, and its side chat starts from a reading snapshot.
     func testBranchSupportFollowsTheAdapterNotTheHarnessName() async throws {
         let parent = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/branch-capability"),
                                    runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Source")
@@ -189,8 +182,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The palette's Fork task appears once the task's adapter answers, without attaching or
-    /// probing the runtime merely to ask.
     func testForkIsOfferedFromTheAdapterWithoutStartingTheRuntime() async throws {
         let parent = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/branch-offer"),
                                    runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Source",
@@ -234,7 +225,6 @@ final class AppModelTests: XCTestCase {
         await adapter.emit(.sessionStatusChanged(.running), for: session.id, sequence: 10)
         await adapter.emit(.assistantDelta("Partial response"), for: session.id, sequence: 11)
         await adapter.finishEvents(for: session.id)
-        // The handle goes before the failed status is written, so wait for both.
         try await waitUntil { !model.isAttached(session.id) && model.store.sessions.first?.status == .failed }
         XCTAssertFalse(model.isAttached(session.id))
         XCTAssertEqual(model.store.sessions.first?.status, .failed)
@@ -253,9 +243,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The memory saver lets an idle Codex task's thread go, unless the thread keeps a background
-    /// terminal (listed through the YHP wrapper). The account's last task leaves no adapter behind whose App Server ended
-    /// with it, so the next message starts a new one and resumes the thread.
     func testTheMemorySaverLetsAnIdleCodexThreadGoAndTheNextMessageResumesIt() async throws {
         final class Made: @unchecked Sendable {
             private let lock = NSLock()
@@ -300,9 +287,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// Two accounts on one CLI each keep their own adapter. Archiving one account's last task, or
-    /// its stream ending, lets only that account's adapter go: the other account's next task joins
-    /// the runtime it already has.
     func testEndingOneAccountsTaskKeepsAnotherAccountsAdapter() async throws {
         final class Made: @unchecked Sendable {
             private let lock = NSLock()
@@ -368,12 +352,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A task's turn ends in several ways: the provider reports its state or an error, the message
-    /// that was to start it does not go, or the runtime's stream ends while it runs. What follows
-    /// differs with the way. This is what each leaves of a task that is not on screen: its status,
-    /// whether its row says there is something new, and whether a notification goes, naming the
-    /// failure's reason. Each goes through `AppModel.turnEnded`, and the coordination log says what
-    /// ended the turn.
     func testEachWayATurnEndsLeavesItsStatusItsUnreadMarkAndItsNotification() async throws {
         enum Way: String, CaseIterable { case providerReady, providerFailed, providerError, sendFailed, streamEnded }
         let causes: [Way: TurnEndCause] = [.providerReady: .providerStatus, .providerFailed: .providerStatus,
@@ -447,11 +425,6 @@ final class AppModelTests: XCTestCase {
         }
     }
 
-    /// A task that came to exist but whose harness did not start keeps the message it was started with and why in
-    /// its conversation, which the transcript keeps after Yardlet opens again, as a message that could not be sent
-    /// stays; the task's error alone is held in memory. A Codex conversation is drawn from the thread its next
-    /// message starts, which never had that message, so the message also waits in the queue, failed with the
-    /// reason, and Retry sends it as the thread's first message.
     func testATaskWhoseHarnessDidNotStartKeepsItsMessageAndWhyInItsConversation() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests.notStarted")))
@@ -529,7 +502,6 @@ final class AppModelTests: XCTestCase {
         let image = CodexUserInput.localImage(URL(filePath: "/tmp/pasted/image.png"), detail: .auto)
         let mention = CodexUserInput.mention(name: "README.md", path: URL(filePath: "/repo/README.md"))
 
-        // Codex keeps its typed envelopes from the home composer, as from the task composer.
         let codex = FakeHarnessAdapter(kind: .codex)
         let codexModel = try composerRefreshModel(adapter: codex)
         let codexTask = await codexModel.createSession(
@@ -542,7 +514,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(submissions.map(\.0.inputs), [[.text("Look at this"), image, mention]])
         await codexModel.shutdown()
 
-        // Elsewhere the neutral projection applies: a mention becomes its path line.
         let claude = FakeHarnessAdapter(kind: .claudeCode)
         let claudeModel = try composerRefreshModel(adapter: claude)
         _ = await claudeModel.createSession(
@@ -608,9 +579,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A long first turn still gets the harness's title while it runs: the title is read once the
-    /// turn starts, on screen or not, not only when the turn ends (2026-10-22: child tasks kept their
-    /// first words while Claude had already written `ai-title`).
     func testAProvisionalTitleIsReadWhenTheFirstTurnStarts() async throws {
         let adapter = FakeHarnessAdapter(kind: .openCode)
         let defaults = try XCTUnwrap(
@@ -752,8 +720,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(resolved.title, "Codex Generated Title")
         XCTAssertEqual(resolved.titleOrigin, .provider)
 
-        // Renamed from its recent conversation, the task is named as the person names it: the thread
-        // too, and the provider's name stays searchable. Nothing is sent to the task.
         XCTAssertTrue(CodexTaskReducer().applySnapshot(.object([
             "id": .string(created.providerSessionID ?? "provider-thread"),
             "name": .string("Codex Generated Title"),
@@ -793,7 +759,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A pushed title keeps the schedule a pulled one has, without reading any stored title.
     func testPushedCodexTitleReplacesTheFallbackWithoutReadingStoredTitles() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let defaults = try XCTUnwrap(
@@ -822,7 +787,6 @@ final class AppModelTests: XCTestCase {
         )
         let created = try XCTUnwrap(createdResult)
 
-        // No name arrived by the end of the first turn, so the local fallback stands in.
         await adapter.emit(.turnCompleted, for: created.id, sequence: 10)
         try await waitUntil {
             model.store.sessions.first(where: { $0.id == created.id })?.titleOrigin == .automatic
@@ -832,7 +796,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(fallback.title, SessionTitleProjection.fallbackTitle(
             firstUserMessage: prompt, workspaceURL: workspace))
 
-        // The name Codex announces later replaces it, as a late pulled title would.
         var state = CodexTaskState.empty
         XCTAssertTrue(CodexTaskReducer().applySnapshot(.object([
             "id": .string(created.providerSessionID ?? "provider-thread"),
@@ -1161,9 +1124,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A task's saved options are restored as its runtime attaches. A saved model the runtime does not
-    /// offer holds the task's turns, naming the models it does offer, until one is chosen: no turn
-    /// goes on the harness's default model instead.
     func testPersistedHeadlessOptionsRestoreBeforeTheNextInvocation() async throws {
         let session = SessionRecord(
             harness: .antigravityCLI,
@@ -1476,33 +1436,26 @@ final class AppModelTests: XCTestCase {
                 ])])
             ])))
         }
-        // Snapshots are written in the background: reading through the writer waits for the ones
-        // already queued, where reading the cache directly can come before them.
         _ = model.transcriptSnapshots.load(for: session.id)
         let savesBefore = cache.saves
         let streamingStarted = ContinuousClock.now
         await adapter.emitPresentation(snapshot("한글 🌿\n", status: "inProgress"), for: session.id)
         try await waitUntil { model.codexPresentationBySessionID[session.id]?.activeTurnID != nil }
-        // States arrive in order, so from here the count is the snapshots that follow.
         let shownAtStart = model.publicationCounts.codexStates
         for count in 2...20 {
             await adapter.emitPresentation(snapshot(String(repeating: "한글 🌿\n", count: count), status: "inProgress"), for: session.id)
         }
         try await waitUntil { model.publicationCounts.codexStates - shownAtStart >= 19 }
         _ = model.transcriptSnapshots.load(for: session.id)
-        // The turn's start is written at once, then at most one checkpoint a second, however long the
-        // twenty snapshots took to arrive.
         let checkpoints = Int((ContinuousClock.now - streamingStarted) / AppModel.codexTranscriptCheckpointInterval)
         XCTAssertLessThanOrEqual(cache.saves - savesBefore, 1 + checkpoints,
                                  "Streaming must not rewrite the entire transcript for every snapshot")
         let finalText = String(repeating: "한글 🌿\n", count: 20).trimmingCharacters(in: .whitespacesAndNewlines)
         await adapter.emitPresentation(snapshot(finalText, status: "interrupted"), for: session.id)
         try await waitUntil { model.codexPresentationBySessionID[session.id]?.activeTurnID == nil }
-        // Queued as the turn ended, before any checkpoint could come due.
         XCTAssertEqual(model.transcriptSnapshots.load(for: session.id).last?.content,
                        .assistant(text: finalText, isStreaming: false))
         let savesAfterStop = cache.saves
-        // Nothing to wait for here: a checkpoint left running would come due within its interval.
         try await Task.sleep(for: AppModel.codexTranscriptCheckpointInterval + .milliseconds(100))
         XCTAssertEqual(cache.saves, savesAfterStop, "Canceled checkpoint must not overwrite the terminal snapshot")
         await model.shutdown()
@@ -1979,8 +1932,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The import sheet's Codex list reads the folder's history a page at a time; a row the
-    /// provider repeats on the next page shows once. Listing creates no task.
     func testImportListPagesCodexHistoryForTheFolderWithoutRepeats() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let defaults = try XCTUnwrap(
@@ -2486,8 +2437,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A running command once showed only "In progress": each publication merged the saved copy
-    /// of its card, written before the output streamed, over the live card.
     func testARunningCommandKeepsItsStreamedOutputAcrossPublications() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("Yardlet.LiveCommandOutput")))
         let timeline = UserDefaultsCodexTimelineItemRepository(defaults: defaults)
@@ -2504,7 +2453,6 @@ final class AppModelTests: XCTestCase {
                     "id": .string("turn"), "status": .string("inProgress"), "items": .array([])
                 ])])
             ])))
-            // The provider frame keeps `aggregatedOutput` null; streamed output lives in content.
             var item = CodexTaskDecoder().item(from: .object([
                 "id": .string("command"), "type": .string("commandExecution"), "command": .string("swift build"),
                 "cwd": .string("/tmp/live-output"), "status": .string("inProgress"), "aggregatedOutput": .null
@@ -2529,8 +2477,6 @@ final class AppModelTests: XCTestCase {
             try await waitUntil { shownOutput() == output }
             XCTAssertEqual(shownOutput(), output)
         }
-        // The saved copy follows the live output, so a restart keeps what was seen. Output that
-        // only streams into a saved card is written once a second rather than on every state.
         func savedOutput() -> String? {
             guard case let .commandExecution(saved) = timeline.load(for: session.id).first?.pageEntry.item.content
             else { return nil }
@@ -2613,8 +2559,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(timelineRepository.load(for: created.id).map(\.id), ["command-1"])
         await model.shutdown()
 
-        // Cards saved in preferences, as before they had files, come back from the file the next
-        // launch moves them to, and leave the preferences.
         let cardFolder = FileManager.default.temporaryDirectory
             .appending(path: "YardletCodexCards-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: cardFolder) }
@@ -2747,8 +2691,6 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// An imported conversation's task starts detached; one deleted while it first resumes stays
-    /// deleted: no task, no error, and the runtime it started is closed.
     func testAnImportedTaskDeletedWhileItFirstResumesStaysDeleted() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let defaults = try XCTUnwrap(
@@ -3070,8 +3012,6 @@ final class AppModelTests: XCTestCase {
             codexSession.providerSessionID
         )
 
-        // Asked again after launch (a main window opened later), the index is not read over a turn
-        // that runs now.
         await restoredModel.send("codex again", to: restoredCodex)
         await restoredModel.restoreIndex()
         let running = try XCTUnwrap(restoredModel.store.sessions.first(where: { $0.id == restoredCodex.id }))
@@ -3355,7 +3295,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(submissions.map(\.1), [.start, .steer(expectedTurnID: "fake-turn-1")])
         XCTAssertEqual(submissions.last?.0.text, "second")
         XCTAssertTrue(model.followUps.queue(for: session.id).isEmpty)
-        // A follow-up does not take the task out of its pending approval.
         XCTAssertEqual(model.store.sessions.first?.status, .waitingForApproval)
         await model.shutdown()
     }
@@ -3406,7 +3345,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.followUps.queue(for: session.id).isEmpty)
         XCTAssertFalse(model.followUps.isPaused(session.id))
         XCTAssertFalse(queueRepository.isPaused(for: session.id))
-        // The queue's own send starts the turn as any send does, as Claude Code's queue does.
         XCTAssertEqual(model.store.sessions.first?.status, .running)
         await model.shutdown()
     }
@@ -3474,7 +3412,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(submissions.last?.0.text, "third")
         XCTAssertEqual(model.followUps.queue(for: session.id).map(\.draft.text), ["second"])
 
-        // After an interrupt the queue holds; Steer on an item sends it as the next turn.
         await model.interrupt(session)
         await adapter.emit(.sessionStatusChanged(.ready), for: session.id, sequence: 1)
         try await waitUntil { model.store.sessions.first?.status == .ready }
@@ -3794,7 +3731,6 @@ final class AppModelTests: XCTestCase {
             workspaceURL: URL(filePath: "/tmp/queue-actions"),
             runtimeExecutableURL: URL(filePath: "/tmp/codex"),
             title: "Queue actions",
-            // Its turn runs, so what is queued waits for its end rather than starting one.
             status: .running
         )
         let defaults = try XCTUnwrap(
@@ -3820,7 +3756,6 @@ final class AppModelTests: XCTestCase {
         await model.removeQueued(second, for: session)
         XCTAssertEqual(model.followUps.queue(for: session.id).map(\.draft.text), ["first"])
 
-        // A message that could not be sent; the queue keeps it, failed, until Retry.
         let failed = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("failed")]), state: .failed,
                                     failureMessage: "temporary")
         model.followUps.append(failed, to: session.id)
@@ -4006,7 +3941,6 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
     private(set) var createCount = 0
     private(set) var resumeCount = 0
     private(set) var closeCount = 0
-    /// What the thread lists as its background terminals (`CodexBackgroundTerminalControlling`).
     private var backgroundTerminalList: [CodexBackgroundTerminal] = []
     func setBackgroundTerminals(_ terminals: [CodexBackgroundTerminal]) { backgroundTerminalList = terminals }
     private(set) var sentPrompts: [String] = []
@@ -4017,7 +3951,6 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
     private(set) var forkedFromSessionIDs: [UUID] = []
     private(set) var forkedThroughTurnIDs: [String?] = []
     private(set) var compactedSessionIDs: [UUID] = []
-    /// The edits `CodexConversationEditing` prepared, by the turn each replaces.
     private(set) var preparedEditTargets: [String] = []
     func lastSentPrompt() -> String? { sentPrompts.last }
     private(set) var codexSubmissions: [(CodexComposerDraft, CodexTurnSubmission)] = []
@@ -4077,11 +4010,8 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
     private(set) var interruptedSessionIDs: [UUID] = []
     private(set) var deletedSessionIDs: [UUID] = []
     private(set) var providerOptionSelections: [String: String] = [:]
-    /// The models its session offers, when it names any; it refuses the others.
     private var offeredModels: [String]?
     func offerModels(_ models: [String]) { offeredModels = models }
-    /// A Claude Code account's plugins as the harness lists them, the switches asked for, and the
-    /// reason the next switch is refused, if any (`HarnessAccountPluginSwitching`).
     private(set) var accountPluginList: [HarnessAccountPlugin] = []
     private(set) var accountPluginSwitches: [String] = []
     private var accountPluginRefusal: String?
@@ -4179,10 +4109,8 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
     }
 
     private var failingSends = 0
-    /// The next plain send throws before the harness takes the message.
     func failNextSend() { failingSends += 1 }
     private var failingCreate: String?
-    /// The next session's start throws `reason`, as a runtime that ends before it answers.
     func failNextCreate(_ reason: String) { failingCreate = reason }
 
     func submit(
@@ -4762,7 +4690,6 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
         )
     }
 
-    /// As the real adapter does, the session's presentation ends with its events unless a test holds it back.
     func finishEvents(for localSessionID: UUID, keepingPresentation: Bool = false) {
         continuations[localSessionID]?.finish()
         if !keepingPresentation { finishPresentation(for: localSessionID) }
@@ -4784,20 +4711,16 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
     }
 }
 
-/// A Codex double takes an edit of its latest request as the App Server's rollback would, without a history to change.
 extension FakeHarnessAdapter: CodexConversationEditing {
     func prepareConversationEdit(_ edit: ConversationEditState, in session: HarnessSessionHandle) async throws {
         preparedEditTargets.append(edit.targetID)
     }
 }
 
-/// The double forks the way the adapter of its kind does: a Codex task's attached thread forks,
-/// and every other kind has no native fork, so its side chat starts from a reading snapshot.
 extension FakeHarnessAdapter: HarnessSessionBranching {
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { kind == .codex ? .attachedSession : nil }
 }
 
-/// The double names a task from its recent conversation with the title it was given, keeping what it was asked.
 extension FakeHarnessAdapter: HarnessTaskTitleSuggesting {
     func suggestTaskTitle(fromRecentConversation excerpt: String) async throws -> String {
         titleExcerpts.append(excerpt)
@@ -4806,8 +4729,6 @@ extension FakeHarnessAdapter: HarnessTaskTitleSuggesting {
 }
 
 extension FakeHarnessAdapter: HarnessSessionLifecycleProviding {
-    /// Records the archive against the attached session that holds the thread; this double keeps no
-    /// threads of its own for a detached one.
     func archiveProviderSession(providerSessionID: String) async throws {
         guard let session = handles.values.first(where: { $0.providerSessionID == providerSessionID }) else { return }
         try await archiveThread(session)
@@ -4826,7 +4747,6 @@ extension FakeHarnessAdapter: HarnessSessionLifecycleProviding {
     }
 }
 
-/// Saved on the snapshot writer's queue and read on the main thread, so it keeps its state behind a lock.
 private final class CountingTranscriptCache: TranscriptRepository {
     private let state = OSAllocatedUnfairLock(initialState: (saves: 0, entries: [UUID: [TranscriptEntry]]()))
     var saves: Int { state.withLock { $0.saves } }

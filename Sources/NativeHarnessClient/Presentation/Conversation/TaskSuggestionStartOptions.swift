@@ -1,12 +1,7 @@
 import Foundation
 
-/// A suggestion chip's Options (`TaskSuggestionOptionsPopover`) over the new-task screen's own
-/// choices: the options a started task keeps, read as the new-task screen's choice
-/// (`NewTaskModelChoice`: model, effort and permission) and written back. This is where the chip
-/// tells harnesses apart, as `ComposerSessionOptionsProjection` is for the composer.
 @MainActor
 enum TaskSuggestionStartOptions {
-    /// The model menu's choice in `options`, as the new-task screen keeps one.
     static func modelChoice(from options: [String: String], harness: HarnessKind) -> NewTaskModelChoice? {
         let choice: NewTaskModelChoice
         switch harness {
@@ -26,8 +21,6 @@ enum TaskSuggestionStartOptions {
         return choice == NewTaskModelChoice(model: nil) ? nil : choice
     }
 
-    /// `base` with the controls' choices in place of what it held for them; the options the
-    /// controls do not show stay.
     static func providerOptions(_ base: [String: String], harness: HarnessKind,
                                 choice: NewTaskModelChoice?) -> [String: String] {
         var options = base
@@ -46,8 +39,6 @@ enum TaskSuggestionStartOptions {
         }
     }
 
-    /// The new-task screen's model, effort and permission controls for what Start starts with now,
-    /// on its harness, account and folder.
     static func sessionOptions(for choice: TaskSuggestionStartChoice,
                                catalogs: HarnessModelCatalogStore?) -> ComposerSessionOptions {
         ComposerSessionOptionsProjection.newTask(
@@ -55,8 +46,6 @@ enum TaskSuggestionStartOptions {
             catalogs: catalogs, connection: choice.connection, workspaceURL: choice.place.folder)
     }
 
-    /// `choice` on another harness, in the same place: that harness's options and account. Nil
-    /// for the harness already chosen, whose choices stay.
     static func choosing(harness: HarnessKind, in choice: TaskSuggestionStartChoice, options: [String: String],
                          connection: ProviderConnection?) -> TaskSuggestionStartChoice? {
         guard harness != choice.harness else { return nil }
@@ -64,9 +53,6 @@ enum TaskSuggestionStartOptions {
                                          connection: connection, registersProject: choice.registersProject)
     }
 
-    /// `choice` after a pick in one of those controls, by the new-task screen's own rule
-    /// (`NewTaskModelProjection.choosing`), or nil when the list does not offer it. The options the
-    /// controls do not show stay.
     static func choosing(_ picked: ComposerSessionChoice, in choice: TaskSuggestionStartChoice,
                          catalogs: HarnessModelCatalogStore?) -> TaskSuggestionStartChoice? {
         let harness = choice.harness
@@ -89,8 +75,6 @@ enum TaskSuggestionStartOptions {
         return next
     }
 
-    /// "Claude Code · Opus High · Bypass permissions": the harness, then the model menu's and the
-    /// permission control's own names for what the task starts with.
     static func summary(harness: HarnessKind, options: ComposerSessionOptions) -> String {
         [harness.displayName,
          options.model.flatMap { $0.menu.isEmpty ? nil : $0.menu.title },

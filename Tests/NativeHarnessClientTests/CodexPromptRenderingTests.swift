@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders sent Codex messages as the Codex app draws them, offscreen into
-/// `.build/codex-prompt-qa/`, light and dark.
 @MainActor
 final class CodexPromptRenderingTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
@@ -55,8 +53,6 @@ final class CodexPromptRenderingTests: XCTestCase {
         XCTAssertNil(opened.urls.last?.fragment)
     }
 
-    /// A long request clips at its own 20 lines, however long the context before it; a short request
-    /// after a long context does not clip.
     func testALongRequestClipsAtItsOwnLines() throws {
         let directory = try WindowlessRender.directory("codex-prompt-qa")
         let longContext = "# Context from my IDE setup:\n\n## Active file: a.swift\n\n## Active selection of the file:\n"
@@ -77,12 +73,10 @@ final class CodexPromptRenderingTests: XCTestCase {
             XCTAssertFalse(texts.contains("let value"), texts)
             XCTAssertTrue(texts.contains("Request line 19"), texts)
             XCTAssertFalse(texts.contains("Request line 21"), texts)
-            // One message clips: its "Show more" is a button (the turn menu's "More" is a menu button).
             XCTAssertEqual(texts.components(separatedBy: "AXButton “\(L10n.string("Show more"))”").count - 1, 1, texts)
         }
     }
 
-    /// Claude writing a message that merely holds the marker shows it whole.
     func testAnotherHarnessShowsAMessageThatMerelyHoldsTheMarker() throws {
         let entries = [TranscriptEntry(content: .user(text: "Notes first\n## My request:\nkeep all of this")),
                        TranscriptEntry(content: .assistant(text: "Kept.", isStreaming: false))]
@@ -95,8 +89,6 @@ final class CodexPromptRenderingTests: XCTestCase {
         XCTAssertTrue(texts.contains("Notes first"), texts)
         XCTAssertTrue(texts.contains("## My request:"), texts)
     }
-
-    // MARK: - Fixtures
 
     private func conversation() -> some View { view(thread()) }
 
@@ -119,7 +111,6 @@ final class CodexPromptRenderingTests: XCTestCase {
     }
 
     private func thread() -> CodexTaskState {
-        // A review reads its earlier context as part of itself, so only the merge shows "Previous context".
         let review = "## Code review guidelines:\nBe strict.\n\n## Prior conversation with Codex:\n{}\n\n## Pull request fix:\nFix CI.\n\n## My request:\nReview it\n"
         let merge = "\n## Prior conversation with Codex:\n{\"turns\":[]}\n## Pull request merge task:\nRepository: example/app\nPull request: #7\n\n## Auto resolve merge:\nResolve the conflicts.\n\n## My request:\nMerge it\n"
         return codexThread(turns: [
@@ -157,7 +148,6 @@ final class CodexPromptRenderingTests: XCTestCase {
         return CodexTaskState(thread: thread)
     }
 
-    /// What the chips asked the window to open. Only the main thread touches it.
     private final class Recorder: @unchecked Sendable {
         var urls: [URL] = []
     }

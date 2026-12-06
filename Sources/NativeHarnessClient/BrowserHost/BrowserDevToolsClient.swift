@@ -16,33 +16,19 @@ enum BrowserDevToolsError: LocalizedError, Equatable {
     }
 }
 
-/// A frame from another site that renders in a process of its own and answers on a DevTools session of its own
-/// (an out-of-process iframe), which the tab's session attached to (`attachFrames()`).
 struct BrowserFrameSession: Equatable, Sendable {
-    /// The session's id, which a message for the frame carries as `sessionId`.
     let id: String
-    /// The frame's id (its target's id).
     let frameID: String
-    /// The session it was attached from: nil for the tab's own, or the session of the frame that holds it.
     let parent: String?
 }
 
-/// Chrome DevTools Protocol over the browser host's `devTools` messages. It knows only CDP JSON,
-/// so the same client serves any host that speaks CDP (CEF, WebView2).
 @MainActor
 final class BrowserDevToolsClient {
-    /// Maximum number of recent main-session CDP events retained in `events`.
     static let defaultMaxRetainedEvents = 1_000
-    /// Maximum number of evicted non-file frame tombstones kept for `BrowserAgentPage.shownFiles()`.
     private static let maxEvictedNonFileFrameUpdates = 256
-    /// Maximum number of evicted active `file:` frame entries kept before flagging overflow for a fail-closed
-    /// `Page.getFrameTree` refresh.
     static let maxEvictedFileFrameUpdates = 256
-    /// Maximum number of per-frame pending navigations tracked while `mainFrameID` is still unknown.
     private static let maxPendingNavigationsBeforeMainFrame = 64
 
-    /// The latest main-frame navigation committed in this session, preserved even when older entries in `events`
-    /// have been trimmed.
     struct MainNavigation: Equatable, Sendable {
         let mark: Int
         let url: String
@@ -50,41 +36,22 @@ final class BrowserDevToolsClient {
         var loaded: Bool
     }
 
-    /// Delivers a raw message to the host; returns false when it cannot.
     private let transport: (String) -> Bool
     let maxRetainedEvents: Int
     private var nextID: Int64 = 1
     private var pending: [Int64: (method: String, session: String?, continuation: CheckedContinuation<JSONValue, Error>)] = [:]
     private var eventWaiters: [(token: Int64, method: String, continuation: CheckedContinuation<JSONValue?, Never>)] = []
-    /// Recent events of the tab's own session received, in order, excluding `Runtime.bindingCalled`. A frame session's
-    /// events stay out of it. Once the buffer exceeds `maxRetainedEvents`, the oldest entries are trimmed and released
-    /// off the main actor while `eventBaseOffset` advances so monotonic marks (`eventCount`) stay valid.
     private(set) var events: [(method: String, params: JSONValue)] = []
-    /// Number of events trimmed from the front of `events` since the tab opened or last released its browser.
     private(set) var eventBaseOffset = 0
-    /// Monotonic count of main-session events recorded since the tab opened or last released its browser.
     var eventCount: Int { eventBaseOffset + events.count }
-    /// The latest main-frame `Page.frameNavigated` committed in this session.
     private(set) var lastMainNavigation: MainNavigation?
-    /// The latest main-frame `Page.frameNavigated` trimmed out of `events`.
     private(set) var lastEvictedMainNavigation: MainNavigation?
-    /// Pending navigations (`Page.frameStartedNavigating`) that have neither committed nor ended, preserved across
-    /// event-log trimming. Keyed by frame ID so subframe navigations arriving while `mainFrameID == nil` cannot
-    /// shadow the main frame; once `mainFrameID` is known, only the main frame's entry is retained.
     private var activePendingNavigations: [String: (mark: Int, url: String)] = [:]
-    /// Frame `file:` state changes from events trimmed out of `events`, so `shownFiles()` cannot miss a `file:`
-    /// navigation that occurred before a trim. Active `file:` entries are never dropped; if more than
-    /// `maxEvictedFileFrameUpdates` distinct active `file:` frames are evicted, `evictedFileFramesOverflowMark` is set
-    /// so `BrowserAgentTools` forces a fail-closed `Page.getFrameTree` refresh.
     private(set) var evictedFrameUpdates: [String: (mark: Int, fileURL: String?)] = [:]
     private var evictedFileFrameCount = 0
     private var evictedNonFileFrameCount = 0
-    /// Monotonic mark of the latest evicted active `file:` frame update that exceeded `maxEvictedFileFrameUpdates`.
     private(set) var evictedFileFramesOverflowMark: Int?
-    /// The frames from other sites attached now, in the order they attached (`attachFrames()`).
     private(set) var frameSessions: [BrowserFrameSession] = []
-    /// The page's main frame, which keeps its id for the tab's life: from the tree a caller read (`Page.getFrameTree`),
-    /// and from each main-frame commit after.
     var mainFrameID: String? {
         didSet {
             guard let mainFrameID, !activePendingNavigations.isEmpty else { return }
@@ -97,20 +64,11 @@ final class BrowserDevToolsClient {
             }
         }
     }
-    /// Whether each frame session attaches the frames it holds in turn.
     private var attachesFrames = false
-    /// Called when a call times out, and when one is answered, with its method: whether the page
-    /// answers is what `BrowserTab.unresponsive` follows.
     var onTimeout: ((String) -> Void)?
     var onAnswer: ((String) -> Void)?
-    /// Called with every event as it arrives (the panel's vault watch).
     private var eventObservers: [UUID: (String, JSONValue) -> Void] = [:]
-    /// Called when a `Runtime.bindingCalled` arrives on the tab's session or any attached OOPIF session. The vault's
-    /// panel observer reads it (and the OOPIF's session id, which the page cannot forge) and refuses an event from an
-    /// OOPIF whose chain is not same-site to the main frame.
     var onVaultBinding: ((JSONValue, String?) -> Void)?
-    /// Called with the session id of every iframe `Target.attachedToTarget` the client sees, including nested OOPIFs
-    /// whose attach arrives on an OOPIF session. The vault installs the watch on each attached OOPIF this way.
     var onFrameAttached: ((String) -> Void)?
 
     func observeEvents(_ observer: @escaping (String, JSONValue) -> Void) -> UUID {
@@ -134,15 +92,12 @@ final class BrowserDevToolsClient {
         }
     }
 
-    /// Retained events recorded at or after a monotonic `mark` obtained from `eventCount`.
     func events(since mark: Int) -> ArraySlice<(method: String, params: JSONValue)> {
         let offset = max(0, mark - eventBaseOffset)
         guard offset < events.count else { return events[events.endIndex...] }
         return events[offset...]
     }
 
-    /// Sends a command to the tab's own session, or with `session` to a frame's (`frameSessions`). Whether the
-    /// page answers (`onTimeout`, `onAnswer`) follows the tab's own session only.
     func send(
         _ method: String, _ params: [String: JSONValue] = [:], session: String? = nil, timeout: Duration = .seconds(30)
     ) async throws -> JSONValue {
@@ -166,9 +121,6 @@ final class BrowserDevToolsClient {
         }
     }
 
-    /// Attaches the page's frames from other sites, now and as they come, each on a session of its own
-    /// (`Target.setAutoAttach` with flattened sessions, as Puppeteer reaches them); each such frame attaches the
-    /// frames it holds in turn. Only frames: no worker or other target.
     func attachFrames() async throws {
         attachesFrames = true
         _ = try await send("Target.setAutoAttach", Self.frameAutoAttach, timeout: .seconds(15))
@@ -179,7 +131,6 @@ final class BrowserDevToolsClient {
         "filter": .array([.object(["type": .string("iframe"), "exclude": .bool(false)]), .object(["exclude": .bool(true)])])
     ]
 
-    /// Waits for the next event with this method name; nil after the timeout.
     func nextEvent(_ method: String, timeout: Duration = .seconds(30)) async -> JSONValue? {
         let token = nextID
         nextID += 1
@@ -207,12 +158,6 @@ final class BrowserDevToolsClient {
             let params = value["params"] ?? .null
             let session = value["sessionId"]?.stringValue
             followFrameSessions(method, params, from: session)
-            // `Runtime.bindingCalled` from any attached session goes to the vault observer with the session id the
-            // CDP envelope carried (a page's own script cannot write that id); the observer refuses an event from a
-            // session whose chain is not same-site to the main frame, so a cross-site OOPIF cannot push a save or a
-            // typed-secret notice onto the main frame. The tab's own session (`session == nil`) also continues to
-            // reach the generic event observers, so `RemoteTabCopies` and the tests that watch for a binding keep
-            // seeing it. OOPIF events stay isolated to the vault callback and never enter `events`/`eventLog`.
             if method == "Runtime.bindingCalled" {
                 onVaultBinding?(params, session)
                 if session == nil { eventObservers.values.forEach { $0(method, params) } }
@@ -269,8 +214,6 @@ final class BrowserDevToolsClient {
         }
     }
 
-    /// Trims the oldest chunk of `events` once the buffer exceeds `maxRetainedEvents`, preserving evicted
-    /// navigation/file-frame metadata and offloading the dropped `JSONValue` trees off the main actor.
     private func trimEventsIfNeeded() {
         guard events.count > maxRetainedEvents else { return }
         let keepCount = max(1, maxRetainedEvents - maxRetainedEvents / 4)
@@ -360,8 +303,6 @@ final class BrowserDevToolsClient {
         }
     }
 
-    /// Releases a detached copy of event payloads off the main actor so freeing large nested `JSONValue` trees
-    /// cannot stall `@MainActor`.
     private nonisolated static func releaseInBackground(_ stale: [(method: String, params: JSONValue)]) {
         guard !stale.isEmpty else { return }
         Task.detached(priority: .utility) {
@@ -369,7 +310,6 @@ final class BrowserDevToolsClient {
         }
     }
 
-    /// Keeps `frameSessions` as the browser attaches and detaches frames, and has each new one attach its own.
     private func followFrameSessions(_ method: String, _ params: JSONValue, from parent: String?) {
         switch method {
         case "Target.attachedToTarget":
@@ -380,12 +320,9 @@ final class BrowserDevToolsClient {
             if attachesFrames {
                 Task { [weak self] in _ = try? await self?.send("Target.setAutoAttach", Self.frameAutoAttach, session: id) }
             }
-            // A nested OOPIF attaches on its parent OOPIF's session (`parent != nil`), so the vault installs the watch
-            // on it here too; the main-session case stays the same.
             onFrameAttached?(id)
         case "Target.detachedFromTarget":
             guard let id = params["sessionId"]?.stringValue else { return }
-            // A frame's own frames go with it.
             var gone: Set<String> = [id]
             while let next = frameSessions.first(where: { $0.parent.map(gone.contains) == true && !gone.contains($0.id) }) {
                 gone.insert(next.id)
@@ -396,13 +333,6 @@ final class BrowserDevToolsClient {
         }
     }
 
-    /// A navigation of the main frame to another document that Chromium started and that has neither committed nor
-    /// ended, read from a tab's event log: where its start is in the log (as a monotonic event mark), and its address.
-    /// The browser logs the start when it takes the navigation (`Page.frameStartedNavigating`), before the page's
-    /// beforeunload handlers run and the request goes out, then a commit (`Page.frameNavigated`) or an end without one
-    /// (`Page.frameStoppedLoading`); a navigation that replaces it logs a start of its own. The main frame is
-    /// `mainFrame`, else the frame its latest commit in the log names. Read from the end of the log, back to that
-    /// commit at most.
     static func pendingNavigation(in log: [(method: String, params: JSONValue)], mainFrame: String?, baseOffset: Int = 0)
         -> (index: Int, url: String)? {
         guard let main = mainFrame ?? log.last(where: {
@@ -415,7 +345,6 @@ final class BrowserDevToolsClient {
                  "Page.frameStoppedLoading" where event.params["frameId"]?.stringValue == main:
                 return nil
             case "Page.frameStartedNavigating" where event.params["frameId"]?.stringValue == main:
-                // A move within the document commits in the renderer and waits for nothing.
                 if ["sameDocument", "historySameDocument"].contains(event.params["navigationType"]?.stringValue) { continue }
                 return (baseOffset + index, event.params["url"]?.stringValue ?? "")
             default:
@@ -458,8 +387,6 @@ final class BrowserDevToolsClient {
         waiters.forEach { $0.continuation.resume(returning: nil) }
     }
 
-    /// Closes the client when its tab ends, failing pending commands and releasing retained event payloads off the
-    /// main actor so tab teardown cannot stall `@MainActor`.
     func close() {
         browserReleased()
     }

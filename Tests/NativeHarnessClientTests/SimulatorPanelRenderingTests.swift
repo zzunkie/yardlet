@@ -3,14 +3,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the Simulator tab with fictional devices into `.build/simulator-panel/`, light and dark;
-/// `SimulatorPanelQATests` checks a real simulator.
 @MainActor
 final class SimulatorPanelRenderingTests: XCTestCase {
     private let size = NSSize(width: 460, height: 760)
 
     func testTheSimulatorTabDrawsEachOfItsStates() async throws {
-        // The window is never on screen; the screen must still ask for frames.
         SimulatorScreenView.ignoresWindowOcclusion = true
         defer { SimulatorScreenView.ignoresWindowOcclusion = false }
         let directory = try WindowlessRender.directory("simulator-panel")
@@ -21,7 +18,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
         for appearance in WindowlessRender.Appearance.allCases {
             let name = { (state: String) in "\(state)-\(language)-\(appearance.suffix).png" }
 
-            // The launcher: Simulator stands after Browser.
             let launcher = WindowlessRender.Host(
                 SidePanelLauncher(workspaceURL: URL(filePath: "/tmp/project"),
                                   choices: TaskSidePanelTabs.choices(canOpenSideChat: true, offersReview: true,
@@ -34,7 +30,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
             XCTAssertTrue(launcher.accessibilityElements().map(\.label).contains(L10n.string("Simulator")))
             launcher.close()
 
-            // The list: the device another task uses says so; those that are on come first.
             let backend = PanelFakeBackend()
             let center = SimulatorCenter(backends: [backend])
             await center.setEnabled(true)
@@ -45,21 +40,18 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                 XCTAssertTrue(words.contains { $0.hasPrefix("iPhone 17 Pro") && $0.contains("Build the app") }, "\(words)")
             }
 
-            // A saved tab whose simulator another task now uses offers this task a copy instead of sharing it.
             try await draw(center, task: task, attached: .iOSSimulator(udid: PanelFakeBackend.pro), titles: titles,
                            appearance: appearance, to: directory.appending(path: name("used-elsewhere")),
                            showing: [L10n.string("Another task is using this device."),
                                      L10n.string("A separate copy starts fresh, without this device's apps and data."),
                                      L10n.string("Open a Separate Copy")])
 
-            // iOS simulators and Android emulators together: Android's after iOS's, by API level.
             let both = SimulatorCenter(backends: [PanelFakeBackend(), PanelFakeAndroidBackend()])
             await both.setEnabled(true)
             try await draw(both, task: task, attached: nil, titles: titles, appearance: appearance,
                            to: directory.appending(path: name("list-android")),
                            showing: ["iOS 26.4", "Android API 35", "Android API 34", "Pixel 9", "Tablet"])
 
-            // Neither platform can run here: what each one needs, one under the other, each with its Install.
             let neither = SimulatorCenter(backends: [PanelFakeBackend(availability: .xcodeMissing),
                                                      PanelFakeAndroidBackend(availability: .sdkMissing)])
             await neither.setEnabled(true)
@@ -73,14 +65,12 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                            showing: [noXcode.title, noXcode.message ?? "", L10n.string("Open App Store"),
                                      noSDK.title, noSDK.message ?? "", L10n.string("Install")])
 
-            // A saved tab whose Android SDK is gone says only that, with Close.
             let sdkGone = SimulatorCenter(backends: [PanelFakeBackend(), PanelFakeAndroidBackend(availability: .sdkMissing)])
             await sdkGone.setEnabled(true)
             try await draw(sdkGone, task: task, attached: .androidEmulator(avd: "Pixel_9_API_35"), titles: titles,
                            appearance: appearance, to: directory.appending(path: name("sdk-gone")),
                            showing: [L10n.string("The Android SDK can't be found."), L10n.string("Close")])
 
-            // What each missing part says.
             for availability in [SimulatorAvailability.xcodeMissing, .xcodeNotSetUp, .runtimeMissing] {
                 let missing = SimulatorCenter(backends: [PanelFakeBackend(availability: availability)])
                 await missing.setEnabled(true)
@@ -89,14 +79,12 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                                to: directory.appending(path: name("unavailable-\(availability)")),
                                showing: [text.title, text.message ?? ""])
             }
-            // A saved tab whose Xcode is gone says only that, with Close.
             let gone = SimulatorCenter(backends: [PanelFakeBackend(availability: .xcodeMissing)])
             await gone.setEnabled(true)
             try await draw(gone, task: task, attached: .iOSSimulator(udid: PanelFakeBackend.phone), titles: titles,
                            appearance: appearance, to: directory.appending(path: name("xcode-gone")),
                            showing: [L10n.string("Xcode can't be found."), L10n.string("Close")])
 
-            // A device the person picked boots, with progress; a device that is off offers to turn it on.
             let booting = PanelFakeBackend(holdsBoot: true)
             let bootingCenter = SimulatorCenter(backends: [booting])
             await bootingCenter.setEnabled(true)
@@ -112,16 +100,12 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                            to: directory.appending(path: name("off")),
                            showing: [L10n.string("This simulator is off."), L10n.string("Turn On")])
 
-            // Several Simulator tabs in one task, an Android emulator's beside an iPhone's: each named after the device
-            // attached in it, with its platform's symbol, and the shown one's device below.
             let pixel = try XCTUnwrap(both.devices.first { $0.platform == .android })
             try await draw(both, task: task, attached: phone, others: [pixel.identity, nil], titles: titles,
                            appearance: appearance, to: directory.appending(path: name("several-tabs")),
                            showing: [pixel.name, "iPhone 17", L10n.string("Simulator"),
                                      L10n.string("This simulator is off.")])
 
-            // A device the agent handed to the person (simulator_handoff): its reason, with Decline and I'm done, in a
-            // bar above the device, as browser_handoff's over a tab.
             let handoffs = SimulatorHandoffs()
             let reason = "Sign in with your test account, then come back."
             _ = handoffs.handOff(phone, reason: reason, for: task)
@@ -136,7 +120,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                 XCTAssertFalse(words.contains(reason), "The bar goes once the person answers: \(words)")
             }
 
-            // An Xcode the helper does not support yet: the device lists and runs, and its screen says why.
             let unsupported = SimulatorCenter(backends: [PanelFakeBackend()])
             await unsupported.setEnabled(true)
             _ = await unsupported.attach(PanelFakeBackend.pro, to: task, by: .person)
@@ -147,9 +130,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                            showing: [L10n.string("This Xcode isn't supported yet."),
                                      L10n.format("Yardlet can't show simulator screens with Xcode %@ yet.", "27.2")])
 
-            // A device that is on, whose screen the helper could not show: why in the person's words, never the
-            // system's error, with Try Again where trying again can help. A helper that ends at once (here `false`)
-            // stopped; one that is not there at all is missing.
             let failing = SimulatorCenter(backends: [PanelFakeBackend()])
             await failing.setEnabled(true)
             _ = await failing.attach(PanelFakeBackend.pro, to: task, by: .person)
@@ -166,7 +146,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
             }
         }
 
-        // Each way the helper fails reads as one of the panel's own reasons.
         let missing = URL(filePath: "/nonexistent/Yardlet Simulator Host")
         XCTAssertEqual(SimulatorScreenFailure(POSIXError(.ENOENT), executable: missing), .helperMissing)
         XCTAssertEqual(SimulatorScreenFailure(POSIXError(.EPERM), executable: URL(filePath: "/usr/bin/false")),
@@ -199,14 +178,12 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                 installs.cancelAll()
             }
             let runtime = SimulatorInstallOffer.download(name: "iOS 27.2 Simulator Runtime", bytes: size, licenses: [])
-            // What is missing, with Install; without Xcode, Open App Store; Xcode's setup is the person's.
             try await draw(.runtimeMissing, RenderInstaller(offer: runtime), "missing",
                            [L10n.string("No iOS simulator runtime."), L10n.string("Install")])
             try await draw(.xcodeMissing, RenderInstaller(offer: .openStore(MacIOSRuntimeInstaller.appStoreURL)),
                            "xcode-missing", [L10n.string("Xcode isn't installed."), L10n.string("Open App Store")])
             try await draw(.xcodeNotSetUp, RenderInstaller(offer: runtime), "xcode-not-set-up",
                            [L10n.string("Open Xcode once and finish its setup, which asks for an administrator password, then come back.")])
-            // Install shows the size first; only Download starts it.
             try await draw(.runtimeMissing, RenderInstaller(offer: runtime, stage: .offered), "offered",
                            [L10n.format("Install %@?", "iOS 27.2 Simulator Runtime"),
                             L10n.format("Downloads %@ from %@.", sized, "Apple"), L10n.string("Download"),
@@ -217,12 +194,10 @@ final class SimulatorPanelRenderingTests: XCTestCase {
                            [L10n.string("The install didn't finish."), "iOS 27.2 is not available for download.",
                             L10n.string("Try Again")])
 
-            // Android's offer: the size from Google and the licenses to accept, in full.
             let android = SimulatorInstallOffer.download(
                 name: L10n.string("Android SDK and emulator"), bytes: 2_319_245_000,
                 licenses: [SimulatorLicense(id: "android-sdk-license",
                                             text: "Terms and Conditions\n\nThis is the Android Software Development Kit License Agreement.")])
-            // Once Install is pressed, that platform's install has the tab, the other's missing part waiting.
             let installer = RenderInstaller(offer: android, stage: .offered, platform: .android)
             let installs = SimulatorInstalls(installers: [
                 RenderInstaller(offer: .openStore(MacIOSRuntimeInstaller.appStoreURL)), installer,
@@ -252,7 +227,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
         ])
         XCTAssertTrue(question.message.contains("iOS 27.2 Simulator Runtime (\(SimulatorMissingPart.size(8_321_588_736)))"))
         XCTAssertTrue(question.message.contains(L10n.string("What Xcode, Android Studio or you installed stays.")))
-        // The system draws the alert; an alert never shown draws in the light appearance only.
         let alert = question.alert()
         alert.window.appearance = NSAppearance(named: .aqua)
         alert.layout()
@@ -263,9 +237,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
         XCTAssertEqual(alert.buttons.map(\.title), [L10n.string("Remove"), L10n.string("Keep")])
     }
 
-    /// The Simulator tab of `task` in the side panel's strip, beside a Files tab, with the + menu's choices, drawn
-    /// once it reads out every text of `showing`.
-    /// - Parameter others: the devices of the task's other Simulator tabs, which stand before it in the strip.
     private func draw(_ center: SimulatorCenter, task: UUID, attached: SimulatorDeviceIdentity?,
                       others: [SimulatorDeviceIdentity?] = [],
                       titles: [UUID: String], appearance: WindowlessRender.Appearance,
@@ -295,7 +266,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
             host.close()
             screens.endAll()
         }
-        // What the tab reads out: buttons' and rows' labels, and texts' values.
         let words = { host.accessibilityElements().flatMap { [$0.label, $0.value] }.filter { !$0.isEmpty } }
         await host.settle(until: { Set(expected.filter { !$0.isEmpty }).isSubset(of: words()) })
         host.settle(passes: 6)
@@ -306,7 +276,6 @@ final class SimulatorPanelRenderingTests: XCTestCase {
     }
 }
 
-/// Fictional Android emulators, none of them running, with the check's answer chosen by the test.
 private struct PanelFakeAndroidBackend: SimulatorBackend {
     var availability = SimulatorAvailability.available
     var platform: SimulatorPlatform { .android }
@@ -331,8 +300,6 @@ private struct PanelFakeAndroidBackend: SimulatorBackend {
         -> SimulatorBootIdentity? { nil }
 }
 
-/// Fictional iOS simulators, with the check's answer chosen by the test. A boot can be held until the test lets it
-/// finish.
 private final class PanelFakeBackend: SimulatorBackend, @unchecked Sendable {
     static let pro = "6F1D7E9A-0000-4000-8000-000000000001"
     static let phone = "6F1D7E9A-0000-4000-8000-000000000002"
@@ -387,7 +354,6 @@ private final class PanelFakeBackend: SimulatorBackend, @unchecked Sendable {
         }
     }
 
-    /// The held boot finishes, leaving the device off as if it shut down again: the tab offers to turn it on.
     func releaseBoot() {
         let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
             released = true
@@ -407,7 +373,6 @@ private final class PanelFakeBackend: SimulatorBackend, @unchecked Sendable {
     }
 }
 
-/// An installer for drawing: it brings the tab's Install to the stage the test names and holds it there.
 private final class RenderInstaller: SimulatorInstaller, @unchecked Sendable {
     enum Stage: Equatable {
         case idle

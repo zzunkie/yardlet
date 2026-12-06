@@ -38,9 +38,6 @@ final class AndroidSimulatorTests: XCTestCase {
         XCTAssertEqual(AndroidDeviceList.consoleValue("Test_AVD\r\nOK\r\n"), "Test_AVD")
         XCTAssertEqual(AndroidDeviceList.processID(discoveryPath: "/tmp/avd/running/pid_46118.ini"), 46118)
 
-        // Three AVDs, one running elsewhere on 5554 and one on 5556 that adb may not use yet, which is still starting;
-        // a phone over USB and the same phone over Wi-Fi, known by the serial number it reports, not by adb's; and a
-        // phone that has not allowed this Mac, which is asked nothing.
         let connected = Listing("emulator-5554 device transport_id:9\nTESTSERIAL01 device usb:1-1 transport_id:3\n"
             + "192.168.0.7:41234 device transport_id:4\nTESTSERIAL02 unauthorized usb:1-2 transport_id:5\n"
             + "emulator-5556 unauthorized transport_id:7\n")
@@ -74,7 +71,6 @@ final class AndroidSimulatorTests: XCTestCase {
         XCTAssertEqual(asked("TESTSERIAL02"), 0)
         let start = try await backend.boot(devices[0], with: sdk)
         XCTAssertEqual(start, .alreadyOn)
-        // A real device is asked once a connection, and Yardlet never turns one on or off.
         _ = try await backend.devices(with: sdk)
         XCTAssertEqual(asked("TESTSERIAL01"), 1)
         connected.value = "TESTSERIAL01 device usb:1-1 transport_id:6\n"
@@ -93,8 +89,6 @@ final class AndroidSimulatorTests: XCTestCase {
         XCTAssertFalse(arguments.contains("-read-only"))
     }
 
-    /// A copy of an emulator is a new AVD of the same configuration in Yardlet's own AVD folder, which the person's
-    /// list never shows: it starts without a snapshot from that folder, and deleting it removes its files.
     func testACopyOfAnEmulatorIsANewAVDInYardletsOwnFolder() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "avd-copies-\(UUID().uuidString)",
                                                                     directoryHint: .isDirectory)
@@ -163,7 +157,6 @@ final class AndroidSimulatorTests: XCTestCase {
                        [0, 0, 0xF8, 0x00, 0, 0, 0, 0])
         XCTAssertEqual([UInt8](ScrcpyControlMessage.key(.down, keycode: 3).encoded),
                        [0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0])
-        // Cut at a character: 299 bytes, as the next character takes three.
         let cut = ScrcpyControlMessage.text(String(repeating: "a", count: 299) + "가").encoded
         XCTAssertEqual(cut.count, 1 + 4 + 299)
         XCTAssertEqual([UInt8](ScrcpyControlMessage.setClipboard("hi", sequence: 7, paste: true).encoded),
@@ -219,7 +212,6 @@ final class AndroidSimulatorTests: XCTestCase {
 
         try await session.send(.key(.down, keycode: 4))
         XCTAssertEqual(control.written, [ScrcpyControlMessage.key(.down, keycode: 4).encoded])
-        // Once connected the tunnel goes; at the end the server and the sockets do.
         let removals = runner.commands.filter { $0.arguments.contains("--remove") }
         XCTAssertEqual(removals.map(\.arguments), [["-s", "emulator-5600", "forward", "--remove", "tcp:41234"]])
         await session.stop()
@@ -236,7 +228,6 @@ final class AndroidSimulatorTests: XCTestCase {
 
             """))
         XCTAssertEqual(metrics, AndroidDisplayMetrics(width: 720, height: 1600, density: 320))
-        // Turned as the frame is.
         XCTAssertTrue(metrics.dpSize(frameWidth: 576, frameHeight: 1280) == (360, 800))
         XCTAssertTrue(metrics.dpSize(frameWidth: 1280, frameHeight: 576) == (800, 360))
         XCTAssertEqual(AndroidDisplayMetrics.parse("Physical size: 1080x2400\nPhysical density: 420\n")?.density, 420)
@@ -247,7 +238,6 @@ final class AndroidSimulatorTests: XCTestCase {
         XCTAssertEqual(ScrcpyPosition(fractionX: 1, y: .nan, frameWidth: 576, frameHeight: 1280),
                        ScrcpyPosition(x: 575, y: 0, screenWidth: 576, screenHeight: 1280))
 
-        // UI Automator's dump, written to the command's output and named after it, gives elements in dp.
         let dump = """
             <?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" \
             resource-id="" class="android.widget.FrameLayout" content-desc="" clickable="false" bounds="[0,0][1080,2400]">\
@@ -267,7 +257,6 @@ final class AndroidSimulatorTests: XCTestCase {
         ])
         XCTAssertNil(AndroidUITree.parse("ERROR: could not get idle state.", pixelsPerDp: 2.625))
 
-        // A key goes by its place on the keyboard, and each event carries the modifiers held, as Android reads them.
         var keyboard = AndroidKeyboard()
         let shift = SimulatorKeyboard.leftShift, letterA = try XCTUnwrap(SimulatorKeyUsage(0x04))
         XCTAssertEqual(keyboard.messages(shift, .down), [.key(.down, keycode: 59, metaState: 0x41)])
@@ -276,7 +265,6 @@ final class AndroidSimulatorTests: XCTestCase {
         XCTAssertEqual(keyboard.messages(try XCTUnwrap(SimulatorKeyUsage(0x39)), .press).map(\.encoded).count, 2)
         XCTAssertEqual(keyboard.metaState, 0x10_0000, "Caps Lock stays on until it is pressed again")
 
-        // The bundle carries the file the client checks before it pushes one to a device.
         let script = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../scripts/build-app.sh").standardizedFileURL, encoding: .utf8)
         XCTAssertTrue(script.contains("SCRCPY_SERVER_URL=\"\(ScrcpyServer.releaseURL)\""))
@@ -284,15 +272,12 @@ final class AndroidSimulatorTests: XCTestCase {
         XCTAssertTrue(script.contains("$RESOURCES_DIR/\(ScrcpyServer.resourceName)\""))
     }
 
-    /// A device's stream as scrcpy sends it, Annex B with the parameter sets in config packets, decodes into
-    /// IOSurfaces a layer can show, and a rotation's new capture starts the decoder over at the new size.
     func testDecodesTheStreamIntoSurfacesAndStartsOverWhenTheDeviceTurns() throws {
         let frames = DecodedFrames()
         let decoder = AndroidVideoDecoder(output: { frames.add($0) }, needsKeyFrame: {})
         for (width, height) in [(360, 640), (640, 360)] {
             decoder.handle(.session(width: width, height: height))
             let (sets, pictures) = try encodedFrames(width: width, height: height, count: 3)
-            // A picture before the config packet is no use to a decoder that has not started.
             if width == 360 { decoder.handle(.packet(pictures[0], presentationMicroseconds: 1, isKeyFrame: true)) }
             decoder.handle(.packet(sets, presentationMicroseconds: nil, isKeyFrame: false))
             for (number, picture) in pictures.enumerated() {
@@ -310,8 +295,6 @@ final class AndroidSimulatorTests: XCTestCase {
         XCTAssertEqual(decoder.latest?.sequence, 6)
     }
 
-    /// Frames encoded with VideoToolbox as an Android encoder sends them: the parameter sets in Annex B, then each
-    /// picture in Annex B, the first a key frame.
     private func encodedFrames(width: Int, height: Int, count: Int) throws -> (sets: Data, pictures: [Data]) {
         var created: VTCompressionSession?
         XCTAssertEqual(VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
@@ -387,7 +370,6 @@ private final class DecodedFrames: @unchecked Sendable {
     func add(_ frame: AndroidVideoDecoder.Frame) { lock.withLock { frames.append(frame) } }
 }
 
-/// Answers each command with `answer`'s output, or fails it; keeps every command.
 private final class ScriptedCommands: CLICommandRunning, @unchecked Sendable {
     private let lock = NSLock()
     private let answer: @Sendable (CLICommand) -> String?
@@ -404,7 +386,6 @@ private final class ScriptedCommands: CLICommandRunning, @unchecked Sendable {
     }
 }
 
-/// What `adb devices -l` lists after its header, which a test changes as devices come and go.
 private final class Listing: @unchecked Sendable {
     private let lock = NSLock()
     private var current: String
@@ -415,7 +396,6 @@ private final class Listing: @unchecked Sendable {
     }
 }
 
-/// Keeps each launch's arguments and variables; its process ends once `ended` holds anything.
 private final class RecordedLaunches: AndroidEmulatorLaunching, @unchecked Sendable {
     private let lock = NSLock()
     private let ended: Listing
@@ -451,7 +431,6 @@ private final class ScriptedSocket: LoopbackSocket, @unchecked Sendable {
     var written: [Data] { lock.withLock { writes } }
     var closed: Bool { lock.withLock { isClosed } }
 
-    /// The scripted reads, then a wait until closed.
     func read() async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             lock.withLock {

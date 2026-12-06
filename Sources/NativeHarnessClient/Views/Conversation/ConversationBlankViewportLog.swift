@@ -1,50 +1,29 @@
 import Foundation
 
-/// A diagnostic, off by default, that writes a line to `~/Library/Logs/Yardlet/blank-frames.log`
-/// whenever a task's conversation shows no turn at all although it has some (a blank viewport), and
-/// again when it shows turns again, so cases that remain in real use can be captured:
-///
-///     defaults write com.zzunkie.yardlet Yardlet.debug.blankViewportLog -bool YES
-///
-/// then quit and open Yardlet. `defaults delete com.zzunkie.yardlet Yardlet.debug.blankViewportLog`
-/// turns it off. The setting is read once per launch; while it is off a conversation keeps no
-/// monitor and its scroll callbacks skip the check, so it costs nothing.
-///
-/// Each line names the task, how many turns the conversation drew, where SwiftUI says the viewport
-/// is (offset, viewport height, content height, distance from the end), whether it was following,
-/// and the last thing that happened to it (sent, streamed, opened, scrolled…).
 @MainActor
 enum ConversationBlankViewportLog {
     static let defaultsKey = "Yardlet.debug.blankViewportLog"
 
-    /// Read once, when the first conversation asks.
     static var isEnabled: Bool = UserDefaults.yardlet.bool(forKey: defaultsKey)
 
-    /// Where lines go: the log file, or a test's collector.
     static var write: (String) -> Void = { line in appendToFile(line) }
 
-    /// The log in real use: `~/Library/Logs/Yardlet/blank-frames.log`.
     static var liveFileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Library/Logs/Yardlet", directoryHint: .isDirectory)
             .appending(path: "blank-frames.log")
     }
 
-    /// Where the file writer appends: the live log, or in a test process a file of its own in the
-    /// temporary folder. A conversation a test left behind can still write after the test put the
-    /// file writer back, and that line must not reach the person's log.
     static var fileURL: URL = isTestProcess
         ? FileManager.default.temporaryDirectory
             .appending(path: "yardlet-test-logs-\(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
             .appending(path: "blank-frames.log")
         : liveFileURL
 
-    /// XCTest is loaded: `swift test` or Xcode is running the test bundle.
     static let isTestProcess = NSClassFromString("XCTestCase") != nil
 
     private static let queue = DispatchQueue(label: "Yardlet.blankViewportLog", qos: .utility)
 
-    /// Waits for the lines already handed to the file writer.
     static func flush() {
         queue.sync {}
     }
@@ -66,11 +45,8 @@ enum ConversationBlankViewportLog {
     }
 }
 
-/// One conversation's watch for a blank viewport (`ConversationBlankViewportLog`). The conversation
-/// keeps one only while the log is on.
 @MainActor
 final class ConversationBlankViewportMonitor {
-    /// The task the conversation belongs to, for the log.
     var conversationID = "-"
     private var lastAction = "opened"
     private var metrics: TranscriptScrollMetrics?
@@ -79,7 +55,6 @@ final class ConversationBlankViewportMonitor {
     private var visibleCount: Int?
     private var blankSince: Date?
 
-    /// Something happened to the conversation: what a blank viewport that follows is put down to.
     func note(_ action: String) {
         lastAction = action
     }
@@ -100,7 +75,6 @@ final class ConversationBlankViewportMonitor {
         evaluate()
     }
 
-    /// No turn in view while there are turns, in a viewport large enough to show one.
     private var isBlank: Bool {
         guard itemCount > 0, let metrics, metrics.viewport.width >= 80, metrics.viewport.height >= 60 else {
             return false
@@ -109,9 +83,6 @@ final class ConversationBlankViewportMonitor {
         return pastContent || visibleCount == 0
     }
 
-    /// A blank viewport is written down once it has lasted `threshold`: SwiftUI reports the turns in
-    /// view between layout passes, and one pass can report none just before the next lays them out,
-    /// in the same frame. Its end is written with how long it lasted.
     static let threshold: Duration = .milliseconds(50)
     private var pending: Task<Void, Never>?
     private var isLogged = false

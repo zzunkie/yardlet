@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a conversation image opened in `ImageViewer` at window size into
-/// `.build/image-viewer-qa`, light and dark.
 @MainActor
 final class ImageViewerRenderingTests: XCTestCase {
     private var scratch: URL!
@@ -42,7 +40,6 @@ final class ImageViewerRenderingTests: XCTestCase {
             )
             defer { host.close() }
             let first = try await canvas(in: host, showing: NSSize(width: 1_440, height: 900))
-            // Fitted between the name and the zoom controls, below its own size.
             XCTAssertLessThan(first.magnification, 1)
             XCTAssertEqual(first.magnification, first.fitMagnification, accuracy: 0.001)
             XCTAssertTrue(first.fitsWindow)
@@ -50,7 +47,6 @@ final class ImageViewerRenderingTests: XCTestCase {
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "after-sent-image-\(appearance.suffix).png"))
 
-            // ⌘= steps up from the fitted zoom to the image's own size, then on; ⌘0 fits again.
             XCTAssertTrue(first.performKeyEquivalent(with: key(24, "=", modifiers: .command)))
             XCTAssertEqual(first.magnification, 1, accuracy: 0.001)
             XCTAssertFalse(first.fitsWindow)
@@ -62,12 +58,10 @@ final class ImageViewerRenderingTests: XCTestCase {
             XCTAssertTrue(first.performKeyEquivalent(with: key(29, "0", modifiers: .command)))
             XCTAssertEqual(first.magnification, first.fitMagnification, accuracy: 0.001)
 
-            // → shows the message's next image; ← at the first one stays.
             first.keyDown(with: key(124, String(UnicodeScalar(NSRightArrowFunctionKey)!)))
             let second = try await canvas(in: host, showing: NSSize(width: 390, height: 844))
             XCTAssertNotIdentical(second, first)
             second.keyDown(with: key(124, String(UnicodeScalar(NSRightArrowFunctionKey)!)))
-            // A small image keeps its own size.
             let third = try await canvas(in: host, showing: NSSize(width: 300, height: 200))
             XCTAssertEqual(third.magnification, 1, accuracy: 0.001)
             await settle(host)
@@ -117,24 +111,19 @@ final class ImageViewerRenderingTests: XCTestCase {
         XCTAssertFalse(markedUp)
     }
 
-    /// The right-click menu over the image: Copy, Save…, Show in Finder (only for a file on disk),
-    /// Actual Size, Zoom to Fit, and Mark Up (only when the request offered it).
     func testTheImageViewersRightClickMenuHasCopySaveZoomAndContextualItems() async throws {
-        // A file on disk, no markup: Show in Finder in, Mark Up out.
         let onDisk = try write(Self.screenshot(width: 40, height: 30, dpiScale: 1), as: "shot.png")
         try await assertContextMenu(
             request: ImageViewerRequest(items: [ImageViewerItem(name: "shot.png", source: .url(onDisk))], index: 0),
             keys: ["Copy Image", "Save Image…", "Show in Finder", "Actual Size", "Zoom to Fit"]
         )
 
-        // Bytes with no file: Show in Finder out, Mark Up out.
         let bytes = try Self.screenshot(width: 40, height: 30, dpiScale: 1)
         try await assertContextMenu(
             request: ImageViewerRequest(items: [ImageViewerItem(name: "bytes", source: .data(bytes))], index: 0),
             keys: ["Copy Image", "Save Image…", "Actual Size", "Zoom to Fit"]
         )
 
-        // A composer attachment with markup: Mark Up in.
         try await assertContextMenu(
             request: ImageViewerRequest(items: [ImageViewerItem(name: "shot.png", source: .url(onDisk))], index: 0,
                                         markUp: {}),
@@ -156,12 +145,10 @@ final class ImageViewerRenderingTests: XCTestCase {
         let menu = try XCTUnwrap(canvas.contextMenu, "The viewer builds a right-click menu once the image loads", file: file, line: line)
         let titles = menu.items.filter { !$0.isSeparatorItem }.map(\.title)
         XCTAssertEqual(titles, keys.map { L10n.string($0) }, file: file, line: line)
-        // Every item has a target so it is enabled when the menu opens.
         for item in menu.items where !item.isSeparatorItem {
             XCTAssertNotNil(item.target, "\(item.title) has no target", file: file, line: line)
             XCTAssertNotNil(item.action, "\(item.title) has no action", file: file, line: line)
         }
-        // Edit › Copy and ⌘C copy the image, as the menu's Copy Image does.
         TranscriptClipboard.pasteboard.clearContents()
         canvas.copy(nil)
         XCTAssertNotNil(TranscriptClipboard.pasteboard.data(forType: .tiff), file: file, line: line)
@@ -183,12 +170,6 @@ final class ImageViewerRenderingTests: XCTestCase {
         XCTAssertNotNil(pasteboard.data(forType: .tiff))
     }
 
-    /// A call's images show at the end of its line, as the Claude app shows a call's screenshots: a
-    /// Codex image view, MCP screenshot and generated image in a finished turn, unfolded; a Claude Code `Read` of an
-    /// image and an MCP screenshot in a running turn, whose live line shows them too. A summary line
-    /// shows its calls' images; an image that cannot be read leaves its line its words; opened, a
-    /// line shows its image whole; a click opens the call's images over the window. Renders at window
-    /// size go to `.build/tool-image-qa` in light and dark.
     func testACallsImagesShowOnItsLineAndOpenOverTheWindow() async throws {
         let settings = try write(Self.screenshot(), as: "settings.png")
         let phone = try write(Self.screenshot(width: 1_170, height: 2_532, dpiScale: 3), as: "phone.png")
@@ -198,7 +179,6 @@ final class ImageViewerRenderingTests: XCTestCase {
         let size = NSSize(width: 960, height: 760)
         let opened = OpenedImages()
 
-        // Codex: a finished turn's image views and the computer-use screenshot it took.
         let decoder = CodexTaskDecoder()
         func message(_ id: String, _ text: String, _ phase: String) -> JSONValue {
             .object(["id": .string(id), "type": .string("agentMessage"), "text": .string(text), "phase": .string(phase)])
@@ -229,7 +209,6 @@ final class ImageViewerRenderingTests: XCTestCase {
         ]), fallbackID: "t1"))]
         let codex = CodexTaskState(thread: thread)
 
-        // Claude Code: a running turn that read an image file, then took a screenshot and runs tests.
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
         builder.appendUser("The settings window clips its last row. Why?")
@@ -263,16 +242,12 @@ final class ImageViewerRenderingTests: XCTestCase {
             await codexHost.settle { Self.thumbnails(in: codexHost) == codexImages }
             try WindowlessRender.writePNG(codexHost.capture().bitmap,
                                           to: directory.appending(path: "codex-\(appearance.suffix).png"))
-            // The image that is gone leaves its line its words.
             let words = codexHost.accessibilityElements().map(\.label).joined(separator: "\n")
             XCTAssertTrue(words.contains(ConversationLineWords.filling(L10n.string("codex.row.viewedImage"), ["gone.png"]).text),
                           words)
 
-            // A click opens the call's images.
             XCTAssertTrue(codexHost.hosting.pressButton(labeled: "phone.png"))
             XCTAssertEqual(opened.requests.last?.items.map(\.name), ["phone.png"])
-            // Folded, the summary line shows its calls' images and opens them together, leaving out
-            // the one that cannot be read.
             XCTAssertTrue(codexHost.hosting.pressButton(labeled: L10n.string("codex.summary.calledTool.leading")))
             await settle(codexHost)
             XCTAssertEqual(Self.thumbnails(in: codexHost), codexImages)
@@ -282,7 +257,6 @@ final class ImageViewerRenderingTests: XCTestCase {
             XCTAssertEqual(opened.requests.last?.items.map(\.name), ["phone.png", L10n.string("Tool result image")])
             XCTAssertEqual(opened.requests.last?.index, 1)
 
-            // Opened, the line shows its image whole in place of the one at its end.
             let line = ConversationLineWords.filling(L10n.string("codex.row.viewedImage"), ["settings.png"]).text
             XCTAssertTrue(codexHost.hosting.pressButton(labeled: line))
             await settle(codexHost)
@@ -301,16 +275,12 @@ final class ImageViewerRenderingTests: XCTestCase {
                 size: size, appearance: appearance
             )
             defer { claudeHost.close() }
-            // The read's line, and the live line for the screenshot and the running tests.
             await claudeHost.settle { Self.thumbnails(in: claudeHost) == [L10n.string("Image"), L10n.string("Image")] }
             try WindowlessRender.writePNG(claudeHost.capture().bitmap,
                                           to: directory.appending(path: "claude-\(appearance.suffix).png"))
         }
     }
 
-    // MARK: - Helpers
-
-    /// The call images that open the viewer, by name, top to bottom.
     private static func thumbnails<Content: View>(in host: WindowlessRender.Host<Content>) -> [String] {
         let names: Set = ["settings.png", "phone.png", "gone.png", L10n.string("Tool result image"), L10n.string("Image")]
         return host.accessibilityElements()
@@ -328,7 +298,6 @@ final class ImageViewerRenderingTests: XCTestCase {
             .background(ParityTheme.canvas)
     }
 
-    /// The canvas once it shows an image of `imageSize` points.
     private func canvas<Content: View>(in host: WindowlessRender.Host<Content>, showing imageSize: NSSize) async throws
         -> ImageViewerCanvasView {
         var found: ImageViewerCanvasView?
@@ -340,8 +309,6 @@ final class ImageViewerRenderingTests: XCTestCase {
         return try XCTUnwrap(found)
     }
 
-    /// Settles giving the main actor back between passes, so the zoom the canvas reports reaches the
-    /// footer before a capture.
     private func settle<Content: View>(_ host: WindowlessRender.Host<Content>) async {
         for _ in 0..<4 {
             host.settle(passes: 1)
@@ -365,8 +332,6 @@ final class ImageViewerRenderingTests: XCTestCase {
         return url
     }
 
-    /// A Retina screenshot: by default 2,880 by 1,800 pixels at 144 dpi, as macOS saves one, of a
-    /// settings window whose small text needs zooming to read.
     static func screenshot(width: Int = 2_880, height: Int = 1_800, dpiScale: CGFloat = 2) throws -> Data {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
@@ -407,13 +372,11 @@ final class ImageViewerRenderingTests: XCTestCase {
     }
 }
 
-/// The viewer requests a conversation made.
 @MainActor
 private final class OpenedImages {
     var requests: [ImageViewerRequest] = []
 }
 
-/// Opens `request` through the environment, as a thumbnail's click does.
 private struct ImageViewerProbe: View {
     let request: ImageViewerRequest
     @Environment(\.openImageViewer) private var openImageViewer

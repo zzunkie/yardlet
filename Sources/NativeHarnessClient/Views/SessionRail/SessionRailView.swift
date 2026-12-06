@@ -2,43 +2,27 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What a task's rail can ask of the window and the app.
 @MainActor
 struct SessionRailActions {
-    /// A Settings card choice, applied as the composer applies it.
     var onChoose: (ComposerSessionChoice) -> Void = { _ in }
-    /// Reads choices a control does not have yet (a detached task's settings, a model list).
     var prepareModels: ((_ hasChoices: Bool) async -> Void)?
     var onPrepareSettings: () async -> Void = {}
-    /// The Settings card's menu items, where the harness can switch accounts.
     var accountMenu: SessionRailAccountMenu?
-    /// The context window's "Compact session".
     var compact: ComposerContextUsageDetails.Compact? = nil
-    /// Yardlet's connectors: this task's switches, "Reconnect" and Settings › Connectors.
     var connectors: ComposerConnectorEnvironment? = nil
     var refreshConnectors: () async -> Void = {}
-    /// The background tasks' open and stop controls.
     var backgroundTasks: HarnessActivityActions? = nil
-    /// Opens a background shell's or monitor's output beside the task.
     var openTaskOutput: ((HarnessActivity) -> Void)? = nil
-    /// Codex's background terminals: their output and stopping them.
     var terminals: SessionRailTerminalActions? = nil
-    /// Opens a schedule that continues the task in Scheduled tasks.
     var openSchedule: ((UUID) -> Void)? = nil
-    /// The Agents card's controls.
     var agents: SessionRailAgentActions? = nil
-    /// Opens the browser panel, from the Preview card.
     var openBrowser: (() -> Void)? = nil
-    /// Opens the review panel on the task's changes.
     var openChanges: () -> Void = {}
     var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var revealInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
-    /// The Changes card's pull request controls.
     var pullRequest: SessionRailPullRequestActions? = nil
 }
 
-/// What the Changes card's pull request can ask for. Writes run only from these, which only the
-/// person's presses call.
 @MainActor
 struct SessionRailPullRequestActions {
     var refresh: () -> Void = {}
@@ -48,22 +32,15 @@ struct SessionRailPullRequestActions {
     var requestMerge: (PullRequestMergeRequest.Kind) -> Void = { _ in }
     var confirmMerge: () -> Void = {}
     var cancelMerge: () -> Void = {}
-    /// The task's auto-fix switch, and the answer to the question.
     var setAutoFix: (Bool) -> Void = { _ in }
-    /// "Fix CI": puts the request in the task's composer.
     var draftFix: (String) -> Void = { _ in }
 }
 
-/// A task's session rail, the Claude app's Code tab "Session details" rail: a fixed 280 pt column of
-/// cards beside the conversation (`SessionRailPlacement`), or raised over the task's trailing edge
-/// where the task's area has no room. Each card folds from its header (Option-click folds or opens
-/// them all); a header's menu shows or hides cards and resets them, and a header drags to reorder.
 struct SessionRailView: View {
     let content: SessionRailContent
     @Binding var folds: SessionRailFolds
     let preferences: SessionRailPreferenceStore
     var actions = SessionRailActions()
-    /// Raised over the task rather than beside the conversation, on the floating card's elevated fill.
     var isRaised = false
 
     @State private var draggedKind: SessionRailCardKind?
@@ -100,7 +77,6 @@ struct SessionRailView: View {
                         onDrop: { dragged in preferences.update { $0.move(dragged, before: kind) } }))
                 }
             }
-            // The cards take the column's width, whatever their content would like.
             .frame(width: SessionRailPlacement.width - (isRaised ? ParitySpace.s12 : ParitySpace.s4) - ParitySpace.s12)
             .padding(.top, ParitySpace.s12)
             .padding(.bottom, ParitySpace.s16)
@@ -134,7 +110,6 @@ struct SessionRailView: View {
         preferences.update { $0.move(kind, by: offset, among: shown) }
     }
 
-    /// "Show ▸" the cards that can be hidden, then "Reset to defaults" (`HEqkWq/cPs`, `JT3r1TFEIO`).
     @ViewBuilder private var headerMenu: some View {
         Menu(L10n.string("Show")) {
             ForEach(SessionRailCardKind.allCases.filter { $0.canHide && Self.drawnKinds.contains($0) }) { kind in
@@ -150,14 +125,12 @@ struct SessionRailView: View {
         }
     }
 
-    /// The cards this build can fill; the rest are not offered in "Show".
     static let drawnKinds: Set<SessionRailCardKind> = [
         .environment, .settings, .context, .usage, .connectors, .progress, .outputs, .changes, .suggestions,
         .agents, .backgroundTasks, .preview
     ]
 }
 
-/// Moves a dragged card before the card it is dropped on.
 private struct SessionRailDropDelegate: DropDelegate {
     let target: SessionRailCardKind
     @Binding var dragged: SessionRailCardKind?
@@ -181,9 +154,6 @@ private struct SessionRailDropDelegate: DropDelegate {
     }
 }
 
-/// One card: a header with its title, a chevron and — folded — its rollup and meter on the right; the
-/// header folds and opens it. The Claude app's `Xv`, in Yardlet's card look (1 pt separator border,
-/// row corner radius).
 struct SessionRailCard<HeaderMenu: View, Content: View>: View {
     let kind: SessionRailCardKind
     let rollup: String?
@@ -194,8 +164,6 @@ struct SessionRailCard<HeaderMenu: View, Content: View>: View {
     @ViewBuilder let menu: () -> HeaderMenu
     var moveUp: (() -> Void)? = nil
     var moveDown: (() -> Void)? = nil
-    /// What dragging the header carries, to drop on another card. Only the header drags, so text in
-    /// a card (a failed log) stays selectable.
     var dragItem: () -> NSItemProvider = { NSItemProvider() }
     @ViewBuilder let content: () -> Content
 
@@ -214,8 +182,6 @@ struct SessionRailCard<HeaderMenu: View, Content: View>: View {
             }
         }
         .background(ParityTheme.canvas, in: RoundedRectangle(cornerRadius: ParityRadius.row))
-        // The hairline inside the card's edge, not across it, so it draws as one crisp line on the canvas
-        // rather than a softer, doubled one.
         .overlay {
             RoundedRectangle(cornerRadius: ParityRadius.row)
                 .strokeBorder(isDropTarget ? ParityTheme.accent.opacity(0.6) : ParityTheme.separator,
@@ -278,7 +244,6 @@ struct SessionRailCard<HeaderMenu: View, Content: View>: View {
     }
 }
 
-/// "Move up" and "Move down" for VoiceOver and keyboard users, who cannot drag.
 private struct SessionRailMoveActions: ViewModifier {
     let title: String
     let moveUp: (() -> Void)?
@@ -291,7 +256,6 @@ private struct SessionRailMoveActions: ViewModifier {
     }
 }
 
-/// The small meter beside a folded card's rollup.
 struct SessionRailMeter: View {
     let fraction: Double
     var tint: Color = .secondary
@@ -308,7 +272,6 @@ struct SessionRailMeter: View {
     }
 }
 
-/// A row in a card: an icon, a title, and a quieter value on the right.
 struct SessionRailRow<Trailing: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let systemName: String?

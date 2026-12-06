@@ -4,13 +4,8 @@ import XCTest
 import YardletRemote
 @testable import NativeHarnessClient
 
-/// The editing both composers share (`ComposerEditor` over `ComposerDraftEditing`): the same
-/// edits through the task draft and the new-task draft, the rules for when a typed list shows,
-/// and the real composers driven through their field editor in an unshown window. No provider,
-/// CLI, app window, screen capture or user keyboard is involved; nothing is sent.
 @MainActor
 final class ComposerEditorTests: XCTestCase {
-    /// One fresh draft of each kind, named for failure messages.
     private func drafts() -> [(String, any ComposerDraftEditing)] {
         [("task", TaskComposerDraft()), ("new task", NewTaskDraft())]
     }
@@ -32,8 +27,6 @@ final class ComposerEditorTests: XCTestCase {
     private static let releaseNotes = ProviderComposerCommand(name: "release-notes", description: "Draft release notes",
                                                               argumentHint: "")
 
-    // MARK: - The same edits through both drafts
-
     func testBothDraftsTakeACommandAndRemoveAChipTheSameWay() {
         for (name, draft) in drafts() {
             draft.text = "/re"
@@ -48,7 +41,6 @@ final class ComposerEditorTests: XCTestCase {
             draft.removeAttachment(at: 0)
             XCTAssertEqual(draft.attachments, [.mention(name: "b.swift", path: URL(filePath: "/tmp/b.swift"))], name)
 
-            // A selection measured in other text is not kept.
             draft.rememberSelection(NSRange(location: 1, length: 0), in: "something else")
             XCTAssertEqual(draft.selection?.lowerBound, draft.text.endIndex, name)
             draft.rememberSelection(NSRange(location: 1, length: 0), in: draft.text)
@@ -99,7 +91,6 @@ final class ComposerEditorTests: XCTestCase {
             XCTAssertEqual(draft.text, "Fix now", name)
             XCTAssertEqual(draft.attachments, [.mention(name: "Reader.swift", path: match.url)], name)
 
-            // The text changed under the list: the file still joins, once, and the text stays.
             XCTAssertEqual(draft.insertMention(match, replacing: token), ComposerMentionEdit(caret: nil), name)
             XCTAssertEqual(draft.text, "Fix now", name)
             XCTAssertEqual(draft.attachments.count, 1, "A file is mentioned once (\(name))")
@@ -119,12 +110,10 @@ final class ComposerEditorTests: XCTestCase {
             draft.attachFiles([source], policy: HarnessComposerInputPolicy(harness: .claudeCode))
             XCTAssertEqual(draft.attachments.count, 2, "A file already attached is not added again (\(name))")
 
-            // A harness without an attachment surface says so instead of dropping the file.
             draft.receive(.files([image]), policy: HarnessComposerInputPolicy(harness: .cursorAgent))
             XCTAssertEqual(draft.notice, L10n.string("Unsupported attachment type"), name)
             XCTAssertEqual(draft.attachments.count, 2, name)
 
-            // Image data where images cannot travel is refused before anything is written.
             draft.notice = nil
             draft.receive(.image(Data([1, 2, 3]), type: .png),
                           policy: HarnessComposerInputPolicy(harness: .kimiCode, negotiatedImageInput: false))
@@ -143,15 +132,12 @@ final class ComposerEditorTests: XCTestCase {
             addTeardownBlock { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             XCTAssertEqual(try Data(contentsOf: url), png, name)
 
-            // TIFF bytes that do not decode cannot be re-encoded, and the user is told.
             await draft.attachPastedImage(Data([0, 1, 2]), type: .tiff)
             XCTAssertEqual(draft.attachments.count, 1, name)
             XCTAssertEqual(draft.notice, L10n.string("The pasted image could not be attached."), name)
         }
     }
 
-    /// The marked-up copy keeps the image's size with the marks where the editor drew them (from the
-    /// top left), takes the attachment's place in both drafts, and leaves the original file as it was.
     func testBothDraftsSwapAnAttachedImageForItsMarkedUpCopy() throws {
         let rep = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -212,8 +198,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertTrue(probe.sent.isEmpty)
     }
 
-    // MARK: - When a typed list shows
-
     func testTheTypedListsShowOnlyInTheFocusedEditorWithNoMenuOrBashMode() {
         func query(_ text: String = "/re", offers: Bool = true, focused: Bool = true, commandMenu: Bool = false,
                    bash: Bool = false, dismissed: String? = nil) -> String? {
@@ -253,11 +237,8 @@ final class ComposerEditorTests: XCTestCase {
                      "Composing Hangul keeps the arrow key")
     }
 
-    // MARK: - The real composers
-
     @MainActor private struct Mounted {
         let host: WindowlessRender.Host<AnyView>
-        /// The draft the composer edits.
         let draft: any ComposerDraftEditing
         var window: NSWindow { host.window }
 
@@ -265,12 +246,9 @@ final class ComposerEditorTests: XCTestCase {
 
         func shows(_ label: String) -> Bool { elements.contains { $0.label == label } }
 
-        /// Whether the field shows the draft's text: what was typed has reached the draft, and what a key
-        /// did to the draft has reached the field.
         var fieldShowsDraft: Bool { (window.firstResponder as? NSTextView)?.string == draft.text }
     }
 
-    /// Mounts a composer that edits `draft`, with its field focused.
     private func mount(_ view: some View, editing draft: any ComposerDraftEditing) throws -> Mounted {
         let host = WindowlessRender.Host(AnyView(view.frame(width: 760, height: 460, alignment: .bottom)
             .background(ParityTheme.canvas)), size: NSSize(width: 760, height: 460))
@@ -281,7 +259,6 @@ final class ComposerEditorTests: XCTestCase {
             return field != nil
         })
         XCTAssertTrue(host.window.makeFirstResponder(try XCTUnwrap(field)))
-        // The composer learns of the focus a few turns of the run loop later and shows nothing for it.
         host.settle(passes: 4)
         return Mounted(host: host, draft: draft)
     }
@@ -290,10 +267,6 @@ final class ComposerEditorTests: XCTestCase {
         try XCTUnwrap(mounted.window.firstResponder as? NSTextView)
     }
 
-    /// Types `text` at the end of the field in one insertion, as an input method commits a phrase, and
-    /// waits until the draft has it. What the text brings takes its own time, so a test that goes on to use
-    /// it names it: a row of a typed list (a file search, a catalog read) in `showing`, anything else in
-    /// `isDone`. A test that checks the text brought nothing settles for a fixed time after this.
     private func type(_ text: String, into mounted: Mounted, showing row: String? = nil,
                       until isDone: () -> Bool = { true }, file: StaticString = #filePath, line: UInt = #line) throws {
         let editor = try editor(mounted)
@@ -302,8 +275,6 @@ final class ComposerEditorTests: XCTestCase {
                             file: file, line: line)
     }
 
-    /// Presses a key and waits until the field shows what the key did to the draft, and until `isDone` for
-    /// what else the key brought.
     private func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [],
                        in mounted: Mounted, until isDone: () -> Bool = { true },
                        file: StaticString = #filePath, line: UInt = #line) throws {
@@ -321,7 +292,6 @@ final class ComposerEditorTests: XCTestCase {
         ([root] + root.subviews.flatMap { views(NSView.self, in: $0) }).compactMap { $0 as? T }
     }
 
-    /// A Claude task composer with the session's commands, counting catalog reads and sends.
     @MainActor private final class TaskProbe {
         let draft = TaskComposerDraft()
         var reads = 0
@@ -339,7 +309,6 @@ final class ComposerEditorTests: XCTestCase {
             .environment(\.claudeShellCommands, shell)
     }
 
-    /// A Claude new-task composer whose commands come from a session that sends nothing.
     @MainActor private final class HomeProbe {
         let draft = NewTaskDraft()
         var reads = 0
@@ -520,8 +489,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertTrue(mounted.elements.contains(listRow))
     }
 
-    // MARK: - Return while a turn runs
-
     func testCommandReturnSendsTheOtherWayOfTheFollowUpSettingAndTheSendShortcutMovesTheKeys() throws {
         XCTAssertEqual(ComposerFollowUpOptions.alternateAction(preferred: .steer, canSteer: true), .queue,
                        "By default Return sends at once and ⌘Return after the turn")
@@ -532,7 +499,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(FollowUpMode.steer.other, .queue)
         XCTAssertEqual(FollowUpMode.queue.other.action, .steer)
 
-        // The Codex and Claude apps' keys by default: Return sends, ⌘Return the other way, Shift-Return a line.
         let key = { (modifiers: EventModifiers, keys: SendShortcut, draft: String) in
             ComposerReturnKey(modifiers, sendShortcut: keys, draft: draft)
         }
@@ -543,14 +509,10 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(key(.command, .return, ""), .alternate)
         XCTAssertEqual(key(.shift, .return, ""), .newline)
         XCTAssertEqual(key([.shift, .capsLock], .return, ""), .newline)
-        // ⇧⌘Return is no key here: the Claude app's "Always allow", which no key gives
-        // (`ComposerApprovalKey`). Escape alone denies a waiting tool approval.
         XCTAssertNil(key([.shift, .command], .return, ""))
         XCTAssertEqual(ComposerApprovalKey.deny.map(\.displayText), ["⎋"])
         XCTAssertEqual(ComposerReturnKey(NSEvent.ModifierFlags.command, sendShortcut: .return, draft: ""), .alternate)
         XCTAssertEqual(ComposerReturnKey(NSEvent.ModifierFlags.shift, sendShortcut: .return, draft: ""), .newline)
-        // The Codex app's ⌘Return shortcuts: ⌘Return sends and ⇧⌘Return sends the other way. Return adds
-        // a line to a draft that already has more than one, or always.
         for keys in [SendShortcut.commandReturnForMultiline, .commandReturn] {
             XCTAssertEqual(key(.command, keys, "One\ntwo"), .send, "\(keys)")
             XCTAssertEqual(key([.command, .capsLock], keys, ""), .send, "\(keys)")
@@ -558,7 +520,6 @@ final class ComposerEditorTests: XCTestCase {
             XCTAssertEqual(key([], keys, "One\ntwo"), .newline, "\(keys)")
             XCTAssertEqual(key(.shift, keys, "One"), .newline, "\(keys)")
         }
-        // The keys that allow a waiting approval are the empty composer's send keys, and never ⇧⌘Return.
         XCTAssertEqual(SendShortcut.allCases.map { ComposerApprovalKey.allow($0).map(\.displayText) },
                        [["↩", "⌘↩"], ["↩", "⌘↩"], ["⌘↩"]])
         XCTAssertEqual(key([], .commandReturnForMultiline, "One line"), .send)
@@ -575,8 +536,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(SendShortcut.allCases.map { ComposerShortcut.send($0)?.displayText }, ["↩", "⌘↩", "⌘↩"],
                        "The send button's tooltip names the key that sends")
 
-        // The Return an input method passes on after committing its composition reaches `onSubmit`;
-        // the app's current event says which Return it was.
         let shiftReturn = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .shift, timestamp: 0,
                                            windowNumber: 0, context: nil, characters: "\r",
                                            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
@@ -593,9 +552,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertNil(ComposerReturnKey(event: nil, sendShortcut: .return, draft: ""))
     }
 
-    /// While an input method composes, Return is its own: the composer only notes which Return it
-    /// was, so the `onSubmit` the input method passes on after committing adds the line Shift-Return
-    /// asked for instead of sending, and nothing is sent or added while the composition stands.
     func testAReturnDuringCompositionIsNotedForTheSubmitThatFollowsIt() {
         let context = ComposerFieldContext()
         XCTAssertNil(context.takeComposedReturn())
@@ -609,13 +565,10 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(draft.text, "안녕\n", "With no field editor the line goes at the end")
     }
 
-    /// A task composer recording what its sends were asked: Return's automatic send, or the queue
-    /// and steering's explicit one.
     @MainActor private final class FollowUpProbe {
         let draft = TaskComposerDraft()
         var sent: [String] = []
         var followUps: [String] = []
-        /// Whether a tool approval waits for the composer's keys, and how they answered it: true allows.
         var waitsForApproval = false
         var approvals: [Bool] = []
     }
@@ -666,24 +619,17 @@ final class ComposerEditorTests: XCTestCase {
                       until: { probe.draft.text == "Two\nlines\n" })
             XCTAssertEqual(probe.draft.text, "Two\nlines\n", "Option-Return adds a line (\(harness))")
             if harness == .codex {
-                // Codex's typed draft takes Return's automatic send, which steers by the setting.
                 XCTAssertEqual(probe.followUps, ["automatic: Use Python", "queue: Then update the README"])
                 XCTAssertEqual(probe.sent, [])
             } else {
-                // Return is the ordinary send, which the app model sends now while Claude runs.
                 XCTAssertEqual(probe.sent, ["Use Python"])
                 XCTAssertEqual(probe.followUps, ["queue: Then update the README"])
             }
         }
 
-        // With the Codex app's ⌘Return shortcuts ⌘Return sends and ⇧⌘Return sends the other way. Return
-        // adds a line to a draft that has more than one ("⌘Return for multiline", where it still sends
-        // one line), or always; Shift-Return and Option-Return still add one.
         for keys in [SendShortcut.commandReturnForMultiline, .commandReturn] {
             let probe = FollowUpProbe()
             let mounted = try mount(followUpComposer(.claudeCode, probe, preferred: .steer, keys: keys), editing: probe.draft)
-            // In the empty composer ⌘Return allows a waiting tool approval and ⇧⌘Return answers none;
-            // Return allows it where it sends the empty draft (`ComposerApprovalKey`).
             probe.waitsForApproval = true
             try press("\r", keyCode: 36, modifiers: .command, in: mounted, until: { probe.approvals == [true] })
             try press("\r", keyCode: 36, modifiers: [.shift, .command], in: mounted)
@@ -751,9 +697,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(unsteerable.followUps, ["automatic: Later"], "No turn to steer yet: it goes as Return sends")
     }
 
-    /// Shift-Return adds a line in both composers, and past its line limit the field scrolls inside,
-    /// as the Codex and Claude apps' composers do: the caret's line stays in view as lines are added
-    /// or the caret moves, and the wheel moves it (`ComposerTextScrollView`).
     func testShiftReturnAddsALineInTheNewTaskComposerTooAndALongDraftScrolls() throws {
         let workspace = try makeFolder()
         let home = HomeProbe()
@@ -790,7 +733,6 @@ final class ComposerEditorTests: XCTestCase {
         let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3,
                                           wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:)))
         editor.scrollWheel(with: wheel)
-        // AppKit moves the scroll view on the display's next refresh, later still on a busy Mac.
         composer.host.settle(until: { scroll.contentView.bounds.minY > 1 })
         XCTAssertGreaterThan(scroll.contentView.bounds.minY, 1, "The wheel scrolls the field")
         task.draft.text = "Short"
@@ -798,9 +740,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(scroll.frame.height, document.frame.height, accuracy: 1, "A short draft shows whole again")
     }
 
-    /// The list keys in a real composer: Shift-Return carries a list on and ends it, Tab and Shift-Tab
-    /// move a list line a level before Tab's other uses, Backspace after a marker steps out, and ⌘B
-    /// marks the selection bold. The draft holds the Markdown as typed.
     func testTheListAndFormatKeysEditTheDraftsMarkdown() throws {
         let task = TaskProbe()
         let mounted = try mount(taskComposer(task), editing: task.draft)
@@ -825,12 +764,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertTrue(task.sent.isEmpty, "No list key sends")
     }
 
-    /// Typing that wraps the first line onto a new one grows the composer once, where scrollers take
-    /// width (a mouse connected). The field lays out its taller text a moment before its scroll view
-    /// takes the new height; a scroller that showed for that moment narrowed the text, the full line
-    /// below wrapped too, and the composer jumped a line too tall and back (`ComposerTextScrollView`).
-    /// Composition, whole words or a syllable at a time as 2-Set Korean composes, and Shift-Return grow
-    /// it with the first line at the top and no empty band, with scrollers of either style.
     func testTypingThatWrapsTheFirstLineGrowsTheComposerOnceWhereScrollersTakeWidth() throws {
         for style in [NSScroller.Style.legacy, .overlay] {
             try checkGrowing(scrollers: style)
@@ -844,7 +777,6 @@ final class ComposerEditorTests: XCTestCase {
         let editor = try editor(composer)
         let scroll = try XCTUnwrap(editor.enclosingScrollView)
         scroll.scrollerStyle = style
-        // The longest line that fits the field: one character more wraps it.
         let words = String(repeating: "lorem ipsum dolor sit amet ", count: 8)
         func height(withSecondLine count: Int) -> CGFloat {
             task.draft.text = "Start\n" + words.prefix(count)
@@ -866,7 +798,6 @@ final class ComposerEditorTests: XCTestCase {
             let before = scroll.frame.height
             let taken = try heights(of: scroll) {
                 try press(String(character), keyCode: 0, in: composer)
-                // Every height the composer takes after the key counts, so this watches for a fixed time.
                 composer.host.settle()
             }
             XCTAssertLessThanOrEqual(taken.count, 1, "One keystroke, one new height: \(before) then \(taken)")
@@ -875,9 +806,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(task.draft.text, line + "lorem\n" + line)
         XCTAssertGreaterThan(scroll.frame.height, start, "The first line wrapped onto a new one")
 
-        // Text an input method composes is in the field's editor before it is in the draft, which sizes
-        // the field. Composed past the end of a line, it grows the composer as typed text does, at once
-        // and with the first line still in view, and its commit leaves the height as it is.
         task.draft.text = line + "\n" + line + "lorem"
         composer.host.settle()
         let typed = scroll.frame.height
@@ -898,8 +826,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertEqual(task.draft.text, line + "\n" + line + "lorem")
         XCTAssertEqual(committed, [], "The commit leaves the height")
 
-        // The composer shows its text from the top and is as tall as its lines: no band above the first
-        // line, none below the last, while composing and after.
         let layout = try XCTUnwrap(editor.layoutManager), container = try XCTUnwrap(editor.textContainer)
         func checkNoBand(_ step: String, file: StaticString = #filePath, line: UInt = #line) {
             layout.ensureLayout(for: container)
@@ -912,8 +838,6 @@ final class ComposerEditorTests: XCTestCase {
             XCTAssertEqual(scroll.frame.height, text.rounded(.up), accuracy: 1,
                            "\(style): the composer as tall as its lines after \(step)", file: file, line: line)
         }
-        // 2-Set Korean composes a syllable at a time: a consonant, the syllable, its commit, the next one,
-        // across the point where the second line wraps.
         func composeSyllables(_ syllables: [(jamo: String, syllable: String)]) {
             for (jamo, syllable) in syllables {
                 editor.setMarkedText(jamo, selectedRange: NSRange(location: 1, length: 0),
@@ -943,7 +867,6 @@ final class ComposerEditorTests: XCTestCase {
         XCTAssertTrue(task.sent.isEmpty)
     }
 
-    /// Every height `view` takes while `action` runs, in order.
     private func heights(of view: NSView, during action: () throws -> Void) rethrows -> [CGFloat] {
         let log = HeightLog()
         view.postsFrameChangedNotifications = true

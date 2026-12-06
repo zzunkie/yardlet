@@ -2,20 +2,6 @@ import Darwin
 import Foundation
 import Synchronization
 
-/// Writes the main thread's stack to `~/Library/Logs/Yardlet/hangs.log` whenever the main run loop
-/// stays busy longer than 250 ms, the threshold at which Apple's tools report a hang. Each entry
-/// has the time, how long the main thread was busy, and the stack at 250 ms and at each further
-/// second (up to five, after which a hang still going is written as it is); a deep stack keeps its
-/// innermost frames and its outermost, which say what started the work; nothing of a
-/// conversation, a setting or a credential. On by default; turn it off with
-///
-///     defaults write com.zzunkie.yardlet Yardlet.debug.hangLog -bool NO
-///
-/// and quit and open Yardlet (`defaults delete …` turns it on again). The setting is read once per
-/// launch; while it is off there is no observer and no thread.
-///
-/// MetricKit's `MXHangDiagnostic` reports hangs too, but only after the fact, with a threshold the
-/// system picks and stacks that are often a few frames long, so this watches the run loop itself.
 enum MainThreadHangLog {
     static let defaultsKey = "Yardlet.debug.hangLog"
 
@@ -26,8 +12,6 @@ enum MainThreadHangLog {
         return UserDefaults.yardlet.object(forKey: defaultsKey) as? Bool ?? true
     }
 
-    /// The log in real use. It is kept under `maximumFileSize`; the entries before go to `hangs.1.log`,
-    /// and those before them to `hangs.2.log` and on, up to `previousFileCount` files.
     static var fileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Library/Logs/Yardlet", directoryHint: .isDirectory)
@@ -36,13 +20,10 @@ enum MainThreadHangLog {
 
     static let maximumFileSize = 4_000_000
 
-    /// At least 16 MB of entries are kept, about 2,000 hangs: more than a day even on a day with many,
-    /// so one day can be compared with the next, in about 20 MB in all.
     static let previousFileCount = 4
 
     @MainActor private static var watchdog: MainThreadWatchdog?
 
-    /// Starts watching at launch, unless the log is off or this is a test process.
     @MainActor
     static func start() {
         guard watchdog == nil, isEnabled, NSClassFromString("XCTestCase") == nil else { return }
@@ -52,7 +33,6 @@ enum MainThreadHangLog {
         self.watchdog = watchdog
     }
 
-    /// Runs on the watchdog's thread, which does nothing else while it writes.
     static func append(_ entry: String, to url: URL) {
         let manager = FileManager.default
         let path = url.path(percentEncoded: false)
@@ -73,19 +53,12 @@ enum MainThreadHangLog {
     }
 }
 
-/// One main-thread hang: when the busy period began, how long it lasted, and the stacks taken
-/// while it lasted.
 struct MainThreadHang: Sendable {
     struct Sample: Sendable {
-        /// How long the main thread had been busy when the stack was taken.
         let after: Duration
         let frames: [String]
-        /// Frames of a deep stack left out between its innermost `MainThreadWatchdog.innerFrames`
-        /// and its outermost.
         var omitted = 0
 
-        /// Only the animation loop's own event wait qualifies. Work it calls out to, including
-        /// another run loop in a callback, must still be reported.
         var isWaitingForSheetAnimation: Bool {
             let kernel = frames.prefix { $0.hasPrefix("libsystem_kernel.dylib ") && $0.contains(" mach_msg") }
             guard !kernel.isEmpty else { return false }
@@ -106,8 +79,6 @@ struct MainThreadHang: Sendable {
 
     let began: Date
     let duration: Duration
-    /// Written before the main thread ran again: after its last sample it was still busy, as it
-    /// stays when it waits on itself.
     var isOngoing = false
     let samples: [Sample]
 
@@ -139,43 +110,24 @@ private extension Duration {
     var milliseconds: Int64 { components.seconds * 1000 + components.attoseconds / 1_000_000_000_000_000 }
 }
 
-/// Watches the main run loop as Apple's hang reporting does: the time from leaving one wait for
-/// events to entering the next is a busy period, and one longer than `threshold` is a hang.
-///
-/// The main thread only stores the time at each boundary, from two run loop observers, one that
-/// runs first as it wakes and one that runs last before it sleeps (after Core Animation's commit).
-/// A thread of the watchdog sleeps until a busy period could reach the threshold and sleeps
-/// without a timer while the main thread waits for events, so an idle app wakes it never. At the
-/// threshold it suspends the main thread for the few microseconds it takes to read its frame
-/// pointers, and names the frames once the main thread runs again.
 final class MainThreadWatchdog: @unchecked Sendable {
     private let threshold: Duration
     private let report: @Sendable (MainThreadHang) -> Void
-    /// When the current busy period began (`clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`, which stops
-    /// while the Mac sleeps); 0 while the main thread waits for events.
     private let busySince = Atomic<UInt64>(0)
-    /// Counts busy periods, so the watchdog tells a long one from two that began at the same time.
     private let period = Atomic<UInt64>(0)
-    /// The watchdog waits on `wake` until a busy period begins.
     private let parked = Atomic<Bool>(false)
     private let wake = DispatchSemaphore(value: 0)
-    /// Set while the watchdog records a hang; the main thread clears it, stores when the hang
-    /// ended in `hangEnded` and signals `ended` at the next boundary.
     private let hanging = Atomic<Bool>(false)
     private let hangEnded = Atomic<UInt64>(0)
     private let ended = DispatchSemaphore(value: 0)
     private let stopped = Atomic<Bool>(false)
-    /// The main thread and its stack, read by `start()` on the main thread before the watchdog's
-    /// thread begins. Every frame the main thread saves lies between the stack's two ends.
     private var mainThread: thread_act_t = 0
     private var stackTop: UInt = 0
     private var stackBottom: UInt = 0
     private var observers: [CFRunLoopObserver] = []
 
     static let maximumFrames = 64
-    /// A deeper stack keeps this many of its innermost frames, and its outermost after them.
     static let innerFrames = 48
-    /// A hang is sampled again every `resampleInterval`, up to `maximumSamples` times.
     private let resampleInterval: Duration
     private let maximumSamples: Int
 
@@ -187,7 +139,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
         self.report = report
     }
 
-    /// Installs the observers and starts the watchdog's thread. Call once, on the main thread.
     @MainActor
     func start() {
         let main = pthread_self()
@@ -211,7 +162,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
         thread.start()
     }
 
-    /// Removes the observers; the watchdog's thread ends at its next wake.
     @MainActor
     func stop() {
         for observer in observers { CFRunLoopObserverInvalidate(observer) }
@@ -220,8 +170,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
         wake.signal()
         ended.signal()
     }
-
-    // MARK: Main thread
 
     private func beginBusyPeriod() {
         let now = Self.now()
@@ -242,8 +190,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
         ended.signal()
     }
 
-    // MARK: Watchdog thread
-
     private func watch() {
         let frames = UnsafeMutablePointer<UInt>.allocate(capacity: Self.maximumFrames)
         defer { frames.deallocate() }
@@ -251,8 +197,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
             let since = busySince.load(ordering: .sequentiallyConsistent)
             guard since != 0 else {
                 parked.store(true, ordering: .sequentiallyConsistent)
-                // A busy period that began after the check above found `parked` false and did not
-                // signal; one that began after the store took it back and did.
                 if busySince.load(ordering: .sequentiallyConsistent) == 0
                     || !parked.exchange(false, ordering: .sequentiallyConsistent) {
                     wake.wait()
@@ -269,7 +213,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
             hanging.store(true, ordering: .sequentiallyConsistent)
             guard period.load(ordering: .sequentiallyConsistent) == current,
                   busySince.load(ordering: .sequentiallyConsistent) == since else {
-                // The period ended as the hang was noted; if the main thread saw the note, it signalled.
                 if !hanging.exchange(false, ordering: .sequentiallyConsistent) { ended.wait() }
                 continue
             }
@@ -277,8 +220,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
         }
     }
 
-    /// Samples the main thread until the hang ends, or until the last sample, after which a hang
-    /// that goes on is written at once: one that never ends, as a deadlock does, is written too.
     private func record(busySince since: UInt64, frames: UnsafeMutablePointer<UInt>) {
         var samples: [MainThreadHang.Sample] = []
         var hasEnded = false
@@ -286,7 +227,6 @@ final class MainThreadWatchdog: @unchecked Sendable {
             let (count, depth) = sampleMainThread(into: frames)
             let omitted = depth - count
             if omitted > 0 {
-                // The outermost frames went round in their part of the buffer; the oldest is where the next would go.
                 let outer = UnsafeMutableBufferPointer(rebasing: UnsafeMutableBufferPointer(
                     start: frames, count: Self.maximumFrames)[Self.innerFrames...])
                 let start = (depth - Self.innerFrames) % outer.count
@@ -307,15 +247,9 @@ final class MainThreadWatchdog: @unchecked Sendable {
             let hang = MainThreadHang(began: began, duration: .nanoseconds(Int64(elapsed)), isOngoing: !hasEnded, samples: samples)
             if hang.shouldReport { report(hang) }
         }
-        // The main thread signals once it runs again; that signal belongs to this hang.
         if !hasEnded { ended.wait() }
     }
 
-    /// Reads the main thread's program counter, link register and frame-pointer chain into
-    /// `frames` while it is suspended: all of it when it fits, else its innermost `innerFrames`
-    /// and, going round in the rest of `frames`, the frames after them, which end with the
-    /// outermost. Returns how many frames it kept and how deep the stack was. Nothing between
-    /// suspending and resuming allocates or takes a lock the main thread could hold.
     private func sampleMainThread(into frames: UnsafeMutablePointer<UInt>) -> (count: Int, depth: Int) {
         #if arch(arm64)
         guard thread_suspend(mainThread) == KERN_SUCCESS else { return (0, 0) }
@@ -334,18 +268,14 @@ final class MainThreadWatchdog: @unchecked Sendable {
         var framePointer = UInt(state.__fp)
         let linkRegister = Self.stripped(UInt(state.__lr))
         var first = true
-        // Each frame record is the caller's frame pointer and the return address, on the main
-        // thread's own stack; a frame pointer outside it ends the chain instead of being read.
         while framePointer >= stackBottom, framePointer + 16 <= stackTop,
               framePointer % 8 == 0, let record = UnsafePointer<UInt>(bitPattern: framePointer) {
             let previous = record[0]
             let returnAddress = Self.stripped(record[1])
             guard returnAddress != 0 else { break }
-            // A function that has not saved its frame yet returns to the link register.
             if first, linkRegister != 0, linkRegister != returnAddress { Self.keep(linkRegister, in: frames, depth: &depth) }
             first = false
             Self.keep(returnAddress, in: frames, depth: &depth)
-            // Callers' frames sit higher on the stack.
             guard previous > framePointer else { break }
             framePointer = previous
         }
@@ -355,21 +285,17 @@ final class MainThreadWatchdog: @unchecked Sendable {
         #endif
     }
 
-    /// Puts the frame at `depth` where `sampleMainThread` keeps it, past the innermost going round.
     private static func keep(_ frame: UInt, in frames: UnsafeMutablePointer<UInt>, depth: inout Int) {
         let outer = maximumFrames - innerFrames
         frames[depth < maximumFrames ? depth : innerFrames + (depth - innerFrames) % outer] = frame
         depth += 1
     }
 
-    /// Return addresses saved by arm64e system code carry a pointer signature in their high bits.
     private static func stripped(_ address: UInt) -> UInt {
         address & 0x0000_7FFF_FFFF_FFFF
     }
 
-    /// `image  address  symbol + offset`, the symbol demangled when it is Swift's.
     private static func describe(_ address: UInt, returnAddress: Bool) -> String {
-        // A return address points past its call; the call is what names the frame.
         let lookup = returnAddress && address > 0 ? address - 1 : address
         var info = Dl_info()
         guard let pointer = UnsafeRawPointer(bitPattern: lookup), dladdr(pointer, &info) != 0 else {

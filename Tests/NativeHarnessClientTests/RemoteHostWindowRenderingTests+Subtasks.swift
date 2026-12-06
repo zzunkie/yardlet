@@ -81,7 +81,6 @@ extension RemoteHostWindowRenderingTests {
         notices.warning = RemoteLimit(status: "warning", window: "session", usedFraction: 0.95)
         notices.warningReset = RemoteJSON.milliseconds(Date().addingTimeInterval(3600))
         notices.accountName = "Work account"; notices.accountMoveInTurn = true
-        // The task's error card above them, as the host's window draws it where the conversation does not.
         let failure = "Claude Code ended before it answered."
         notices.error = failure
         let localNotices = TaskProviderNotices(limitWarning: HarnessRateLimit(status: .warning, window: .session,

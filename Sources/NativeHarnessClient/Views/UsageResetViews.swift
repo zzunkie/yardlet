@@ -12,15 +12,9 @@ extension EnvironmentValues {
     }
 }
 
-/// An account's banked resets of its plan limits and the way the person uses one: beside the
-/// account's limits in an account list, and on a limit card. Both open the same confirmation, which
-/// names the limits a reset restores, the reset it takes and how many are left after, and uses it
-/// only when the person confirms. Nothing an agent calls reaches it.
 struct UsageResetButton: View {
     enum Placement {
-        /// A quiet line under the account's limits.
         case accountLimits
-        /// An action among the limit card's.
         case limitCard
     }
 
@@ -30,7 +24,6 @@ struct UsageResetButton: View {
     @State private var showsConfirmation = false
 
     var body: some View {
-        // The account as the store reads it now: a limit card is drawn again only when its turn changes.
         if let context, let resets = context.store.choice(for: choice.harness, connection: choice.connection)
             .snapshot?.usageResets,
            resets.availableCount > 0 || context.store.usageResetStates[choice.id] != nil {
@@ -48,7 +41,6 @@ struct UsageResetButton: View {
     }
 }
 
-/// The local and remote card use the same control, changing only where its confirmation reads and acts.
 struct UsageResetButtonContent<Confirmation: View>: View {
     let count: Int
     var placement: UsageResetButton.Placement = .limitCard
@@ -77,13 +69,11 @@ struct UsageResetButtonContent<Confirmation: View>: View {
     }
 }
 
-/// The confirmation a reset is used from, and its answer.
 struct UsageResetConfirmation: View {
     let choice: AccountChoice
     let context: UsageResetContext
     let close: () -> Void
 
-    /// The account as the store reads it now, so a check that ends while this is open shows.
     private var current: AccountChoice { context.store.choice(for: choice.harness, connection: choice.connection) }
     private var state: UsageResetState? { context.store.usageResetStates[choice.id] }
 
@@ -96,7 +86,6 @@ struct UsageResetConfirmation: View {
     }
 }
 
-/// The same confirmation content for an account here or on the task's host.
 struct UsageResetConfirmationContent: View {
     let title: String
     let resets: AccountUsageResets?
@@ -107,7 +96,6 @@ struct UsageResetConfirmationContent: View {
     let use: () -> Void
 
     var body: some View {
-        // Once answered, the limits read again show what changed and the answer says what is left.
         let answered: Bool = if case .answered? = state { true } else { false }
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {

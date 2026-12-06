@@ -3,7 +3,6 @@ import SwiftUI
 import UserNotifications
 import YardletRemote
 
-/// The Macs this phone paired with, pairing another, the Yardlet account, App Lock and notifications.
 struct SettingsView: View {
     @Environment(PhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -222,8 +221,6 @@ struct SettingsView: View {
     }
 }
 
-/// A settings row that goes somewhere: its title, and a chevron for a step in the app or an arrow for a page that
-/// opens outside it.
 private struct LinkRow: View {
     let title: LocalizedStringKey
     let symbol: String

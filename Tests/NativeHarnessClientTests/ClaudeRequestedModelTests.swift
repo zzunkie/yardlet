@@ -2,15 +2,9 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The model control shows the model a Claude task was asked to run. A resumed or imported task
-/// keeps a full model ID (`claude-opus-5-5`), which Claude Code lists under its alias row (`opus`)
-/// and names in that row's `resolvedModel`; the account's settings (`"model": "fable"`) report
-/// their own model as effective all the while. Fake CLIs only: no model is asked anything.
 final class ClaudeRequestedModelTests: XCTestCase {
     static let levels = ["low", "medium", "high", "xhigh", "max"]
 
-    /// 2.1.295's `initialize` models, each with the full ID its value resolves to. The Default row
-    /// resolves to the account's default model, here the same Opus.
     static var initialize: JSONValue {
         func row(_ value: String, _ name: String, _ resolved: String, efforts: [String] = levels) -> JSONValue {
             var model: [String: JSONValue] = ["value": .string(value), "resolvedModel": .string(resolved),
@@ -30,14 +24,10 @@ final class ClaudeRequestedModelTests: XCTestCase {
         ])])
     }
 
-    /// `get_settings` with `"model": "fable"` in the account's settings, whatever the session runs.
     static let effective: [String: JSONValue] = ["model": .string("fable"), "effortLevel": .string("xhigh")]
     static let applied: [String: JSONValue] = ["model": .string("claude-fable-5-1"), "effort": .string("xhigh")]
     static let stored = ["model": "claude-opus-5-5", "effort": "xhigh", "permissionMode": "bypassPermissions"]
 
-    /// A resumed task restored the way attaching restores it, on both routes: launched on its full
-    /// ID, asked nothing more for it, and shown as Opus 5.5 with Opus's effort levels, also after
-    /// a turn.
     func testAResumedTasksFullModelIDShowsUnderItsAliasRowOverTheAccountsModel() async throws {
         for routed in [false, true] {
             let transport = FakeClaudeTransport(initializeResponse: Self.initialize,
@@ -61,7 +51,6 @@ final class ClaudeRequestedModelTests: XCTestCase {
             var state = try await adapter.providerCapabilities(for: handle)
             assertOpus(state, routed: routed)
 
-            // After the first turn the composer reads the selectors again.
             try await adapter.send("Run the tests", to: handle)
             await transport.emit(.object(["type": .string("result"), "subtype": .string("success"),
                                           "is_error": .bool(false), "result": .string("done")]))
@@ -71,8 +60,6 @@ final class ClaudeRequestedModelTests: XCTestCase {
         }
     }
 
-    /// A model the list carries under no row of its own is shown by its own name rather than as
-    /// the account's model, and the row goes once another model is chosen.
     func testAnUnlistedRequestedModelIsShownByItsOwnName() async throws {
         let transport = FakeClaudeTransport(initializeResponse: Self.initialize,
                                             effectiveSettings: Self.effective, appliedSettings: Self.applied)
@@ -100,7 +87,6 @@ final class ClaudeRequestedModelTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// A task that chose no model still shows the one the account's settings name.
     func testATaskThatChoseNoModelShowsTheAccountsModel() async throws {
         let transport = FakeClaudeTransport(initializeResponse: Self.initialize,
                                             effectiveSettings: Self.effective, appliedSettings: Self.applied)
@@ -113,8 +99,6 @@ final class ClaudeRequestedModelTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// Before the task connects, the list Claude Code last gave names the same row, with that
-    /// model's levels. The Default row is never taken for a full ID: it follows the account.
     func testBeforeConnectingAFullIDShowsUnderItsAliasRow() throws {
         let catalog: [HarnessModelOption] = [
             .init(value: "default", name: "Default (recommended)", effortLevels: Self.levels, resolvedModel: "claude-opus-5-5"),
@@ -138,8 +122,6 @@ final class ClaudeRequestedModelTests: XCTestCase {
                                                                catalog: onlyDefault).first?.currentValue, "claude-opus-5-5")
     }
 
-    /// A list kept before `resolvedModel` was read decodes as it always did, and one kept with it
-    /// keeps it.
     func testTheKeptListReadsWithAndWithoutTheResolvedModel() throws {
         let old = #"[{"value":"opus","name":"Opus 5.5","effortLevels":["high"]}]"#
         XCTAssertEqual(try JSONDecoder().decode([HarnessModelOption].self, from: Data(old.utf8)),
@@ -148,8 +130,6 @@ final class ClaudeRequestedModelTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([HarnessModelOption].self, from: JSONEncoder().encode(kept)), kept)
     }
 
-    /// The task as the user had it: imported with Opus 5.5 at extra high on an account whose
-    /// settings name Fable. Its first message runs on Opus, and the composer still says so.
     @MainActor
     func testAnImportedTasksComposerShowsItsModelAfterTheFirstSend() async throws {
         let transports = ModelVisibilityTransportLog(initializeResponse: Self.initialize,

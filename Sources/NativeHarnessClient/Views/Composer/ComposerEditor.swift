@@ -1,22 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// What a composer's typed `/` list offers and what choosing a row does. The task composer reads
-/// its list from the session's options; the new-task composer reads it from a session that sends
-/// nothing. Each decides when its list is read.
 @MainActor
 struct ComposerEditorCommands {
     var commands: [ProviderComposerCommand]
     var isLoading = false
     var error: String?
-    /// A row chosen with Return, Tab or a click: inserted, or run (Codex's own commands).
     var choose: (ProviderComposerCommand) -> Void
-    /// The text was edited while the typed list shows.
     var textEdited: () -> Void = {}
 }
 
-/// The spacing that differs between the task composer below a conversation and the larger
-/// new-task composer on the home screen.
 struct ComposerEditorMetrics: Equatable {
     var chipsTop: CGFloat
     var text: EdgeInsets
@@ -24,7 +17,6 @@ struct ComposerEditorMetrics: Equatable {
     var minTextHeight: CGFloat?
     var noticeBottom: CGFloat
 
-    /// `chipsTop` is smaller under the paused-queue line.
     static func task(chipsTop: CGFloat = 9) -> Self {
         Self(chipsTop: chipsTop, text: EdgeInsets(top: 12, leading: 15, bottom: 6, trailing: 15),
              lineLimit: 2...8, minTextHeight: 40, noticeBottom: 8)
@@ -34,56 +26,28 @@ struct ComposerEditorMetrics: Equatable {
                               lineLimit: 2...10, minTextHeight: nil, noticeBottom: 10)
 }
 
-/// The editing half shared by the task composer (`PromptComposer`) and the new-task composer
-/// (`NewTaskComposer`): the text, the attachment chips, the typed `/` and `@` lists, paste and
-/// drop, bash mode where the draft has it, and the guards that keep an input method's
-/// composition and the reader's selection intact. Each composer keeps its own bottom row
-/// (`footer`) and submit, and passes what differs as values; this view never compares harnesses.
 struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Footer: View>: View {
     @Bindable var draft: Draft
     let placeholder: String
     let accessibilityHint: String?
     let metrics: ComposerEditorMetrics
-    /// What the harness takes. Nil before a harness is chosen: no `@`, paste or drop.
     let input: HarnessComposerInputPolicy?
-    /// Takes pasted and dropped files and pictures in place of the harness's rules, for a composer
-    /// whose message carries files of its own (a dot's). Nil leaves them to `input`.
     let onExternalInput: ((ComposerExternalInput) -> Void)?
-    /// The folders a typed `@word` searches.
     let mentionRoots: [URL]
     let mentionSearch: (@MainActor (String) async -> WorkspaceFileSearchResult)?
     let onInsertMention: ((WorkspaceFileMatch, ComposerMentionToken) -> ComposerMentionEdit?)?
-    /// Nil where a typed `/` opens nothing.
     let commands: ComposerEditorCommands?
-    /// Bash mode exists where the harness has it and the window can run the command.
     let bashModeAvailable: Bool
-    /// The composer's command menu is open: its search takes the place of the typed list.
     let isCommandMenuOpen: Bool
-    /// Any of the composer's menus is open: no typed list.
     let isMenuOpen: Bool
-    /// The chip row shows for `chips` even without attachments (the follow-up queue).
     let showsChips: Bool
     let isFocused: FocusState<Bool>.Binding
-    /// The Return that sends (`ComposerReturnKey.send`) with no list open.
     let onSubmit: () -> Void
-    /// The Return that sends the other way (`ComposerReturnKey.alternate`: ⌘Return, or ⇧⌘Return with
-    /// the ⌘Return shortcuts) with no list open, where it sends differently (the task composer while a
-    /// turn runs: the follow-up setting's other way). Nil where it sends as `onSubmit` does.
     let onAlternateSubmit: (() -> Void)?
-    /// Plain Tab with no typed list showing and no input method composing: puts the composer's
-    /// suggested next message into the text and says whether one was there to take. Nil where the
-    /// composer has no suggestions (the new-task composer). Otherwise Tab moves focus as before.
     let takeSuggestion: (() -> Bool)?
-    /// The suggested next message, drawn as the empty composer's faint text, as the Claude app's
-    /// composer shows it. Tab or → puts it in (`takeSuggestion`). Nil when there is none.
     let suggestion: String?
-    /// Escape with no list open.
     let onEscape: () -> Void
-    /// Tab with no list open: true when it moved the keyboard somewhere (the new-task screen's
-    /// lists). Nil, or false, leaves Tab to the field.
     let onTab: (() -> Bool)?
-    /// The typed `/` query changed, including from none to some when the list opens and back
-    /// to none when it closes for any reason.
     let onCommandQueryChange: (_ old: String?, _ new: String?) -> Void
     let header: Header
     let chips: Chips
@@ -150,7 +114,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
     @Environment(\.taskKeyboardFocus) private var keyboardFocus
     @Environment(\.splitPaneEmphasis) private var paneEmphasis
     @Environment(\.activateSplitPane) private var activatePane
-    /// Which Return sends (`ComposerReturnKey`).
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @State private var commandHighlight = 0
     @State private var dismissedCommandText: String?
@@ -158,15 +121,12 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
     @State private var promptCaret: ComposerCaret?
     @State private var dismissedMentionText: String?
     @State private var isDropTargeted = false
-    /// The field's window and the Return an input method's composition took, read by the key
-    /// handlers without redrawing the editor.
     @State private var fieldContext = ComposerFieldContext()
 
     private var isBashMode: Bool {
         bashModeAvailable && draft.isBashMode
     }
 
-    /// Where a paste or drop goes: the composer's own handler, or the harness's attachments.
     private var externalInput: ((ComposerExternalInput) -> Void)? {
         if let onExternalInput { return onExternalInput }
         guard let input, input.showsMentionControl else { return nil }
@@ -205,7 +165,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             }
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 if isBashMode {
-                    // The Claude app marks bash mode with a "bash" badge and its accent ring.
                     Text(verbatim: "bash")
                         .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
                         .foregroundStyle(ParityTheme.accentText)
@@ -232,12 +191,9 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
 
             footer
         }
-        // In a split pane that does not have the focus the composer lies flat on the pane, so the focused
-        // pane's composer, raised, shows where typing goes.
         .background {
             let shape = RoundedRectangle(cornerRadius: ParityTheme.composerCornerRadius, style: .continuous)
             if paneEmphasis == .unfocused {
-                // Opaque, as the conversation may scroll beneath it.
                 shape.fill(ParityTheme.canvas).overlay(shape.fill(ParityTheme.subtleFill))
             } else {
                 shape.fill(ParityTheme.input)
@@ -252,7 +208,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         )
         .overlay {
             if let receive = externalInput {
-                // Backspace in the empty composer returns bash mode to chat.
                 ComposerExternalInputTarget(
                     isTargeted: $isDropTargeted, onInput: receive,
                     onDeleteInEmptyText: bashModeAvailable ? { isBashMode && draft.leaveBashMode() } : nil)
@@ -264,8 +219,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         .onChange(of: typedMention?.query, initial: true) { _, query in
             fileMentions.update(query: query, roots: mentionRoots, search: mentionSearch)
         }
-        // In a split pane without the focus, the composer taking the keyboard brings its pane the focus, so the
-        // raised composer and the clear title stay where typing goes.
         .onChange(of: isFocused.wrappedValue) { _, focused in
             if focused { activatePane?() }
         }
@@ -274,10 +227,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             onCommandQueryChange(old, query)
         }
         .onChange(of: draft.text) { previous, text in
-            // `!` typed into the empty composer switches it to bash mode instead of being kept.
             if bashModeAvailable, !isBashMode, isFocused.wrappedValue, previous.isEmpty, text == "!" {
-                // Let the field commit its edit before changing the observed String again.
-                // Revalidate because another edit or focus change may arrive before this runs.
                 DispatchQueue.main.async {
                     guard isFocused.wrappedValue, draft.text == text else { return }
                     draft.enterBashModeIfTyped(after: previous)
@@ -292,22 +242,15 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             guard isFocused.wrappedValue, let editor = notification.object as? NSTextView,
                   NSApp.keyWindow?.firstResponder === editor,
                   editor.isEditable, !editor.hasMarkedText() else { return }
-            // A mouse click can move first responder before a panel request arrives. Capture
-            // the native range together with its text. SwiftUI may publish selection indices
-            // before its text binding changes, so those indices cannot safely be converted here.
             let range = editor.selectedRange(), text = editor.string
             promptCaret = ComposerCaret(text: text, selection: range)
             let draft = draft
             draft.rememberSelection(range, in: text)
-            // Editing can notify before the binding catches up. Revalidate after that update
-            // so a caret in the middle of newly typed text also survives navigation.
             DispatchQueue.main.async { draft.rememberSelection(range, in: text) }
         }
         .onChange(of: keyboardFocus?.request) { _, request in
             guard let request, request.target != .chat, isFocused.wrappedValue,
                   let editor = ComposerFieldEditor.focused else { return }
-            // AX selection and native selection can arrive before SwiftUI updates its binding.
-            // Capture the actual editor before the destination receives keyboard focus.
             draft.rememberSelection(editor.selectedRange(), in: editor.string)
         }
         .task(id: keyboardFocus?.request) {
@@ -319,10 +262,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             isFocused.wrappedValue = true
             await Task.yield()
             guard !Task.isCancelled, keyboardFocus?.request == request else { return }
-            // AppKit selects all text when a field becomes first responder programmatically.
-            // Restore the reader's selection only while it still belongs to this exact draft.
-            // Keep selection in the native editor. SwiftUI's TextSelection binding can
-            // replay old String.Index values against the empty string after submission.
             if let editor = ComposerFieldEditor.focused, editor.string.utf16.elementsEqual(draft.text.utf16) {
                 let range = draft.text.utf16.elementsEqual(text.utf16)
                     ? selection ?? NSRange(location: text.utf16.count, length: 0)
@@ -334,7 +273,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
     }
 
     private var textField: some View {
-        // It grows with its text from the line limit's lower bound and past its upper bound scrolls.
         let style = ComposerTextStyle(scale: interfaceScale, font: theme.font, codeFont: codeFont,
                                       text: theme[ThemeMode(colorScheme)].text, isBashMode: isBashMode)
         let baseline = style.firstBaseline
@@ -344,18 +282,13 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             lineLimit: metrics.lineLimit, minHeight: metrics.minTextHeight,
             actions: textActions)
             .alignmentGuide(.firstTextBaseline) { _ in baseline }
-            // SwiftUI gives the text view keyboard focus and tells the composer when it has it.
             .focused(isFocused)
     }
 
-    /// The keys the composer answers in its field, as the Codex and Claude apps' composers do; the rest
-    /// are the text's, and an input method's while it composes.
     private var textActions: ComposerTextActions {
         ComposerTextActions(
             key: { event, textView in handleKey(event, in: textView) },
             composingKey: { event in
-                // The input method commits its composition first; the line break it passes on then does
-                // what this Return asks (`newline`), never a send for a line.
                 guard [36, 76].contains(event.keyCode), let chord = MacKeyChord(event: MacShortcutEvent(event)) else { return }
                 fieldContext.composedReturn = ComposerReturnKey.resolve(chord, send: sendShortcut, draft: draft.text)
             },
@@ -371,7 +304,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             })
     }
 
-    /// A key in the field with no input method composing: true when the composer used it.
     private func handleKey(_ event: NSEvent, in textView: ComposerMarkdownTextView) -> Bool {
         fieldContext.composedReturn = nil
         let shortcut = MacShortcutEvent(event)
@@ -381,8 +313,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             else { onEscape() }
             return true
         }
-        // The send shortcut says which Return sends, adds a line or sends the other way
-        // (`ComposerReturnKey`); a typed list's row takes any of them.
         if let chord = MacKeyChord(event: shortcut),
            let key = ComposerReturnKey.resolve(chord, send: sendShortcut, draft: draft.text) {
             takeReturn(key)
@@ -390,7 +320,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         }
         if MacShortcut.previousSuggestion.matches(shortcut) { return moveHighlight(by: -1) }
         if MacShortcut.nextSuggestion.matches(shortcut) { return moveHighlight(by: 1) }
-        // → in the empty composer takes the suggestion too, as the Claude app's composer does.
         if MacShortcut.acceptSuggestion.matches(shortcut) {
             return suggestion != nil && draft.text.isEmpty && takeSuggestion?() == true
         }
@@ -407,34 +336,25 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         }
         let modifiers = MacShortcutPreferences.shared.snapshot.overrides[MacShortcut.complete.id] == nil
             ? EventModifiers(shortcutFlags: event.modifierFlags) : []
-        // The suggested next message, as the Claude app's composer takes it on Tab.
         if ComposerTypedLists.takesSuggestion(modifiers: modifiers, isRepeat: event.isARepeat,
                                               hasMarkedText: false, take: takeSuggestion) { return true }
-        // A list line steps in a level, as in the Codex app's composer.
         if textView.indentMarkdown(outdent: false) { return true }
-        // Then, on the new-task screen, its lists take the keyboard, on the same plain Tab.
         return ComposerTypedLists.takesSuggestion(modifiers: modifiers, isRepeat: event.isARepeat,
                                                   hasMarkedText: false, take: onTab)
     }
 
-    // MARK: - The typed lists
-
-    /// A typed `/word` at the start of the text, while the composer offers commands. A shell
-    /// command is plain text: no slash commands or `@` mentions in bash mode.
     private var typedCommandQuery: String? {
         ComposerTypedLists.commandQuery(
             in: draft.text, offersCommands: commands != nil, isFocused: isFocused.wrappedValue,
             isCommandMenuOpen: isCommandMenuOpen, isBashMode: isBashMode, dismissedText: dismissedCommandText)
     }
 
-    /// The typed list's row that Return and Tab choose.
     private var highlightedCommand: ProviderComposerCommand? {
         guard let query = typedCommandQuery, let commands else { return nil }
         let matches = ComposerCommands.matching(commands.commands, query: query)
         return matches.indices.contains(commandHighlight) ? matches[commandHighlight] : matches.first
     }
 
-    /// A typed `@word` searches the task's folders wherever the `@` button is offered.
     private var typedMention: ComposerMentionToken? {
         ComposerTypedLists.mention(
             in: draft.text, caret: promptCaret, offersMentions: mentionSearch != nil || input?.showsMentionControl == true,
@@ -442,8 +362,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             isBashMode: isBashMode, showsCommands: typedCommandQuery != nil, dismissedText: dismissedMentionText)
     }
 
-    /// Arrow keys move through the list only while it shows matches. An input method still
-    /// composing a character keeps the key, so composition is never interrupted.
     private func moveHighlight(by offset: Int) -> Bool {
         if let query = typedCommandQuery {
             let count = commands.map { ComposerCommands.matching($0.commands, query: query).count } ?? 0
@@ -460,13 +378,10 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         return true
     }
 
-    /// Whether a typed list shows whose row takes a Return (`takeReturn`).
     private var typedListTakesReturn: Bool {
         typedCommandQuery != nil || (typedMention != nil && fileMentions.highlightedMatch != nil)
     }
 
-    /// One Return, after any composition: a typed list's row takes it whatever its modifiers,
-    /// as it takes Return; otherwise it sends, sends the other way, or adds a line.
     private func takeReturn(_ key: ComposerReturnKey) {
         if typedCommandQuery != nil {
             if let command = highlightedCommand { commands?.choose(command) }
@@ -481,8 +396,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         }
     }
 
-    /// The chosen file joins the draft exactly as the `@` button adds it; the typed word is
-    /// removed so the reference is not sent twice.
     private func insertMention(_ match: WorkspaceFileMatch, replacing token: ComposerMentionToken) {
         let edit = onInsertMention.map { $0(match, token) } ?? draft.insertMention(match, replacing: token)
         guard let edit else { return }
@@ -495,7 +408,6 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
 }
 
 extension ComposerEditor where Header == EmptyView, Chips == EmptyView {
-    /// An editor with no line above its chips and no chips of its own.
     init(
         draft: Draft,
         placeholder: String,
@@ -521,8 +433,6 @@ extension ComposerEditor where Header == EmptyView, Chips == EmptyView {
     }
 }
 
-/// When a typed `/` or `@` list shows, and how the keyboard moves through it. Both composers
-/// read these through `ComposerEditor`.
 enum ComposerTypedLists {
     static func commandQuery(
         in text: String, offersCommands: Bool, isFocused: Bool, isCommandMenuOpen: Bool, isBashMode: Bool,
@@ -541,9 +451,6 @@ enum ComposerTypedLists {
         return ComposerMentions.token(in: text, caret: caret)
     }
 
-    /// Whether a Tab with no typed list takes the suggested next message: a plain Tab, not held
-    /// down, while no input method composes (a Korean syllable in progress keeps the key), and only
-    /// when the composer had one to take. `take` runs only when the rest allows it.
     static func takesSuggestion(modifiers: EventModifiers, isRepeat: Bool, hasMarkedText: Bool,
                                 take: (() -> Bool)?) -> Bool {
         guard let take, !isRepeat, !hasMarkedText,
@@ -551,20 +458,12 @@ enum ComposerTypedLists {
         return take()
     }
 
-    /// The command row an arrow key highlights, clamped to the list, or nil when the key is not
-    /// the list's: no rows, or an input method still composing a character.
     static func movedCommandHighlight(_ highlight: Int, by offset: Int, count: Int, hasMarkedText: Bool) -> Int? {
         guard count > 0, !hasMarkedText else { return nil }
         return min(max(highlight + offset, 0), count - 1)
     }
 }
 
-/// What a Return asks of the composer, by its modifiers and the send shortcut, as the Codex and
-/// Claude apps have it. By default Return sends, ⌘Return sends the other way while a turn runs (the
-/// Codex app's inverted follow-up, the Claude app's "Queue for later") and Shift-Return adds a line.
-/// With the Codex app's ⌘Return shortcuts, ⌘Return sends, ⇧⌘Return sends the other way, and Return
-/// adds a line when the draft already has more than one, or always. Option-Return adds a line through
-/// AppKit's field editor and is not one of these, nor is a Return with Control.
 enum ComposerReturnKey: Equatable {
     case send
     case alternate
@@ -598,7 +497,6 @@ enum ComposerReturnKey: Equatable {
         return action
     }
 
-    /// Caps Lock does not count.
     init?(_ modifiers: EventModifiers, sendShortcut: SendShortcut, draft: String) {
         let flags = modifiers.intersection([.shift, .option, .control, .command])
         if flags.isEmpty { self = sendShortcut.returnSends(draft) ? .send : .newline }
@@ -612,18 +510,13 @@ enum ComposerReturnKey: Equatable {
         self.init(EventModifiers(shortcutFlags: flags), sendShortcut: sendShortcut, draft: draft)
     }
 
-    /// The Return the app is handling, when it is handling one: Return or the keypad's Enter.
     init?(event: NSEvent?, sendShortcut: SendShortcut, draft: String) {
         guard let event, event.type == .keyDown, [36, 76].contains(event.keyCode) else { return nil }
         self.init(event.modifierFlags, sendShortcut: sendShortcut, draft: draft)
     }
 }
 
-/// The composer's keys its buttons name in their tooltips (`ShortcutHelp`): the send shortcut's key
-/// sends from the field, Escape stops what runs, and ⌘Return starts a new task from anywhere on its
-/// screen.
 enum ComposerShortcut {
-    /// The key that sends whatever the draft: Return, or ⌘Return with the ⌘Return shortcuts.
     static func send(_ sendShortcut: SendShortcut) -> KeyboardShortcut? {
         MacShortcutPreferences.shared.binding(for: .composerSend, send: sendShortcut)
     }
@@ -631,14 +524,6 @@ enum ComposerShortcut {
     static var start: KeyboardShortcut? { MacShortcut.start.binding }
 }
 
-/// The keys that answer the oldest tool approval a task waits on from its composer (the approvals a
-/// notification's "Allow once" answers), so that both apps' keys work: Return, as in the Codex app,
-/// and ⌘Return, as in the Claude app, allow it once while the composer holds no draft; Escape, as in
-/// the Codex app, denies it before it stops the turn. A draft keeps Return and ⌘Return for sending it,
-/// so no key that sends one ever answers a request. ⇧⌘Return answers none: the Claude app gives it to
-/// "Always allow", which no key here gives, and the ⌘Return send shortcuts give it to sending the
-/// other way. Where Return adds a line to the empty draft ("Always ⌘Return"), only ⌘Return allows.
-/// The request card names the keys on its buttons' tooltips.
 enum ComposerApprovalKey {
     static func allow(_ sendShortcut: SendShortcut) -> [KeyboardShortcut] {
         let prefs = MacShortcutPreferences.shared
@@ -656,21 +541,16 @@ enum ComposerApprovalKey {
     static var deny: [KeyboardShortcut] { [ComposerShortcut.stop].compactMap { $0 } }
 }
 
-/// The composer field's window and the Return an input method took while composing: a reference
-/// the key handlers share, so noting a key redraws nothing.
 @MainActor
 final class ComposerFieldContext {
     weak var window: NSWindow?
-    /// A Return pressed while an input method composed, for the `onSubmit` it passes on.
     var composedReturn: ComposerReturnKey?
 
-    /// The field's editor while it has keyboard focus: in this composer's window, or the key window.
     var editor: NSTextView? {
         if let editor = window?.firstResponder as? NSTextView, editor.isEditable { return editor }
         return ComposerFieldEditor.focused
     }
 
-    /// An input method is composing a character in the field.
     var hasMarkedText: Bool {
         editor?.hasMarkedText() == true || ComposerFieldEditor.hasMarkedText
     }
@@ -680,8 +560,6 @@ final class ComposerFieldContext {
         return composedReturn
     }
 
-    /// A line at the caret, as Option-Return adds one: through the field editor, so undo and the
-    /// caret follow; at the end of the draft if the editor is not there.
     func insertLine(into draft: some ComposerDraftEditing) {
         if let editor, editor.string.utf16.elementsEqual(draft.text.utf16) {
             editor.insertNewlineIgnoringFieldEditor(nil)
@@ -691,7 +569,6 @@ final class ComposerFieldContext {
     }
 }
 
-/// Tells the composer's field context which window the composer is in.
 private struct ComposerWindowProbe: NSViewRepresentable {
     let context: ComposerFieldContext
 
@@ -718,21 +595,15 @@ private struct ComposerWindowProbe: NSViewRepresentable {
     }
 }
 
-/// The composer's text field as AppKit edits it. SwiftUI hands the field editor keyboard focus a
-/// turn after it is asked to, and an input method's composition lives in that editor.
 @MainActor
 enum ComposerFieldEditor {
-    /// The editable field editor with keyboard focus in the key window.
     static var focused: NSTextView? {
         guard let editor = NSApplication.shared.keyWindow?.firstResponder as? NSTextView, editor.isEditable else { return nil }
         return editor
     }
 
-    /// An input method is composing a character in the key window's field.
     static var hasMarkedText: Bool { MacShortcut.isComposingText }
 
-    /// Puts the caret at `location` (UTF-16; the end when nil) once the field has focus, while it
-    /// still shows the draft's text.
     static func placeCaret(at location: Int?, in draft: some ComposerDraftEditing, isFocused: FocusState<Bool>.Binding) {
         Task { @MainActor in
             await Task.yield()
@@ -742,7 +613,6 @@ enum ComposerFieldEditor {
         }
     }
 
-    /// A chosen command goes into the draft and the field takes focus with the caret after it.
     static func insert(_ command: ProviderComposerCommand, into draft: some ComposerDraftEditing,
                        isFocused: FocusState<Bool>.Binding) {
         draft.insertCommand(command)
@@ -752,8 +622,6 @@ enum ComposerFieldEditor {
 }
 
 extension ComposerDraftEditing {
-    /// What a paste or drop hands the composer. Files join as the pickers would add them; image
-    /// data is written to a private file first, off the main thread.
     func receive(_ input: ComposerExternalInput, policy: HarnessComposerInputPolicy) {
         switch input {
         case let .files(urls):
@@ -768,8 +636,6 @@ extension ComposerDraftEditing {
     }
 }
 
-/// What a composer chip shows for one input: an image it can preview, as a thumbnail whose name
-/// stays for the pointer and VoiceOver, or a symbol and a name. A remote image is never fetched.
 enum ComposerChipContent: Equatable {
     case thumbnail(URL, name: String)
     case label(symbol: String, text: String)
@@ -796,10 +662,6 @@ enum ComposerChipContent: Equatable {
     }
 }
 
-/// One attachment, mention or skill in a composer's chip row. An image shows as a thumbnail, as
-/// the Codex and Claude apps show one; anything else, or an image that cannot be read, as its name.
-/// A click on an image opens it over the window, where an attached image file can be marked up
-/// (`ImageMarkupPresenter`) and its marked copy takes its place.
 struct ComposerInputChip: View {
     let input: CodexUserInput
     var window: NSWindow?
@@ -821,7 +683,6 @@ struct ComposerInputChip: View {
     }
 }
 
-/// A chip of a symbol and a name, with its remove button.
 struct ComposerLabelChip: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let symbol: String
@@ -853,16 +714,10 @@ struct ComposerLabelChip: View {
     }
 }
 
-/// An attached image as a small thumbnail with its remove button in the corner. The preview is
-/// decoded off the main thread at a bounded size and shared with the sent message's
-/// (`TranscriptImageThumbnails`), so typing never waits for it. Until it is ready the tile is
-/// empty; an image that cannot be read shows its name as other attachments do. A click opens it
-/// over the window (`openImageViewer`).
 struct ComposerImageChip: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let url: URL
     let name: String
-    /// Opens the image to mark up; nil for an image that cannot be marked up here.
     var onMarkup: (() -> Void)?
     let onRemove: () -> Void
 
@@ -874,8 +729,6 @@ struct ComposerImageChip: View {
     var body: some View {
         content
             .task(id: url) {
-                // A cached preview is kept here too: NSCache may drop it later, and this task does
-                // not run again for the same file.
                 let preview = await TranscriptImageThumbnails.shared.preview(for: url)
                 guard !Task.isCancelled else { return }
                 loaded = (url, preview)
@@ -909,7 +762,6 @@ struct ComposerImageChip: View {
         .contentShape(shape)
         .onTapGesture(perform: open)
         .parityPointer()
-        // Read as the label chip's name is: the image by its name, then its remove button.
         .accessibilityElement()
         .accessibilityLabel(name)
         .accessibilityAddTraits(.isImage)
@@ -941,7 +793,6 @@ struct ComposerImageChip: View {
                                            markUp: onMarkup))
     }
 
-    /// The loaded preview, or one already cached (a sent message's, a chip shown before).
     private var preview: TranscriptImageThumbnails.Preview? {
         if let loaded, loaded.url == url { return loaded.preview }
         return TranscriptImageThumbnails.shared.cachedPreview(for: url)

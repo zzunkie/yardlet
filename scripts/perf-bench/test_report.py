@@ -52,7 +52,7 @@ class BenchmarkOutcomeTests(unittest.TestCase):
     def test_all_planned_rounds_pass_and_preserve_their_measurements(self):
         self.round(2, cpu=3)
         value, outcome = self.result()
-        self.assertEqual(outcome['failures'], [])  # The documented budget is the repeats' median.
+        self.assertEqual(outcome['failures'], [])
         scene = value['scenes']['stream-codex']
         self.assertEqual(scene['completedRounds'], 3)
         self.assertEqual(scene['phases']['streaming']['numbers']['events.codexState.cpuP95Ms'], .5)

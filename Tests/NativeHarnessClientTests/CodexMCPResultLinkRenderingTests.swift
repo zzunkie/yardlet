@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// An MCP result's `resource_link` blocks as the tool card's result body draws them, in a test
-/// window that is never shown. A web page or file is a link that goes to the conversation's
-/// `openURL`; another scheme is text only. The images go to `.build/codex-mcp-link-qa`.
 @MainActor
 final class CodexMCPResultLinkRenderingTests: XCTestCase {
     func testLinksDrawInBothAppearancesAndOnlySafeOnesOpen() throws {

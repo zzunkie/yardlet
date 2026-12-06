@@ -4,15 +4,12 @@ import SwiftUI
 
 enum ConnectionCenterTab { case accounts, harnesses }
 
-/// A default login's sign-out waiting for the person to confirm it.
 private struct PendingSignOut {
     let descriptor: HarnessDescriptor
-    /// Whether the harness's sign-in opens once the sign-out has finished.
     var signsInAfter = false
 }
 
 extension AccountCenterModel {
-    /// New tasks start on the account the console just signed in to.
     func useFinishedSignIn(runtimeSelections: RuntimeSelectionStore) async {
         guard loginController.phase == .completed, loginController.operation == .connect,
               let activeHarness else { return }
@@ -25,16 +22,10 @@ extension AccountCenterModel {
     }
 }
 
-/// Starts an accounts presentation's checks once and follows Codex's account notifications while
-/// it is open. The owner applies it, so the checks keep running while the user moves between
-/// Settings sections, and the notifications stop when the window closes. The readings belong to
-/// the accounts store; a check another list already started is joined, and a reading confirmed
-/// within the last minute is kept.
 struct ConnectionCenterLifecycle: ViewModifier {
     let model: AccountCenterModel
     let connections: ProviderConnectionStore
     let runtimeSelections: RuntimeSelectionStore
-    /// False until the presentation first shows an accounts or harnesses page.
     let isActive: Bool
     let initialHarness: HarnessKind?
     var fixtureSnapshots: [HarnessAccountSnapshot]? = nil
@@ -53,14 +44,9 @@ struct ConnectionCenterLifecycle: ViewModifier {
                     await connections.check(defaultsOf: nil, savedOf: initialHarness.map { [$0] },
                         runtimeSelections: runtimeSelections)
                 } else {
-                    // Folders with a login that are not saved accounts, read from their names only.
                     await connections.findUnsavedAccountHomes()
-                    // Every default login (the Harnesses page shows each) and the saved accounts
-                    // the list opens on, side by side; every row keeps its last reading until its
-                    // own answer arrives.
                     await connections.check(defaultsOf: nil, savedOf: initialHarness.map { [$0] },
                         runtimeSelections: runtimeSelections)
-                    // Closed meanwhile: nothing is left to follow.
                     guard !Task.isCancelled else { return }
                     followsLiveUpdates = true
                     await connections.startLiveUpdates(runtimeSelections: runtimeSelections)
@@ -78,8 +64,6 @@ struct ConnectionCenterLifecycle: ViewModifier {
     }
 }
 
-/// The accounts sheet a new task opens to add or connect an account; it returns to the task when
-/// done. Account and harness management otherwise lives in Settings.
 struct HarnessCenterView: View {
     @Environment(\.dismiss) private var dismiss
     let runtimeSelections: RuntimeSelectionStore
@@ -134,7 +118,6 @@ struct HarnessCenterView: View {
                     .font(.parity(.body, weight: .semibold, scale: 1))
                 Spacer()
                 Button(L10n.string("Done")) {
-                    // A sign-in this sheet was opened for is used however the sheet closes.
                     Task {
                         if returnsSetupToTask { await model.useFinishedSignIn(runtimeSelections: runtimeSelections) }
                         dismiss()
@@ -172,16 +155,12 @@ struct HarnessCenterView: View {
         .background(ParityTheme.canvas)
         .modifier(ConnectionCenterLifecycle(
             model: model, connections: connections, runtimeSelections: runtimeSelections,
-            // Connecting a chosen account goes straight to its sign-in; the checks follow it.
             isActive: initialChoice == nil,
             initialHarness: initialHarness, fixtureSnapshots: fixtureSnapshots, fixtureLogin: fixtureLogin
         ))
     }
 }
 
-/// The Accounts and Harnesses pages: the account list with its add and sign-in steps, and the
-/// harness list with each harness's runtime and connection. Settings shows each as a section;
-/// the task account sheet shows them with a switch between the two.
 struct ConnectionCenterContent: View {
     let tab: ConnectionCenterTab
     @Bindable var model: AccountCenterModel
@@ -194,11 +173,8 @@ struct ConnectionCenterContent: View {
     @Binding var setupExpanded: Bool
     let isFixture: Bool
     let localSessionUsage: LocalSessionUsageOverview?
-    /// Called when an add or sign-in step that a task opened is over.
     let onFinish: () -> Void
-    /// The tasks on a saved account, archived ones included; removing accounts is offered only with it.
     var tasksUsingAccount: ((ProviderConnection) -> AccountTaskCount)? = nil
-    /// Moves an account's tasks to another folder of the same account, then removes it.
     var moveTasks: ((ProviderConnection, ProviderConnection) -> Void)? = nil
     var allowsAccountManagement: Bool
     var canChooseAccounts: Bool
@@ -334,7 +310,6 @@ struct ConnectionCenterContent: View {
         )) {
             Button(L10n.string("Cancel"), role: .cancel) { pendingRemoval = nil }
             if let pending = pendingRemoval {
-                // A folder tasks still run in is only taken off the list.
                 if pending.kind == .signOutAndDelete, tasksUsing(pending.connection) == 0 {
                     Button(L10n.string("Sign Out and Delete"), role: .destructive) { remove(pending.connection, .signOutAndDelete) }
                 } else {
@@ -366,7 +341,6 @@ struct ConnectionCenterContent: View {
             ? nil
             : { confirmRemoval($0, $1) }
         let onAddFound: ((DiscoveredAccountHome) -> Void)? = allowsAccountManagement ? { addFound($0) } : nil
-        // The default login signs out as the Harnesses page signs it out.
         let onSignOut: ((HarnessKind, DefaultLoginAction) -> Void)? = allowsAccountManagement ? { harness, action in
             guard let descriptor = HarnessCatalog.descriptor(for: harness) else { return }
             pendingLogout = PendingSignOut(
@@ -395,10 +369,6 @@ struct ConnectionCenterContent: View {
         )
     }
 
-    // MARK: Account folders
-
-    /// Adds a found folder as it is, unless it is a Claude folder that linking would change: then
-    /// the sheet shows what would change first, and the person chooses.
     private func addFound(_ found: DiscoveredAccountHome) {
         if let plan = connections.sharingPlan(for: found.connection), plan.hasChanges || !plan.sharesConversations {
             shareRequest = AccountHomeShareSheet.Request(connection: found.connection, found: found, plan: plan)
@@ -428,8 +398,6 @@ struct ConnectionCenterContent: View {
 
     private func tasksUsing(_ connection: ProviderConnection) -> Int { tasksUsingAccount?(connection).total ?? 0 }
 
-    /// Removing an account whose tasks could go on under another account sharing their history offers to
-    /// move them there first; any other removal is confirmed as before.
     private func confirmRemoval(_ connection: ProviderConnection, _ kind: AccountRemoval) {
         let tasks = tasksUsingAccount?(connection) ?? AccountTaskCount()
         let targets = connections.taskMoveTargets(for: connection)
@@ -447,8 +415,6 @@ struct ConnectionCenterContent: View {
         return L10n.format(pending.kind == .fromList ? "Remove %@ from the List?" : "Sign Out of %@ and Delete It?", connections.displayName(of: pending.connection))
     }
 
-    /// One or two sentences, as the Claude and Codex apps confirm a sign-out: what stays, what goes,
-    /// and what happens to the account's tasks.
     private var removalMessage: String {
         guard let pending = pendingRemoval else { return "" }
         let connection = pending.connection
@@ -495,8 +461,6 @@ struct ConnectionCenterContent: View {
         }
     }
 
-    /// Checks a harness's accounts again after its sign-in console ran: the login may have
-    /// changed, so a check that started before is not reused. A fixture's default logins stay.
     private func recheckAccounts(of harness: HarnessKind, activeConnection: ProviderConnection?, didCompleteSignIn: Bool) async {
         if didCompleteSignIn, connections.needsSubscriptionRecheck(for: harness, connection: activeConnection) {
             let choice = connections.choice(for: harness, connection: activeConnection)
@@ -513,13 +477,10 @@ struct ConnectionCenterContent: View {
             connectChoice = choice
             addingAccount = true
         } else {
-            // A login signs in to the account it last reported, filled in where the sign-in takes one.
             startAccountLogin(choice.harness, choice.connection, email: choice.signInEmail)
         }
     }
 
-    /// Signs a signed-in account in again in its own folder, with the address it reported filled
-    /// in where the harness's sign-in takes one.
     private func renewAccount(_ choice: AccountChoice) {
         startAccountLogin(choice.harness, choice.connection, email: choice.snapshot?.accountLabel)
     }
@@ -642,8 +603,6 @@ struct ConnectionCenterContent: View {
 
     private func harnessDetail(descriptor: HarnessDescriptor) -> some View {
         let snapshot = connections.defaultSnapshots[descriptor.id]
-        // The accounts this harness's tasks start on. With saved accounts the default login is one
-        // way in among them, not the harness's state.
         let accounts = connections.choices(for: [descriptor.id])
         let hasSavedAccounts = accounts.contains { $0.connection != nil }
         return ScrollView {
@@ -748,8 +707,6 @@ struct ConnectionCenterContent: View {
                 .parityCard()
 
                 if let snapshot, !snapshot.usage.isEmpty {
-                    // The default login's limits as the account list draws them, then its totals. The
-                    // day-by-day history is a series, which the Codex app draws as a chart, not rows.
                     let quotas = snapshot.usage.filter { $0.evidence == .exactQuota }
                     let totals = snapshot.usage.filter {
                         $0.evidence != .exactQuota && !$0.id.hasPrefix(HarnessAccountBroker.dailyUsageIDPrefix)
@@ -833,8 +790,6 @@ struct ConnectionCenterContent: View {
         }
     }
 
-    /// A harness with saved accounts is connected when any of them is; otherwise it is as its first
-    /// reading says.
     private func accountsState(_ accounts: [AccountChoice]) -> AccountAuthState {
         accounts.contains { $0.snapshot?.state == .signedIn } ? .signedIn
             : accounts.compactMap(\.snapshot?.state).first ?? .unknown
@@ -845,7 +800,6 @@ struct ConnectionCenterContent: View {
         return state == .signedIn ? L10n.string("Connected") : state.displayName
     }
 
-    /// Signing the default login in or out, beside its line when the harness also has saved accounts.
     @ViewBuilder
     private func defaultLoginButton(descriptor: HarnessDescriptor, snapshot: HarnessAccountSnapshot) -> some View {
         if allowsAccountManagement, !AccountConnectionPresentation.usesProviderLanguage(descriptor.id), snapshot.canLogin {
@@ -999,11 +953,8 @@ struct ConnectionCenterContent: View {
             }
         }
         .task(id: runtimeVersionProbeKey(descriptor.id, runtime)) {
-            // A note belongs to the harness it was read from, so the previous one never
-            // survives a harness or runtime change.
             runtimeVersionNote = nil
             guard runtimeSelections.remoteRuntimes == nil, let compatibility, let runtime else { return }
-            // `<runtime> --version` only; no home, account, or thread is touched.
             let note = await Task.detached(priority: .utility) {
                 HarnessRuntimeVersionNote.read(
                     executableURL: runtime,
@@ -1015,8 +966,6 @@ struct ConnectionCenterContent: View {
         }
     }
 
-    /// Non-nil only for harnesses whose runtime version Yardlet reports, so the version line is
-    /// read again when the selected harness or its runtime path changes.
     private func runtimeVersionProbeKey(_ harness: HarnessKind, _ runtime: URL?) -> String? {
         guard HarnessRuntimeVersionNote.compatibility(for: harness) != nil else { return nil }
         return "\(harness.rawValue)|\(runtime?.path(percentEncoded: false) ?? "")"
@@ -1030,7 +979,6 @@ struct ConnectionCenterContent: View {
         panel.prompt = L10n.string("Select runtime")
         if panel.runModal() == .OK, let url = panel.url {
             runtimeSelections.select(url, for: harness)
-            // A check that started with the previous runtime does not describe this one.
             Task { await connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
                 runtimeSelections: runtimeSelections) }
         }
@@ -1165,7 +1113,6 @@ struct ConnectionCenterContent: View {
                 controller: model.loginController,
                 isVisible: model.showsLoginDetails
             )
-            // A terminal runs one command; the next one starts in a new terminal.
             .id(model.loginController.commandID)
             .background(Color(nsColor: NativeTerminalSession.backgroundColor))
             .accessibilityHidden(!model.showsLoginDetails)
@@ -1214,7 +1161,6 @@ struct ConnectionCenterContent: View {
                 }
                 if model.loginController.operation == .connect && model.loginController.exitCode == 0 { return }
             }
-            // Closing the console clears its account and outcome. Keep both for the check it requested.
             let activeConnection = model.activeConnection
             let didCompleteSignIn = completedSignIn
             if model.loginController.connectionVerified, activeConnection?.homePath == nil,
@@ -1299,7 +1245,6 @@ struct ConnectionCenterContent: View {
                     .parityPointer()
                 }
                 if !model.loginController.isRunning {
-                    // A finished sign-out has no account to use; it only returns.
                     Button(L10n.string(completedSignIn ? "Use this account" : "Back")) {
                         finishConsole(usingAccount: completedSignIn)
                     }
@@ -1374,7 +1319,6 @@ struct ConnectionCenterContent: View {
         }
     }
 
-    /// A line under the step's title, where the title leaves something out.
     private var connectionPhaseDetail: String? {
         switch model.loginController.phase {
         case .preparing, .completed:
@@ -1430,9 +1374,6 @@ struct ConnectionCenterContent: View {
     }
 }
 
-/// The login console's terminal. Hiding the CLI details only clips it: the CLI sizes its screen
-/// from this terminal, and one a single row tall leaves a full-screen sign-in picker nowhere to
-/// draw the prompt the console answers, so the sign-in would wait without showing why.
 struct AccountLoginConsoleTerminal: View {
     let controller: AccountLoginController
     let isVisible: Bool
@@ -1502,9 +1443,6 @@ private struct AccountLoginTerminalHost: NSViewRepresentable {
     }
 }
 
-/// The login console's terminal. SwiftTerm reports that a process exited and delivers what it
-/// printed on separate paths, so the exit can come before the last lines; the view passes each
-/// delivery on, so those lines still reach `AccountLoginController.output`.
 final class AccountLoginTerminalView: LocalProcessTerminalView {
     var onOutput: (@MainActor () -> Void)?
 

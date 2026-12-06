@@ -3,17 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The quit confirmation that says which tasks continue after the restart, and Install Update…'s
-/// "Restart When Tasks Finish" (the Claude app's wait for running work): its decision, its menu
-/// state in the app menu and the account menu, its cancel, and the quit it starts, which still
-/// refuses while a task runs.
-///
-/// Review images in `.build/followups-qa/`: `quit-confirmation-*` (one task continues, one stops),
-/// `quit-continue-*` (all continue), `update-offer-*` (the three choices), `update-menu-*` (the app
-/// menu's and the account menu's lines while an update waits).
 @MainActor
 final class QuitAndUpdateWaitTests: XCTestCase {
-    // MARK: - The quit confirmation
 
     func testTheQuitConfirmationSaysWhichTasksContinueWhenYardletOpensAgain() {
         let claude = session(.claudeCode, title: "Release notes")
@@ -80,8 +71,6 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         XCTAssertFalse(off.message.contains("\n\n"), "With the setting off the confirmation is as it was")
     }
 
-    // MARK: - Waiting for tasks to finish
-
     func testTheWaitInstallsOnlyAfterNoTaskHasRunForTheQuietPeriod() {
         let start = Date(timeIntervalSince1970: 1_000)
         typealias Policy = YardletUpdateWaitPolicy
@@ -142,7 +131,6 @@ final class QuitAndUpdateWaitTests: XCTestCase {
                        "A task that started at the last moment made it wait once more")
         XCTAssertTrue(wait.isWaiting, "Still shown as waiting while Yardlet quits")
 
-        // The quit was refused (a task started): it waits again, and Cancel Update ends it.
         box.active = 1
         wait.keepWaiting()
         wait.cancel()
@@ -178,8 +166,6 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         XCTAssertEqual(delegate.quitForWaitedUpdate(.staged(candidate(digest: "a"))), .keepWaiting)
         XCTAssertEqual(box.terminationRequests, 0, "No quit while the task runs")
 
-        // Its turn ended while a subagent it started works on, which the quit would cut off as well
-        // (2026-10-31: an update installed under a working Codex subagent).
         try await model.store.updateSession(id: task.id, status: .ready)
         let subagent = AgentRun(callerID: task.id, hostTaskID: task.id, harness: .codex, prompt: "Rate the app",
                                 workspaceURL: task.workspaceURL, depth: 1)
@@ -193,18 +179,13 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         XCTAssertEqual(delegate.quitForWaitedUpdate(.staged(candidate(digest: "a"))), .quitting)
         XCTAssertEqual(box.terminationRequests, 1)
 
-        // A task started between the wait's last look and the quit: the quit is refused without
-        // asking anyone, and nothing is installed.
         try await model.store.updateSession(id: task.id, status: .running)
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
         XCTAssertEqual(box.prompts, 0, "The wait never offers to stop a task")
 
-        // The person's own quit still asks, as always.
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
         XCTAssertEqual(box.prompts, 1)
 
-        // Sparkle's Install and Relaunch asks to quit the same way; its quit waits for the task
-        // instead of asking, and the wait quits on its own once the task is done.
         delegate.sparkleWillRelaunch()
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
         XCTAssertEqual(box.prompts, 1, "Sparkle's quit never offers to stop a task")
@@ -246,8 +227,6 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         XCTAssertEqual(context.menu().sections.last?.items.map(\.destination), [.updateWaiting, .cancelUpdateWait])
     }
 
-    // MARK: - Review images
-
     func testTheConfirmationsAndTheWaitingMenuRender() throws {
         let directory = try WindowlessRender.directory("followups-qa")
         let claude = session(.claudeCode, title: "Tidy the release notes")
@@ -282,8 +261,6 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
     private func session(_ harness: HarnessKind, title: String, providerSessionID: String? = nil) -> SessionRecord {
         SessionRecord(harness: harness, workspaceURL: URL(filePath: "/tmp/quit-update"),
                       runtimeExecutableURL: URL(filePath: "/tmp/agent"), title: title, status: .running,
@@ -295,7 +272,6 @@ final class QuitAndUpdateWaitTests: XCTestCase {
                                  hasUncommittedChanges: false, builtAt: nil, executableDigest: digest)
     }
 
-    /// What the closures under test count, on the main actor with the test.
     private final class Box {
         var active = 0
         var installs: [YardletUpdateWait.Update] = []
@@ -306,8 +282,6 @@ final class QuitAndUpdateWaitTests: XCTestCase {
     }
 }
 
-/// The app menu's Yardlet items and the account menu while an update waits, drawn as the system
-/// menu lays them out (an `NSMenu` draws only while open on screen).
 private struct WaitingMenus: View {
     let appMenu: [YardletUpdateMenu]
     let account: SidebarAccountMenu

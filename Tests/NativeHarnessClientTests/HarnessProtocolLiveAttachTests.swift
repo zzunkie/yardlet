@@ -2,11 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in installed-runtime coverage for the product-default YHP route.
-///
-/// Unlike the existing live smokes, this test never sends a prompt. It proves that an official
-/// process-owned runtime can negotiate, create an empty session, publish the canonical initial
-/// lifecycle, and close through Yardlet's protocol boundary without consuming model quota.
 final class HarnessProtocolLiveAttachTests: XCTestCase {
     private struct Target {
         let environmentKey: String

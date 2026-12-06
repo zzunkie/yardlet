@@ -1,13 +1,7 @@
-// Yardlet Simulator Host: shows and drives iOS simulators for Yardlet through Xcode's SimulatorKit, outside Yardlet,
-// so a change in Xcode's private frameworks can end this helper but not Yardlet. Yardlet starts it with pipes on
-// standard input and output, the Xcode to use, and a Mach bootstrap name for IOSurfaces; the end of input ends it.
-// It holds no permission of its own: Yardlet starts it as responsible for itself, so it inherits none of Yardlet's.
-
 import Darwin
 import Foundation
 import YardletSimulatorHostProtocol
 
-// An event written after Yardlet is gone fails with EPIPE instead of ending the helper mid-write.
 signal(SIGPIPE, SIG_IGN)
 
 let arguments = HostArguments.parse()

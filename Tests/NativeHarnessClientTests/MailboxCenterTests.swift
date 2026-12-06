@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The mailbox's watch for new mail: the first run only learns where the account stands, a change
-/// reads that inbox again and tells of the threads mail arrived in, and turning the mailbox off forgets
-/// where each account was read up to.
 @MainActor
 final class MailboxCenterTests: XCTestCase {
     func testForgetClearsOnlyTheRemovedAccount() async throws {
@@ -76,7 +73,6 @@ final class MailboxCenterTests: XCTestCase {
         center.startWatching()
         try await waitUntil { defaults.dictionary(forKey: MailboxPreference.cursorsKey)?.isEmpty == false }
 
-        // Newer than every fixture thread in any time zone, as new mail is.
         let arrived = fixture.single(MailFixture.work.id, "thread-new", from: MailAddress(name: "Mina", address: "mina@acme.example"),
                                      date: .now.addingTimeInterval(2 * 86_400), subject: "Lunch on Friday?",
                                      text: "Are you free on Friday?", isUnread: true)
@@ -95,7 +91,6 @@ final class MailboxCenterTests: XCTestCase {
         XCTAssertTrue(center.threads.isEmpty)
     }
 
-    /// A list goes on from the page token its service gave, without repeating what was read.
     func testTheInboxGoesOnPageByPage() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("MailboxPages")))
         let transport = try XCTUnwrap(MailFixture().transports().first)
@@ -111,8 +106,6 @@ final class MailboxCenterTests: XCTestCase {
         XCTAssertEqual(Set(center.threads.map(\.id)).count, 4)
         XCTAssertFalse(center.hasMore(.allInboxes))
 
-        // New mail reads the first page again without taking the list back to it, and a first read of
-        // the inbox that fails leaves the cursor where it was, so the mail is still told.
         var told: [[MailThreadSummary]] = []
         center.announce = { told.append($0) }
         center.watchInterval = .milliseconds(20)
@@ -128,8 +121,6 @@ final class MailboxCenterTests: XCTestCase {
         center.stopWatching()
     }
 
-    /// An account that could not be read when the mailbox started, as before the network is up at login,
-    /// is read again once its watch hears from it, without new mail or Refresh.
     func testAnAccountUnreadAtStartIsReadOnceItAnswers() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("MailboxRecover")))
         let transport = try XCTUnwrap(MailFixture().transports().first)
@@ -150,8 +141,6 @@ final class MailboxCenterTests: XCTestCase {
         center.stopWatching()
     }
 
-    /// A reply goes out through a draft once the undo time passes; Undo keeps it from leaving, and
-    /// closing what was written keeps it in Drafts.
     func testAReplyIsSentAfterTheUndoTimeAndUndoKeepsItBack() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("MailboxWrite")))
         let transport = try XCTUnwrap(MailFixture().transports().first)
@@ -186,7 +175,6 @@ final class MailboxCenterTests: XCTestCase {
         try await waitUntil { await transport.drafts.count == 1 }
         XCTAssertNil(window.composition)
 
-        // An agent's draft sent as it is goes without being saved over, so its HTML stays.
         let agentDraft = try XCTUnwrap(thread.messages.first { $0.isDraft })
         window.sendDraft(agentDraft, in: thread, center: center)
         try await waitUntil { await transport.sent.contains("draft-of-\(agentDraft.id)") }

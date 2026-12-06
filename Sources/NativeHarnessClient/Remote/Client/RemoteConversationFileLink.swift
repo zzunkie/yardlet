@@ -1,6 +1,5 @@
 import Foundation
 
-/// A task-relative host file. It can only be resolved by the remote window, never by this Mac's file APIs.
 enum RemoteConversationFileLink {
     static func url(_ path: String) -> URL? {
         guard valid(path) else { return nil }

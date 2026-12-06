@@ -3,12 +3,6 @@ import AppKit
 import Foundation
 import YardletAgentTools
 
-/// QA for the agent's screenshots of tabs no panel shows (docs/AGENT_BROWSER_TOOLS.md), against the real browser host,
-/// run by `run-check.sh … --ui-fixture-browser-check-only=screenshot --ui-fixture-browser-agent-visible=3`. The agent's
-/// calls go through the Yardlet MCP broker for the task the QA window shows. Each step leaves the tab as an agent's tab
-/// is left between its calls: scrolled after a single-page app's history navigations, hidden once the agent's window
-/// passed, hidden while Chromium is told memory is critical, shown in the task's panel and the panel closed, and a
-/// second tab used in turn. Each screenshot must come back with the page in it, well before the tool's 30 seconds.
 @MainActor
 final class BrowserHostScreenshotQA {
     private let output: URL
@@ -64,7 +58,6 @@ final class BrowserHostScreenshotQA {
             await shoot("shown in the panel, then hidden while memory was critical")
         }
 
-        // Other tasks' tabs hide after this one, so Chromium keeps their last frames and lets this tab's go.
         var others: [BrowserTab] = []
         for index in 0..<12 {
             if let other = try? client.openTab(forSession: UUID(), url: base + "tall?other=\(index)",
@@ -75,7 +68,6 @@ final class BrowserHostScreenshotQA {
         _ = await call(AgentToolCatalog.evaluate, ["function": .string(Self.navigateAndScroll)])
         await shoot("hidden while other tasks' tabs hid after it")
 
-        // A size the agent set goes back when its turn ends, while the tab is hidden.
         _ = await call(AgentToolCatalog.resize, ["width": .integer(1000), "height": .integer(1320)])
         await idle(tab)
         broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
@@ -84,7 +76,6 @@ final class BrowserHostScreenshotQA {
         _ = await call(AgentToolCatalog.evaluate, ["function": .string(Self.navigateAndScroll)])
         await shoot("resized back while hidden at the turn's end")
 
-        // The engine hides the tab while Yardlet takes it as shown: a hidden view draws no frame for the capture.
         _ = await call(AgentToolCatalog.evaluate, ["function": .string("() => scrollY")])
         if let tab { tab.send(.visibility(tab: tab.id, isHidden: true)) }
         try? await Task.sleep(for: .seconds(1))
@@ -108,23 +99,17 @@ final class BrowserHostScreenshotQA {
         await finish()
     }
 
-    // MARK: Steps
-
-    /// What an agent's page script does on a single-page app: history navigations, each followed by an event the app
-    /// renders on, and then a scroll to a section.
     private static let navigateAndScroll = """
         async () => { for (let i = 0; i < 6; i++) { history.pushState({}, '', '/tall?step=' + i); \
         dispatchEvent(new PopStateEvent('popstate')); await new Promise(r => setTimeout(r, 150)); } \
         scrollTo(0, 1600); scrollBy(0, -70); return scrollY; }
         """
 
-    /// The agent leaves the tab alone past its window (`--ui-fixture-browser-agent-visible`): the tab hides.
     private func idle(_ tab: BrowserTab?) async {
         try? await Task.sleep(for: client.agentVisibleWindow + .seconds(2))
         if let tab { record["hidden-\(checks.count)"] = .bool(!tab.isShown) }
     }
 
-    /// What Chromium drops of a hidden page's drawing when memory is short, told directly rather than as the agent.
     private func dropHiddenDrawing(_ tab: BrowserTab?) async {
         _ = try? await tab?.devTools.send("Memory.simulatePressureNotification", ["level": .string("critical")],
                                           timeout: .seconds(5))
@@ -143,8 +128,6 @@ final class BrowserHostScreenshotQA {
               String(format: "%.2f s, ", seconds) + shot.text)
     }
 
-    // MARK: Panel
-
     private func openPanel() async -> Bool {
         let previous = BrowserHostPaneController.current
         NotificationCenter.default.post(name: BrowserHostQAFixture.openBrowserPanel, object: nil)
@@ -159,8 +142,6 @@ final class BrowserHostScreenshotQA {
         _ = await waitUntil(.seconds(5)) { BrowserHostPaneController.current?.hasTab != true }
         try? await Task.sleep(for: .milliseconds(500))
     }
-
-    // MARK: Calls
 
     private func call(_ tool: String, _ arguments: [String: ToolJSON] = [:]) async -> AgentToolResult {
         await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: tool, arguments: .object(arguments)))
@@ -179,8 +160,6 @@ final class BrowserHostScreenshotQA {
         }
         return true
     }
-
-    // MARK: Record
 
     private func check(_ name: String, _ ok: Bool, _ detail: String) {
         checks.append(.object(["check": .string(name), "ok": .bool(ok), "detail": .string(String(detail.prefix(800)))]))

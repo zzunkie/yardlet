@@ -4,11 +4,6 @@ import XCTest
 @testable import YardletRemote
 @testable import YardletRemoteFixtureSupport
 
-/// A task's settings, slash commands, edit and fork from another Yardlet (docs/REMOTE_PROTOCOL.md §15.23), on
-/// loopback: the host is the app's own model behind the remote server (`AppModelRemoteBridge`, on a fake adapter so no
-/// provider runs), the client a host window's model. Each control acts through the path the host's own menu takes, a
-/// choice the host asks about first is refused until confirmed, and nothing the host shows switches to what the
-/// client started.
 @MainActor
 final class RemoteTaskControlsTests: XCTestCase {
     func testNextStepsRoundTripAndRejectActionsTheHostDoesNotOffer() async throws {
@@ -103,7 +98,6 @@ final class RemoteTaskControlsTests: XCTestCase {
                             initialCodexPresentation: [session.id: state],
                             transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
                             sessionTitleResolver: { _ in nil }, restoresIndexOnLaunch: false)
-        // The thread the App Server shows once the task connects.
         await adapter.emitPresentation(state, for: session.id)
         let (client, server, close) = try await Self.connect(to: host)
         defer { close() }
@@ -113,8 +107,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         let conversation = try XCTUnwrap(client.conversations[taskID])
         try await waitUntil { conversation.isLoaded && client.taskSettings[taskID] != nil }
 
-        // The bottom row's settings: the Codex app's permissions with their descriptions, Full access asked about
-        // first, and the model menu, which reads its list once opened.
         let permission = try XCTUnwrap(client.taskSettings[taskID]?.first { $0.role == "permission" })
         XCTAssertEqual(permission.value, CodexRunLocation.askForApproval.rawValue)
         XCTAssertEqual(permission.choices.map(\.value), ["askForApproval", "approveForMe", "dangerFullAccess"])
@@ -130,12 +122,10 @@ final class RemoteTaskControlsTests: XCTestCase {
         try await waitUntil { client.taskSettings[taskID]?.first { $0.role == "effort" }?.value == "high" }
         XCTAssertEqual(host.composerCodexCapabilities(for: try XCTUnwrap(host.store.sessions.first)).modelCatalog.effort, "high")
 
-        // Full access waits for its confirmation, as the host's menu does.
         let unconfirmed = await client.response(to: .setTaskSetting(taskID: taskID, setting: permission.id,
                                                                     value: CodexRunLocation.dangerFullAccess.rawValue))
         XCTAssertEqual(unconfirmed.error?.code, .notAllowed)
         XCTAssertEqual(host.store.sessions.first?.providerOptions[CodexRunLocation.storageKey], nil)
-        // A device without its Terminal permission confirms in vain (§15.28), and is told what it takes.
         client.setTaskSetting(taskID, id: permission.id, value: CodexRunLocation.dangerFullAccess.rawValue, confirmed: true)
         let needsTerminal = L10n.format(
             "To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@.", client.name)
@@ -146,13 +136,11 @@ final class RemoteTaskControlsTests: XCTestCase {
         try await waitUntil { client.taskSettings[taskID]?.first { $0.role == "permission" }?.elevated == true }
         XCTAssertEqual(host.store.sessions.first?.providerOptions[CodexRunLocation.storageKey],
                        CodexRunLocation.dangerFullAccess.rawValue)
-        // A change on the host's own menu reaches the client.
         await host.selectCodexRunLocation(.readOnly, for: try XCTUnwrap(host.store.sessions.first))
         try await waitUntil {
             client.taskSettings[taskID]?.first { $0.role == "permission" }?.value == CodexRunLocation.readOnly.rawValue
         }
 
-        // The commands that may run from here, and none that edits files or needs the host's window.
         let listed = await client.composerCommands(taskID)
         let commands = try XCTUnwrap(listed)
         XCTAssertEqual(Set(commands.map(\.name)).intersection(["compact", "fork", "new", "init", "review-mode", "rename", "status"]),
@@ -162,12 +150,10 @@ final class RemoteTaskControlsTests: XCTestCase {
         XCTAssertTrue(compacted)
         try await waitUntil { await adapter.compactedSessionIDs == [session.id] }
 
-        // The turns offer what the host's turns offer: Codex forks from any finished turn and edits its latest request.
         let turns = conversation.presentation.turns
         XCTAssertEqual(turns.map(\.actions.canFork), [true, true])
         XCTAssertEqual(turns.map { $0.actions.editLatest?.text }, [nil, "Request 2"])
 
-        // The edit goes as the host's composer sends one, and the host's own words come back afterwards.
         let hostDraft = host.composerDrafts.tasks.draft(for: session.id)
         hostDraft.text = "Words typed on the host"
         let edited = await client.editMessage(taskID, turnID: "turn-2", text: "Request 2, the parser only")
@@ -179,7 +165,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         XCTAssertEqual(hostDraft.text, "Words typed on the host")
         XCTAssertNil(hostDraft.editState)
 
-        // A fork from the first turn opens on the client; the host stays on what it showed.
         let shownOnHost = host.store.selectedSessionID
         client.fork(taskID, turnID: "turn-1")
         try await waitUntil {
@@ -194,13 +179,9 @@ final class RemoteTaskControlsTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// A Claude Code task: its permission mode reads its choices first while the task is not connected, Bypass
-    /// permissions waits for its confirmation, `/compact` goes as the composer sends it, and `/clear` starts a new chat the
-    /// host does not switch to.
     func testAClaudeTasksPermissionModeAndCommandsGoThroughTheHostsOwnPaths() async throws {
         let adapter = FakeHarnessAdapter(kind: .claudeCode)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteTaskControlsTests.claude")))
-        // A task from before this run, not connected to its harness yet.
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-task-controls"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Write the guide",
                                     providerSessionID: "claude-session")
@@ -216,7 +197,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         client.select(.task(taskID))
         try await waitUntil { client.taskSettings[taskID]?.contains { $0.role == "permission" } == true }
 
-        // Not connected yet: the menu reads its choices first, as the host's does, and nothing applies before then.
         let detached = try XCTUnwrap(client.taskSettings[taskID]?.first { $0.role == "permission" })
         XCTAssertEqual(detached.prepare, true)
         let early = await client.response(to: .setTaskSetting(taskID: taskID, setting: detached.id, value: "acceptEdits"))
@@ -260,9 +240,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// Antigravity's Bypass permissions from another device, on a new task and an existing one (§15.16, §15.23, §15.28): the
-    /// composer's new-task options offer it with the Mac's confirmation, and neither a start nor a switch takes it until the
-    /// device has its Terminal permission and confirms it. With both, the task starts in it and the task switches to it.
     func testAntigravityBypassPermissionsTakesTheConfirmationAndTheDevicesTerminalPermission() async throws {
         let adapter = FakeHarnessAdapter(kind: .antigravityCLI)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteTaskControlsTests.antigravity")))
@@ -286,7 +263,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         try await waitUntil { client.task(taskID) != nil && client.taskControls }
         let bypass = [AntigravityPermissionMode.optionID: AntigravityPermissionMode.bypass]
 
-        // The new-task composer's options offer Bypass permissions with the words the Mac's menu asks in.
         let options = await client.response(to: .newTaskOptions(projectID: RemoteTaskProjection.chatsProjectID,
             harness: HarnessKind.antigravityCLI.rawValue, composer: true))
         let offered = try XCTUnwrap(options.settings?.first { $0.id == AntigravityPermissionMode.optionID })
@@ -296,14 +272,12 @@ final class RemoteTaskControlsTests: XCTestCase {
             await client.response(to: .createTask(RemoteTaskStart(projectID: RemoteTaskProjection.chatsProjectID,
                 text: "Tidy the docs", harness: HarnessKind.antigravityCLI.rawValue, settings: bypass, confirmed: confirmed)))
         }
-        // Without the Terminal permission the refusal names that permission, confirmed or not.
         let unconfirmedStart = await start(confirmed: false)
         XCTAssertEqual(unconfirmedStart.error?.reason, .terminal)
         let startWithoutTerminal = await start(confirmed: true)
         XCTAssertEqual(startWithoutTerminal.error?.reason, .terminal)
         XCTAssertEqual(startWithoutTerminal.error?.setting, AntigravityPermissionMode.optionID)
 
-        // The task's own menu: read first while it is not connected, then the same two checks.
         client.select(.task(taskID))
         try await waitUntil { client.taskSettings[taskID]?.contains { $0.role == "permission" } == true }
         await client.readTaskSettings(taskID, prepare: true)
@@ -317,7 +291,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         XCTAssertEqual(switchWithoutTerminal.error?.reason, .terminal)
         XCTAssertTrue(host.store.sessions.count == 1, "No task started without the device's Terminal permission")
 
-        // With it, the device's confirmation is what is left to ask.
         try await server.setPermission(.terminal, allowed: true, for: try XCTUnwrap(client.host.deviceID))
         let unconfirmedWithTerminal = await start(confirmed: false)
         XCTAssertEqual(unconfirmedWithTerminal.error?.reason, .confirmation)
@@ -335,9 +308,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// The fixture host acts the controls out for phones (§9, §17): a task's settings change and Bypass permissions waits
-    /// for its confirmation, a task not connected reads them first, Plan mode comes and goes with its command, and an idle
-    /// task's latest message is edited and forked.
     func testTheFixtureHostOffersATasksControls() async throws {
         let stack = try await LoopbackStack()
         defer { stack.stop() }
@@ -362,7 +332,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         client.setTaskSetting(idle, id: "permissionMode", value: "bypassPermissions", confirmed: true)
         try await waitUntil { client.taskSettings[idle]?.first?.elevated == true }
 
-        // The latest turn offers its edit and fork; the edit starts it again with the new words.
         let latest = try XCTUnwrap(conversation.presentation.turns.last)
         XCTAssertEqual(latest.actions.editLatest?.text, "Find the footer links that 404")
         XCTAssertTrue(latest.actions.canFork)
@@ -374,7 +343,6 @@ final class RemoteTaskControlsTests: XCTestCase {
             } == true
         }
 
-        // A task not connected yet reads its settings once a menu opens.
         let child = RemoteFixtureBridge.ID.child
         client.select(.task(child))
         try await waitUntil { client.taskSettings[child] != nil }
@@ -382,7 +350,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         await client.readTaskSettings(child, prepare: true)
         XCTAssertNil(client.taskSettings[child]?.first?.prepare)
 
-        // Codex's Plan mode is a command; the indicator comes and goes with it.
         let codex = RemoteFixtureBridge.ID.history
         client.select(.task(codex))
         let codexConversation = try XCTUnwrap(client.conversations[codex])
@@ -400,9 +367,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         }
     }
 
-    // MARK: - Support
-
-    /// The client paired with a server in front of `host`, that server, and what closes both.
     private static func connect(to host: AppModel) async throws -> (RemoteHostModel, RemoteServer, () -> Void) {
         let stack = try await LoopbackStack(name: "Mac Studio", bridge: AppModelRemoteBridge(model: host))
         let ticket = await stack.server.openPairing()
@@ -418,7 +382,6 @@ final class RemoteTaskControlsTests: XCTestCase {
         })
     }
 
-    /// A finished Codex turn: its request and its answer.
     static func codexTurn(_ index: Int) -> JSONValue {
         .object([
             "id": .string("turn-\(index)"), "status": .string("completed"), "durationMs": .integer(4_000),

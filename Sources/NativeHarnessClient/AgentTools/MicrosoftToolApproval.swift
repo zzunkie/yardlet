@@ -1,10 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// What Claude Code's request card says for a Microsoft tool that writes: an Outlook send or a
-/// message changed, an Outlook event created, changed, deleted, or answered, a OneDrive file or
-/// folder created, or a Teams message sent. A draft to send shows what it holds, read from Outlook first. Claude Code asks before each such call; the card offers
-/// no "always allow".
 enum MicrosoftToolApproval {
     static func request(_ service: LocalConnectorService, tool: String, account: String?,
                         input: JSONValue, draft: MailDraftPreview? = nil) -> (title: String, detail: String)? {

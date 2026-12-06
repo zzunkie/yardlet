@@ -1,10 +1,5 @@
 import Foundation
 
-/// Codex product adapter over the typed `yardlet.codex` YHP extension surface.
-///
-/// The generic compatibility adapter owns canonical lifecycle projection. This wrapper adds the
-/// native Codex product protocols without forwarding around YHP, so AppModel keeps its existing
-/// capability-driven casts while every provider operation crosses a typed request/event boundary.
 actor YHPCodexCompatibilityAdapter:
     VersionedHarnessAdapter,
     CodexCapabilityProviding,
@@ -24,9 +19,6 @@ actor YHPCodexCompatibilityAdapter:
 
     nonisolated let codexAdapter: CodexAdapter?
     private let core: YHPCompatibilityAdapter
-    /// The wrapped adapter still owns the process and the `thread/start` request it sends, so a
-    /// project's extra roots, the Yardlet MCP server, and the provider's instruction-source answer
-    /// cross this wrapper instead of stopping at it.
     nonisolated let launchFacets: WrappedAdapterLaunchFacets
     private let payloadCodec = HarnessProtocolPayloadCodec()
     private var nextClientTurnSequence: UInt64 = 0
@@ -39,25 +31,15 @@ actor YHPCodexCompatibilityAdapter:
         UUID: AsyncStream<CodexTaskState>.Continuation
     ] = [:]
     private var presentationTasks: [UUID: Task<Void, Never>] = [:]
-    /// Whether the adapter sends live presentation as revisioned patches when asked. Each
-    /// session's chain is the presentation at its newest applied revision; a patch against any
-    /// other revision is dropped and a complete snapshot read instead.
     private let acceptsPresentationPatches: Bool
     private var presentationChains: [UUID: CodexYHPPresentationChain] = [:]
     private var presentationResyncs: Set<UUID> = []
-    /// Sessions whose published presentation equals their chain's.
     private var publishedChainSessionIDs: Set<UUID> = []
-    /// Live patches applied and complete snapshots asked for after a gap, for measurement.
     private(set) var appliedPresentationPatchCount = 0
     private(set) var presentationResyncCount = 0
 
-    /// The thread's MCP servers (`mcpServerStatus/list`) have no YHP operation; the read goes to
-    /// the wrapped adapter.
     private let mcpStatusReading: (any HarnessMCPServerStatusReading)?
-    /// Nor have the thread's background terminals (`thread/backgroundTerminals/list`, App Server 0.163): the session
-    /// rail lists them and the memory saver keeps a thread that has one.
     private let backgroundTerminalControl: (any CodexBackgroundTerminalControlling)?
-    /// Nor has turning a skill on or off (`skills/config/write`): the harness settings sheet's switch.
     private let skillSwitching: (any HarnessSkillSwitching)?
 
     init(adapter: any HarnessAdapter, manifest: HarnessAdapterManifest) {
@@ -243,15 +225,12 @@ actor YHPCodexCompatibilityAdapter:
         for session: HarnessSessionHandle
     ) async throws -> AsyncStream<CodexTaskState> {
         let localSessionID = session.localSessionID
-        // Preserve the latest-snapshot policy through the product's YHP boundary too.
-        // Protocol events remain lossless; only superseded UI snapshots can be skipped.
         let stream = AsyncStream<CodexTaskState>.makeStream(bufferingPolicy: .bufferingNewest(1))
         stream.continuation.yield(presentationBySessionID[localSessionID] ?? .empty)
         presentationContinuations[localSessionID]?.finish()
         presentationContinuations[localSessionID] = stream.continuation
 
         presentationTasks.removeValue(forKey: localSessionID)?.cancel()
-        // The replay starts from the oldest event the core kept, so the chain starts over too.
         presentationChains.removeValue(forKey: localSessionID)
         publishedChainSessionIDs.remove(localSessionID)
         let protocolEvents = await core.protocolEvents(for: localSessionID)
@@ -266,8 +245,6 @@ actor YHPCodexCompatibilityAdapter:
         return stream.stream
     }
 
-    /// The session's events end with its provider connection, which ends any turn with it, as the
-    /// wrapped adapter forgets it too.
     private func endProtocolEvents(for localSessionID: UUID) {
         activeTurnIDs.removeValue(forKey: localSessionID)
     }
@@ -614,8 +591,6 @@ actor YHPCodexCompatibilityAdapter:
         await core.close(session)
     }
 
-    /// `startingLivePatches` asks the adapter to restart the session's live patch chain, which
-    /// it does with its next live update.
     private func readPresentation(
         for session: HarnessSessionHandle,
         refresh: Bool,
@@ -641,7 +616,6 @@ actor YHPCodexCompatibilityAdapter:
                 livePatches: startingLivePatches && acceptsPresentationPatches ? true : nil
             )
         )
-        // A read answers outside the event order, so it is never the base of a patch.
         publishedChainSessionIDs.remove(localSessionID)
         return publish(snapshot)
     }
@@ -676,8 +650,6 @@ actor YHPCodexCompatibilityAdapter:
             let localSessionID = patch.localSessionID
             guard var chain = presentationChains.removeValue(forKey: localSessionID),
                   chain.revision == patch.baseRevision else {
-                // A gap: this patch needs a base other than the one held. No patch applies
-                // until a complete snapshot starts the chain again.
                 requestPresentationResync(for: localSessionID)
                 return
             }
@@ -691,9 +663,6 @@ actor YHPCodexCompatibilityAdapter:
             }
             presentationChains[localSessionID] = chain
             appliedPresentationPatchCount += 1
-            // When the last presentation published was the chain's, a patch that changed the
-            // chain changed it too; comparing a long thread to learn that would cost what the
-            // patch saved.
             let knownChanged = changesPresentation && publishedChainSessionIDs.contains(localSessionID)
             publish(
                 chain.state,
@@ -709,8 +678,6 @@ actor YHPCodexCompatibilityAdapter:
         }
     }
 
-    /// After the read, the adapter's next live update is a complete snapshot, so patches that
-    /// arrive before it were sent before the read and are dropped without asking again.
     private func requestPresentationResync(for localSessionID: UUID) {
         guard presentationResyncs.insert(localSessionID).inserted else { return }
         presentationResyncCount += 1
@@ -754,8 +721,6 @@ actor YHPCodexCompatibilityAdapter:
         serverRequestsByID: [String: HarnessProtocolCodexServerRequest],
         knownChanged: Bool = false
     ) {
-        // Events cross YHP after the answers they may predate, so a presentation applied after a
-        // submit can still be one from before its turn.
         if state.knowsActiveTurn(activeTurnIDs[localSessionID]) {
             activeTurnIDs[localSessionID] = activeTurnID
         }
@@ -795,7 +760,6 @@ actor YHPCodexCompatibilityAdapter:
     }
 }
 
-/// The thread lifecycle crosses YHP as the typed `yardlet.codex.thread.*` requests.
 extension YHPCodexCompatibilityAdapter: CodexBackgroundTerminalControlling {
     func backgroundTerminals(in session: HarnessSessionHandle) async throws -> [CodexBackgroundTerminal] {
         try await requireBackgroundTerminals().backgroundTerminals(in: session)
@@ -843,13 +807,10 @@ extension YHPCodexCompatibilityAdapter: HarnessTaskTitleSuggesting {
     }
 }
 
-/// A Codex task forks its attached thread through YHP (`yardlet.codex.session.fork`).
 extension YHPCodexCompatibilityAdapter: HarnessSessionBranching {
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { .attachedSession }
 }
 
-/// A session's presentation at the newest revision the host applied, with the wire form of its
-/// server requests, which answerability checks against.
 struct CodexYHPPresentationChain: Equatable, Sendable {
     var revision: UInt64
     var state: CodexTaskState
@@ -872,9 +833,6 @@ enum CodexYHPProjection {
         )
     }
 
-    /// Applies `patch` to the chain at its base revision. Only the turns and items the patch
-    /// names are projected; everything else keeps the chain's values. Returns false, leaving the
-    /// chain unusable, when the patch names something the chain does not hold.
     static func apply(
         _ patch: HarnessProtocolCodexPresentationPatch,
         to chain: inout CodexYHPPresentationChain

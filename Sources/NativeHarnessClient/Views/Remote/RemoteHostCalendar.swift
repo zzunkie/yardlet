@@ -1,11 +1,7 @@
 import SwiftUI
 import YardletRemote
 
-/// The host's calendar in its window (docs/REMOTE_PROTOCOL.md §15.38): the local calendar's sidebar and days over the
-/// host's accounts, its scheduled runs the host's schedules, an event handed to an agent in a new chat on the host, and
-/// the host's Settings for a sign-in. A device without the Mail and Calendar permission is told where to allow it.
 extension RemoteHostView {
-    /// The calendar shows in place of the tasks while the host's is on and the person chose it.
     var showsCalendar: Bool { shell.section == .calendar && model.calendar.isEnabled && !model.showsSchedules }
 
     func selectSection(_ section: ShellSection) {
@@ -47,7 +43,6 @@ extension RemoteHostView {
         }
     }
 
-    /// One of the host's schedules, among the scheduled tasks.
     func openHostSchedule(_ id: UUID) {
         shell.section = .tasks
         model.showsArchive = false
@@ -56,7 +51,6 @@ extension RemoteHostView {
         model.select(.schedule(id.uuidString))
     }
 
-    /// The calendar at the event's day, the event chosen beside the days.
     func showEvent(_ event: CalendarEvent) {
         let window = shell.calendarWindow
         if !window.range.contains(event.start) { window.show(event.start, as: window.span) }
@@ -64,7 +58,6 @@ extension RemoteHostView {
         selectSection(.calendar)
     }
 
-    /// "Hand to an agent…": a new chat on the host whose draft names it, as the local window starts one.
     func askAgent(_ reference: String) {
         drafts.newTaskProjectID = RemoteTaskProjection.chatsProjectID
         let draft = drafts.newTask
@@ -80,7 +73,6 @@ extension RemoteHostView {
     }
 }
 
-/// What this device may not use until the host allows it, and where.
 struct RemotePermissionNote: View {
     let text: String
 

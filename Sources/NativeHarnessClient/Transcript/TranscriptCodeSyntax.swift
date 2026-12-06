@@ -1,6 +1,5 @@
 import Foundation
 
-/// Small, bounded lexical styling. Unknown languages remain plain text; source is never rewritten.
 enum TranscriptCodeSyntax {
     enum Kind: Int, CaseIterable, Sendable { case comment, string, keyword, number }
     struct Token: Equatable, Sendable {
@@ -45,7 +44,6 @@ enum TranscriptCodeSyntax {
 }
 
 enum TranscriptCopyPayload {
-    /// Resolve at click time from the complete response, never from the truncated render window.
     static func code(in source: String, blockIndex: Int) -> String? {
         code(in: source, blockPath: [blockIndex])
     }

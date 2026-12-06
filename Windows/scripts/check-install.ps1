@@ -1,19 +1,3 @@
-# Installs, updates and removes the packed Windows app as a person would, with a feed in a folder on the runner
-# (docs/PLATFORM_PORTABILITY.md, "Installing and updating the Windows app"). pack.ps1 packs the build twice, as
-# -FirstVersion and -NextVersion, both reading the folder -Feed for updates. The Windows App Runtime's packages are
-# first taken from this Windows user where Windows lets them go (on the runner the framework stays, as on a PC that
-# has the framework alone, the case a PC showed), and the first's Setup.exe installs the app
-# without a window; its install hook must put the runtime's packages the app carries in place and end in time, and
-# the installed app must have Yardlet's name and pack version in its executable's version resource, its icon and a
-# Start menu shortcut, and find no update. The next version's files then replace the feed's: the app opened again must
-# download it and, once its window is closed, hand it to Velopack's updater, which puts it in place; opened once
-# more it must be that version. The next version is signed with a certificate made for the check, as a release is
-# signed with Yardlet's (vpk's signtool with a certificate in this user's store): its Setup.exe and the executable it
-# installs must carry that signature, and the Windows App SDK's bootstrapper keeps Microsoft's. Opened as a person opens it,
-# not elevated, the app must register for notifications as Yardlet, including after an update over a registration
-# carrying the old executable name. Removing it, also not elevated, must take the installed folder,
-# the shortcut, the entry in Settings > Apps and the notifications' registration, and leave %LOCALAPPDATA%\Yardlet, the
-# app's own data, as it was. It writes the event logs, Velopack's logs, screenshots and a summary to -OutDirectory.
 param(
     [Parameter(Mandatory)] [string] $Binaries,
     [Parameter(Mandatory)] [string] $OutDirectory,
@@ -118,8 +102,6 @@ $executable = Join-Path $installRoot 'current\NativeHarnessClient.exe'
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Yardlet.lnk'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\YardletApp'
 $data = Join-Path $env:LOCALAPPDATA 'Yardlet'
-# The AppUserModelID Velopack gives the installed app, which its notifications are registered under, and the entry
-# registering writes for it.
 $appUserModelID = 'velopack.YardletApp'
 $appUserModelIDKey = "HKCU:\Software\Classes\AppUserModelId\$appUserModelID"
 $script:process = $null
@@ -153,8 +135,6 @@ function Finish([string] $result) {
     exit 0
 }
 
-# What the app's data folder holds, by name, size and time of the last write, to compare after installing and
-# removing. The files are not opened: another process may hold one, as the session index was once held on the runner.
 function Data-Listing {
     if (-not (Test-Path $data)) { return '(none)' }
     (Get-ChildItem $data -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -182,8 +162,6 @@ function Check-VersionInfo([string] $label, [string] $version) {
     }
 }
 
-# Opens the installed app with its own event log, waits for its window and for the line its updater writes once
-# it has looked, and returns that line. The app stays open. With -Medium it is not elevated (MediumIntegrity).
 function Open-Installed([string] $label, [switch] $Medium) {
     $log = Join-Path $OutDirectory "$Name-$label-events.log"
     $env:YARDLET_QA_EVENT_LOG = $log
@@ -194,7 +172,6 @@ function Open-Installed([string] $label, [switch] $Medium) {
             -RedirectStandardError (Join-Path $OutDirectory "$Name-$label-stderr.txt") `
             -RedirectStandardOutput (Join-Path $OutDirectory "$Name-$label-stdout.txt")
     }
-    # Its handle, taken while it runs, keeps the exit code readable once it has quit.
     [void]$script:process.Handle
     $shown =Wait-For { $script:process.Refresh(); $script:process.HasExited -or $script:process.MainWindowHandle -ne [IntPtr]::Zero } 90
     if ($script:process.HasExited -or -not $shown) {
@@ -203,15 +180,12 @@ function Open-Installed([string] $label, [switch] $Medium) {
     }
     $looked = Wait-For { Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -like 'update: *' -and $_ -notlike 'update: current *' } | Select-Object -First 1 } 120
     $summary["$label"] = (Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -like 'update: *' }) -join ' | '
-    # The window, drawn: its tasks are read and shown a moment after it is ready.
     [void](Wait-For { (Get-Content $log -ErrorAction SilentlyContinue) -contains 'ready' } 30)
     Start-Sleep -Seconds 3
     Save-Screen $label
     return $looked
 }
 
-# Closes the app's window as a person would, so it quits through its own end, and waits for it to exit. It must
-# end cleanly: a crash as the process ends shows only in its exit code, such as 0xC0000409 for an abort.
 function Close-Installed([string] $label) {
     [void]$script:process.CloseMainWindow()
     if (-not (Wait-For { $script:process.HasExited } 30)) { Finish "$label`: did not quit when its window closed" }
@@ -219,7 +193,6 @@ function Close-Installed([string] $label) {
     if ($code -ne 0) { Finish ("$label`: quit with exit code 0x{0:X8}" -f $code) }
 }
 
-# The first version, installed.
 $first = Join-Path $env:RUNNER_TEMP 'yardlet-pack-first'
 $next = Join-Path $env:RUNNER_TEMP 'yardlet-pack-next'
 foreach ($folder in @($Feed, $first, $next)) {
@@ -227,7 +200,6 @@ foreach ($folder in @($Feed, $first, $next)) {
     New-Item -ItemType Directory $folder | Out-Null
 }
 & (Join-Path $PSScriptRoot 'pack.ps1') -Binaries $Binaries -OutDirectory $first -Version $FirstVersion -UpdateFeed $Feed
-# Windows PowerShell's PKI module makes the certificate, in this user's store, where signtool finds it by thumbprint.
 $thumbprint = (powershell.exe -NoProfile -Command ("(New-SelfSignedCertificate -Type CodeSigningCert -Subject " +
     "'CN=Yardlet install check' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)).Thumbprint")).Trim()
 if ($thumbprint -notmatch '^[0-9A-F]{40}$') { Finish "no certificate for the check: $thumbprint" }
@@ -243,9 +215,6 @@ if (-not $summary.nextSetupSigned) { Finish "the next version's Setup.exe is not
 Copy-Item "$first\*" $Feed
 $before = Data-Listing
 
-# The Windows App Runtime's packages for x64 the app carries, by the names MSIX.identities gives, taken from this user:
-# the packages that depend on the framework first. The runner's installer added them for every user earlier; Windows
-# keeps the framework for the user, and the rest go.
 $runtimePackages = @(Get-Content (Join-Path $Binaries 'WindowsAppRuntime\MSIX.identities') | ForEach-Object {
     (($_ -split '=', 2)[1] -split '_')[0]
 } | Sort-Object { if ($_ -like '*.Singleton*') { 0 } elseif ($_ -like '*.Main*') { 1 } elseif ($_ -like '*.DDLM*') { 2 } else { 3 } })
@@ -261,7 +230,6 @@ foreach ($package in $runtimePackages) {
 }
 $summary.runtimeBefore = Runtime-Listing
 
-# The install hook writes what it put in place to the event log the installer's environment names.
 $hookLog = Join-Path $OutDirectory "$Name-hooks-events.log"
 New-Item -ItemType File -Force $hookLog | Out-Null
 $env:YARDLET_QA_EVENT_LOG = $hookLog
@@ -293,18 +261,15 @@ $summary.version = Installed-Version
 if ($summary.version -ne $FirstVersion) { Finish "installed $($summary.version), not $FirstVersion" }
 if ((Data-Listing) -ne $before) { Finish 'installing changed the data folder' }
 
-# Nothing newer in the feed yet, and nothing of the runtime missing.
 $looked = Open-Installed 'first' -Medium
 if ("$looked" -ne 'update: none') { Finish "first: $looked" }
 $summary.runtimeAtStart = (Get-Content (Join-Path $OutDirectory "$Name-first-events.log") | Where-Object { $_ -like 'runtime: *' }) -join ' | '
 if ($summary.runtimeAtStart -notlike 'runtime: in place*') { Finish "first: $($summary.runtimeAtStart)" }
 Close-Installed 'first'
-# Keep an existing registration with the name older builds wrote, to check it is refreshed after updating.
 $summary.firstNotificationName = (Get-ItemProperty $appUserModelIDKey -ErrorAction SilentlyContinue).DisplayName
 if ($summary.firstNotificationName -ne 'Yardlet') { Finish "first: notification name is $($summary.firstNotificationName)" }
 Set-ItemProperty $appUserModelIDKey -Name DisplayName -Value 'NativeHarnessClient'
 
-# The next version in the feed: downloaded while the app runs, put in place once it quits.
 Get-ChildItem $Feed | Remove-Item -Recurse -Force
 Copy-Item "$next\*" $Feed
 $looked = Open-Installed 'update'
@@ -314,8 +279,6 @@ $handed = Get-Content (Join-Path $OutDirectory "$Name-update-events.log") | Wher
 $summary.handed = "$handed"
 if (-not $handed) { Finish 'the update was not handed to the updater' }
 if (-not (Wait-For { (Installed-Version) -eq $NextVersion } 90)) { Finish "still $(Installed-Version) after quitting" }
-# The updater runs the new version's hook after it swaps the folder, and then ends whatever runs from the installed
-# folder; the app is opened once it has finished.
 if (-not (Wait-For { -not (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installRoot) }) } 90)) {
     Finish 'the updater did not finish'
 }
@@ -335,9 +298,6 @@ if (-not (Get-Content (Join-Path $OutDirectory "$Name-updated-events.log") | Whe
 }
 Close-Installed 'updated'
 
-# Notifications, as a person's app has them: opened not elevated, the app registers for them as it starts, which writes
-# its AppUserModelID's entry and the CLSID of its activator under HKCU\Software\Classes. A notification is then posted
-# under its AppUserModelID for the notification center to keep, where Windows lets one be read on the runner.
 $looked = Open-Installed 'registered' -Medium
 if ("$looked" -ne 'update: none') { Finish "registered: $looked" }
 $summary.notifications = (Get-Content (Join-Path $OutDirectory "$Name-registered-events.log") | Where-Object { $_ -like 'notifications: *' }) -join ' | '
@@ -348,8 +308,6 @@ $activator = (Get-ItemProperty $appUserModelIDKey -ErrorAction SilentlyContinue)
 $summary.activator = "$activator"
 if (-not $activator -or -not (Test-Path "HKCU:\Software\Classes\CLSID\$activator")) { Finish 'registered: no AppUserModelId or CLSID entry' }
 Close-Installed 'registered'
-# The notifications Windows keeps for the app, or the error reading them gave, through Windows PowerShell, which reaches
-# Windows' notification API; with -Post one is posted first.
 function Notification-Count([switch] $Post) {
     $command = @"
 [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
@@ -367,9 +325,6 @@ if (`$$($Post.IsPresent)) {
 }
 $summary.notificationsKept = Notification-Count -Post
 
-# Removed, as Settings > Apps removes it, not elevated, so its uninstall hook can let go of the notifications. The app
-# wrote to its data folder while it was open; removing it must change nothing there. Any Yardlet still running is
-# recorded, since one would hold the data folder's files.
 $summary.running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*NativeHarnessClient.exe' } |
     ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; '
 $before = Data-Listing
@@ -392,8 +347,6 @@ if ($summary.uninstallNotifications -ne 'notifications: removed the notification
 }
 if (Test-Path $appUserModelIDKey) { Finish 'the notifications'' AppUserModelId entry is left' }
 if (Test-Path "HKCU:\Software\Classes\CLSID\$activator") { Finish 'the notifications'' CLSID entry is left' }
-# A count read before and after: a notification the notification center kept must be gone. Where Windows does not let
-# the runner read them, the summary says so and the registration above is the check.
 $summary.notificationsLeft = Notification-Count
 if (($summary.notificationsKept -as [int]) -ge 1 -and ($summary.notificationsLeft -as [int]) -ge 1) {
     Finish 'notifications are left in the notification center'

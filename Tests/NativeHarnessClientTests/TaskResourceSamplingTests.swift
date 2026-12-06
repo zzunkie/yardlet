@@ -6,21 +6,16 @@ import SwiftTerm
 import XCTest
 @testable import NativeHarnessClient
 
-/// Task Resource Usage's sampler: CPU over a tree of processes from an injected process table, what
-/// counts toward which task (Yardlet's own processes, the Claude processes other apps run, shared
-/// Codex App Servers, terminal and bash-mode shells), the busy indicator's hysteresis, publication,
-/// and the sampler's own cost on the real process table.
 final class TaskResourceSamplingTests: XCTestCase {
-    // MARK: - CPU over a tree
 
     func testCPUIsEachTreesChangeOverTheIntervalAndOnlyItsProcessesAreRead() {
         let table = FakeProcessTable()
         table.set(1, parent: 0)
-        table.set(500, parent: 1)                       // Yardlet
-        table.set(600, parent: 500, cpu: 1.0, memory: 100 << 20)   // the task's CLI
-        table.set(601, parent: 600, cpu: 2.0, memory: 50 << 20)    // a test runner
-        table.set(602, parent: 601, cpu: 0.5, memory: 10 << 20)    // its worker
-        table.set(700, parent: 1, cpu: 50)              // someone else's process
+        table.set(500, parent: 1)
+        table.set(600, parent: 500, cpu: 1.0, memory: 100 << 20)
+        table.set(601, parent: 600, cpu: 2.0, memory: 50 << 20)
+        table.set(602, parent: 601, cpu: 0.5, memory: 10 << 20)
+        table.set(700, parent: 1, cpu: 50)
         let task = UUID()
         let roots = [TaskResourceRoot(owner: .task(task), location: .yardlet, processID: 600)]
         var sampler = TaskResourceSampler()
@@ -49,11 +44,9 @@ final class TaskResourceSamplingTests: XCTestCase {
         var sampler = TaskResourceSampler()
         _ = sampler.sample(roots, table: table, at: Self.time(0))
 
-        // 601 used one more second, ended, and its parent collected it; a new process took its ID.
         table.addEndedChildrenCPU(600, 6)
         table.set(601, parent: 600, start: Self.wall(2), cpu: 1)
         let second = sampler.sample(roots, table: table, at: Self.time(3))
-        // The old 601's last second, through its parent, and the new 601's whole second.
         XCTAssertEqual(second[0].cpuNanoseconds, 2_000_000_000)
         XCTAssertEqual(second[0].processCount, 2)
     }
@@ -67,18 +60,15 @@ final class TaskResourceSamplingTests: XCTestCase {
         var sampler = TaskResourceSampler()
         _ = sampler.sample(roots, table: table, at: Self.time(0))
 
-        // 601 has ended and its usage cannot be read, but its parent has not collected it yet.
         table.setUsage(601, nil)
         XCTAssertEqual(sampler.sample(roots, table: table, at: Self.time(3))[0].cpuNanoseconds, 0)
 
-        // Collected: its final 10.5 s move into the parent. Only the half second not yet seen counts.
         table.remove(601)
         table.addEndedChildrenCPU(600, 10.5)
         let collected = sampler.sample(roots, table: table, at: Self.time(6))
         XCTAssertEqual(collected[0].cpuNanoseconds, 500_000_000)
         XCTAssertEqual(collected[0].processCount, 1)
 
-        // The task's process has ended: nothing is left to count.
         table.remove(600)
         XCTAssertEqual(sampler.sample(roots, table: table, at: Self.time(9)), [])
     }
@@ -94,30 +84,23 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(second[0].cpuNanoseconds, 2_400_000_000)
     }
 
-    // MARK: - Shared hosts split by task
-
-    /// A Codex App Server's and `agy acp`'s commands count, with what they start, for the task their
-    /// environment names: the Yardlet MCP server's task (a subagent's counts for its host task), the
-    /// Codex thread or the Antigravity conversation. A value the host itself carries names no task; what
-    /// names none stays with the host. Processes left to launchd count for the task they name.
     func testASharedHostsCommandsCountForTheirTasks() {
         let taskA = UUID(), taskC = UUID(), taskD = UUID(), host = UUID(), subagent = UUID(), claudeTask = UUID()
         let table = FakeProcessTable()
         table.set(1, parent: 0)
-        table.set(500, parent: 1)                                               // Yardlet
-        table.set(800, parent: 500, memory: 1, environment: ["CODEX_THREAD_ID": "outer"]) // a Codex App Server
+        table.set(500, parent: 1)
+        table.set(800, parent: 500, memory: 1, environment: ["CODEX_THREAD_ID": "outer"])
         table.set(801, parent: 800, memory: 10, environment: ["CODEX_THREAD_ID": "Thread-C"])
-        table.set(802, parent: 801, memory: 10)                                 // its build
+        table.set(802, parent: 801, memory: 10)
         table.set(803, parent: 800, memory: 100, environment: [
-            "YARDLET_TOOLS_SESSION": taskA.uuidString, "CODEX_THREAD_ID": "outer"])  // task A's yardlet-mcp
-        table.set(804, parent: 800, memory: 1_000)                              // another MCP server
+            "YARDLET_TOOLS_SESSION": taskA.uuidString, "CODEX_THREAD_ID": "outer"])
+        table.set(804, parent: 800, memory: 1_000)
         table.set(805, parent: 800, memory: 1_000, environment: ["CODEX_THREAD_ID": "outer"])
-        table.set(1_100, parent: 500, memory: 1)                                // agy acp
+        table.set(1_100, parent: 500, memory: 1)
         table.set(1_101, parent: 1_100, memory: 10, environment: ["ANTIGRAVITY_CONVERSATION_ID": "Conv-D"])
         table.set(1_102, parent: 1_100, memory: 100, environment: ["YARDLET_TOOLS_SESSION": subagent.uuidString])
         table.set(1_103, parent: 1_102, memory: 100)
-        table.set(1_104, parent: 1_100, memory: 1_000)                          // its language server
-        // Left to launchd when their shells ended.
+        table.set(1_104, parent: 1_100, memory: 1_000)
         table.set(1_000, parent: 1, memory: 10_000, environment: ["CODEX_THREAD_ID": "thread-c"])
         table.set(1_001, parent: 1_000, memory: 10_000)
         table.set(1_002, parent: 1, memory: 100_000, environment: [
@@ -148,7 +131,6 @@ final class TaskResourceSamplingTests: XCTestCase {
                        [801, 802, 1_000, 1_001], "A task's split processes are where its servers are looked for")
         XCTAssertFalse(sampler.claimedProcessIDs.contains(1_004))
 
-        // Each process's environment is read once in its life.
         let readsBefore = environments.count
         _ = sampler.sample([
             TaskResourceRoot(owner: server, location: .yardlet, processID: 800),
@@ -161,15 +143,13 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(environments.count, readsBefore - 1, "An ended process is forgotten")
     }
 
-    /// When a task's command under a shared host ends, the kernel moves its time into the host's total:
-    /// the host's row does not jump by it, and the task's row keeps what its other processes used.
     func testACommandEndingUnderASharedHostMovesNoTimeAcrossOwners() {
         let task = UUID()
         let table = FakeProcessTable()
-        table.set(800, parent: 1, cpu: 1)                                              // the App Server
-        table.set(801, parent: 800, cpu: 10, environment: ["CODEX_THREAD_ID": "thread-c"]) // the task's shell
-        table.set(802, parent: 801, cpu: 5)                                            // its compiler
-        table.set(803, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])  // a test runner
+        table.set(800, parent: 1, cpu: 1)
+        table.set(801, parent: 800, cpu: 10, environment: ["CODEX_THREAD_ID": "thread-c"])
+        table.set(802, parent: 801, cpu: 5)
+        table.set(803, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])
         let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
         let roots = [TaskResourceRoot(owner: server, location: .yardlet, processID: 800)]
         let attribution = TaskResourceAttribution(codexThreads: ["thread-c": task])
@@ -182,7 +162,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         }
         _ = sample(0)
 
-        // The compiler used one more second and ended; the task's shell collected it.
         table.addCPU(802, 1)
         table.remove(802)
         table.addEndedChildrenCPU(801, 6)
@@ -191,7 +170,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(cpu[.task(task)], 1_000_000_000)
         XCTAssertEqual(cpu[server], 100_000_000)
 
-        // The shell ended too and the App Server collected all of it (16 s), while the test runner ran 3 s.
         table.remove(801)
         table.addEndedChildrenCPU(800, 16)
         table.addCPU(800, 0.2)
@@ -201,14 +179,12 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(cpu[.task(task)], 3_000_000_000, "The task's row loses nothing")
     }
 
-    /// A host's process below its root (`codex app-server` under Yardlet's wrapper, `agy acp`'s
-    /// language server) that collects a task's ended command does not jump by it either.
     func testAHostsInnerProcessCollectingATasksCommandDoesNotJump() {
         let task = UUID()
         let table = FakeProcessTable()
-        table.set(800, parent: 1, cpu: 1)                                                  // the wrapper
-        table.set(804, parent: 800, cpu: 2)                                                // codex app-server
-        table.set(805, parent: 804, cpu: 30, environment: ["CODEX_THREAD_ID": "thread-c"]) // the task's build
+        table.set(800, parent: 1, cpu: 1)
+        table.set(804, parent: 800, cpu: 2)
+        table.set(805, parent: 804, cpu: 30, environment: ["CODEX_THREAD_ID": "thread-c"])
         let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
         let roots = [TaskResourceRoot(owner: server, location: .yardlet, processID: 800)]
         let attribution = TaskResourceAttribution(codexThreads: ["thread-c": task])
@@ -224,15 +200,13 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(cpu.first { $0.owner == server }?.cpuNanoseconds, 300_000_000)
     }
 
-    /// A task's shell and its build, split from a host, ending in the same interval: their time went to
-    /// the host, so the task's other process keeps its CPU.
     func testASplitShellAndItsChildEndingTogetherTakeNothingFromTheTask() {
         let task = UUID()
         let table = FakeProcessTable()
-        table.set(800, parent: 1, cpu: 1)                                                  // the App Server
-        table.set(801, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])  // sh -c
-        table.set(802, parent: 801, cpu: 40)                                               // a heavy build
-        table.set(803, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])  // a test runner
+        table.set(800, parent: 1, cpu: 1)
+        table.set(801, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])
+        table.set(802, parent: 801, cpu: 40)
+        table.set(803, parent: 800, cpu: 1, environment: ["CODEX_THREAD_ID": "thread-c"])
         let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
         let roots = [TaskResourceRoot(owner: server, location: .yardlet, processID: 800)]
         let attribution = TaskResourceAttribution(codexThreads: ["thread-c": task])
@@ -251,13 +225,11 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(cpu[server], 0)
     }
 
-    /// Through the engine, with servers not looked for: a subagent's own process and its shared-host
-    /// commands count for the task that shows it.
     func testTheEngineCountsSubagentsAndSharedHostsForTheirTasks() async {
         let task = UUID(), run = UUID(), codexTask = UUID()
         let table = FakeProcessTable()
-        table.set(600, parent: 1, memory: 1)                    // a Claude subagent's CLI
-        table.set(800, parent: 1, memory: 2)                    // the App Server
+        table.set(600, parent: 1, memory: 1)
+        table.set(800, parent: 1, memory: 2)
         table.set(801, parent: 800, memory: 4, environment: ["CODEX_THREAD_ID": "subagent-thread"])
         table.set(802, parent: 800, memory: 8, environment: ["CODEX_THREAD_ID": "task-thread"])
         let registry = TaskProcessRegistry()
@@ -274,8 +246,6 @@ final class TaskResourceSamplingTests: XCTestCase {
                        [.task(task): 5, server: 2, .task(codexTask): 8])
     }
 
-    /// A tree first found already running (another app's Claude process, seen once Yardlet starts)
-    /// sets its baseline; its earlier CPU is not taken for a burst.
     func testATreeFoundAlreadyRunningStartsFromABaseline() {
         let table = FakeProcessTable()
         table.set(600, parent: 1, cpu: 1)
@@ -292,8 +262,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(next.first { $0.owner == b.owner }?.cpuNanoseconds, 1_500_000_000)
     }
 
-    /// A registration whose process ended unnoticed is not followed into another process that took
-    /// its ID later.
     func testARegisteredRootWhoseIDWasTakenIsNotFollowed() {
         let table = FakeProcessTable()
         table.set(600, parent: 1, cpu: 1)
@@ -306,13 +274,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(sampler.sample(roots, table: table, at: Self.time(6)).count, 0)
     }
 
-    // MARK: - Attribution
-
-    /// Claude processes other apps run, from fixture `sessions/<pid>.json` files: a task's
-    /// conversation counts only through its own account's `sessions` folder (a Session Switch
-    /// account links its folder to the shared one), a stale file whose ID another process took is
-    /// skipped, as is a Claude process under Yardlet, and the Claude app is told apart by its
-    /// `entrypoint`.
     func testClaudeProcessesAnotherAppRunsCountForTheTaskWithTheirConversation() async throws {
         let root = try temporaryFolder("claude-sessions")
         let shared = root.appending(path: "home/.claude", directoryHint: .isDirectory)
@@ -345,11 +306,11 @@ final class TaskResourceSamplingTests: XCTestCase {
 
         let table = FakeProcessTable()
         table.set(1, parent: 0)
-        table.set(500, parent: 1)                       // Yardlet
-        table.set(77, parent: 1)                        // the Claude app's wrapper
+        table.set(500, parent: 1)
+        table.set(77, parent: 1)
         table.set(600, parent: 77, start: started, cpu: 1, memory: 200 << 20)
-        table.set(601, parent: 600, cpu: 30, memory: 80 << 20)     // pytest
-        table.set(602, parent: 601, cpu: 30, memory: 80 << 20)     // a pytest worker
+        table.set(601, parent: 600, cpu: 30, memory: 80 << 20)
+        table.set(602, parent: 601, cpu: 30, memory: 80 << 20)
         table.set(610, parent: 1, start: started, cpu: 1)
         table.set(620, parent: 1, start: started, cpu: 1)
         table.set(630, parent: 500, start: started, cpu: 1)
@@ -361,7 +322,6 @@ final class TaskResourceSamplingTests: XCTestCase {
             ClaudeConversationReference(taskID: taskB, providerSessionID: terminal, configDirectory: shared),
             ClaudeConversationReference(taskID: taskC, providerSessionID: stale, configDirectory: shared),
             ClaudeConversationReference(taskID: taskD, providerSessionID: underYardlet, configDirectory: shared),
-            // The same conversation ID under an account whose `sessions` is its own folder.
             ClaudeConversationReference(taskID: taskE, providerSessionID: held, configDirectory: accountB)
         ])
         let engine = TaskResourceEngine(table: table, registry: TaskProcessRegistry(), ownProcessID: 500,
@@ -375,8 +335,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(usages[1].processCount, 1)
     }
 
-    /// The CLI Yardlet starts for a Claude task registers under the task while it runs, and its tree
-    /// (here the CLI and a command it started) counts toward the task on the real process table.
     func testTheClaudeCLIYardletStartsCountsWithItsChildrenForItsTask() async throws {
         let root = try temporaryFolder("claude-cli")
         let executable = try Self.parentWithChild(in: root)
@@ -400,7 +358,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(afterStop, [])
     }
 
-    /// The App Server a Codex adapter starts is its own row for its account, whatever tasks share it.
     func testTheCodexAppServerIsItsOwnRowForItsAccount() async throws {
         let root = try temporaryFolder("codex-server")
         let executable = try Self.parentWithChild(in: root)
@@ -420,7 +377,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertTrue(registry.registered.isEmpty)
     }
 
-    /// The registry's Codex adapter starts its App Server under the account and scope it serves.
     func testTheRegistryNamesItsCodexAdaptersAppServer() async throws {
         let account = ProviderConnection(id: "work", name: "Work", harness: .codex, providerID: nil,
                                          homePath: "/tmp/codex-work", credentialSelector: nil)
@@ -434,8 +390,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         )
     }
 
-    /// A task's terminal panel registers its shell under the task, and what the shell starts counts
-    /// with it, a server it starts among the task's servers; stopping the panel removes it.
     @MainActor
     func testATasksTerminalShellCountsForTheTask() async throws {
         let home = try temporaryFolder("terminal-home")
@@ -465,7 +419,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertNil(TaskProcessRegistry.shared.registered[shellPID])
     }
 
-    /// Each task's bash-mode shell is a root of its task's tree.
     @MainActor
     func testATasksBashModeShellIsARootOfItsTask() async {
         let shells = TaskShells(launch: .userLoginShell()) { folder, _ in FakeShell(workingDirectory: folder) }
@@ -486,7 +439,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(usages.first?.processCount, 2)
     }
 
-    /// The real bash-mode shell reports its process while it runs.
     @MainActor
     func testTheBashModeShellReportsItsProcess() async throws {
         let home = try temporaryFolder("bash-home")
@@ -502,32 +454,23 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual((shell as any TaskShell).processID, shell.processID)
     }
 
-    // MARK: - Servers
-
-    /// A port belongs to the task whose Yardlet-started tree listens on it: not the harness or shell at
-    /// the root, not a process another app runs, and under a shared Codex App Server or `agy acp` only
-    /// through the `CODEX_THREAD_ID` or `ANTIGRAVITY_CONVERSATION_ID` the command's process or its nearest
-    /// ancestor carries; another ACP agent's commands name no task. A server its shell left to launchd is
-    /// the task's whose Yardlet Claude conversation, Codex thread or Antigravity conversation its environment
-    /// names. A port the server and its worker share is listed once, for the process nearer the task.
     func testAPortBelongsToTheTaskWhoseProcessesListenOnIt() {
         let table = FakeProcessTable()
         let yardletClaude = ["CLAUDE_CODE_ENTRYPOINT": "native-harness-client"]
-        table.set(1, parent: 0)                                 // launchd
-        table.set(500, parent: 1)                               // Yardlet
-        table.set(600, parent: 500, ports: [9_000])             // task A's Claude Code CLI
+        table.set(1, parent: 0)
+        table.set(500, parent: 1)
+        table.set(600, parent: 500, ports: [9_000])
         table.set(601, parent: 600, ports: [3_000], name: "node")
         table.set(602, parent: 601, ports: [3_000], name: "node")
-        table.set(700, parent: 1)                               // the Claude app's CLI for task B
+        table.set(700, parent: 1)
         table.set(701, parent: 700, ports: [4_000])
-        table.set(800, parent: 500)                             // a Codex App Server
+        table.set(800, parent: 500)
         table.set(801, parent: 800, environment: ["CODEX_THREAD_ID": "Thread-C"])
         table.set(802, parent: 801, ports: [5_173], name: "vite")
-        table.set(803, parent: 800, ports: [7_000])             // its MCP server
+        table.set(803, parent: 800, ports: [7_000])
         table.set(804, parent: 800, ports: [8_000], environment: ["CODEX_THREAD_ID": "elsewhere"])
-        table.set(900, parent: 500)                             // task A's terminal shell
+        table.set(900, parent: 500)
         table.set(901, parent: 900, ports: [6_006], name: "storybook")
-        // Left to launchd when their shells ended.
         table.set(1_000, parent: 1, ports: [55_433], environment: yardletClaude.merging(
             ["CLAUDE_CODE_SESSION_ID": "Session-A"]) { $1 }, name: "postgres")
         table.set(1_001, parent: 1, ports: [5_437], environment: [
@@ -536,13 +479,13 @@ final class TaskResourceSamplingTests: XCTestCase {
         table.set(1_003, parent: 1_002, ports: [8_080], name: "python3")
         table.set(1_004, parent: 1, ports: [9_999])
         table.set(1_005, parent: 1, ports: [4_321], environment: ["ANTIGRAVITY_CONVERSATION_ID": "conv-d"])
-        table.set(1_100, parent: 500)                           // agy acp
+        table.set(1_100, parent: 500)
         table.set(1_101, parent: 1_100, environment: ["ANTIGRAVITY_CONVERSATION_ID": "Conv-D"])
         table.set(1_102, parent: 1_101, ports: [3_142], name: "next-server")
-        table.set(1_103, parent: 1_100, ports: [7_100])         // no conversation
+        table.set(1_103, parent: 1_100, ports: [7_100])
         table.set(1_104, parent: 1_100, environment: ["ANTIGRAVITY_CONVERSATION_ID": "conv-e"])
         table.set(1_105, parent: 1_104, ports: [5_174], name: "vite")
-        table.set(1_200, parent: 500)                           // opencode acp
+        table.set(1_200, parent: 500)
         table.set(1_201, parent: 1_200, ports: [4_200])
         let taskA = UUID(), taskB = UUID(), taskC = UUID(), taskD = UUID(), taskE = UUID()
         let server = TaskResourceOwner.codexAppServer(CodexAppServerIdentity(connection: nil, environmentScope: .native))
@@ -573,10 +516,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         ])
     }
 
-    /// On the real process table, through the kernel's socket and environment readings: a Codex App
-    /// Server's command that listens on a loopback port is its thread's task's, and so is one whose shell
-    /// ended and left it to launchd; a listener on no thread is no task's; nothing is read when the request
-    /// does not ask.
     func testRealListenersOfACodexThreadAreFoundForItsTask() async throws {
         let root = try temporaryFolder("codex-servers")
         let listener = try Self.listener(in: root)
@@ -599,7 +538,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         let child = try await Self.listening(root.appending(path: "child"))
         let left = try await Self.listening(root.appending(path: "left"))
         let unowned = try await Self.listening(root.appending(path: "unowned"))
-        // The one the ended shell left to launchd is out of the server's tree; the test ends it itself.
         addTeardownBlock { _ = Darwin.kill(left.processID, SIGKILL) }
         XCTAssertEqual(LiveProcessTable().entries().first { $0.processID == left.processID }?.parentID, 1)
 
@@ -616,10 +554,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(notAsked.servers, [:])
     }
 
-    // MARK: - Busy indicator
-
-    /// On at 50 % over a nearly full ten seconds, off below 25 %: a load between the two does not
-    /// switch it, and a short burst does not light it.
     func testTheBusyIndicatorHasHysteresis() {
         var averager = TaskResourceAverager()
         let owner = TaskResourceOwner.task(UUID())
@@ -642,8 +576,6 @@ final class TaskResourceSamplingTests: XCTestCase {
             XCTAssertFalse(usage.isBusy, "One core busy for three seconds averages at most a third of the window")
         }
 
-        // A steady 60 % fills the window (the newest samples covering ten seconds: four of three
-        // seconds) and lights it.
         for _ in 0..<3 { _ = feed(0) }
         XCTAssertFalse(feed(60).isBusy)
         XCTAssertFalse(feed(60).isBusy)
@@ -666,7 +598,6 @@ final class TaskResourceSamplingTests: XCTestCase {
             XCTAssertFalse(feed(percent).isBusy, "Between the thresholds it stays off")
         }
 
-        // In the background a sample covers ten seconds on its own.
         var background = TaskResourceAverager()
         let hot = TaskResourceMeasurement(owner: owner, locations: [], processCount: 1, memoryBytes: 0,
                                           cpuNanoseconds: 9_000_000_000, intervalNanoseconds: 10_000_000_000)
@@ -679,8 +610,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertNil(SidebarTaskIndicatorProjection.cpuPercent(for: [c], busyCPU: [a: 120]))
         XCTAssertEqual(SidebarTaskIndicatorProjection.cpuPercent(for: [a, b, c], busyCPU: [a: 120, b: 64]), 184)
     }
-
-    // MARK: - Publication
 
     @MainActor
     func testTheMonitorPublishesOnlyWhatSomeoneCanSee() {
@@ -719,8 +648,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(publications.count, 1)
     }
 
-    /// A sidebar row reads its own task's busy CPU, so a sample that changes another task's CPU,
-    /// or makes another task busy, leaves the row alone; its own task's change reaches it.
     @MainActor
     func testARowReadingOneTasksBusyCPUIsToldOnlyOfThatTask() {
         let monitor = TaskResourceMonitor(table: FakeProcessTable())
@@ -763,15 +690,12 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertNil(model.taskResourceDescription(.task(UUID())))
         XCTAssertFalse(model.resourceMonitor.isRunning, "Only the app starts the sampler")
 
-        // `agy acp`, which Antigravity's tasks share, is a row of its own too.
         let agy = TaskResourceOwner.agentProcess(.antigravityCLI)
         XCTAssertEqual(model.taskResourceDescription(agy)?.harness, .antigravityCLI)
         XCTAssertEqual(model.taskResourceDescription(agy)?.title, L10n.format("%@ ACP Server", "Antigravity"))
         XCTAssertEqual(TaskResourceMonitor.locationName([.yardlet], owner: agy), YardletProduct.name)
     }
 
-    /// Each Codex task's thread and Antigravity task's conversation reach the sampler whether or not the
-    /// tasks' servers are looked for: they tell a shared host's commands apart by task.
     @MainActor
     func testTheRequestNamesEveryTasksConversation() {
         let codexTask = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/w"),
@@ -790,9 +714,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(request.findsServers, TaskServersPreference.isOn())
     }
 
-    /// The threads a Codex task's own thread started (`spawn_agent`, subagent activity) count for the
-    /// task, read from what the app keeps as the task's state changes; a thread that is a task of its own
-    /// stays that task's.
     @MainActor
     func testTheRequestNamesTheThreadsACodexTaskStarted() {
         let parent = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/w"),
@@ -825,7 +746,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         model.codexPresentations[parent.id] = state([spawn, activity])
         XCTAssertEqual(model.codexSubagentThreads(of: parent.id), ["worker-a", "own-task", "worker-b"])
 
-        // A state without those turns no longer names their threads.
         model.codexPresentations[parent.id] = state([activity])
         XCTAssertEqual(model.taskResourceRequest().codexThreads,
                        ["root": parent.id, "own-task": child.id, "worker-b": parent.id])
@@ -833,17 +753,12 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(model.codexSubagentThreads(of: parent.id), [])
     }
 
-    // MARK: - The real process table
-
-    /// `KERN_PROCARGS2` as the kernel lays it out: the argument count, the executable's path and its
-    /// padding, the arguments, the environment, an empty string. A process whose shorter title zeroed
-    /// the rest of its arguments' space, and an empty argument, both leave the environment readable.
     func testTheProcessArgumentsBufferGivesTheEnvironment() {
         func buffer(_ count: Int32, _ strings: [String], padding: Int = 0) -> [UInt8] {
             var bytes = withUnsafeBytes(of: count.littleEndian) { Array($0) }
             for (index, string) in strings.enumerated() {
                 bytes += Array(string.utf8) + [0]
-                if index == 0 { bytes += [0, 0, 0] }           // the executable's path padding
+                if index == 0 { bytes += [0, 0, 0] }
             }
             return bytes + [0] + Array(repeating: 0, count: padding)
         }
@@ -851,8 +766,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         let plain = buffer(2, ["/usr/local/bin/node", "node", "server.js", "HOME=/Users/a", "CODEX_THREAD_ID=t-1"])
         XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: plain), ["CODEX_THREAD_ID": "t-1"])
 
-        // `next-server (v16)` written over `node …/next start --port 3000`: three arguments, the first
-        // the title, the other two empty, then the zeros the rest of their space became.
         var titled = withUnsafeBytes(of: Int32(3).littleEndian) { Array($0) }
         titled += Array("/usr/local/bin/node".utf8) + [0, 0, 0, 0]
         let original = "node /app/node_modules/.bin/next start".utf8.count + 1
@@ -862,22 +775,17 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: titled),
                        ["CODEX_THREAD_ID": "t-2", "ANTIGRAVITY_CONVERSATION_ID": "c-2"])
 
-        // An empty argument is one NUL, and the environment right after it is read from its start.
         let empty = buffer(3, ["/bin/sh", "sh", "", "x", "CODEX_THREAD_ID=t-3"])
         XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: empty), ["CODEX_THREAD_ID": "t-3"])
         let lastEmpty = buffer(2, ["/bin/sh", "sh", "", "ANTIGRAVITY_CONVERSATION_ID=c-3"])
         XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: lastEmpty),
                        ["ANTIGRAVITY_CONVERSATION_ID": "c-3"])
 
-        // The empty string after the environment ends it: what follows is not read.
         let ended = buffer(1, ["/bin/sh", "sh", "HOME=/"]) + Array("CODEX_THREAD_ID=after".utf8) + [0]
         XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: ended), [:])
         XCTAssertEqual(LiveProcessTable.environment(names, inProcessArguments: [1, 0]), [:])
     }
 
-    /// The live table reads a real process's environment past an empty argument and past the zeros a
-    /// shorter `process.title` leaves (as `next-server` sets it). Node runs both: macOS leaves the
-    /// environment out of a platform binary's arguments, such as `/bin/sh`'s.
     func testTheLiveTableReadsTheEnvironmentOfARetitledProcess() throws {
         let path = (ProcessInfo.processInfo.environment["PATH"] ?? "") + ":/opt/homebrew/bin:/usr/local/bin"
         let node = path.split(separator: ":").map { "\($0)/node" }.first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -893,14 +801,12 @@ final class TaskResourceSamplingTests: XCTestCase {
             process.standardOutput = output
             try process.run()
             defer { process.terminate() }
-            _ = output.fileHandleForReading.availableData       // "ready": the title is set
+            _ = output.fileHandleForReading.availableData
             XCTAssertEqual(table.environment(["CODEX_THREAD_ID"], of: process.processIdentifier),
                            ["CODEX_THREAD_ID": "live-thread"], "\(arguments)")
         }
     }
 
-    /// The live table reads CPU in nanoseconds (the Mach timebase converted), the footprint, and
-    /// the parent of each process.
     func testTheLiveTableReadsThisProcess() throws {
         let table = LiveProcessTable()
         let pid = getpid()
@@ -919,8 +825,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertGreaterThan(after.memoryBytes, 1 << 20)
     }
 
-    /// One sample of the real process table, with the bookkeeping it does, takes a few milliseconds
-    /// of the sampler's own CPU. Written to `.build/resource-usage-qa/sampler-cost.txt`.
     func testTheSamplerCostsAFewMillisecondsASample() throws {
         let folder = try temporaryFolder("sampler-cost")
         let sessions = folder.appending(path: "sessions", directoryHint: .isDirectory)
@@ -947,7 +851,6 @@ final class TaskResourceSamplingTests: XCTestCase {
             cpu.append(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart)
             wall.append(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - wallStart)
         }
-        // The first sample warms caches; the median of the rest is what each tick costs.
         func median(_ values: [UInt64]) -> Double { Double(values.dropFirst().sorted()[(values.count - 1) / 2]) / 1e6 }
         let report = String(format: "processes %d, samples %d, CPU median %.2f ms (max %.2f), wall median %.2f ms (max %.2f)\n"
                             + "each sample: 40 registered Claude session files, one process table read, this process's tree\n",
@@ -959,9 +862,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         XCTAssertLessThan(median(cpu), 15, report)
     }
 
-    /// Opt-in, read-only: `NHC_RESOURCE_LIVE=1` prints how the Claude processes registered in
-    /// `~/.claude/sessions` and their trees count, as counts, CPU and memory only, without titles,
-    /// conversation IDs or command lines.
     func testLiveAttributionOfRegisteredClaudeProcesses() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["NHC_RESOURCE_LIVE"] == "1",
                           "Set NHC_RESOURCE_LIVE=1 to read this Mac's Claude processes")
@@ -985,8 +885,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         print(lines.joined(separator: "\n"))
     }
 
-    // MARK: - Helpers
-
     private static let baseWall: Int64 = 1_791_888_000_000_000
 
     static func wall(_ seconds: Double) -> Int64 { baseWall + Int64(seconds * 1_000_000) }
@@ -996,7 +894,6 @@ final class TaskResourceSamplingTests: XCTestCase {
                                wallMicroseconds: wall(seconds))
     }
 
-    /// A new folder under the temporary directory, removed after the test.
     func temporaryFolder(_ name: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "nhc-resource-\(name)-\(UUID().uuidString)",
                                                                        directoryHint: .isDirectory)
@@ -1005,7 +902,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         return folder.resolvingSymlinksInPath()
     }
 
-    /// A stand-in CLI that starts one child and then waits for its input to close.
     static func parentWithChild(in folder: URL) throws -> URL {
         let executable = folder.appending(path: "stand-in")
         try Data("#!/bin/sh\n/bin/sleep 30 &\nexec /bin/cat >/dev/null\n".utf8).write(to: executable)
@@ -1013,8 +909,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         return executable
     }
 
-    /// A Python script that listens on a free loopback port and writes "<port> <pid>" to the file its
-    /// argument names, then waits a minute.
     static func listener(in folder: URL) throws -> URL {
         let script = folder.appending(path: "listen.py")
         try Data("""
@@ -1028,7 +922,6 @@ final class TaskResourceSamplingTests: XCTestCase {
         return script
     }
 
-    /// The port and process a `listener` wrote to `file`, once it has.
     static func listening(_ file: URL) async throws -> (port: Int, processID: Int32) {
         let deadline = ContinuousClock.now + testWaitLimit
         while ContinuousClock.now < deadline {
@@ -1062,7 +955,6 @@ private final class PublicationCounter: @unchecked Sendable {
     func add() { lock.withLock { value += 1 } }
 }
 
-/// `WindowlessRender.directory` without the main actor, for files written next to the renders.
 enum WindowlessRenderPaths {
     static func directory(_ folder: String) throws -> URL {
         let directory = WindowlessRender.repositoryRoot.appending(path: ".build/\(folder)")
@@ -1071,7 +963,6 @@ enum WindowlessRenderPaths {
     }
 }
 
-/// A process table a test writes: each process's parent, start and usage.
 final class FakeProcessTable: ProcessTableReading, @unchecked Sendable {
     private struct Process {
         var parent: Int32

@@ -1,44 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// The new-task screen's projects (`NewTaskHomeListsProjection.projectSummaries`), or the folder's
-/// rows over the composer. Each project, then the chats, shows its tasks that need the person or run,
-/// its latest results, its pull requests and what comes up there; choosing a project starts the new
-/// task there, as the title's project menu does. The projects stand side by side in as many columns
-/// as fit (`NewTaskHomeLayout.columns`), the one that needs the person most first, and keep their
-/// places while the screen shows. When there is no project to show, the recent tasks.
-///
-/// Both parts share one keyboard (`NewTaskHomeListKeyboard`): ↓ goes from the projects' last line to
-/// the folder's rows, and the part holding the highlighted line has the focus. A click does what
-/// Return does. A task that waits on the person or holds an unread result is answered in the
-/// composer's place (`NewTaskHomeAction.reply`); a double-click, or Return on the line already being
-/// answered, opens it. The tasks it reads are asked about by the pull request lookup while it shows
-/// (`TaskPullRequestMonitor.showHome`), as a sidebar row's task is.
 struct NewTaskHomeLists: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.self) private var environment
     enum Part: Hashable {
         case projects
-        /// The folder's rows that start something, over the composer.
         case folder
-        /// The desk's zones (`DeskHome`), in the projects' place.
         case desk
     }
 
     let part: Part
     let folder: URL?
     let startsChat: Bool
-    /// The folder is in Git and belongs to a project, so New worktree can be chosen.
     let canUseWorktree: Bool
     let startsInNewWorktree: Bool
     let git: NewTaskFolderGitState
     let activity: NewTaskHomeActivity
     let rowLimit: Int
-    /// How many projects stand side by side.
     var columns = 1
-    /// The project the new task starts in.
     var selectedProjectID: UUID?
-    /// The task the composer answers now, whose line stays marked.
     var replyTaskID: UUID?
     var recentSessions: [SessionRecord] = []
     var projectName: (SessionRecord) -> String = { $0.workspaceURL.lastPathComponent }
@@ -48,25 +29,18 @@ struct NewTaskHomeLists: View {
     let onAction: (NewTaskHomeAction) -> Void
     @Binding var keyboard: NewTaskHomeListKeyboard
     var focus: FocusState<Part?>.Binding
-    /// The lines this part lists now, in the keyboard's order.
     let onListed: (Part, [NewTaskHomeListKeyboard.Entry]) -> Void
     let onReturnToComposer: () -> Void
-    /// Reads a project's primary folder: its branch and uncommitted files.
     var readFolderGit: @Sendable (URL) async -> NewTaskFolderGitState = { await NewTaskFolderGitState.read($0) }
-    /// Reads what a project left alone for a while left unfinished in its folder.
     var readLeftWork: @Sendable (URL) async -> GitLeftWork? = { await GitLeftWork.read($0) }
     var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
-    /// What the projects count, for the header over them (`NewTaskHomeProjectFacts`).
     var onFacts: ((NewTaskHomeProjectFacts) -> Void)? = nil
 
     @Environment(TaskPullRequestMonitor.self) private var pullRequests: TaskPullRequestMonitor?
     @State private var expanded: Set<NewTaskHomeSection> = []
-    /// The projects' places since the screen appeared (`NewTaskHomeListsProjection.keepingPlaces`).
     @State private var places: [String] = []
     @State private var projectGit: [UUID: NewTaskFolderGitState] = [:]
-    /// What the projects left alone for a while left in their folders.
     @State private var leftWork: [UUID: GitLeftWork] = [:]
-    /// This screen's own set of tasks in the pull request lookup (a split view can show several).
     @State private var screenID = UUID()
 
     private func pullRequest(_ id: UUID) -> TaskPullRequest? { pullRequests?.pullRequest(for: id) }
@@ -91,8 +65,6 @@ struct NewTaskHomeLists: View {
             latestTurn: activity.latestTurn, leaving: Set(idle.map(\.id)), now: activity.now))
     }
 
-    /// The folder's rows that start something: the same-folder warning, failing checks, a branch to
-    /// continue. A waiting task and the latest one are already the project's own lines.
     private var folderRows: [NewTaskFolderRow] {
         NewTaskHomeListsProjection.folderRows(
             folder: folder, startsChat: startsChat, isInRepository: canUseWorktree,
@@ -116,7 +88,6 @@ struct NewTaskHomeLists: View {
         Layout.isChosen(summary, selectedProjectID: selectedProjectID, startsChat: startsChat)
     }
 
-    /// What the part shows now, in the keyboard's order.
     private typealias Layout = NewTaskHomeListsLayout
 
     private func layout(_ summaries: [NewTaskProjectSummary], idle: [NewTaskIdleProject] = []) -> Layout {
@@ -196,8 +167,6 @@ struct NewTaskHomeLists: View {
         .onDisappear { if part == .projects { pullRequests?.showHome([], screen: screenID) } }
     }
 
-    /// The projects in columns that stack on their own, so a long project leaves no gap beside it;
-    /// they are dealt left to right, the one that needs the person most first.
     private func columns(_ layout: Layout) -> some View {
         let count = max(1, columns)
         let items = layout.items
@@ -216,7 +185,6 @@ struct NewTaskHomeLists: View {
         }
     }
 
-    /// Each shown project's primary folder, read once per screen and project.
     private func readGit(of summaries: [NewTaskProjectSummary]) async {
         for project in summaries.compactMap(\.project) where projectGit[project.id] == nil {
             let state = await readFolderGit(project.primaryRoot)
@@ -225,8 +193,6 @@ struct NewTaskHomeLists: View {
         }
     }
 
-    /// What each project that may have been left holds in its folder, read once per screen and project
-    /// (and at most every few minutes across screens, `GitLeftWork.readingLifetime`).
     private func readLeftWork(of projects: [Project]) async {
         for project in projects where leftWork[project.id] == nil {
             let work = await readLeftWork(project.primaryRoot)
@@ -235,11 +201,6 @@ struct NewTaskHomeLists: View {
         }
     }
 
-    // MARK: - Projects left alone for a while
-
-    /// The projects left alone for a while that still hold unfinished work: the name, when it was last
-    /// active and what it left. Choosing one starts the new task there; a double-click opens the task
-    /// it was left at; its ✕ sets it aside until it is active again.
     private func idlePanel(_ idle: Layout.Idle) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 8) {
@@ -283,7 +244,6 @@ struct NewTaskHomeLists: View {
         }
     }
 
-    /// A project left alone: its name and how long ago, and what it left under them.
     private func idleLine(_ idle: NewTaskIdleProject) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: "folder")
@@ -310,15 +270,12 @@ struct NewTaskHomeLists: View {
         .padding(.vertical, 5)
     }
 
-    // MARK: - A project
-
     private func panel(_ panel: Layout.Panel) -> some View {
         let summary = panel.summary
         let section = panel.section
         return VStack(alignment: .leading, spacing: 1) {
             NewTaskHomeRow(isHighlighted: isHighlighted(.row(section, NewTaskHomeListKeyboard.headerID)),
                            showsChevron: false, action: {
-                // ⌘-click opens the project's pull request on GitHub, as a pull request line did.
                 if NSEvent.modifierFlags.contains(.command), let pr = summary.pullRequests.first {
                     openURL(pr.pullRequest.url)
                 } else {
@@ -341,7 +298,6 @@ struct NewTaskHomeLists: View {
                                symbol: answers ? "arrowshape.turn.up.left" : "chevron.right",
                                markRead: Layout.canMarkRead(task) ? { activity.onMarkRead([task.id]) } : nil,
                                action: {
-                    // ⌘-click opens the task's pull request on GitHub; a double-click opens the task.
                     if NSEvent.modifierFlags.contains(.command), let pr = pullRequest(task.id), pr.hasState {
                         openURL(pr.url)
                     } else {
@@ -370,8 +326,6 @@ struct NewTaskHomeLists: View {
         }
     }
 
-    /// The project's name (the chosen one tinted), what its folder is on and what it finished
-    /// today, and its open pull requests.
     private func header(_ summary: NewTaskProjectSummary, isChosen: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: summary.project == nil ? "bubble.left" : "folder.fill")
@@ -408,8 +362,6 @@ struct NewTaskHomeLists: View {
         .padding(.vertical, 2)
     }
 
-    /// What the project's folder is on, when it is not the default branch, and what finished today.
-    /// The chosen project's folder is the one the composer read.
     private func facts(_ summary: NewTaskProjectSummary, isChosen: Bool) -> String? {
         let state = summary.project.flatMap { project in
             isChosen && folder.map({ Project.isSamePath($0, project.primaryRoot) }) == true ? git : projectGit[project.id]
@@ -421,7 +373,6 @@ struct NewTaskHomeLists: View {
     private func taskLine(_ task: NewTaskProjectTask) -> some View {
         switch task {
         case let .attention(row) where row.waitsOnPerson:
-            // A question its task reports as an approval reads as the question it is, as on the desk.
             let status = row.status == .awaitingApproval ? row.status.asking(activity.requestLine(row.session)) : row.status
             let tint: Color = switch status {
             case .awaitingApproval: .green
@@ -480,7 +431,6 @@ struct NewTaskHomeLists: View {
         }
     }
 
-    /// A line of a task's name and time, with its latest answer's first line under it.
     private func withAnswer<Line: View>(_ answer: String?, @ViewBuilder line: () -> Line) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 7) { line() }
@@ -579,7 +529,6 @@ struct NewTaskHomeLists: View {
         }
     }
 
-    /// An open pull request's Claude-app pill with its number. ⌘-clicking the project's line opens it.
     private func pill(_ row: NewTaskPullRequestRow) -> some View {
         let pill = row.pill
         return HStack(spacing: 4) {
@@ -595,8 +544,6 @@ struct NewTaskHomeLists: View {
         .help(row.pullRequest.url.absoluteString)
     }
 
-    /// With no task yet, the one way to bring conversations in: from the Claude and Codex apps, else from a CLI.
-    /// Both stay in the File menu.
     private var importAction: (title: String, help: String, perform: () -> Void)? {
         if let onImportFromOtherApps {
             return (L10n.string("Import Conversations from Other Apps…"),
@@ -661,7 +608,6 @@ struct NewTaskHomeLists: View {
     private func handle(_ key: NewTaskHomeListKeyboard.Key, layout: Layout) -> KeyPress.Result {
         switch keyboard.press(key) {
         case .handled:
-            // The highlight moved to the other part's lines: that part takes the keyboard.
             if let entry = keyboard.highlightedEntry, entry.part != part { focus.wrappedValue = entry.part }
             return .handled
         case .ignored: return .ignored
@@ -700,7 +646,6 @@ struct NewTaskHomeLists: View {
 }
 
 extension NewTaskHomeListKeyboard.Entry {
-    /// The part of the screen that lists the line.
     var part: NewTaskHomeLists.Part {
         switch self {
         case .row(.folder, _), .toggle(.folder): .folder
@@ -722,7 +667,6 @@ private extension NewTaskFolderRow {
     }
 }
 
-/// When a row's task was last active, as a short relative time ("3 min. ago").
 struct NewTaskHomeTime: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let date: Date
@@ -736,7 +680,6 @@ struct NewTaskHomeTime: View {
     }
 }
 
-/// How long a running task's turn has run ("12 min"), redrawn each minute.
 struct NewTaskHomeElapsed: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let since: Date
@@ -756,18 +699,12 @@ struct NewTaskHomeElapsed: View {
     }
 }
 
-/// One row of the new-task lists: its content in a line, a chevron (a reply arrow where the task is
-/// answered in the composer's place), the keyboard's highlight or the pointer's, the mark of the task
-/// the composer answers, and, for an unread result, a mark-as-read button while the pointer is on it
-/// (for a project left alone for a while, its Dismiss).
 struct NewTaskHomeRow<Content: View>: View {
     var isHighlighted = false
-    /// The composer answers this row's task.
     var isAnswering = false
     var showsChevron = true
     var symbol = "chevron.right"
     var markRead: (() -> Void)? = nil
-    /// What the ✕ that `markRead` puts on the row says.
     var markReadLabel = L10n.string("Mark task as read")
     let action: () -> Void
     @ViewBuilder let content: Content
@@ -829,7 +766,6 @@ struct NewTaskHomeRow<Content: View>: View {
     }
 }
 
-/// A recent task, listed when there is nothing that needs the person and no open pull request.
 private struct RecentTaskButton: View {
     let session: SessionRecord
     let projectName: String

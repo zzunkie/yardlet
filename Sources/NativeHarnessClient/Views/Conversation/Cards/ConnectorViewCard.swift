@@ -6,20 +6,13 @@ private struct ConnectorViewsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The task's way to its connectors' views; nil where views are not drawn (fixtures, another Mac's task), which
-    /// leaves their rows as text.
     var connectorViews: ConnectorViewHost? {
         get { self[ConnectorViewsKey.self] }
         set { self[ConnectorViewsKey.self] = newValue }
     }
 }
 
-/// A connector call's MCP App view under its line (docs/CONNECTORS.md, "MCP Apps"): drawn when the row comes on
-/// screen, the size the view reports up to its limit, in a hairline frame unless the server asked for none. Until
-/// the view is live a quiet placeholder keeps its place; when it cannot be drawn the row's text shows instead, with
-/// a way to try again.
 struct ConnectorViewCard<Fallback: View>: View {
-    /// The row's identity across redraws: the task and the item.
     let key: String
     let view: ConversationConnectorView
     let host: ConnectorViewHost
@@ -60,8 +53,6 @@ struct ConnectorViewCard<Fallback: View>: View {
                         .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
                 }
             }
-            // Also as the card appears: a row drawn again finds its pooled page still live, in the appearance it
-            // started with.
             .onChange(of: colorScheme, initial: true) { _, scheme in controller.setDark(scheme == .dark) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("Connector view"))
@@ -69,8 +60,6 @@ struct ConnectorViewCard<Fallback: View>: View {
     }
 }
 
-/// The AppKit place the pooled web view goes into. Coming on screen draws the view; leaving it lets the pool park
-/// the view once more are live than it keeps.
 struct MCPAppContainer: NSViewRepresentable {
     let key: String
     let controller: MCPAppViewController

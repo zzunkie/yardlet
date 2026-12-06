@@ -1,6 +1,5 @@
 import Foundation
 
-/// Facts for the shown task only (docs/REMOTE_PROTOCOL.md §15.34). No credentials or environment values.
 public struct RemoteRailFacts: Codable, Equatable, Sendable {
     public struct Window: Codable, Equatable, Sendable {
         public var id: String

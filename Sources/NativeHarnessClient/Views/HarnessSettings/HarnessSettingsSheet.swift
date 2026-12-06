@@ -1,30 +1,17 @@
 import SwiftUI
 
-/// A task's harness settings (plan B6): one sheet with the same layout for every harness. The
-/// header names the harness and the task; the sections are those the provider reports
-/// (`HarnessSettingsSheetContent.sections`), switched with a segmented control when there is more
-/// than one. Controls are cards with the control at the trailing edge; skills and plugins are
-/// divided lists, with a switch at a row's trailing edge where the harness turns the item on and
-/// off, and a line above them saying whose tasks a switch reaches and from when. Errors and the
-/// last action's message sit under the sections. Only the
-/// provider's own options and values differ between harnesses; what differs is decided in
-/// `HarnessSettingsSheetProjection`, not here.
 struct HarnessSettingsSheet: View {
     let session: SessionRecord
     let content: HarnessSettingsSheetContent
     let onRefresh: () -> Void
     let onCommand: (HarnessSettingsCommand) -> Void
     let onDismiss: () -> Void
-    /// A section to open on (`controls`, `skills`, `plugins`): Codex's Skills list and Claude Code's
-    /// `/plugin` ask for theirs, and a DEBUG fixture names one.
     var initialSection: String? = nil
 
     @State private var section: HarnessSettingsSection = .controls
     @State private var focusedSection: HarnessSettingsSection?
     @State private var didApplyInitialPresentation = false
-    /// A choice that asks before it applies (Claude Code's Bypass permissions).
     @State private var confirming: HarnessSettingsChoice?
-    /// The section picker holds the keyboard from the start, so ← and → switch sections at once.
     @FocusState private var isPickerFocused: Bool
 
     var body: some View {
@@ -69,8 +56,6 @@ struct HarnessSettingsSheet: View {
 
     private var showsSectionPicker: Bool { content.sections.count > 1 }
 
-    /// The chosen section, or Controls until the provider reports it (Claude Code's plugins arrive
-    /// after the sheet opens) or once it no longer does.
     private var visibleSection: HarnessSettingsSection {
         content.section(named: section.rawValue)
     }
@@ -92,8 +77,6 @@ struct HarnessSettingsSheet: View {
         section = target
         focusedSection = target
     }
-
-    // MARK: - Header and sections
 
     private var header: some View {
         HStack(spacing: 12) {
@@ -151,7 +134,6 @@ struct HarnessSettingsSheet: View {
         }
     }
 
-    /// Space above the first row when no section picker sits there.
     private var contentTopInset: CGFloat { showsSectionPicker ? 0 : 18 }
 
     private var controls: some View {
@@ -166,7 +148,6 @@ struct HarnessSettingsSheet: View {
                     .padding(.vertical, 55)
                 }
                 if !content.controls.isEmpty {
-                    // The provider's controls as rows of one group, as Settings draws its rows.
                     SettingsGroup {
                         ForEach(Array(content.controls.enumerated()), id: \.element.id) { index, control in
                             if index > 0 { Divider() }
@@ -239,8 +220,6 @@ struct HarnessSettingsSheet: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - Rows
-
     private func controlRow(_ control: HarnessSettingsControl) -> some View {
         SettingsRow(title: control.title, detail: control.description.flatMap { $0.isEmpty ? nil : $0 }) {
             trailingControl(control)
@@ -259,7 +238,6 @@ struct HarnessSettingsSheet: View {
                     }
                 }
             } label: {
-                // The menu draws its own indicator after the current value.
                 Text(currentTitle)
             }
             .menuStyle(.borderlessButton)
@@ -290,8 +268,6 @@ struct HarnessSettingsSheet: View {
             }
             Spacer(minLength: 0)
             if let state = item.switchState {
-                // The switch shows what the harness last reported; choosing asks the harness, and the
-                // row follows its answer.
                 Toggle(item.title, isOn: Binding(
                     get: { state.isOn },
                     set: { onCommand(.setSwitch(state.target, enabled: $0)) }))

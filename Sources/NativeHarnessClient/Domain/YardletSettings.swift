@@ -1,15 +1,5 @@
 import Foundation
 
-/// The Settings sections in sidebar order, following the Claude app and the ChatGPT app (which holds
-/// Codex): the Yardlet account first, as both put the account at the top of their list, then three
-/// groups under a heading each, as the ChatGPT app's Personal, Integrations and Coding. Personal holds
-/// Yardlet's own settings (Yardlet Instructions where the Codex app has Personalization's custom
-/// instructions); Integrations what agents reach outside Yardlet (Connectors, the built-in Browser as the
-/// ChatGPT app has a Browser section, the Vault agents fill its sign-ins from, and Remote, the phone
-/// remote, as the ChatGPT app keeps passwords and connections there); Harnesses the accounts first, as
-/// adding one and reading its limits are the common visits, with the limits they show beside them, then the
-/// coding tools with the CLI updates for their runtimes. Each section owns its page; General holds only its
-/// own controls rather than links to the others.
 enum SettingsSection: String, CaseIterable, Identifiable {
     case yardletAccount
     case general
@@ -26,7 +16,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case harnesses
     case cliUpdates
 
-    /// The headings the sections sit under; the Yardlet account sits above them.
     enum Group: CaseIterable {
         case personal
         case integrations
@@ -81,7 +70,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The heading it sits under; nil for the Yardlet account above the headings.
     var group: Group? {
         switch self {
         case .yardletAccount: nil
@@ -91,8 +79,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Other words Settings search finds the section by, an English key with its translation
-    /// (`SettingsSearch.words`).
     var keywords: String? {
         switch self {
         case .yardletAccount: "sign in, log in, sign out, Yardlet server, find this Mac"
@@ -112,13 +98,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Accounts and Harnesses share one Account Center and fill the page with their own lists.
     var isConnectionSection: Bool { self == .accounts || self == .harnesses }
 
-    /// The sections a window offers: Accounts and Harnesses need the app's account stores,
-    /// Connectors needs a build with connectors, Vault the app's vault, Remote the app's remote, the
-    /// Yardlet account a remote with a Yardlet server to sign in to, CLI Updates the app's CLI update
-    /// center, Yardlet Instructions the app's instruction store, and Usage the app's token counts.
     static func available(hasAccounts: Bool, hasConnectors: Bool, hasVault: Bool = false, hasRemote: Bool = false,
                           hasYardletAccount: Bool = false, hasCLIUpdates: Bool = false, hasInstructions: Bool = false,
                           hasUsage: Bool = false) -> [SettingsSection] {
@@ -140,7 +121,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The section a window opens on: the requested one when it is offered, otherwise General.
     static func initial(_ rawValue: String?, available: [SettingsSection]) -> SettingsSection {
         guard let rawValue, let section = SettingsSection(rawValue: rawValue), available.contains(section) else {
             return .general
@@ -149,8 +129,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// The headings General's rows sit under, in order: the app itself, how tasks run and reply, and the
-/// terminal. The browser's settings have a section of their own.
 enum GeneralSettingsGroup: CaseIterable {
     case app
     case tasks
@@ -165,16 +143,11 @@ enum GeneralSettingsGroup: CaseIterable {
     }
 }
 
-/// A switch the app keeps outside Yardlet's defaults and objects, read and set as its Settings control
-/// does: Sparkle's automatic update checks in a public build.
 struct YardletSettingSwitch {
     var get: @MainActor () -> Bool
     var set: @MainActor (Bool) -> Void
 }
 
-/// What the settings kept in the app's objects are read and written through: Settings fills it with what
-/// its window has, the agent's settings tools with what the app has (`AppModel.settingsContext`). A
-/// missing object leaves its settings out, as Settings leaves its section or row out.
 @MainActor
 struct YardletSettingsContext {
     var defaults: UserDefaults = .yardlet
@@ -185,19 +158,12 @@ struct YardletSettingsContext {
     var evaluation: RoutingEvaluationStore?
     var connections: ProviderConnectionStore?
     var hasConnectors = false
-    /// Whether this copy counts token usage (Settings › Usage).
     var hasUsage = false
     var lidHelper: LidSleepHelper?
     var updateChecks: YardletSettingSwitch?
-    /// Yardlet as a login item; nil where this copy cannot be one.
     var launchAtLogin: LaunchAtLogin?
 }
 
-/// One setting Settings offers, described once for its row and for the agent's settings tools
-/// (`list_settings`, `update_setting`; docs/AGENT_BROWSER_TOOLS.md, "Settings tools"): where it is, its
-/// words in the person's language, its values, and where its value lives. A row reads its words here and
-/// changes the value where the rest of the app reads it, and so does the tool, so turning a setting off
-/// either way leaves the same behind.
 @MainActor
 struct YardletSetting: Identifiable {
     static let on = "on"
@@ -210,62 +176,43 @@ struct YardletSetting: Identifiable {
     }
 
     enum Values {
-        /// A switch, "on" or "off".
         case onOff
         case choices([Choice])
         case color
     }
 
     enum Storage {
-        /// A switch in Yardlet's defaults.
         case flag(key: String, defaultValue: Bool)
-        /// A choice in Yardlet's defaults, kept as the chosen value.
         case choice(key: String, defaultValue: String)
-        /// Kept by one of the app's objects and changed through the same call as its Settings control. `read` is nil
-        /// where the object is missing; `write` answers why it changed nothing, or nil once it went through.
         case app(read: @MainActor (YardletSettingsContext) -> String?,
                  write: @MainActor (YardletSettingsContext, String) async -> String?)
     }
 
     let id: String
     let section: SettingsSection
-    /// The heading a General row sits under; nil in the other sections.
     var generalGroup: GeneralSettingsGroup?
-    /// The row's symbol.
     var symbol = ""
     let title: String
-    /// The line under the title, and a second line some rows have.
     var detail: String?
     var note: String?
-    /// The control's tooltip, where a row has one instead of a line.
     var hint: String?
-    /// In place of `hint`, a tooltip that names the composer's keys, which the send shortcut chooses.
     var keysHint: (@Sendable (SendShortcut) -> String)?
-    /// The control's accessibility label, where it differs from the title.
     var controlLabel: String?
     let values: Values
     let storage: Storage
-    /// Changing it asks the person every time, whatever the calling task may do without asking: it lowers a
-    /// protection, reaches sign-ins, remote access or what agents may use, or deletes something kept.
     var asksEveryTime = false
-    /// The switch whose row it shows under, only while that one is on.
     var shownWhileOn: String?
-    /// Whether this copy of Yardlet offers it at all, beyond the object its value lives in.
     var offered: (@MainActor (YardletSettingsContext) -> Bool)?
-    /// Other words Settings search finds it by, an English key with its translation (`SettingsSearch.words`).
     var keywords: String?
 
-    /// An on/off switch, whatever keeps its value.
     var isSwitch: Bool {
         if case .onOff = values { true } else { false }
     }
 
-    /// Its help as one text: the lines under the title, then the tooltip.
     var help: String {
         [detail, note, hint(keys: .current())].compactMap(\.self).joined(separator: " ")
     }
 
-    /// The tooltip, with the keys of this send shortcut where it names them.
     func hint(keys: SendShortcut) -> String? {
         keysHint?(keys) ?? hint
     }
@@ -278,12 +225,10 @@ struct YardletSetting: Identifiable {
         }
     }
 
-    /// The words Settings shows for a value.
     func title(of value: String) -> String {
         choices.first { $0.value == value }?.title ?? value
     }
 
-    /// Whether Settings shows it here now: offered, its object present, and the switch it shows under on.
     func isShown(in context: YardletSettingsContext) -> Bool {
         guard offered?(context) ?? true else { return false }
         if case let .app(read, _) = storage, read(context) == nil { return false }
@@ -291,14 +236,12 @@ struct YardletSetting: Identifiable {
         return YardletSettingCatalog.setting(parent)?.value(in: context) == Self.on
     }
 
-    /// Its value now, one of `choices`, or nil where Settings does not show it.
     func value(in context: YardletSettingsContext) -> String? {
         guard isShown(in: context) else { return nil }
         switch storage {
         case let .flag(key, defaultValue):
             return Self.onOff(context.defaults.object(forKey: key) as? Bool ?? defaultValue)
         case let .choice(key, _) where key == CodeModePreference.key:
-            // Also where the switch it was before is still saved, which reads as "1" or "0" as text.
             return CodeModePreference.mode(in: context.defaults).rawValue
         case let .choice(key, defaultValue):
             let stored = context.defaults.string(forKey: key)
@@ -308,7 +251,6 @@ struct YardletSetting: Identifiable {
         }
     }
 
-    /// Sets it to one of `choices` where its Settings control does; why nothing changed, or nil.
     func set(_ value: String, in context: YardletSettingsContext) async -> String? {
         switch storage {
         case let .flag(key, _):
@@ -324,7 +266,6 @@ struct YardletSetting: Identifiable {
 
     private static func onOff(_ isOn: Bool) -> String { isOn ? on : off }
 
-    /// A switch kept by one of the app's objects.
     private static func appSwitch(_ read: @escaping @MainActor (YardletSettingsContext) -> Bool?,
                                   _ write: @escaping @MainActor (YardletSettingsContext, Bool) async -> String?) -> Storage {
         .app(read: { read($0).map(onOff) }, write: { context, value in await write(context, value == on) })
@@ -336,8 +277,6 @@ struct YardletSetting: Identifiable {
         .choices(type.allCases.map { Choice(value: $0.rawValue, title: title($0), detail: detail($0)) })
     }
 }
-
-// MARK: - General
 
 extension YardletSetting {
     static let language = YardletSetting(
@@ -361,7 +300,6 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: MenuBarPreference.key, defaultValue: true),
         keywords: "status bar, menu bar icon, tray")
 
-    /// macOS keeps it (`LaunchAtLogin`), so turning it off leaves nothing in Yardlet or in Login Items.
     static let launchAtLogin = YardletSetting(
         id: "launch_at_login", section: .general, generalGroup: .app, symbol: "power", title: L10n.string("Launch at login"),
         values: .onOff,
@@ -380,8 +318,6 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: CalendarPreference.key, defaultValue: false),
         keywords: "events, schedule, meetings")
 
-    /// Turned off, open Simulator tabs close, the simulator host ends and the devices Yardlet started stop
-    /// (`AppModel.followSimulatorPreference`).
     static let simulator = YardletSetting(
         id: "simulator", section: .general, generalGroup: .app, symbol: "iphone", title: L10n.string("Simulator"),
         detail: L10n.string("Shows iOS simulators, Android emulators and Android devices in the side panel, where you can watch and use them."),
@@ -409,7 +345,6 @@ extension YardletSetting {
         storage: .choice(key: TerminalLocation.key, defaultValue: TerminalLocation.bottom.rawValue),
         keywords: "terminal position, panel, bottom, right")
 
-    /// Turning it off asks Touch ID or the login password as well (`VaultCenter.setHidesCredentials`).
     static let hideKeysAndTokens = YardletSetting(
         id: "hide_keys_and_tokens", section: .browser, symbol: "eye.slash", title: L10n.string("Hide keys and tokens"),
         detail: L10n.string("Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history."),
@@ -445,7 +380,6 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: SearchSuggestionPreference.key, defaultValue: true),
         keywords: "address bar, Google, URL suggestions")
 
-    /// Turned off, each task's saved pages go.
     static let pageSuggestions = YardletSetting(
         id: "page_suggestions", section: .browser, symbol: "clock.arrow.circlepath",
         title: L10n.string("Suggest pages on new tabs"),
@@ -467,7 +401,6 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: KeepScreenAwakePreference.key, defaultValue: false), asksEveryTime: true,
         keywords: "lock screen, sleep, display, awake")
 
-    /// Turning it on asks macOS to allow a helper of Yardlet's that keeps the Mac awake.
     static let keepWorkingWithLidClosed = YardletSetting(
         id: "keep_working_with_lid_closed", section: .general, generalGroup: .tasks, symbol: "laptopcomputer",
         title: L10n.string("Keep tasks working with the lid closed"),
@@ -513,7 +446,6 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: NextMessageSuggestionPreference.key, defaultValue: true),
         keywords: "suggested reply, prompt suggestions")
 
-    /// Read when a task's Claude Code starts, so changing it leaves nothing in the tasks.
     static let claudeContextLimit = YardletSetting(
         id: "claude_code_context_limit", section: .general, generalGroup: .tasks, symbol: "arrow.down.right.and.arrow.up.left",
         title: L10n.string("Context limit for Claude Code tasks"),
@@ -523,7 +455,6 @@ extension YardletSetting {
         storage: .choice(key: ClaudeContextLimitPreference.key, defaultValue: ClaudeLaunchOption.defaultContextLimit),
         keywords: "context window, compact, compaction, tokens")
 
-    /// Claude Code's own "Idle compaction" (`IdleCompactionPreference`), on by default as there.
     static let idleCompaction = YardletSetting(
         id: "idle_compaction", section: .general, generalGroup: .tasks, symbol: "rectangle.compress.vertical",
         title: L10n.string("Idle compaction"),
@@ -541,8 +472,6 @@ extension YardletSetting {
         storage: .choice(key: CodeModePreference.key, defaultValue: CodeModePreference.Mode.auto.rawValue), asksEveryTime: true,
         keywords: "MCP, code mode, JavaScript, tokens, context, connectors, tools, script")
 
-    /// Writes into Antigravity's own configuration folder, which Antigravity outside Yardlet reads too,
-    /// so an agent's change asks the person.
     static let antigravityLiveSteer = YardletSetting(
         id: "antigravity_live_steer", section: .general, generalGroup: .tasks, symbol: "arrow.turn.down.right",
         title: L10n.string("Send now in Antigravity tasks (experimental)"),
@@ -573,8 +502,6 @@ extension YardletSetting {
         keywords: "update Yardlet, new version")
 }
 
-// MARK: - Appearance and Notifications
-
 extension YardletSetting {
     static let theme = YardletSetting(
         id: "theme", section: .appearance, symbol: "circle.lefthalf.filled", title: L10n.string("Theme"),
@@ -595,7 +522,6 @@ extension YardletSetting {
                          defaultValue: YardletInterfaceSizePreference.standard.rawValue),
         keywords: "text size, font size, zoom, bigger, smaller")
 
-    /// With the code font, which Appearance picks from the fonts installed and keeps to itself.
     static let codeFontSize = YardletSetting(
         id: "code_font_size", section: .appearance, symbol: "chevron.left.forwardslash.chevron.right",
         title: L10n.string("Code font size"),
@@ -621,8 +547,6 @@ extension YardletSetting {
         shownWhileOn: mailbox.id,
         keywords: "email notification, inbox")
 
-    /// The Codex app's four notification settings (`TaskNotificationKind`, `NotificationSound`): when a finished turn
-    /// notifies, whether a request for approval or a question does, and the sound.
     static let turnCompletionNotifications = YardletSetting(
         id: "turn_completion_notifications", section: .notifications, symbol: "checkmark.circle",
         title: L10n.string("Turn completion notifications"),
@@ -656,8 +580,6 @@ extension YardletSetting {
         keywords: "sound, chime, alert sound, mute, silent")
 }
 
-// MARK: - Yardlet Instructions, Accounts and Connectors
-
 extension YardletSetting {
     static let yardletInstructions = YardletSetting(
         id: "yardlet_instructions", section: .instructions, symbol: "text.quote",
@@ -671,7 +593,6 @@ extension YardletSetting {
         asksEveryTime: true,
         keywords: "custom instructions, AGENTS.md, CLAUDE.md, rules")
 
-    /// Shows excerpts of tasks to other harnesses' models, and turning it off removes its records.
     static let dailyEvaluation = YardletSetting(
         id: "daily_evaluation", section: .instructions, symbol: "arrow.triangle.branch",
         title: L10n.string("Choose harnesses and models by daily evaluation"),
@@ -702,7 +623,6 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: UsageLimitAutoContinuePreference.key, defaultValue: true),
         keywords: "rate limit, usage limit, resume")
 
-    /// Shown once a Claude Code account is saved besides the default login, so there is one to move to.
     static let moveTasksToAccountsWithRoom = YardletSetting(
         id: "move_tasks_to_accounts_with_room", section: .accounts,
         title: L10n.string("Move tasks to an account with room"),
@@ -720,10 +640,7 @@ extension YardletSetting {
         keywords: "claude.ai, MCP, Claude connectors")
 }
 
-// MARK: - Usage
-
 extension YardletSetting {
-    /// Turning it off deletes the counts; the transcripts they came from stay.
     static let tokenUsage = YardletSetting(
         id: "token_usage", section: .usage, symbol: "chart.bar.xaxis", title: L10n.string("Count token usage"),
         detail: L10n.string("Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts."),
@@ -731,8 +648,6 @@ extension YardletSetting {
         offered: { $0.hasUsage },
         keywords: "tokens, cost, statistics")
 }
-
-// MARK: - Passwords, Remote and CLI Updates
 
 extension YardletSetting {
     static let passwordManager = YardletSetting(
@@ -798,7 +713,6 @@ extension YardletSetting {
         shownWhileOn: remoteConnections.id,
         keywords: "sleep, power, awake, charger")
 
-    /// Turning it off drops what Yardlet kept for going back to an earlier version.
     static let cliAutomaticUpdates = YardletSetting(
         id: "cli_automatic_updates", section: .cliUpdates, symbol: "arrow.triangle.2.circlepath",
         title: L10n.string("CLI automatic updates"),
@@ -812,9 +726,6 @@ extension YardletSetting {
         keywords: "auto update, CLI, Claude Code update, Codex update")
 }
 
-/// Every setting Settings offers as a switch or a choice, in Settings' order: what its rows draw and what
-/// the agent's settings tools list. Signing in and out, editing text, pairing, and lists of items stay
-/// Settings' own.
 @MainActor
 enum YardletSettingCatalog {
     static let all: [YardletSetting] = [
@@ -840,8 +751,6 @@ enum YardletSettingCatalog {
         all.first { $0.id == id }
     }
 
-    /// The rows of a section that draws its settings in a list: those shown here, less the ones another
-    /// row draws under itself.
     static func rows(in section: SettingsSection, context: YardletSettingsContext) -> [YardletSetting] {
         all.filter { $0.section == section && $0.shownWhileOn.flatMap(setting)?.section != section
             && $0.isShown(in: context) }

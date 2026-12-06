@@ -31,7 +31,7 @@ bench = Path(__file__).resolve().parent.parent
 journal = open(bench / 'logs' / f'codex-{os.getpid()}.log', 'a', buffering=1)
 lock = threading.Lock()
 threads = {}
-active = {}  # thread id -> turn id
+active = {}
 counter = 0
 
 

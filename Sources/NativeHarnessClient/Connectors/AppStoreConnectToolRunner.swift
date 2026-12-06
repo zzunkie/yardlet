@@ -1,13 +1,9 @@
 import Foundation
 import YardletAgentTools
 
-/// Runs the App Store Connect tools (`AppStoreConnectToolCatalog`) for one key: each tool's request
-/// to the App Store Connect API and its answer as compact JSON text. Apple's JSON:API resources are
-/// flattened to their ID and attributes, with the related resources a tool asks Apple to include.
 struct AppStoreConnectToolRunner: Sendable {
     let api: AppStoreConnectAPI
 
-    /// The longest crash log a tool returns.
     static let crashLogLimit = 100_000
 
     typealias Catalog = AppStoreConnectToolCatalog
@@ -40,8 +36,6 @@ struct AppStoreConnectToolRunner: Sendable {
         }
     }
 
-    // MARK: Reading
-
     private func listApps(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         var query = page(arguments, fallback: 50)
         query.append(URLQueryItem(name: "fields[apps]", value: "name,bundleId,sku,primaryLocale"))
@@ -72,7 +66,6 @@ struct AppStoreConnectToolRunner: Sendable {
         let answer = try await api.get(["v1", "builds"], query)
         return listing("builds", answer) { build, included in
             var fields = Self.flat(build)
-            // `version` is the build number; the marketing version is the pre-release version's.
             fields["buildNumber"] = fields.removeValue(forKey: "version")
             if let release = Self.related(build, "preReleaseVersion", in: included) {
                 fields.merge(Arguments.pick(release["attributes"], ["version", "platform"])) { $1 }
@@ -139,7 +132,6 @@ struct AppStoreConnectToolRunner: Sendable {
                 items.append(.object(fields))
             }
         }
-        // Newest first across both kinds.
         items.sort { ($0["createdDate"]?.stringValue ?? "") > ($1["createdDate"]?.stringValue ?? "") }
         return .object(["feedback": .array(items)])
     }
@@ -223,8 +215,6 @@ struct AppStoreConnectToolRunner: Sendable {
         }
     }
 
-    // MARK: Writing
-
     private func addBetaTester(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let group = try AppStoreConnectAPI.segment(try Arguments.required(arguments, "groupId"))
         if let tester = Arguments.string(arguments, "testerId") {
@@ -284,9 +274,6 @@ struct AppStoreConnectToolRunner: Sendable {
         return .object(["reviewId": .string(review), "response": answer["data"].map { .object(Self.flat($0)) } ?? .null])
     }
 
-    /// App Review takes a submission holding the version: the app's submission for that platform not
-    /// sent yet (one started in App Store Connect), or a new one. Adding the version to it, then
-    /// marking it submitted, sends it.
     private func submitForReview(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let versionID = try AppStoreConnectAPI.segment(try Arguments.required(arguments, "versionId"))
         let version = try await api.get(["v1", "appStoreVersions", versionID], [
@@ -325,7 +312,6 @@ struct AppStoreConnectToolRunner: Sendable {
                 ])
             ])]))
         } catch let failure as AppStoreConnectAPI.Failure where reused && failure.status == 409 {
-            // The submission started in App Store Connect holds this version already.
         }
         let sent = try await api.patch(["v1", "reviewSubmissions", submission], .object(["data": .object([
             "type": .string("reviewSubmissions"),
@@ -338,16 +324,12 @@ struct AppStoreConnectToolRunner: Sendable {
         return .object(fields)
     }
 
-    // MARK: JSON:API
-
-    /// `limit` and `cursor`, as Apple's pages take them.
     private func page(_ arguments: [String: ToolJSON], fallback: Int) -> [URLQueryItem] {
         var query = [URLQueryItem(name: "limit", value: String(Arguments.pageSize(arguments, "limit", range: 1...200, fallback: fallback)))]
         if let cursor = Arguments.string(arguments, "cursor") { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         return query
     }
 
-    /// The page's resources under `key`, and `nextCursor` from Apple's next link.
     private func listing(_ key: String, _ answer: ToolJSON,
                          _ item: (ToolJSON, [ToolJSON]) -> [String: ToolJSON]) -> ToolJSON {
         let included = answer["included"]?.arrayValue ?? []
@@ -362,7 +344,6 @@ struct AppStoreConnectToolRunner: Sendable {
         return .object(fields)
     }
 
-    /// A resource as its ID and attributes.
     static func flat(_ resource: ToolJSON) -> [String: ToolJSON] {
         var fields = Arguments.pick(resource, ["id"])
         for (key, value) in resource["attributes"]?.objectValue ?? [:] where value != .null { fields[key] = value }

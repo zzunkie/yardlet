@@ -18,7 +18,6 @@ struct PiConnectionProviderPicker: View {
     }
 }
 
-/// A task's account sheet: the accounts the task may continue under, in the shared account list.
 struct TaskAccountSelectionView: View {
     @Environment(\.dismiss) private var dismiss
     let session: SessionRecord
@@ -34,8 +33,6 @@ struct TaskAccountSelectionView: View {
     }
 }
 
-/// The new-task account chip: the account the next task starts on, or Automatic, and the shared
-/// account list to choose another, add one or manage them.
 struct ProviderConnectionPicker: View {
     @Bindable var store: ProviderConnectionStore
     let harness: HarnessKind
@@ -63,21 +60,18 @@ struct ProviderConnectionPicker: View {
                 maxListHeight: 330)
                 .padding(16).frame(width: 610)
         }
-        // Again when the runtime changes: one only the login shell's `PATH` finds comes after launch.
         .task(id: [harness.rawValue, runtimeSelections.knownURL(for: harness)?.path(percentEncoded: false) ?? ""]) {
             await store.checkNewTaskAccounts(for: harness, runtimeSelections: runtimeSelections)
         }
     }
 }
 
-/// The account chip shared by local and remote composers; its menu supplies only the actions available there.
 struct ProviderConnectionControl: View {
     let title: String
     let accessibilityTitle: String
     let action: () -> Void
 
     var body: some View {
-        // The composer's own control, so it matches the controls beside it.
         Button(action: action) {
             ParityComposerControl(title: title, systemName: "person.crop.circle", showsChevron: true)
         }
@@ -89,7 +83,6 @@ struct ProviderConnectionControl: View {
     }
 }
 
-/// A harness or scope option in the account list and add-account flow.
 struct AccountHarnessButton<Selection: Equatable>: View {
     let title: String
     let harnessIcon: HarnessKind?
@@ -128,7 +121,6 @@ struct AccountHarnessButton<Selection: Equatable>: View {
     }
 }
 
-/// A single step inside the connection window. Storage paths and aliases are optional advanced choices.
 struct AddProviderConnectionView: View {
     let store: ProviderConnectionStore
     let runtimeSelections: RuntimeSelectionStore

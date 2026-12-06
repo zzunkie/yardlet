@@ -2,14 +2,12 @@ import SwiftUI
 
 struct TranscriptErrorCard: View {
     let harness: HarnessKind
-    /// A plain heading for a known failure category; the generic heading otherwise.
     var title: String? = nil
     let message: String
     let recoverable: Bool
     var onRetry: (() -> Void)? = nil
     var onEditRequest: (() -> Void)? = nil
     var onShowHarnessSettings: (() -> Void)? = nil
-    /// The sign-in a card for a missing sign-in offers, in place of the harness's settings.
     var signIn: ConversationSignIn? = nil
     var providerNotices: TaskProviderNotices? = nil
     @State private var showsDetails = false
@@ -40,7 +38,6 @@ struct TranscriptErrorCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // Buttons, as the Codex app draws its Retry: a bare label here read as a heading.
             if onRetry != nil || onEditRequest != nil || onShowHarnessSettings != nil || offeredSignIn != nil
                 || recovery != nil || sendFeedback != nil {
                 ControlRowLayout(spacing: 8, rowSpacing: 8) {
@@ -72,7 +69,6 @@ struct TranscriptErrorCard: View {
                     HStack(spacing: 14) {
                         TranscriptCopyButton(title: L10n.string("Copy error details")) { message }
                         if let reportProblem {
-                            // GitHub's bug report form with this message, for the person to read and submit.
                             Button {
                                 reportProblem(harness: harness, message: message)
                             } label: {
@@ -130,7 +126,6 @@ struct TranscriptErrorCard: View {
                 .parityPointer()
         }
         if let sendFeedback {
-            // A private note to the Yardlet team with this error's kind and code, never its message.
             Button(L10n.string("Send problem report")) { sendFeedback(problemContext) }
                 .parityPointer()
                 .help(L10n.string("Tell the Yardlet team privately what happened"))

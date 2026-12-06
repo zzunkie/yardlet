@@ -5,13 +5,6 @@ import SwiftUI
 import YardletAgentTools
 import YardletRemote
 
-/// QA for what a remote device copies from a task's tab (docs/REMOTE_PROTOCOL.md §15.25, `tabCopied`), against the real
-/// browser host, run by `run-check.sh … --ui-fixture-browser-check-only=remote-copy`: this Mac as a host on loopback and
-/// another Mac's window following it, whose clipboard is a pasteboard of its own here. The window's clicks on the page's
-/// Copy buttons (the async Clipboard API, and `execCommand` on a selected textarea) and its ⌘C and ⌘X on a selected word
-/// and a field must land on that pasteboard; a password field's selection must not, nor what a page the window's click
-/// opened writes as it loads; and this Mac's own clipboard must not change (only its change count is read, never what it
-/// holds).
 @MainActor
 final class BrowserHostRemoteCopyQA {
     private let output: URL
@@ -22,7 +15,6 @@ final class BrowserHostRemoteCopyQA {
     private var client: BrowserHostClient { MacBrowserHost.shared.client }
     private var broker: AgentToolBroker { MacAgentToolService.shared.broker }
     private var token = ""
-    /// The other Mac's clipboard.
     private let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.zzunkie.yardlet.qa.remote-copy.\(UUID().uuidString)"))
 
     init(output: URL, base: String, panelSession: UUID) {
@@ -110,8 +102,6 @@ final class BrowserHostRemoteCopyQA {
             }
             check("the window shows the page", drew, "")
             try? await Task.sleep(for: .seconds(1))
-            // Without a panel on this Mac the watched page has no focus, so Chromium refuses its own
-            // `navigator.clipboard.writeText` ("Document is not focused"); recorded only, nothing is written to find out.
             record["watchedPageHasFocus"] = .string(await evaluate("document.hasFocus()", in: tab) ?? "")
             guard let points = await centers(of: ["copy", "legacy", "words", "field", "pass", "next"], in: tab),
                   let page = Self.pageView(in: hosting) else {
@@ -125,7 +115,6 @@ final class BrowserHostRemoteCopyQA {
                                  charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "c" ? 8 : 7)
             }
 
-            // The page's Copy button: `navigator.clipboard.writeText` after the window's click.
             browser.input(.click(x: points["copy"]!.x, y: points["copy"]!.y))
             let key = await waitUntil(.seconds(10)) { copied() == "sk-qa-0123456789abcdef" }
             check("a Copy button's text lands on the other Mac's clipboard", key, copied() ?? "nothing")
@@ -134,15 +123,12 @@ final class BrowserHostRemoteCopyQA {
             }
             check("the page's copy succeeds", succeeded, await evaluate("JSON.stringify(qa)", in: tab) ?? "")
 
-            // `execCommand('copy')` on a textarea the page selects, only once the page's copies are known to be taken:
-            // Chromium's own would write this Mac's clipboard.
             if key {
                 browser.input(.click(x: points["legacy"]!.x, y: points["legacy"]!.y))
                 let legacy = await waitUntil(.seconds(10)) { copied() == "legacy-copied-text" }
                 check("an execCommand copy lands on the other Mac's clipboard", legacy, copied() ?? "nothing")
             }
 
-            // ⌘C on a word the window's double click selected, through the window's own key handling.
             browser.input(.click(x: points["words"]!.x, y: points["words"]!.y))
             browser.input(.click(x: points["words"]!.x, y: points["words"]!.y, clickCount: 2))
             try? await Task.sleep(for: .milliseconds(500))
@@ -150,7 +136,6 @@ final class BrowserHostRemoteCopyQA {
             let word = await waitUntil(.seconds(10)) { copied() == "Pomegranate" }
             check("⌘C copies the selected word", word, copied() ?? "nothing")
 
-            // ⌘A and Edit › Cut in a field: the field's text, cut from the page.
             browser.input(.click(x: points["field"]!.x, y: points["field"]!.y))
             browser.input(.key("Meta+a"))
             try? await Task.sleep(for: .milliseconds(300))
@@ -162,7 +147,6 @@ final class BrowserHostRemoteCopyQA {
             }
             check("Cut takes the text out of the field", emptied, "")
 
-            // A password field's selection copies nothing, by ⌘C or Cut, and its text stays.
             browser.input(.click(x: points["pass"]!.x, y: points["pass"]!.y))
             browser.input(.text("qa-secret-pass"))
             browser.input(.key("Meta+a"))
@@ -176,8 +160,6 @@ final class BrowserHostRemoteCopyQA {
             check("no refusal shows", browser.refusal == nil, browser.refusal ?? "")
             record["page"] = .string(await evaluate("JSON.stringify(qa)", in: tab) ?? "")
 
-            // A page the window's click opens writes the clipboard as it loads: no activation of the window's, so not
-            // the window's copy; it goes on as the page asked, where Chromium refuses it (the page has no focus here).
             browser.input(.click(x: points["next"]!.x, y: points["next"]!.y))
             let loaded = await waitUntil(.seconds(10)) {
                 await self.evaluate("document.getElementById('status')?.textContent", in: tab).map { $0 == "Copied" || $0 == "Failed" } == true
@@ -188,7 +170,6 @@ final class BrowserHostRemoteCopyQA {
             check("a page the click opened puts nothing on the other Mac's clipboard", loaded && copied() == "plain field text",
                   "\(copied() ?? "nothing"); page: \(next)")
 
-            // The window goes: the page's copies go as it asks again, and its next document has no script.
             hosts.close(paired.id)
             let control = bridge.browser.copies.control
             let unwatched = await waitUntil(.seconds(10)) { !tab.isRemotelyWatched }
@@ -205,7 +186,6 @@ final class BrowserHostRemoteCopyQA {
         }
     }
 
-    /// The centers of the page's elements by ID, in CSS pixels of the visible page, read as the page lays out now.
     private func centers(of ids: [String], in tab: BrowserTab) async -> [String: (x: Double, y: Double)]? {
         let expression = "JSON.stringify(Object.fromEntries(\(RemoteJSON.string(ids)).map(id => { "
             + "const box = document.getElementById(id).getBoundingClientRect(); "
@@ -215,7 +195,6 @@ final class BrowserHostRemoteCopyQA {
         return boxes.compactMapValues { $0.count == 2 ? (x: $0[0], y: $0[1]) : nil }
     }
 
-    /// Reads the page in its own world, as no agent or person does: nothing here counts as input to the tab.
     private func evaluate(_ expression: String, in tab: BrowserTab) async -> String? {
         let answer = try? await tab.devTools.send("Runtime.evaluate", [
             "expression": .string("String(\(expression))"), "returnByValue": .bool(true)
@@ -241,8 +220,6 @@ final class BrowserHostRemoteCopyQA {
     private func call(_ tool: String, _ arguments: [String: ToolJSON] = [:]) async -> AgentToolResult {
         await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: tool, arguments: .object(arguments)))
     }
-
-    // MARK: Record
 
     private func check(_ name: String, _ ok: Bool, _ detail: String) {
         checks.append(.object(["check": .string(name), "ok": .bool(ok), "detail": .string(String(detail.prefix(800)))]))

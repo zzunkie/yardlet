@@ -1,36 +1,22 @@
 import Foundation
 
-/// `show_widget`, which draws an HTML view in the conversation for the person, as the Claude app's tool of the same
-/// name and arguments does and as a Codex model's inline visualizations are drawn (docs/CONVERSATION_MEDIA.md,
-/// "Views from other harnesses"). Yardlet offers it to the harnesses other than Codex, which has its own skill. The
-/// call changes nothing and stores nothing: the conversation draws the view from the call's arguments, which the
-/// harness keeps in its own history, and Yardlet's answer. Where the app can, the answer also carries a picture of the
-/// view drawn off screen, its size and the errors its scripts raised (`WidgetRender`), so the model sees what the
-/// person sees.
 package enum WidgetToolCatalog {
     package static let showWidget = "show_widget"
     package static let title = "title"
     package static let widgetCode = "widget_code"
 
-    /// As much HTML as a view may hold, as a Codex visualization file may.
     package static let maximumCodeLength = 1_048_576
     package static let maximumTitleLength = 200
 
-    /// Words only Yardlet's answer has, so the call the Claude app's own `show_widget` answered, in a conversation
-    /// imported from it, stays a tool line.
     package static let resultSignature = "Shown to the person in Yardlet's conversation"
 
     package static let result = "\(resultSignature), drawn from this call's widget_code. They see it and you do not, "
         + "so say in words what matters."
 
-    /// At most this many of a view's script errors are told, each cut to `maximumErrorBytes` of UTF-8, so the answer
-    /// stays within `longestResult` in any script and the conversation knows it as Yardlet's (`ConversationWidget`).
     package static let maximumErrors = 5
     package static let maximumErrorBytes = 500
-    /// The most UTF-8 an answer's text holds, whatever the page reported.
     package static let longestResult = 4_096
 
-    /// The answer once the app tried to draw the view off screen: what it found, or a line saying it could not.
     package static func result(rendered render: WidgetRender?) -> AgentToolResult {
         guard let render else {
             return .text(result + " Yardlet could not draw a preview of it for you this time.")
@@ -62,7 +48,6 @@ package enum WidgetToolCatalog {
         return AgentToolResult(content: content)
     }
 
-    /// `text` within `bytes` of UTF-8, cut at a character and marked with "…" when cut.
     static func cut(_ text: String, toBytes bytes: Int) -> String {
         guard text.utf8.count > bytes else { return text }
         let ellipsis = "…"
@@ -115,17 +100,12 @@ package enum WidgetToolCatalog {
     )
 }
 
-/// What drawing a `show_widget` view off screen found, as the conversation draws it: its laid-out size in points, the
-/// appearance, the errors its page reported and a JPEG picture of it.
 package struct WidgetRender: Equatable, Sendable {
     package var width: Int
-    /// The page's height, which may be more than the conversation shows at once (`maximumHeight`).
     package var height: Int
     package var maximumHeight: Int
     package var isDark: Bool
-    /// The first errors, in order: uncaught exceptions, unhandled rejections, `console.error`, blocked loads.
     package var errors: [String]
-    /// How many errors the page reported in all.
     package var errorCount: Int
     package var jpeg: Data?
 

@@ -1,26 +1,13 @@
 import Foundation
 
-/// Claude Code session options the CLI reads at launch. Claude in Chrome is only a launch flag;
-/// the permission mode is also changed in session, and its saved value is the mode a restarted
-/// task launches in.
 enum ClaudeLaunchOption {
     static let chromeIntegration = "chromeIntegration"
     static let permissionMode = "permissionMode"
-    /// The model and effort a task chose, kept as the selectors' own values. The model is also a
-    /// launch flag, so a task chosen before it connects starts on it.
     static let model = "model"
     static let effort = "effort"
-    /// `off` for a session no one types into (a `run_agent` subagent), whose suggested next message
-    /// would be a model request no one reads. Absent, Yardlet's "Next message suggestions" decides.
     static let nextMessageSuggestions = "nextMessageSuggestions"
-    /// The task's title when its CLI starts, the name its other sessions see (`launchSessionName`).
-    /// Never saved with the task: each launch takes the title of the moment.
     static let sessionName = "sessionName"
-    /// The task's own context limit, in tokens. Absent, the task takes the one in Settings
-    /// (`ClaudeContextLimitPreference`) when its CLI starts, which is the CLI's own unless the person
-    /// set one. It is the task's alone: `AppModel.inheritedOptions` leaves it behind.
     static let contextLimit = "contextLimit"
-    /// The limits a task, or Settings, can choose; `defaultContextLimit` is the task's without one.
     static let contextLimits: [UInt64] = [200_000, 400_000, 600_000, 1_000_000]
     static let defaultContextLimit = "default"
     static let on = "on"
@@ -28,23 +15,18 @@ enum ClaudeLaunchOption {
 
     static func isEnabled(_ value: String?) -> Bool { value == on }
 
-    /// The `--model` value for a saved model choice. Claude Code's own default needs no flag, and
-    /// anything that could be read as another flag or argument is not passed.
     static func launchModel(_ value: String?) -> String? {
         guard let value, value != "default", !value.isEmpty, !value.hasPrefix("-"),
               value.allSatisfy({ !$0.isWhitespace && !$0.isNewline }) else { return nil }
         return value
     }
 
-    /// The title on one line, or nil when nothing is left. The CLI drops control characters rather than
-    /// turning them into spaces, and keeps the first 200 characters itself.
     static func launchSessionName(_ value: String?) -> String? {
         guard let name = value?.split(whereSeparator: \.isWhitespace).joined(separator: " "),
               !name.isEmpty else { return nil }
         return name
     }
 
-    /// The tokens a saved context limit stands for, or nil for anything the menu does not offer.
     static func contextLimitTokens(_ value: String?) -> UInt64? {
         value.flatMap(UInt64.init).flatMap { contextLimits.contains($0) ? $0 : nil }
     }
@@ -75,24 +57,18 @@ actor ClaudeAdapter:
     private struct PermissionContext: Sendable {
         let localSessionID: UUID
         let originalInput: JSONValue
-        /// The CLI's own "don't ask again" offer, when the request carried one the card shows.
         let suggestionOffer: ClaudePermissionSuggestionOffer?
     }
 
     nonisolated let kind = HarnessKind.claudeCode
-    /// A fork is read from the saved conversation and launched with `--resume … --fork-session`.
     nonisolated let sessionBranchMethod: HarnessSessionBranchMethod? = .savedConversation
 
     private let executableURL: URL
     private let runtimeCompatibility: ClaudeRuntimeCompatibility
     private let transportFactory: @Sendable (UUID) -> any ClaudeTransport
-    /// Yardlet's "Next message suggestions", read as each session's CLI starts.
     private let asksForNextMessageSuggestions: @Sendable () -> Bool
-    /// The context limit a task without its own starts with (`ClaudeContextLimitPreference`).
     private let defaultContextLimit: @Sendable () -> UInt64?
-    /// The account's variables the CLI starts with, besides the app's own.
     private let environmentOverrides: [String: String]
-    /// Sessions launched with `nextMessageSuggestions: off`, which never ask whatever the setting.
     private var sessionsWithoutNextMessageSuggestions = Set<UUID>()
 
     private var nextRequestNumber: UInt64 = 1
@@ -104,32 +80,21 @@ actor ClaudeAdapter:
     private var foregroundSessions: Set<UUID> = []
     private var eventChannel = HarnessEventChannel()
     private var providerStateByLocalSessionID: [UUID: ProviderCapabilityState] = [:]
-    /// A mode the CLI announced before its `initialize` answer built the session's state.
     private var earlyPermissionModeByLocalSessionID: [UUID: String] = [:]
     private var earlyCommandInitByLocalSessionID: [UUID: JSONValue] = [:]
     private var additionalRootsByLocalSessionID: [UUID: [URL]] = [:]
     private var chromeIntegrationByLocalSessionID: [UUID: Bool] = [:]
     private var contextLimitByLocalSessionID: [UUID: UInt64] = [:]
-    /// The permission mode a task last chose, passed at launch so a restart resumes in it.
     private var permissionModeByLocalSessionID: [UUID: String] = [:]
-    /// The model a task chose, passed at launch so its first turn already runs on it.
     private var launchModelByLocalSessionID: [UUID: String] = [:]
-    /// The task's title at its next launch, the CLI's session name (`ClaudeLaunchOption.sessionName`).
     private var sessionNameByLocalSessionID: [UUID: String] = [:]
-    /// The model this session was last asked to run: the launch flag, then each `set_model`.
-    /// Settings report the account's configured model as effective even while another runs.
     private var requestedModelByLocalSessionID: [UUID: String] = [:]
-    /// Sessions launched on a task's model whose first model restore has not come yet.
     private var unrestoredLaunchModels = Set<UUID>()
-    /// The latest context-usage request per session; an older answer arriving late is dropped.
     private var contextUsageRequestIDs: [UUID: String] = [:]
-    /// What each session's last main request left in the prompt cache (`recordPromptCache`), and the
-    /// sessions set to another model since.
     private var promptCaches: [UUID: ClaudePromptCacheState] = [:]
     private var modelChangedSinceRequest = Set<UUID>()
     private var agentToolServerByLocalSessionID: [UUID: AgentToolServerLaunch] = [:]
     private var yardletInstructionsByLocalSessionID: [UUID: String] = [:]
-    /// Sessions the CLI keeps no conversation file for (`run_agent`).
     private var historyFreeSessionIDs = Set<UUID>()
     private var cleanLaunchIDs = Set<UUID>()
     private var forkSources: [UUID: HarnessSessionForkSource] = [:]
@@ -138,37 +103,19 @@ actor ClaudeAdapter:
     private var flagSettings: [UUID: JSONValue] = [:]
     private var fileRewindsInFlight = Set<UUID>()
     private var uncertainFileRewinds = Set<UUID>()
-    /// Follow-ups written under a uuid that the CLI has not taken into a turn yet, in send order.
     private var unreadFollowUps: [UUID: [String]] = [:]
-    /// Follow-ups being withdrawn. The CLI may report them cancelled before it answers the
-    /// request, and only the answer says the withdrawal was this one.
     private var followUpsBeingCancelled = Set<String>()
-    /// Sessions whose CLI has sent a `command_lifecycle` frame. One that never does reads a
-    /// follow-up without saying so; its turn's end is taken as the read instead.
     private var lifecycleReportingSessions = Set<UUID>()
-    /// Sessions whose CLI reports no lifecycle and was taken to have read follow-ups at its last
-    /// turn's end: the next turn it starts by itself may be theirs, which they already opened.
     private var followUpsTakenAtTurnEnd = Set<UUID>()
-    /// What the CLI said it supports, from `initialize` and each main `system/init`.
     private var capabilitiesByLocalSessionID: [UUID: Set<String>] = [:]
-    /// Sessions whose CLI asked for next-message suggestions at `initialize`, and those of them Yardlet
-    /// has paused while their task is off screen (`setUnseen`).
     private var sessionsAskingForSuggestions = Set<UUID>()
     private var pausedSuggestionSessions = Set<UUID>()
-    /// Follow-ups the CLI reported `queued`: in its queue, where Send now can find them.
     private var queuedFollowUps: [UUID: Set<String>] = [:]
-    /// Send now requests waiting for the CLI to report their message's first lifecycle state.
     private var followUpLifecycleWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
-    /// Running turns Yardlet asked the CLI to stop. The aborted turn's result ends the turn as
-    /// stopped rather than failed; the next main result settles the request either way.
     private var turnStopRequests: [UUID: TurnStopRequest] = [:]
 
     private enum TurnStopRequest: Equatable {
-        /// Stop, or a Send now the CLI answered by stopping the turn.
         case requested
-        /// A Send now the CLI has not answered yet or is delivering without a stop, or a message
-        /// sent with priority `now`: the CLI may still stop the turn for it. Only a result that
-        /// says the turn was aborted counts.
         case possible
     }
 
@@ -186,15 +133,12 @@ actor ClaudeAdapter:
         self.asksForNextMessageSuggestions = asksForNextMessageSuggestions
         self.defaultContextLimit = defaultContextLimit
         self.environmentOverrides = environmentOverrides
-        // Each task's CLI counts toward that task in Task Resource Usage, with everything it starts.
         self.transportFactory = transportFactory ?? { localSessionID in
             ClaudeProcessTransport(executableURL: executableURL, environmentOverrides: environmentOverrides,
                                    resourceOwner: .task(localSessionID))
         }
     }
 
-    /// The project's other roots, applied to the next launch as `--add-dir`. The cwd is always
-    /// the task's own primary folder and is never repeated here.
     func setAdditionalWorkspaceRoots(_ roots: [URL], for localSessionID: UUID) {
         if roots.isEmpty {
             additionalRootsByLocalSessionID.removeValue(forKey: localSessionID)
@@ -203,9 +147,6 @@ actor ClaudeAdapter:
         }
     }
 
-    /// The session's CLI runs with `--no-session-persistence`: Claude Code writes no conversation
-    /// file, so it is not in the account's history, the Claude app's list or an import. Only a
-    /// session not yet attached can be kept out of history.
     func keepNoHistory(for localSessionID: UUID) -> Bool {
         guard handles[localSessionID] == nil else { return false }
         historyFreeSessionIDs.insert(localSessionID)
@@ -241,10 +182,6 @@ actor ClaudeAdapter:
         forkSources[localSessionID] = source
     }
 
-    /// Saved options the CLI reads when it starts, applied to the next launch: Claude in Chrome,
-    /// the task's context limit, and the permission mode the task last chose, so a restarted task
-    /// resumes in that mode rather than in Manual. The in-session settings keep going through
-    /// `setProviderOption`.
     func setLaunchOptions(_ options: [String: String], for localSessionID: UUID) {
         if ClaudeLaunchOption.isEnabled(options[ClaudeLaunchOption.chromeIntegration]) {
             chromeIntegrationByLocalSessionID[localSessionID] = true
@@ -268,7 +205,6 @@ actor ClaudeAdapter:
         }
     }
 
-    /// The models Claude Code listed when this session connected, with each one's effort levels.
     func advertisedModels(for localSessionID: UUID) -> [HarnessModelOption]? {
         guard let models = initialResponses[localSessionID]?["models"]?.arrayValue else { return nil }
         return models.compactMap { model in
@@ -282,24 +218,19 @@ actor ClaudeAdapter:
         }
     }
 
-    /// The Yardlet MCP server for the next launch, passed as `--mcp-config`.
     func setAgentToolServer(_ server: AgentToolServerLaunch?, for localSessionID: UUID) {
         agentToolServerByLocalSessionID[localSessionID] = server
     }
 
-    /// Yardlet instructions for the next launch, passed as `--append-system-prompt`.
     func setYardletInstructions(_ instructions: YardletInstructionsDelivery?, for localSessionID: UUID) {
         yardletInstructionsByLocalSessionID[localSessionID] = instructions?.text
     }
 
-    /// Writes the server's config file for this launch. A file that cannot be written leaves the
-    /// launch as it was rather than failing the task.
     private func agentToolConfigPath(for localSessionID: UUID) -> String? {
         guard let server = agentToolServerByLocalSessionID[localSessionID] else { return nil }
         return (try? server.writeClaudeConfig(for: localSessionID))?.path(percentEncoded: false)
     }
 
-    /// The `--settings` document for this launch: the servers Yardlet's connectors stand in for.
     private func launchSettings(for localSessionID: UUID) -> String? {
         guard let settings = agentToolServerByLocalSessionID[localSessionID]?.claudeSettings else { return nil }
         let encoder = JSONEncoder()
@@ -337,9 +268,6 @@ actor ClaudeAdapter:
                 hasStructuredActivities: true,
                 hasPlans: true,
                 acceptsImages: true,
-                // Task cards expose correlated read-only child logs and task-specific stop.
-                // Independent child-session discovery/resume/input is not the stream-json
-                // timeline.subagents contract, so that broader capability remains withheld.
                 hasSubagents: false
             ),
             fingerprint: fingerprint
@@ -391,8 +319,6 @@ actor ClaudeAdapter:
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
     }
 
-    /// stream-json carries an image as a base64 `image` block beside the text block, so the
-    /// composer's attachment reaches Claude Code as an attachment rather than as a path.
     func send(_ input: HarnessUserInput, to session: HarnessSessionHandle) async throws {
         guard !fileRewindsInFlight.contains(session.localSessionID), !uncertainFileRewinds.contains(session.localSessionID) else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is still running."))
@@ -412,9 +338,6 @@ actor ClaudeAdapter:
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
     }
 
-    /// Writes the Claude app's continuation for the cut into the resumed conversation. The CLI itself
-    /// closes the cut-off tool calls on resume (an unanswered call reads as "[Tool call interrupted: …]"),
-    /// so whether the turn had ended is the model's to judge, as it is in the Claude app.
     func continueInterruptedTurn(in session: HarnessSessionHandle, after cut: TurnCut) async throws -> Bool {
         guard !fileRewindsInFlight.contains(session.localSessionID), !uncertainFileRewinds.contains(session.localSessionID) else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is still running."))
@@ -426,9 +349,6 @@ actor ClaudeAdapter:
         return true
     }
 
-    /// Writes a message the CLI queues while its turn runs. It is read at the turn's next step
-    /// (`next`) or stops the turn (`now`), and the CLI's `command_lifecycle` frames say when, so
-    /// the session's running state is left to them rather than set here.
     func sendFollowUp(
         _ input: HarnessUserInput,
         messageID: String,
@@ -452,9 +372,7 @@ actor ClaudeAdapter:
             uuid: messageID,
             priority: priority
         )
-        // Known before the write: the CLI can take it before the write returns.
         unreadFollowUps[session.localSessionID, default: []].append(messageID)
-        // A message sent with priority `now` stops the running turn at its next step.
         let mayStopTurn = priority == .now && markPossibleTurnStop(in: session.localSessionID)
         do {
             try await transport.send(message)
@@ -485,11 +403,6 @@ actor ClaudeAdapter:
             && capabilitiesByLocalSessionID[session.localSessionID]?.contains(ClaudeProtocol.sendNowCapability) == true
     }
 
-    /// Send now as the CLI defines it (`interrupt` with `send_now` and the message's uuid): the CLI
-    /// moves a running command to the background so the running turn reads the message at once,
-    /// or stops the turn when it cannot, and answers which. The message must already be in its
-    /// queue, or the request finds nothing, so one just written is pressed once the CLI reports it
-    /// queued (or after a short wait for a CLI that is slow to say so).
     func sendFollowUpNow(messageID: String, in session: HarnessSessionHandle) async throws -> HarnessFollowUpSendNow? {
         let transport = try transport(for: session)
         guard canSendFollowUpNow(in: session) else {
@@ -502,8 +415,6 @@ actor ClaudeAdapter:
             guard unreadFollowUps[localSessionID]?.contains(messageID) == true else { return .nothingWaiting }
         }
         let requestID = takeRequestID(prefix: "send-now")
-        // Marked before the request: a turn the CLI stops for the message writes its result after
-        // the answer, but that result can reach this actor first.
         let mayStopTurn = markPossibleTurnStop(in: localSessionID)
         let response: JSONValue
         do {
@@ -517,19 +428,15 @@ actor ClaudeAdapter:
         let answer = response["send_now"]?.stringValue.flatMap(HarnessFollowUpSendNow.init(rawValue:))
         switch answer {
         case .stopped?:
-            // The CLI aborted the turn for the message. A result already read settled the mark.
             if turnStopRequests[localSessionID] != nil { turnStopRequests[localSessionID] = .requested }
         case .nothingWaiting?:
             if mayStopTurn { withdrawPossibleTurnStop(in: localSessionID) }
         case .delivering?, nil:
-            // Nothing stopped yet; the CLI may still stop the turn if moving its command fails.
             break
         }
         return answer
     }
 
-    /// Notes that the CLI may stop the running turn for a message Yardlet sent. False when no turn
-    /// is running, or one is already being stopped.
     private func markPossibleTurnStop(in localSessionID: UUID) -> Bool {
         guard foregroundSessions.contains(localSessionID), turnStopRequests[localSessionID] == nil else { return false }
         turnStopRequests[localSessionID] = .possible
@@ -555,9 +462,6 @@ actor ClaudeAdapter:
         for waiter in followUpLifecycleWaiters.removeValue(forKey: messageID) ?? [] { waiter.resume() }
     }
 
-    /// Stop. The CLI aborts the running turn and still ends it with a result, as an error; that
-    /// result ends the turn as stopped. It is marked before the request, since the CLI can write
-    /// the result before its answer reaches this actor.
     func interrupt(_ session: HarnessSessionHandle) async throws {
         let transport = try transport(for: session)
         let localSessionID = session.localSessionID
@@ -603,15 +507,12 @@ actor ClaudeAdapter:
         guard fresh == preview else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("The file changes have changed. Review them again."))
         }
-        // The fresh dry run suspended. A remote device may have lost permission or disconnected meanwhile.
-        // Check before the dispatch, outside the uncertain-write catch: refusal has not sent a mutation.
         try authorizing?()
         do {
             let result = try await fileRewind(userMessageID: userMessageID, dryRun: false, in: session)
             if result.inFlight == true { uncertainFileRewinds.insert(session.localSessionID) }
             return result
         } catch {
-            // The CLI may already be writing. Reconnect before permitting another mutation.
             uncertainFileRewinds.insert(session.localSessionID)
             throw error
         }
@@ -642,8 +543,6 @@ actor ClaudeAdapter:
         let transport = try transport(for: session)
         let requestID = takeRequestID(prefix: "stop-task")
         _ = try await transport.request(ClaudeProtocol.stopTask(id: requestID, taskID: taskID), id: requestID)
-        // Acknowledgement is not a terminal event. The CLI's task notification/patch owns the
-        // card outcome; stopping a child must not complete or interrupt its parent's turn.
     }
 
     func respond(
@@ -663,10 +562,6 @@ actor ClaudeAdapter:
         )
     }
 
-    /// Answers with one of the card's choices. Allow and deny are the plain answers; the offer's
-    /// own choice allows and returns the CLI's suggestions as `updatedPermissions`, which is how
-    /// Claude Code applies them. The plain ids are also what the YHP route sends for a request
-    /// that listed no choices, so they are accepted for every request.
     func respond(
         to permissionRequestID: String,
         selectedActionID: String,
@@ -696,9 +591,6 @@ actor ClaudeAdapter:
         }
     }
 
-    /// Answers a request whose provider asked a question or submitted a plan. Question answers
-    /// travel as the allow branch's `updatedInput`; a declined plan carries the reason the user
-    /// wrote as the deny message, which is where Claude Code reads it from.
     func respond(
         to permissionRequestID: String,
         answer: PermissionStructuredAnswer,
@@ -775,7 +667,6 @@ actor ClaudeAdapter:
         switch id {
         case "effort", "fastMode":
             let selector = providerStateByLocalSessionID[session.localSessionID]?.selectors.first(where: { $0.id == id })
-            // A model that takes no effort has none to reset, so its default is already in place.
             if selector == nil, id == "effort", value == "default" {
                 return providerStateByLocalSessionID[session.localSessionID]
                     ?? claudeCapabilityState(initializeResponse: .object([:]),
@@ -792,7 +683,6 @@ actor ClaudeAdapter:
                 throw HarnessAdapterError.invalidProviderEvent("Claude settings were applied but their current values could not be read")
             }
         case "model":
-            // Restoring the model a task just launched on asks nothing: it is already running it.
             let launchedOnIt = unrestoredLaunchModels.remove(session.localSessionID) != nil
                 && requestedModelByLocalSessionID[session.localSessionID] == value
             if !launchedOnIt {
@@ -805,11 +695,9 @@ actor ClaudeAdapter:
                 requestedModelByLocalSessionID[session.localSessionID] = value
             }
         case ClaudeLaunchOption.permissionMode:
-            // Only the selector's modes are set, so none other is ever kept with the task.
             guard ClaudePermissionMode.selectable.contains(value) else {
                 throw HarnessAdapterError.capabilityUnavailable(L10n.string("Claude Code does not expose that setting"))
             }
-            // A restored task already launched in its saved mode; asking again changes nothing.
             let current = providerStateByLocalSessionID[session.localSessionID]?.selectors
                 .first { $0.id == id }?.currentValue
             if current != value {
@@ -818,15 +706,11 @@ actor ClaudeAdapter:
                 )
             }
         case ClaudeLaunchOption.chromeIntegration:
-            // The CLI reads `--chrome` at launch, so the running process keeps the integration it
-            // started with and the saved choice takes effect when this task next starts or resumes.
-            // Restoring the value this session already launched with changes nothing to announce.
             let requested = ClaudeLaunchOption.isEnabled(value)
             appliesAtNextStart =
                 requested != (chromeIntegrationByLocalSessionID[session.localSessionID] ?? false)
             chromeIntegrationByLocalSessionID[session.localSessionID] = requested
         case ClaudeLaunchOption.contextLimit:
-            // Saved options are restored here after a launch, which already took this one.
             return providerStateByLocalSessionID[session.localSessionID]
                 ?? claudeCapabilityState(initializeResponse: .object([:]),
                     chromeIntegration: chromeIntegrationByLocalSessionID[session.localSessionID] ?? false)
@@ -863,7 +747,6 @@ actor ClaudeAdapter:
         )
     }
 
-    /// The session's MCP servers as `mcp_status` reports them now; the composer shows them too.
     func mcpServers(for session: HarnessSessionHandle) async throws -> [HarnessMCPServerStatus] {
         let transport = try transport(for: session)
         let requestID = takeRequestID(prefix: "mcp")
@@ -992,14 +875,12 @@ actor ClaudeAdapter:
                 )
             }
             initialResponses[handle.localSessionID] = response
-            // A new process suggests until it is paused.
             pausedSuggestionSessions.remove(handle.localSessionID)
             if asksForSuggestions {
                 sessionsAskingForSuggestions.insert(handle.localSessionID)
             } else {
                 sessionsAskingForSuggestions.remove(handle.localSessionID)
             }
-            // The members already settled at connect time; the rest arrive on `system/init`.
             if let settled = response["capabilities"]?.arrayValue {
                 capabilitiesByLocalSessionID[handle.localSessionID, default: []]
                     .formUnion(settled.compactMap(\.stringValue))
@@ -1007,8 +888,6 @@ actor ClaudeAdapter:
             providerStateByLocalSessionID[handle.localSessionID] = claudeCapabilityState(
                 initializeResponse: response,
                 chromeIntegration: chromeIntegrationByLocalSessionID[handle.localSessionID] ?? false,
-                // A resumed session can come back in the mode it was left in, which the CLI
-                // may announce before it answers the handshake.
                 permissionMode: earlyPermissionModeByLocalSessionID
                     .removeValue(forKey: handle.localSessionID)
             )
@@ -1018,7 +897,6 @@ actor ClaudeAdapter:
             }
             emit(.sessionStarted(handle), for: handle.localSessionID)
             emit(.sessionStatusChanged(.ready), for: handle.localSessionID)
-            // A resumed conversation already fills part of its window.
             if resumesExistingSession { refreshContextUsage(for: handle.localSessionID) }
         } catch {
             handles.removeValue(forKey: handle.localSessionID)
@@ -1049,12 +927,6 @@ actor ClaudeAdapter:
                                    for: localSessionID, rawData: frame.data)
             return
         }
-        // A turn the CLI starts by itself with no lifecycle frame opens here: its answer to a
-        // background task's notice, which it queues under no uuid (2.1.299 sends
-        // `system/task_notification`, `system/init` and the answer, with no `command_lifecycle` and
-        // no `user` frame, even with `--replay-user-messages`). What Claude answered before stays
-        // that turn's answer, and the turn is running until its result. A CLI that reports no
-        // lifecycle may instead be starting the turn of a follow-up it was handed, already open.
         if !foregroundSessions.contains(localSessionID), ClaudeProtocol.startsMainResponse(value) {
             foregroundSessions.insert(localSessionID)
             if followUpsTakenAtTurnEnd.remove(localSessionID) == nil {
@@ -1078,15 +950,8 @@ actor ClaudeAdapter:
                 toolName: request["tool_name"]?.stringValue,
                 input: input
             )
-            // A question or a plan is answered on its own card, which has no approval scope to
-            // choose, so only a plain tool request shows the CLI's "don't ask again" offer.
             let isAnswerableTool = request["tool_name"]?.stringValue
                 .map(ClaudeAnswerableTool.names.contains) ?? false
-            // A scheduled-task change, and a Google write (a Gmail send, draft deletion, or label
-            // change, a Calendar event, a Drive file), is asked each time, with no "always allow", as
-            // the Claude app asks before its own (`ScheduleToolApproval`, `LocalConnectorApproval`). A
-            // mail draft to send (or a Gmail draft to delete) is read first, so its card shows what
-            // it holds; the session's later frames wait for it.
             let toolName = request["tool_name"]?.stringValue
             var mailDraft: MailDraftPreview?
             if MailDraftApproval.readsDraft(toolName: toolName) {
@@ -1095,9 +960,6 @@ actor ClaudeAdapter:
             let continued = await ScheduleToolApproval.continuedTask(toolName: toolName, input: input)
             let schedule = ScheduleToolApproval.request(toolName: toolName, input: input, continuing: continued)
                 ?? LocalConnectorApproval.request(toolName: toolName, input: input, mailDraft: mailDraft)
-            // Any other Yardlet write (a remote connector's, a draft, a saved sign-in fill) is asked each time
-            // too: Yardlet takes this card as the person's answer for the call (`AgentToolBroker+Approvals`).
-            // A browser tool that acts in a page may be allowed for the session, never for good.
             let suggestionOffer = structured == nil && !isAnswerableTool && schedule == nil
                 && !AgentToolHarnessApproval.asksEachTime(claudeToolName: toolName)
                 ? AgentToolHarnessApproval.allowsOnlyForSession(claudeToolName: toolName)
@@ -1119,7 +981,6 @@ actor ClaudeAdapter:
                         detail: schedule?.detail
                             ?? request["description"]?.stringValue
                             ?? request["decision_reason"]?.stringValue
-                            // A question call carries the provider's own heading on its input.
                             ?? questionHeading(for: structured, input: input),
                         command: input["command"]?.stringValue,
                         actions: suggestionOffer.map(ClaudePermissionSuggestions.actions) ?? [],
@@ -1128,8 +989,6 @@ actor ClaudeAdapter:
                         preview: structured == nil
                             ? ClaudeProtocol.preview(toolName: request["tool_name"]?.stringValue, input: input)
                             : nil,
-                        // A question or plan is answered on its card even when its content could
-                        // not be read, and a call a safety check holds is approved there by hand.
                         requiresInAppAnswer: isAnswerableTool
                             || request["classifier_approvable"]?.boolValue == false
                     )
@@ -1141,7 +1000,6 @@ actor ClaudeAdapter:
             return
         }
 
-        // The same status frame can also report a compaction, which the projection reads.
         if let mode = ClaudeProtocol.announcedPermissionMode(in: value) {
             acceptAnnouncedPermissionMode(mode, for: localSessionID, rawData: frame.data)
         }
@@ -1149,10 +1007,7 @@ actor ClaudeAdapter:
         recordPromptCache(from: value, for: localSessionID)
         let endsMainTurn = value["type"]?.stringValue == "result"
             && value["parent_tool_use_id"]?.stringValue?.isEmpty != false
-        // The results the CLI writes after a Stop Yardlet sent, for the calls the stop ended.
         let endsCallsByStop = value["type"]?.stringValue == "user" && turnStopRequests[localSessionID] == .requested
-        // A turn Yardlet asked the CLI to stop still ends with an error result. It ends here as
-        // stopped: no error card, the text it streamed stays, and the task is ready again.
         let stoppedByRequest = endsMainTurn && turnStopRequests.removeValue(forKey: localSessionID).map {
             ClaudeProtocol.endsAbortedTurn(value, allowingUnstatedReason: $0 == .requested)
         } == true
@@ -1169,8 +1024,6 @@ actor ClaudeAdapter:
             foregroundSessions.remove(localSessionID)
             followUpsTakenAtTurnEnd.remove(localSessionID)
             if !lifecycleReportingSessions.contains(localSessionID) {
-                // A CLI that reports no lifecycle has read what it was sent by the end of the
-                // turn, or starts the next turn with it. Either way it sits here in the chat.
                 let taken = unreadFollowUps.removeValue(forKey: localSessionID) ?? []
                 for messageID in taken {
                     emit(.followUpDelivery(.init(messageID: messageID, state: .read)), for: localSessionID)
@@ -1178,7 +1031,6 @@ actor ClaudeAdapter:
                 if !taken.isEmpty { followUpsTakenAtTurnEnd.insert(localSessionID) }
             }
             let status: SessionStatus = value["is_error"]?.boolValue == true && !stoppedByRequest ? .failed : .ready
-            // A turn the CLI ended on its own connection error says so before it ends.
             if !stoppedByRequest, let cut = ClaudeProtocol.turnCut(ofResult: value) {
                 emit(.turnCutOff(cut), for: localSessionID, rawData: frame.data)
             }
@@ -1188,11 +1040,6 @@ actor ClaudeAdapter:
         }
     }
 
-    /// After a turn, `mcp_status` reports the servers that finished connecting since its
-    /// `system/init`, from the CLI's own connections and without a turn; a CLI that does not answer
-    /// leaves the list `system/init` gave. Before the first turn the list is read when the
-    /// composer's connector list opens (`mcpServers(for:)`), so a session that is only looked at
-    /// asks nothing.
     private func refreshMCPServerStatus(for localSessionID: UUID) {
         guard let handle = handles[localSessionID], let transport = transports[localSessionID] else { return }
         let requestID = takeRequestID(prefix: "mcp")
@@ -1213,12 +1060,6 @@ actor ClaudeAdapter:
         emit(.providerCapabilitiesChanged, for: handle.localSessionID)
     }
 
-    // MARK: - Idle compaction
-
-    /// The main conversation's requests as the stream reports them: a response's start says what the
-    /// request read and wrote in the prompt cache, its delta what it wrote out, and a compaction
-    /// leaves nothing cached of what came before it, as the CLI forgets its last request then (`umn`).
-    /// A subagent's frames carry its `parent_tool_use_id` and are its own.
     private func recordPromptCache(from value: JSONValue, for localSessionID: UUID) {
         guard value["parent_tool_use_id"]?.stringValue?.isEmpty != false else { return }
         switch value["type"]?.stringValue {
@@ -1249,10 +1090,6 @@ actor ClaudeAdapter:
         promptCaches[localSessionID]
     }
 
-    /// The CLI's own answers, without a turn: whether it compacts automatically at all
-    /// (`get_context_usage`'s `isAutoCompactEnabled`, which counts its settings and environment) and
-    /// its effective settings (`get_settings`) for `idleCompaction` and the variable that sets how
-    /// long a conversation must be. Nothing is written.
     func idleCompactionFacts(for localSessionID: UUID) async -> IdleCompactionFacts {
         var settings: ClaudeCompactionSettings?
         if let transport = transports[localSessionID] {
@@ -1270,15 +1107,11 @@ actor ClaudeAdapter:
                     minimumContextTokens: IdleCompaction.minimumContextTokens(variable: minimum))
             }
         }
-        // Read after the answers: a request the CLI made meanwhile is the newer one.
         return IdleCompactionFacts(cache: promptCaches[localSessionID],
                                    rateLimit: projections[localSessionID]?.rateLimitStatus,
                                    modelChanged: modelChangedSinceRequest.contains(localSessionID), settings: settings)
     }
 
-    /// The result carries the turn's token counts but not how full the context window is, so the
-    /// CLI's own context numbers are read once each turn ends. A CLI that does not answer the
-    /// request leaves the window unknown, as it was before.
     private func refreshContextUsage(for localSessionID: UUID) {
         guard let handle = handles[localSessionID], let transport = transports[localSessionID] else { return }
         let requestID = takeRequestID(prefix: "context")
@@ -1312,12 +1145,6 @@ actor ClaudeAdapter:
               let effective = response["effective"], let applied = response["applied"],
               var state = providerStateByLocalSessionID[session.localSessionID] else { return false }
         flagSettings[session.localSessionID] = response
-        // Settings report the account's configured model, as effective and applied, even after
-        // `--model` or `set_model` chose another, so the model this session was asked to run wins
-        // whether the list carries it or not. Only a session asked for none shows the settings':
-        // a new session lists the alias it was given ("fable"), a resumed one the session's full
-        // model ID ("claude-fable-5-1"), and settings report the alias as effective and the full ID
-        // as applied, so either may be the one the list carries.
         if let requested = requestedModelByLocalSessionID[session.localSessionID] {
             showRequestedModel(requested, in: &state, for: session.localSessionID)
         } else if let index = state.selectors.firstIndex(where: { $0.id == "model" }) {
@@ -1347,7 +1174,6 @@ actor ClaudeAdapter:
         return true
     }
 
-    /// A top-level `system/init` lists the turn's commands and the MCP servers the session loaded.
     private func acceptComposerCommands(_ frame: JSONValue, for localSessionID: UUID) {
         guard var state = providerStateByLocalSessionID[localSessionID] else {
             earlyCommandInitByLocalSessionID[localSessionID] = frame
@@ -1368,9 +1194,6 @@ actor ClaudeAdapter:
         emit(.providerCapabilitiesChanged, for: localSessionID)
     }
 
-    /// The permission-mode selector shows the mode the CLI announced, not only the one Yardlet
-    /// last asked for, so a mode an approval switched to, or one the CLI changed itself, is what
-    /// the selector reads. A mode it already shows changes nothing.
     private func acceptAnnouncedPermissionMode(
         _ mode: String,
         for localSessionID: UUID,
@@ -1387,12 +1210,6 @@ actor ClaudeAdapter:
         emit(.providerCapabilitiesChanged, for: localSessionID, rawData: rawData)
     }
 
-    /// A follow-up is read when a turn takes it in: the running one at its next step, or the turn
-    /// the CLI starts on its own for it once the last one ended, which is running again. Another
-    /// uuid is a command the CLI queued itself — a schedule's prompt (`CronCreate`, a `/loop`
-    /// wakeup), a background task's notice, another session's message. One it starts a turn with
-    /// while none runs opens that turn, which is running (2.1.299 sends `command_lifecycle` `started`,
-    /// then `system/init` and the answer; no `user` frame, even with `--replay-user-messages`).
     private func acceptCommandLifecycle(
         messageID: String,
         state: String,
@@ -1413,9 +1230,6 @@ actor ClaudeAdapter:
         case "queued":
             queuedFollowUps[localSessionID, default: []].insert(messageID)
         case "started", "completed":
-            // `completed` without `started` is one the CLI settled without a turn of its own. A turn
-            // still running took the message in at its next step; otherwise the CLI starts a turn
-            // with it.
             unreadFollowUps[localSessionID]?.removeAll { $0 == messageID }
             let joinsRunningTurn = foregroundSessions.contains(localSessionID)
             emit(.followUpDelivery(.init(messageID: messageID, state: .read, joinsRunningTurn: joinsRunningTurn)),
@@ -1425,7 +1239,6 @@ actor ClaudeAdapter:
             }
         case "cancelled", "discarded", "refused":
             unreadFollowUps[localSessionID]?.removeAll { $0 == messageID }
-            // A withdrawal Yardlet asked for is settled by the CLI's answer to that request.
             guard !followUpsBeingCancelled.contains(messageID) else { return }
             emit(.followUpDelivery(.init(messageID: messageID, state: .dropped)), for: localSessionID, rawData: rawData)
         default:
@@ -1433,8 +1246,6 @@ actor ClaudeAdapter:
         }
     }
 
-    /// `AskUserQuestion` may carry a single-line heading for the whole form. It is the
-    /// provider's own text, shown only when the request sent no description of its own.
     private func questionHeading(
         for structured: PermissionRequestStructure?,
         input: JSONValue
@@ -1531,8 +1342,6 @@ actor ClaudeAdapter:
         )
     }
 
-    /// The model selector's rows: the models Claude Code listed when the session connected, or the
-    /// three aliases when it listed none.
     private func modelChoices(initializeResponse: JSONValue) -> [ProviderCapabilityChoice] {
         let exposedModels: [ProviderCapabilityChoice] = initializeResponse["models"]?.arrayValue?.compactMap {
             model -> ProviderCapabilityChoice? in
@@ -1551,11 +1360,6 @@ actor ClaudeAdapter:
         ] : exposedModels
     }
 
-    /// The model selector shows the model this session was asked to run (its launch flag, then each
-    /// `set_model`) under the row Claude Code lists it as: a full ID such as `claude-opus-5-5` under
-    /// its `opus` row. One the list does not carry is shown under its own name, as before the task
-    /// connects, never as whichever listed model the account's settings name. Display only: what
-    /// runs and what the task keeps are left as they are.
     private func showRequestedModel(_ model: String, in state: inout ProviderCapabilityState, for localSessionID: UUID) {
         guard let index = state.selectors.firstIndex(where: { $0.id == "model" }) else { return }
         let listed = ClaudeComposerModelProjection.option(for: model, in: advertisedModels(for: localSessionID) ?? [])
@@ -1587,8 +1391,6 @@ actor ClaudeAdapter:
 extension ClaudeAdapter: HarnessAccountPluginSwitching {
     nonisolated var switchesAccountPlugins: Bool { true }
 
-    /// The plugins this account installed, from the CLI's own list (`ClaudeAccountPlugins`). No
-    /// session starts.
     func accountPlugins() async throws -> [HarnessAccountPlugin] {
         let result = try await runAccountPluginCommand(ClaudeAccountPlugins.listArguments)
         guard result.exitCode == 0 else {
@@ -1598,14 +1400,11 @@ extension ClaudeAdapter: HarnessAccountPluginSwitching {
         return try ClaudeAccountPlugins.plugins(fromListOutput: result.output)
     }
 
-    /// Turns the plugin on or off in this account's user settings with the CLI's own command.
     func setAccountPlugin(_ id: String, enabled: Bool) async throws {
         try ClaudeAccountPlugins.checkSwitch(
             try await runAccountPluginCommand(ClaudeAccountPlugins.switchArguments(id: id, enabled: enabled)))
     }
 
-    /// The CLI run with this account's variables, as its sessions are, so it reads and writes the
-    /// account's config folder.
     private func runAccountPluginCommand(_ arguments: [String]) async throws -> AccountCommandResult {
         do {
             return try await AccountCommandRunner.run(
@@ -1617,9 +1416,6 @@ extension ClaudeAdapter: HarnessAccountPluginSwitching {
 }
 
 extension ClaudeAdapter: HarnessRunningSessionRenaming {
-    /// The name the person gave the task, sent as an IDE hosting Claude Code sends one. No turn starts;
-    /// the CLI keeps it as the person's own name (`custom-title`), which the Claude app and `/resume`
-    /// show, and registers it for its other sessions (`ListAgents`) at once.
     func renameRunningSession(_ session: HarnessSessionHandle, to title: String) async throws {
         guard let name = ClaudeLaunchOption.launchSessionName(title) else { return }
         let transport = try transport(for: session)
@@ -1631,9 +1427,6 @@ extension ClaudeAdapter: HarnessRunningSessionRenaming {
 }
 
 extension ClaudeAdapter: HarnessTaskSightReceiving {
-    /// Pauses a CLI that asks for suggestions while its task is off screen, as Claude Code's terminal
-    /// suggests only while it has focus, and resumes it when the task is back. A CLI with the pause not
-    /// enabled yet acknowledges and goes on; the answer is not waited for.
     func setUnseen(since date: Date?, for localSessionID: UUID) {
         let paused = date != nil
         guard sessionsAskingForSuggestions.contains(localSessionID), let transport = transports[localSessionID],

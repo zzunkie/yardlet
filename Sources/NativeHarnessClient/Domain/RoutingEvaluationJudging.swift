@@ -1,12 +1,5 @@
 import Foundation
 
-/// The daily routing evaluation's rules, apart from running anything: what the
-/// judges are shown, how their answers are read, how they are combined into the routing, and the
-/// report. Every connected judge reviews every task, its own model's included; outcome signals
-/// come before scores, and the routing for a kind of work changes only when two judges agree or the
-/// outcomes clearly favor another choice, so one model's view of its own work never decides alone.
-
-/// A kind of work the routing chooses for.
 enum RoutingWorkKind: String, Codable, CaseIterable, Sendable {
     case implementation
     case review
@@ -15,7 +8,6 @@ enum RoutingWorkKind: String, Codable, CaseIterable, Sendable {
     case other
 }
 
-/// The harness and model chosen for one kind of work.
 struct RoutingChoice: Codable, Equatable, Sendable {
     var kind: RoutingWorkKind
     var harness: String
@@ -26,17 +18,13 @@ struct RoutingChoice: Codable, Equatable, Sendable {
     var key: String { RoutingEvaluationAggregation.key(harness: harness, model: model) }
 }
 
-/// What the evaluation keeps between runs, in its own folder.
 struct RoutingEvaluationState: Codable, Equatable, Sendable {
     var lastRunAt: Date?
-    /// The report file's name in the reports folder.
     var lastReport: String?
-    /// Ledger lines up to this end time were evaluated.
     var evaluatedThrough: Date?
     var routing: [RoutingChoice] = []
 }
 
-/// A model that judges: the harness it runs on and the model it is asked for (nil: the harness's default).
 struct RoutingJudge: Equatable, Hashable, Sendable {
     var harness: HarnessKind
     var model: String?
@@ -44,7 +32,6 @@ struct RoutingJudge: Equatable, Hashable, Sendable {
     var label: String { harness.displayName + (model.map { " · \($0)" } ?? "") }
 }
 
-/// One task as the judges see it: what ran it, how its turns ended, and a short excerpt.
 struct RoutingTaskSummary: Equatable, Sendable {
     var taskID: UUID
     var title: String
@@ -62,12 +49,10 @@ struct RoutingTaskSummary: Equatable, Sendable {
     var changedFiles: Int?
     var excerpt: String?
 
-    /// Turns that did not end as the work meant: failed, stopped by the person, or cut by a limit.
     var badTurns: Int { failed + stopped + usageLimit }
 
     var key: String { RoutingEvaluationAggregation.key(harness: harness, model: model) }
 
-    /// One summary per task (or subagent run) from its ledger lines, oldest task first.
     static func summaries(from entries: [RoutingLedgerEntry], titles: [UUID: String],
                           excerpts: [UUID: String]) -> [RoutingTaskSummary] {
         var order: [UUID] = []
@@ -95,12 +80,10 @@ struct RoutingTaskSummary: Equatable, Sendable {
     }
 }
 
-/// A judge's answer: a kind and a score for each task, and its routing proposal per kind.
 struct RoutingJudgeVerdict: Codable, Equatable, Sendable {
     struct TaskScore: Codable, Equatable, Sendable {
         var taskId: String
         var kind: RoutingWorkKind
-        /// 1 (poor) to 5 (excellent).
         var score: Int
         var note: String?
     }
@@ -115,7 +98,6 @@ struct RoutingJudgeVerdict: Codable, Equatable, Sendable {
     var tasks: [TaskScore]
     var routing: [Proposal]
 
-    /// The last JSON object in the answer (a fenced block or bare); nil when none reads.
     static func parse(_ answer: String) -> RoutingJudgeVerdict? {
         var candidates: [String] = []
         let fence = answer.components(separatedBy: "```")
@@ -137,9 +119,7 @@ struct RoutingJudgeVerdict: Codable, Equatable, Sendable {
 }
 
 enum RoutingJudgePrompt {
-    /// Characters of conversation each task carries.
     static let excerptLimit = 2_400
-    /// Tasks one evaluation shows the judges.
     static let taskLimit = 24
 
     static func text(tasks: [RoutingTaskSummary], judges: [RoutingJudge], current: [RoutingChoice],
@@ -185,7 +165,6 @@ enum RoutingJudgePrompt {
         return lines.joined(separator: "\n\n")
     }
 
-    /// The start and end of a long conversation text, within the excerpt limit.
     static func excerpt(_ text: String) -> String {
         guard text.count > excerptLimit else { return text }
         let half = excerptLimit / 2
@@ -195,15 +174,12 @@ enum RoutingJudgePrompt {
 
 struct RoutingEvaluationResult: Equatable, Sendable {
     var routing: [RoutingChoice]
-    /// The kinds whose choice changed this run.
     var changed: [RoutingChoice]
     var report: String
 }
 
 enum RoutingEvaluationAggregation {
-    /// Tasks a choice needs before its outcomes can move the routing.
     static let minimumTasksForOutcome = 3
-    /// How much lower another choice's share of bad turns must be to replace the current one.
     static let outcomeMargin = 0.2
 
     static func key(harness: String, model: String?) -> String { harness + "|" + (model ?? "") }
@@ -226,7 +202,6 @@ enum RoutingEvaluationAggregation {
                          skipped: [(judge: RoutingJudge, reason: String)], current: [RoutingChoice],
                          at now: Date) -> RoutingEvaluationResult {
         let byID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.taskID.uuidString.lowercased(), $0) })
-        // Each task's kind: what most judges said, the first judge's on a tie.
         var kindVotes: [String: [RoutingWorkKind]] = [:]
         for (_, verdict) in verdicts {
             for score in verdict.tasks where byID[score.taskId.lowercased()] != nil {
@@ -239,7 +214,6 @@ enum RoutingEvaluationAggregation {
             let best = counts.values.max() ?? 0
             return votes.first { counts[$0] == best } ?? .other
         }
-        // Per kind, per harness and model: outcomes and scores, the judge's own model apart.
         var groups: [RoutingWorkKind: [String: Group]] = [:]
         for task in tasks {
             let id = task.taskID.uuidString.lowercased()
@@ -257,7 +231,6 @@ enum RoutingEvaluationAggregation {
                 let isOwn = task.harness == judge.harness.rawValue
                 groups[kind(of: id)]?[task.key]?.scores.append(score.score)
                 if !isOwn { groups[kind(of: id)]?[task.key]?.othersScores.append(score.score) }
-                // Judges grade other judges' models too; their own grade of their own model is set apart.
                 if isOwn { selfGap[judge, default: ([], [])].own.append(score.score) }
             }
         }
@@ -272,11 +245,9 @@ enum RoutingEvaluationAggregation {
 
         var routing = current
         var changed: [RoutingChoice] = []
-        // With no judge's answer there are no kinds to go by, so the routing stays as it was.
         for kind in verdicts.isEmpty ? [] : RoutingWorkKind.allCases {
             let candidates = groups[kind] ?? [:]
             let present = routing.first { $0.kind == kind }
-            // Two or more judges proposing the same pair that ran this kind.
             var proposals: [String: (count: Int, reason: String?)] = [:]
             for (_, verdict) in verdicts {
                 guard let proposal = verdict.routing.first(where: { $0.kind == kind }) else { continue }
@@ -288,7 +259,6 @@ enum RoutingEvaluationAggregation {
             if let agreed = proposals.filter({ $0.value.count >= 2 }).max(by: { $0.value.count < $1.value.count }) {
                 choice = (agreed.key, "\(agreed.value.count) judges agree" + (agreed.value.reason.map { ": \($0)" } ?? ""))
             } else {
-                // Outcomes: a pair with enough tasks whose bad-turn share is clearly lower than the current pair's.
                 let enough = candidates.filter { $0.value.tasks >= minimumTasksForOutcome }
                 let baseline = present.flatMap { candidates[$0.key] }
                 if let best = enough.min(by: { $0.value.badShare < $1.value.badShare }),
@@ -356,7 +326,6 @@ enum RoutingEvaluationAggregation {
                                                 gap.map { String(format: "%+.1f", $0) } ?? "–"))
             }
         }
-        // Where judges' scores for one task differ by two or more.
         var split: [String] = []
         for task in tasks {
             let id = task.taskID.uuidString.lowercased()
@@ -373,7 +342,6 @@ enum RoutingEvaluationAggregation {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// What tasks receive while the evaluation is on: the routing, apart from the person's own text.
     static func routingBlock(_ routing: [RoutingChoice]) -> String? {
         guard !routing.isEmpty else { return nil }
         let rows = routing.map { "- \($0.kind.rawValue): \(HarnessKind(rawValue: $0.harness).displayName)"

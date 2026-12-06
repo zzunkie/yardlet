@@ -5,8 +5,6 @@ import XCTest
 
 @MainActor
 final class ClaudeAccountSelectionRenderingTests: XCTestCase {
-    /// The task account sheet's rows for a Claude task: the accounts that share its history, each
-    /// with its plan limits, in both appearances. Rendered without a window.
     func testClaudeTaskAccountSheetShowsSharedAccountsAndTheirLimits() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-account-render-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -35,7 +33,6 @@ final class ClaudeAccountSelectionRenderingTests: XCTestCase {
             title: "Switch Yardlet account", connection: accounts[0])
         let directory = try WindowlessRender.directory("claude-account-qa")
         for appearance in [ColorScheme.light, .dark] {
-            // The sheet lists these rows inside a ScrollView, which ImageRenderer does not draw.
             let rows = AccountListProjection.choices(.switchTask(session), store: store)
             XCTAssertEqual(rows.compactMap(\.connection), accounts, "Most limit left first")
             let view = VStack(spacing: 8) {
@@ -50,9 +47,6 @@ final class ClaudeAccountSelectionRenderingTests: XCTestCase {
         }
     }
 
-    /// With the default login and two accounts sharing its history, the new task's account menu has
-    /// Automatic above the accounts, chosen; the composer names the account Automatic picks and why; and
-    /// Settings › Harness Accounts has the switch that turns it off. Both appearances, rendered without a window.
     func testNewTaskAccountMenuOffersAutomaticAndTheComposerNamesItsPick() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-automatic-render-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -128,7 +122,6 @@ final class ClaudeAccountSelectionRenderingTests: XCTestCase {
                 .frame(width: 860, height: 300, alignment: .bottom),
                 size: NSSize(width: 860, height: 300), name: "new-task-automatic-line")
             XCTAssertEqual(composer.first { $0.label == L10n.string("Choose account") }?.value, L10n.string("Automatic"))
-            // The weekly window decides: its pace to its reset is lower than the five-hour window's.
             let line = "work@example.test · " + L10n.string("Chosen automatically") + " · "
                 + L10n.format("%@ %lld%% used", "7 day limit", Int64(30))
             XCTAssertTrue(composer.contains { $0.value.hasPrefix(line) }, "\(composer)")

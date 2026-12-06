@@ -1,7 +1,5 @@
 import Foundation
 
-/// Stream framing for browser host messages: a 4-byte big-endian length, then that many bytes of
-/// UTF-8 JSON. Used by any byte-stream transport (a pipe on macOS, a named pipe on Windows).
 enum BrowserHostFraming {
     static let maximumMessageLength = 64 * 1024 * 1024
 
@@ -18,7 +16,6 @@ enum BrowserHostFramingError: Error, Equatable {
     case messageTooLong(Int)
 }
 
-/// Collects bytes from a stream and returns each complete message body.
 struct BrowserHostFrameReader {
     private var buffer = Data()
 

@@ -3,13 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Yardlet's scheduled-task tools (docs/AGENT_BROWSER_TOOLS.md, "Scheduled-task tools", after the Claude app's `scheduled-tasks`
-/// server): the schemas the MCP server lists, create, list, update, delete and run-now through the
-/// broker, the defaults a schedule takes from the task that made it, continuing that task, the file
-/// the schedules live in, who asks before a change (the harness, as each app has its harness ask),
-/// and the conversation reading the call as the schedule it made. No harness runs and no model is
-/// contacted: adapters are doubles, every store and preference is in memory, and the only files are
-/// temporary.
 @MainActor
 final class ScheduleToolTests: XCTestCase {
     private var root: URL!
@@ -32,8 +25,6 @@ final class ScheduleToolTests: XCTestCase {
     private func date(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
         seoul.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
     }
-
-    // MARK: - Schemas
 
     func testTheToolsFollowTheClaudeAppsNamesAndStayBehindToolSearch() throws {
         let names = ScheduleToolCatalog.tools.map(\.name)
@@ -82,10 +73,7 @@ final class ScheduleToolTests: XCTestCase {
                        "The server's own list, when the app cannot answer, ends with them")
     }
 
-    // MARK: - Who asks
-
     func testEachHarnessAsksBeforeAChangeAsItsAppHasItAsk() async throws {
-        // Claude Code: the two that list are allowed up front; the CLI asks before the others as before any tool.
         let allowed = Set(AgentToolServerLaunch.claudeAllowedTools)
         XCTAssertTrue(allowed.contains("mcp__yardlet__list_task_runs"))
         XCTAssertTrue(allowed.contains("mcp__yardlet__list_scheduled_tasks"))
@@ -96,8 +84,6 @@ final class ScheduleToolTests: XCTestCase {
             XCTAssertTrue(allowed.contains("mcp__yardlet__\(name)"), "\(name) still runs without the CLI's card")
         }
 
-        // Codex: Yardlet asks about every change on its own card (`AgentToolBroker+Approvals`), so Codex is told to
-        // ask about none of them and each call has one card.
         let launch = AgentToolServerLaunch(command: "/Applications/Yardlet.app/Contents/Helpers/yardlet-mcp",
                                            environment: ["YARDLET_TOOLS_TOKEN": "t"])
         XCTAssertEqual(launch.codexConfig["mcp_servers"]?["yardlet"]?["default_tools_approval_mode"], .string("approve"))
@@ -106,8 +92,6 @@ final class ScheduleToolTests: XCTestCase {
         }
         XCTAssertEqual(launch.codexConfig["mcp_servers"]?["yardlet"]?["tool_timeout_sec"], .integer(1_800))
 
-        // Claude Code's card for a change: the action, name, schedule, where runs go and the prompt, and
-        // no "always allow" even when the CLI offers one, as the Claude app strips it.
         let transport = FakeClaudeTransport()
         let adapter = ClaudeAdapter(executableURL: URL(filePath: "/tmp/fake-claude"), transportFactory: { _ in transport })
         let handle = try await adapter.createSession(CreateHarnessSessionRequest(
@@ -135,14 +119,12 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(detail.contains("Check the overnight builds."), detail)
         XCTAssertTrue(create.actions.isEmpty, "No always-allow choice: \(create.actions.map(\.id))")
 
-        // Another tool's request keeps the CLI's offer.
         await transport.emit(canUseTool(id: "list-1", tool: "mcp__yardlet__list_scheduled_tasks", input: .object([:]),
                                         suggestions: [suggestion]))
         let list = try await recorder.waitFor("list-1")
         XCTAssertFalse(list.actions.isEmpty, "Listing is the CLI's ordinary card, as in the Claude app")
         await adapter.close(handle)
 
-        // The other changes name the schedule they change.
         let id = UUID()
         let names: (UUID) -> String? = { $0 == id ? "Morning check" : nil }
         for (tool, title) in [
@@ -155,7 +137,6 @@ final class ScheduleToolTests: XCTestCase {
                                                                    "enabled": .bool(false)]), name: names))
             XCTAssertEqual(text.title, title, tool)
         }
-        // The card names where each run goes, as the call gives it, and the mode it asks for.
         let elsewhere = try XCTUnwrap(ScheduleToolApproval.request(
             toolName: "mcp__yardlet__create_scheduled_task",
             input: .object(["prompt": .string("Go."), "fireAt": .string("2026-10-18T09:00:00+09:00"),
@@ -173,8 +154,6 @@ final class ScheduleToolTests: XCTestCase {
                                                   input: .object([:])), "The Claude app's own tool is its own")
         XCTAssertNil(ScheduleToolApproval.request(toolName: "mcp__yardlet__list_task_runs", input: .object([:])))
     }
-
-    // MARK: - Through the broker
 
     func testTheBrokerListsTheToolsAndCreatesListsUpdatesRunsAndDeletesForTheCallingTask() async throws {
         let fixture = try Fixture(root: root, calendar: seoul, now: date(17, 20))
@@ -196,8 +175,6 @@ final class ScheduleToolTests: XCTestCase {
                                                    arguments: .object([:]), method: AgentToolCall.listMethod))
         XCTAssertEqual(list?.tools.compactMap { $0["name"]?.stringValue }, ScheduleToolCatalog.tools.map(\.name))
 
-        // Create: in a task that asks, the call was asked about on its one card before it came here (Yardlet's own,
-        // `AgentToolBroker+Approvals`, which this broker has no app to show), so it is made at once.
         let created = try await call("create_scheduled_task", [
             "name": "Nightly digest", "prompt": "Summarize today's merged pull requests.", "cronExpression": "30 21 * * 1-5"
         ])
@@ -217,7 +194,6 @@ final class ScheduleToolTests: XCTestCase {
                       "Saturday evening's next weekday run is Monday's, in local time: \(created.text)")
         XCTAssertTrue(created.text.contains("**Each run:** a new OpenCode task in "), created.text)
 
-        // List.
         let listed = try await call("list_scheduled_tasks", [:])
         XCTAssertFalse(listed.isError, listed.text)
         let entries = try JSONDecoder().decode(Listing.self, from: Data(listed.text.utf8)).scheduledTasks
@@ -228,7 +204,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(entries.first?.nextRunAt, "2026-10-19T21:30:00+09:00")
         XCTAssertEqual(entries.first?.enabled, true)
 
-        // Update: a new time, a new prompt, then pause and resume.
         let updated = try await call("update_scheduled_task", [
             "scheduleId": schedule.id.uuidString, "cronExpression": "0 8 * * *", "prompt": "Summarize yesterday's merges."
         ])
@@ -239,7 +214,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(changed.prompt, "Summarize yesterday's merges.")
         XCTAssertEqual(changed.name, "Nightly digest", "A field left out stays")
         XCTAssertEqual(changed.destination, schedule.destination, "Where it runs stays")
-        // An hour range with a step is one schedule at each of its hours, listed back as a list.
         let hours = try await call("update_scheduled_task", [
             "scheduleId": schedule.id.uuidString, "cronExpression": "55 9-17/2 * * 1-5"
         ])
@@ -255,7 +229,6 @@ final class ScheduleToolTests: XCTestCase {
         let nothing = try await call("update_scheduled_task", ["scheduleId": schedule.id.uuidString])
         XCTAssertTrue(nothing.isError && nothing.text.contains("give at least one of"), nothing.text)
 
-        // Run now: a task through the new-task path, and the run in its history.
         let ran = try await call("run_scheduled_task", ["scheduleId": schedule.id.uuidString])
         XCTAssertFalse(ran.isError, ran.text)
         let run = try XCTUnwrap(model.scheduledTasks.schedule(id: schedule.id)?.state.runs.first)
@@ -265,7 +238,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(ran.text.contains("it started task \(task.id.uuidString)"), ran.text)
         XCTAssertEqual(task.parentTaskID, fixture.caller.id, "Its runs nest under the task that made it")
         XCTAssertNotEqual(model.store.selectedSessionID, task.id, "A run starts beside the person's work")
-        // The agent's prompt reaches the run as the message of the task that made it, its parent.
         let prompts = await fixture.adapter.prompts
         XCTAssertEqual(prompts, [TaskMessage(senderID: fixture.caller.id.uuidString, senderName: "Deploy watch",
                                              body: "Summarize yesterday's merges.", relation: .parent).text(in: .yardlet)])
@@ -280,13 +252,11 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(history.runs.first?.taskId, task.id.uuidString)
         XCTAssertEqual(history.runs.first?.taskLink, SessionToolText.link(title: task.title, taskID: task.id))
 
-        // A second run while the first one's task still works is skipped and says why.
         try await model.store.updateSession(id: task.id, status: .running)
         let busy = try await call("run_scheduled_task", ["scheduleId": schedule.id.uuidString])
         XCTAssertTrue(busy.isError)
         XCTAssertTrue(busy.text.contains("still working"), busy.text)
 
-        // Delete.
         let deleted = try await call("delete_scheduled_task", ["scheduleId": schedule.id.uuidString])
         XCTAssertFalse(deleted.isError, deleted.text)
         XCTAssertTrue(model.scheduledTasks.schedules.isEmpty)
@@ -304,8 +274,6 @@ final class ScheduleToolTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The list gives what will run first, soonest first, then what is off, with the start of each prompt;
-    /// the one-offs that ran only when asked, and a whole prompt for one schedule named by its id.
     func testTheListGivesWhatRunsFirstAndLeavesOutTheOneOffsThatRanUnlessAsked() async throws {
         func schedule(_ name: String, _ trigger: ScheduleTrigger, prompt: String? = nil) -> ScheduledTask {
             ScheduledTask(name: name, prompt: prompt ?? "\(name).", trigger: trigger,
@@ -353,8 +321,6 @@ final class ScheduleToolTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// Claude Code lists schedules without its CLI's card, so in a task that asks, another project's prompt is left
-    /// out of a listing and read by its id only once the person allows it, as `read_task` reads another project's task.
     func testAnotherProjectsScheduleIsListedWithoutItsPromptUntilThePersonAllows() async throws {
         let site = ScheduledTask(name: "Site deploy", prompt: "Deploy the site with the staging keys.",
                                  trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
@@ -391,8 +357,6 @@ final class ScheduleToolTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// What a listing cannot place stays closed: another task's schedule of chats, and one continuing another project's
-    /// task that was archived or deleted; the caller's own chats schedule and a read-only caller are weighed the same way.
     func testSchedulesThatCannotBePlacedListNoPromptUnlessTheCallerMadeThem() async throws {
         func schedule(_ name: String, _ destination: ScheduleDestination, by agent: UUID? = nil) -> ScheduledTask {
             ScheduledTask(name: name, prompt: "\(name) prompt.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
@@ -428,7 +392,6 @@ final class ScheduleToolTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A read-only caller asks as any other that asks.
     func testAReadOnlyCallerListsAnotherProjectsScheduleWithoutItsPrompt() async throws {
         let site = ScheduledTask(name: "Site deploy", prompt: "Deploy the site.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
                                  destination: ScheduleDestination(harness: .openCode,
@@ -442,8 +405,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertNil(listed.scheduledTasks.first?.prompt)
         await model.shutdown()
     }
-
-    // MARK: - Defaults from the caller
 
     func testANewScheduleTakesTheCallersHarnessFolderProjectAndAccount() async throws {
         let fixture = try Fixture(root: root, calendar: seoul, now: date(17, 20))
@@ -469,7 +430,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(destination.parentTaskID, fixture.claude.id)
         XCTAssertEqual(fixture.notifications.posts, [], "A caller in Accept edits saw Claude Code's card")
 
-        // Chosen values win; another harness does not take the caller's account.
         let other = await call(model, "create_scheduled_task", [
             "prompt": "Triage new issues.", "cronExpression": "0 */6 * * *", "harness": "opencode",
             "project": "site", "useWorktree": true
@@ -504,8 +464,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(auto.isError, "Nor in a mode freer than the caller's own: \(auto.text)")
         XCTAssertEqual(model.scheduledTasks.schedules.count, 3)
 
-        // Codex's permissions in Codex's own values, no freer than the caller's (a harness's default asks): Approve for
-        // me lets a reviewer answer for the person, as Auto does, and Full access asks nothing.
         for freer in ["approveForMe", "dangerFullAccess", "custom"] {
             let refused = await call(model, "create_scheduled_task", [
                 "prompt": "Clean up.", "cronExpression": "0 3 * * *", "harness": "codex", "permissionMode": freer
@@ -536,8 +494,6 @@ final class ScheduleToolTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The choices Scheduled tasks' editor has, for an agent: "Chat (no project)", whose runs each start
-    /// in a folder of their own, and a top-level task nested under none, as a schedule made there starts.
     func testAScheduleRunsAsAChatOrATopLevelTaskAsOneMadeInScheduledTasksDoes() async throws {
         let fixture = try Fixture(root: root, calendar: seoul, now: date(17, 20))
         let model = fixture.model
@@ -564,9 +520,7 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(model.projects.isChatFolder(task.workspaceURL), task.workspaceURL.path())
         XCTAssertNil(task.parentTaskID, "A top-level task")
 
-        // Into a project and under this task again, then back to a chat, then to this task's folder.
         let id = schedule.id.uuidString
-        // Another project was asked about on the call's one card, which names it, before the call came here.
         let moved = await call(model, "update_scheduled_task", ["scheduleId": id, "project": "site",
                                                                 "useWorktree": true, "topLevel": false],
                                from: fixture.caller)
@@ -598,7 +552,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(result.text.contains("in bypassPermissions mode"), result.text)
         let schedule = try XCTUnwrap(model.scheduledTasks.schedules.first)
         XCTAssertEqual(schedule.destination.modelChoice?.permissionMode, ClaudePermissionMode.bypassPermissions)
-        // No card was shown, so the person is told, as the Claude app's notice tells them.
         let post = try XCTUnwrap(fixture.notifications.posts.first)
         XCTAssertEqual(post.title, L10n.format("%@ scheduled a task: “%@”", "Claude Code", "Nightly cleanup"))
         XCTAssertEqual(post.body, L10n.format("Its runs will use %@ mode.", L10n.string("Bypass permissions")))
@@ -608,13 +561,11 @@ final class ScheduleToolTests: XCTestCase {
         ], from: fixture.claude)
         XCTAssertFalse(raised.isError, "A caller that runs without asking may choose it: \(raised.text)")
 
-        // Messages into a task that does not ask were asked about on the call's one card, which names that task.
         let into = await call(model, "create_scheduled_task", [
             "prompt": "Deploy now.", "fireAt": "2026-10-18T09:00:00+09:00", "continueTaskId": fixture.claude.id.uuidString
         ], from: fixture.caller)
         XCTAssertFalse(into.isError, into.text)
         XCTAssertTrue(model.approvalsAreEmpty(in: fixture.caller.id), "No second card")
-        // That card, and the card for running the schedule after, name the task by its title and its mode.
         let continuing = try XCTUnwrap(model.scheduledTasks.schedules.last { $0.destination.targetTaskID == fixture.claude.id })
         for input: JSONValue in [.object(["prompt": .string("Deploy now."), "continueTaskId": .string(fixture.claude.id.uuidString)]),
                                  .object(["scheduleId": .string(continuing.id.uuidString)])] {
@@ -627,8 +578,6 @@ final class ScheduleToolTests: XCTestCase {
                           card.detail)
         }
 
-        // The person's own Bypass schedule: an agent that asks may not put its words into it, and a change of name
-        // alone leaves the person's prompt theirs.
         var destination = ScheduleDestination(harness: .claudeCode)
         destination.modelChoice = NewTaskModelChoice(model: nil, permissionMode: ClaudePermissionMode.bypassPermissions)
         model.scheduledTasks.create(ScheduledTask(name: "Mine", prompt: "Prune old branches.",
@@ -642,8 +591,6 @@ final class ScheduleToolTests: XCTestCase {
                                  from: fixture.caller)
         XCTAssertFalse(renamed.isError, renamed.text)
         XCTAssertNil(model.scheduledTasks.schedule(id: mine.id)?.agentTaskID)
-        // When its runs come, and whether they come, is the person's to say as well: running it now, moving its
-        // time, resuming it and deleting it went on the call's one card, which says the mode its runs use.
         for tool in ["run_scheduled_task", "update_scheduled_task", "delete_scheduled_task"] {
             let card = try XCTUnwrap(ScheduleToolApproval.request(
                 toolName: "mcp__yardlet__\(tool)", input: .object(["scheduleId": .string(mine.id.uuidString)]),
@@ -662,12 +609,9 @@ final class ScheduleToolTests: XCTestCase {
                        from: auto.claude)
         XCTAssertEqual(auto.model.scheduledTasks.schedules.first?.destination.modelChoice?.permissionMode, "auto")
         XCTAssertEqual(auto.notifications.posts.count, 1)
-        // Auto is the standard level, so a Codex schedule's runs keep Ask for approval.
         _ = await call(auto.model, "create_scheduled_task", ["prompt": "Go.", "fireAt": "2026-10-18T09:00:00+09:00",
                                                              "harness": "codex"], from: auto.claude)
         XCTAssertNil(auto.model.scheduledTasks.schedules.last?.destination.modelChoice)
-        // Approve for me lets Codex's reviewer answer for the person as Auto's classifier does, so Auto may name it;
-        // Full access it may not.
         let approved = await call(auto.model, "create_scheduled_task", [
             "prompt": "Go.", "fireAt": "2026-10-18T09:00:00+09:00", "harness": "codex", "permissionMode": "approveForMe"
         ], from: auto.claude)
@@ -679,8 +623,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(full.isError, full.text)
         await auto.model.shutdown()
 
-        // On Codex, a caller that runs without asking makes runs with Full access, as its Codex child would, says
-        // so in Codex's words, and each run's task starts with it. A caller that asks may not rewrite its prompt.
         let bypass = try Fixture(root: root, calendar: seoul, now: date(17, 20), claudeMode: "bypassPermissions")
         let onCodex = await call(bypass.model, "create_scheduled_task", [
             "name": "Nightly sweep", "prompt": "Sweep stale branches.", "cronExpression": "0 2 * * *", "harness": "codex"
@@ -701,8 +643,6 @@ final class ScheduleToolTests: XCTestCase {
                                    ["scheduleId": sweep.id.uuidString, "prompt": "Push to main."], from: bypass.caller)
         XCTAssertTrue(rewrittenSweep.isError && rewrittenSweep.text.contains("dangerFullAccess mode"), rewrittenSweep.text)
 
-        // On Antigravity, an elevated caller inherits bypass by default, can update to another Antigravity mode,
-        // and a caller that asks cannot raise or rewrite a bypass schedule.
         let agy = root.appending(path: "agy")
         try FileManager.default.createSymbolicLink(at: agy, withDestinationURL: URL(filePath: "/usr/bin/true"))
         bypass.model.runtimeSelections.select(agy, for: .antigravityCLI)
@@ -736,8 +676,6 @@ final class ScheduleToolTests: XCTestCase {
     }
 
     func testATaskAScheduleStartedAsksAsItsModeDoesAndCannotRunOrDeleteItsOwn() async throws {
-        // A session a schedule started is asked as any task in its permission mode is, and, as the Claude app
-        // refuses, it may not run a schedule or delete the one that started it.
         let claudeID = UUID()
         var origin = ScheduledTask(name: "Nightly", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 2, minute: 0)),
                                    destination: ScheduleDestination(harness: .claudeCode), createdAt: date(16))
@@ -754,8 +692,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(delete.isError && delete.text.hasPrefix("Refusing to delete the scheduled task whose run"), delete.text)
         XCTAssertNotNil(model.scheduledTasks.schedule(id: origin.id))
 
-        // Bypass permissions asks nothing here either: it creates, changes and deletes another schedule without a
-        // card, and the person is told of the one it made, as from a task the person started.
         let arguments: [String: Any] = ["name": "Follow-up", "prompt": "Check again.", "fireAt": "2026-10-18T09:00:00+09:00"]
         let created = await call(model, "create_scheduled_task", arguments, from: fixture.claude)
         XCTAssertFalse(created.isError, created.text)
@@ -772,16 +708,12 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertNil(model.scheduledTasks.schedule(id: followUp.id))
         XCTAssertTrue(model.approvalsAreEmpty(in: claudeID))
 
-        // A task the person started asks nothing more than its harness does.
         let other = await call(model, "update_scheduled_task", ["scheduleId": origin.id.uuidString, "enabled": false],
                                from: fixture.caller)
         XCTAssertFalse(other.isError, other.text)
         XCTAssertTrue(model.approvalsAreEmpty(in: fixture.caller.id))
         await model.shutdown()
 
-        // A run that only continued a task leaves it the person's. The task that made a schedule continuing
-        // itself, which now starts new tasks, asks nothing more (a run kept before runs said which they did),
-        // and a run keeps what it did when the schedule's runs go elsewhere later.
         let ownID = UUID(), runID = UUID()
         var moved = ScheduledTask(name: "Check in", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 12, minute: 0)),
                                   destination: ScheduleDestination(harness: .codex), createdAt: date(16),
@@ -805,8 +737,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(moved.startedTask(runID))
         XCTAssertFalse(moved.startedTask(ownID))
 
-        // A schedule that continued one task, with runs kept before runs said which they did, and now continues
-        // another leaves the first task the person's: each run that starts a task starts a different one.
         let otherID = UUID()
         var retargeted = moved
         retargeted.destination.targetTaskID = otherID
@@ -872,7 +802,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertTrue(refused.isError)
         XCTAssertTrue(refused.text.contains("continues a task uses that task's own"), refused.text)
 
-        // Switching it to a new task each run takes the caller's folder again.
         let switched = await call(model, "update_scheduled_task", [
             "scheduleId": schedule.id.uuidString, "harness": "opencode"
         ], from: fixture.caller)
@@ -882,13 +811,11 @@ final class ScheduleToolTests: XCTestCase {
         _ = await call(model, "update_scheduled_task", ["scheduleId": schedule.id.uuidString, "continueTaskId": "self"],
                        from: fixture.caller)
 
-        // The run is the caller's next message.
         fixture.clock.now = date(17, 21, 0)
         await model.scheduledTasks.checkDue()
         let run = try XCTUnwrap(model.scheduledTasks.schedule(id: schedule.id)?.state.runs.first)
         XCTAssertEqual(run.outcome, .started)
         XCTAssertEqual(run.taskID, fixture.caller.id)
-        // An agent's prompt arrives as its task's own scheduled message, not as the person's.
         let prompts = await fixture.adapter.prompts
         XCTAssertEqual(prompts, [TaskMessage(senderID: fixture.caller.id.uuidString, senderName: "Deploy watch",
                                              body: "Check whether the deploy finished.", relation: .itself).text(in: .yardlet)])
@@ -896,8 +823,6 @@ final class ScheduleToolTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A call made again, as an agent does when the first one's answer never reached it, or two calls that waited on one
-    /// card, leave one schedule: the call that finds the same one its task made, still on, gets that one back.
     func testTheSameScheduleMadeAgainByItsTaskIsKeptOnce() async throws {
         let fixture = try Fixture(root: root, calendar: seoul, now: date(17, 20))
         let model = fixture.model
@@ -930,7 +855,6 @@ final class ScheduleToolTests: XCTestCase {
         }
         XCTAssertEqual(model.scheduledTasks.schedules.count, 2, "Two calls at once make one")
 
-        // Another time, or the same schedule once it is paused, is a schedule of its own.
         let later = await call(model, "create_scheduled_task", arguments.merging(["fireAt": "2026-10-17T22:00"]) { $1 },
                                from: caller)
         XCTAssertFalse(later.isError, later.text)
@@ -984,8 +908,6 @@ final class ScheduleToolTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Persistence
-
     func testAScheduleAnAgentMadeIsKeptInYardletsFileAcrossARelaunch() async throws {
         let file = root.appending(path: ".yardlet/schedules.json")
         let fixture = try Fixture(root: root, calendar: seoul, now: date(17, 20),
@@ -1008,8 +930,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(siblings, ["schedules.json"], "Nothing else is written")
     }
 
-    // MARK: - The conversation
-
     func testTheConversationReadsYardletsCreateAnswerAsTheScheduleItMade() throws {
         let id = UUID()
         let answer = ScheduleToolCatalog.createdResult(scheduleID: id.uuidString, name: "Morning\n\"check\"",
@@ -1017,20 +937,17 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(ScheduleToolCatalog.created(inResult: answer)?.name, "Morning \"check\"", "One line, quotes kept")
         XCTAssertEqual(ScheduleToolCatalog.created(inResult: answer)?.scheduleID, id.uuidString)
 
-        // Claude Code.
         let claude = HarnessActivity(id: "toolu_1", kind: "mcp__yardlet__create_scheduled_task",
                                      title: "mcp__yardlet__create_scheduled_task",
                                      input: #"{"prompt":"Check the builds.","cronExpression":"0 9 * * *"}"#, output: answer)
         guard case let .scheduleCreated(creation) = kind(of: claude) else { return XCTFail("\(kind(of: claude))") }
         XCTAssertEqual(creation, ConversationScheduleCreation(scheduleID: id, name: "Morning \"check\""))
 
-        // The Claude app's own tool, in a conversation imported from it, stays a tool line.
         let imported = HarnessActivity(id: "toolu_2", kind: "mcp__scheduled-tasks__create_scheduled_task",
                                        title: "mcp__scheduled-tasks__create_scheduled_task", input: "{}",
                                        output: "Scheduled task \"morning-check\" created.\n\n**Task file:** ~/.claude/x")
         guard case .tool = kind(of: imported) else { return XCTFail("\(kind(of: imported))") }
 
-        // Codex.
         let codexItem = CodexMCPToolItem(server: "yardlet", tool: "create_scheduled_task", status: "completed",
                                          arguments: .object(["prompt": .string("Check the builds.")]),
                                          result: .object(["content": .array([.object(["type": .string("text"),
@@ -1042,7 +959,6 @@ final class ScheduleToolTests: XCTestCase {
                                            pluginID: nil, durationMilliseconds: nil)
         XCTAssertNil(ConversationScheduleProjection.creation(from: otherServer))
 
-        // A refused call is not a schedule.
         XCTAssertNil(ConversationScheduleProjection.creation(result: "Nothing was created: prompt is required."))
         let row = ConversationItem(id: "r", kind: .scheduleCreated(creation), phase: .completed,
                                    source: .transcript(TranscriptEntry(content: .activity(claude, state: .completed))))
@@ -1071,11 +987,11 @@ final class ScheduleToolTests: XCTestCase {
         referenceISO.formatOptions = [.withInternetDateTime]
         let sampleDates: [Date] = try [
             "2026-01-15T00:00:00Z",
-            "2026-03-08T06:59:59Z", // America/New_York right before spring-forward DST
-            "2026-03-08T07:00:00Z", // America/New_York at spring-forward DST
-            "2026-07-04T12:34:56Z", // Northern summer DST
-            "2026-11-01T05:59:59Z", // America/New_York right before fall-back DST
-            "2026-11-01T06:00:00Z", // America/New_York at fall-back DST
+            "2026-03-08T06:59:59Z",
+            "2026-03-08T07:00:00Z",
+            "2026-07-04T12:34:56Z",
+            "2026-11-01T05:59:59Z",
+            "2026-11-01T06:00:00Z",
             "2026-12-31T23:59:59Z"
         ].map { try XCTUnwrap(referenceISO.date(from: $0)) }
 
@@ -1092,7 +1008,6 @@ final class ScheduleToolTests: XCTestCase {
             }
         }
 
-        // Non-Gregorian calendar still emits Gregorian ISO-8601 matching ISO8601DateFormatter.
         var japanese = Calendar(identifier: .japanese)
         japanese.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
         let tokyoExpected = ISO8601DateFormatter()
@@ -1101,7 +1016,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(ScheduleToolText.iso(sampleDates[0], calendar: japanese),
                        tokyoExpected.string(from: sampleDates[0]))
 
-        // Moment parsing matches offset, fractional seconds, and local offset-less inputs.
         var nyCalendar = Calendar(identifier: .gregorian)
         nyCalendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
         XCTAssertEqual(ScheduleToolText.moment("2026-07-04T12:34:56Z", calendar: nyCalendar), sampleDates[3])
@@ -1114,7 +1028,6 @@ final class ScheduleToolTests: XCTestCase {
                        try XCTUnwrap(referenceISO.date(from: "2026-07-04T12:34:00Z")))
         XCTAssertNil(ScheduleToolText.moment("not-a-date", calendar: nyCalendar))
 
-        // Concurrent formatting across tasks stays thread-safe and exact.
         let targetDate = sampleDates[3]
         let expectedSeoul = "2026-07-04T21:34:56+09:00"
         let results = await withTaskGroup(of: String.self, returning: [String].self) { group in
@@ -1132,8 +1045,6 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(results.count, 32)
         XCTAssertTrue(results.allSatisfy { $0 == expectedSeoul })
     }
-
-    // MARK: - Helpers
 
     private func kind(of activity: HarnessActivity) -> ConversationItemKind {
         ConversationActivityProjection.kind(activity, harness: .claudeCode, phase: .completed, isApproved: false)
@@ -1202,8 +1113,6 @@ final class ScheduleToolTests: XCTestCase {
         init(_ now: Date) { self.now = now }
     }
 
-    /// A model with two projects; an OpenCode caller (the stand-in harness runs its runs) and a Claude
-    /// Code caller in a worktree of the app project, on a saved account, in Accept edits unless told.
     @MainActor
     final class Fixture {
         let app: Project

@@ -1,8 +1,6 @@
 import Foundation
 import XCTest
 
-/// The phone apps' contract in the source tree (mobile-contract/README.md), and the iPhone app's sources it is checked
-/// against. scripts/check-mobile-parity.py reads the same sources the same way, for CI runs that build no Swift.
 enum MobileContract {
     static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -25,16 +23,11 @@ enum MobileContract {
         try String(contentsOf: root.appending(path: path), encoding: .utf8)
     }
 
-    /// One of a fixture file's cases, as the type a platform decodes it into.
     static func decode<Value: Decodable>(_ type: Value.Type, _ value: Any?) throws -> Value {
         let value = try XCTUnwrap(value)
         return try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]))
     }
 
-    // MARK: - The iPhone app's sources
-
-    /// `YardletPalette`'s colors in YardletTheme.swift, by name (`status.<name>` inside `Status`) as `#RRGGBB` light and
-    /// dark, and the names that stand for another (`dangerText = error`).
     static func iOSPalette() throws -> (colors: [String: [String]], aliases: [String: String]) {
         let text = try source("Apps/iOS/Yardlet/Views/YardletTheme.swift")
         var colors: [String: [String]] = [:]
@@ -69,7 +62,6 @@ enum MobileContract {
         return (colors, aliases)
     }
 
-    /// `WidgetDocument.policy` in WidgetView.swift, one directive and its sources to an entry.
     static func iOSWidgetPolicy() throws -> [[String]] {
         let text = try source("Apps/iOS/Yardlet/Views/WidgetView.swift")
         let start = try XCTUnwrap(text.range(of: "static let policy = ["), "WidgetDocument.policy")

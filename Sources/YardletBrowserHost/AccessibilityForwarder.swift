@@ -1,9 +1,6 @@
 import Foundation
 import YardletCEFAccessibility
 
-/// Sends CEF's accessibility changes to Yardlet in the contract's smaller shape. Parsing and
-/// trimming a large page's tree takes hundreds of milliseconds, so it runs on its own serial queue
-/// instead of CEF's UI thread; the queue keeps tree and location changes in order.
 final class AccessibilityForwarder: @unchecked Sendable {
     struct Statistics {
         var treeChanges = 0
@@ -19,9 +16,6 @@ final class AccessibilityForwarder: @unchecked Sendable {
     private let output: EventOutput
     private let recordPath: String
     private let queue = DispatchQueue(label: "com.zzunkie.yardlet.browser-host.accessibility", qos: .userInitiated)
-    // Owned by `queue`.
-    /// Location changes come in bursts (animations), so they are merged per node and sent at most
-    /// every 100 ms; a tree change first sends the waiting ones.
     private var pendingLocations: [Int: [String: [String: Any]]] = [:]
     private var flushScheduled = false
     private var recorded = 0

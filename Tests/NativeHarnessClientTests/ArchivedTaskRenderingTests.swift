@@ -86,10 +86,6 @@ final class ArchivedTaskRenderingTests: XCTestCase {
         }
     }
 
-    /// An archived task opened from the list: its conversation read-only in the task's place, drawn by
-    /// each harness's renderer (a long Claude Code history, a Codex thread, an ACP agent's replay and an
-    /// Antigravity CLI log), and the archived note with Unarchive in the composer's place. A harness
-    /// Yardlet does not read, and a history that is gone, say so instead of an empty conversation.
     func testAnArchivedTaskOpensReadOnlyBesideTheListForEachHarness() throws {
         func record(_ harness: HarnessKind, _ title: String, folder: String = "yardlet") -> ArchivedSessionRecord {
             ArchivedSessionRecord(
@@ -119,7 +115,6 @@ final class ArchivedTaskRenderingTests: XCTestCase {
             return state
         }()
         let scenes: [(String, ArchivedSessionRecord, (ArchivedTaskReading) -> Void)] = [
-            // A long history: the conversation draws its newest turns, and earlier ones as it scrolls up.
             ("claude-long", claude, { $0.show(turns(600)) }),
             ("codex", codex, { $0.show(codexState) }),
             ("opencode", openCode, { $0.show(turns(3)) }),
@@ -159,8 +154,6 @@ final class ArchivedTaskRenderingTests: XCTestCase {
     }
 }
 
-/// The title bar, the archived list with one task open, and that task's conversation, as `MainWindow`
-/// puts them.
 private struct ArchivedTaskWindowShowcase: View {
     let archived: [ArchivedSessionRecord]
     let reading: ArchivedTaskReading

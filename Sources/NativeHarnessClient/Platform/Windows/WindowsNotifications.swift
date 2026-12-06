@@ -5,24 +5,8 @@ import WinAppSDK
 import WinSDK
 import WinUIApplication
 
-/// System notifications in the Windows app, through the Windows App SDK's app notifications
-/// (`AppNotificationManager`), as the Mac's go through UserNotifications. The engine decides when to post, by the
-/// Mac's rules (`AppModel+SystemNotifications.swift`): a task that waits for the person or finished a turn they asked
-/// for, when it is not the task shown. Each notification leads back to its task, an approval's offers "Allow once",
-/// and one is withdrawn by the identifier it was posted under. While a Yardlet window is in front, none is shown,
-/// though the Mac shows the ones that ask to while Yardlet is the active app (`SystemNotification.showsWhileActive`).
-///
-/// Windows asks no permission first: whether Yardlet's notifications show is the person's switch in Settings ›
-/// System › Notifications, which `authorization()` reads. An app without a package registers at launch, handing
-/// Windows the way back to the running app for a click. Packed builds supply the name "Yardlet" and the icon packed
-/// beside the executable: the SDK's automatic lookup can miss the shortcut and uses the executable's filename,
-/// even with a version resource. Each registration refreshes the app's entry under `HKCU\Software\Classes`
-/// (`AppUserModelId` and the activator's `CLSID`), which removing the app takes away
-/// (`WindowsNotificationRegistration`). A click while the app runs comes to `NotificationInvoked`; a click after it
-/// quit opens it without choosing the task.
 @MainActor
 final class LocalSystemNotificationCenter: SystemNotificationCenter {
-    /// Whether the app registered, once it tried: one try a launch, so a failed one adds no second click handler.
     private var registration: Bool?
     private var isRegistered: Bool { registration == true }
     private var responseHandler: (@MainActor (SystemNotificationResponse) -> Void)?
@@ -36,13 +20,10 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         }
     }
 
-    /// Windows shows no prompt; the switch is the person's, in Settings.
     func requestAuthorization() async -> Bool {
         await authorization().isDeliverable
     }
 
-    /// Any app may show a count over its taskbar button (`WindowsTaskbarBadge`); whether Windows shows it is the
-    /// person's switch in Settings › Personalization › Taskbar, which Windows applies itself.
     func allowsBadges() async -> Bool { true }
 
     func post(title: String, body: String, identifier: String) async {
@@ -65,8 +46,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         }
     }
 
-    /// Registers the app with the handler for clicks, which must come first: a click on a notification of an app
-    /// registered without one starts another copy of the app.
     func setResponseHandler(_ handler: @escaping @MainActor (SystemNotificationResponse) -> Void) {
         responseHandler = handler
         register()
@@ -80,7 +59,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
             QAEventLog.shared.write("notifications: not supported")
             return false
         }
-        // Windows raises the click on a thread of its own; the words go to the main actor.
         _ = manager.notificationInvoked.addHandler { @Sendable [weak self] _, args in
             let argument = args?.argument ?? ""
             let center = self
@@ -124,8 +102,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         }
     }
 
-    /// The notification's XML (Windows' toast schema): its title and words, the click's words, and "Allow once" as
-    /// a button where it is offered.
     private static func payload(title: String, body: String, launch: String?, allowOnce: String?) -> String {
         var xml = "<toast" + (launch.map { " launch=\"\(escaped($0))\"" } ?? "") + ">"
         xml += "<visual><binding template=\"ToastGeneric\"><text>\(escaped(title))</text><text>\(escaped(body))</text>"
@@ -143,30 +119,16 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
             .replacingOccurrences(of: "'", with: "&apos;")
     }
 
-    /// The tag a notification is withdrawn by: Windows takes at most 64 characters, so the identifier's digest.
     private static func tag(_ identifier: String) -> String {
         SHA256.hash(data: Data(identifier.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 }
 
-/// What notifications leave for this Windows user, taken away when the app is removed, in Velopack's uninstall hook
-/// (`VelopackStart`), as its shortcut and its entry in Settings › Apps are: the app's notifications still in Windows'
-/// notification center, then its registration, through `AppNotificationManager.UnregisterAll()`, which removes the
-/// entry under `HKCU\Software\Classes\AppUserModelId`, the activator's `CLSID` and the notification platform's record
-/// of the app. The Windows App SDK names the app by the process's AppUserModelID, which Velopack sets only after its
-/// hooks have run, so the hook sets the one the app registered under first; without one the SDK would name the app by
-/// its executable's path and write an entry for that. Nothing is asked of the SDK when the app never registered, since
-/// `UnregisterAll()` would then write the entry before it fails. The Windows App SDK has notifications only for a
-/// process that is not elevated, so an app run elevated registered nothing, and a removal run elevated removes nothing.
 enum WindowsNotificationRegistration {
-    /// Takes the notifications and the registration away, waiting at most `seconds`, and says what it did, for the
-    /// QA log.
     static func remove(appUserModelID: String, within seconds: Int) -> String {
         guard isRegistered(appUserModelID) else { return "notifications: none registered" }
         let outcome = Outcome()
         let finished = DispatchSemaphore(value: 0)
-        // On a thread of its own in the multithreaded apartment, as the runtime's packages are added
-        // (`WindowsAppRuntimeDeployment`), so the hook can give up waiting in time.
         let worker = Thread {
             _ = RoInitialize(RO_INIT_MULTITHREADED)
             outcome.set(unregister(appUserModelID, within: seconds))
@@ -180,7 +142,6 @@ enum WindowsNotificationRegistration {
         return outcome.words
     }
 
-    /// Whether an app registered for notifications under `appUserModelID` for this user.
     private static func isRegistered(_ appUserModelID: String) -> Bool {
         var key: HKEY?
         let opened = ("Software\\Classes\\AppUserModelId\\" + appUserModelID).withCString(encodedAs: UTF16.self) {
@@ -234,9 +195,7 @@ enum WindowsNotificationRegistration {
     }
 }
 
-/// Which app is in front.
 enum WindowsForeground {
-    /// One of this app's windows is the foreground window.
     static var isYardlet: Bool {
         guard let window = GetForegroundWindow() else { return false }
         var process: DWORD = 0

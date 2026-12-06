@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Send Feedback: one field for the note, an optional email for a reply, and what is sent with it, listed
-/// before the person sends (`PrivateFeedbackContext`). Send is off while a note is going; a failed send
-/// keeps the note and offers Send Again; closing with an unsent note asks first.
 struct PrivateFeedbackSheet: View {
     static let width: CGFloat = 460
 
@@ -81,7 +78,6 @@ struct PrivateFeedbackSheet: View {
         }
     }
 
-    /// What goes with the note, and what does not.
     private var included: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("Sent privately to the Yardlet team, with:"))
@@ -130,7 +126,6 @@ struct PrivateFeedbackSheet: View {
             } else {
                 Button(L10n.string("Cancel"), action: requestClose)
                     .disabled(form.state == .sending)
-                // Return is a new line in the note; Command-Return sends it.
                 Button(isRetry ? L10n.string("Send Again") : L10n.string("Send"), action: send)
                     .modalConfirm(.commandReturn)
                     .parityProminentButton()
@@ -140,7 +135,6 @@ struct PrivateFeedbackSheet: View {
         .parityPointer()
     }
 
-    /// Closing with an unsent note asks first; a sent note closes.
     private func requestClose() {
         if form.state == .sent || form.mayClose() { close() }
     }
@@ -155,8 +149,6 @@ struct PrivateFeedbackSheet: View {
     }
 }
 
-/// "Send problem report" under an error line, for a report naming that error's kind; nothing where
-/// Send Feedback cannot open.
 struct SendProblemReportLink: View {
     let surface: PrivateFeedbackContext.Surface
     var harness: HarnessKind? = nil

@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Approval cards as a Claude task shows them, rendered from the task's conversation in a test
-/// window that is never shown. The diff box's scrolling line list is
-/// native scroll content, which ImageRenderer does not materialize.
 @MainActor
 final class PermissionCardRenderingTests: XCTestCase {
     private let workspace = URL(filePath: "/Users/someone/Desktop/workspace/yardlet-sandbox")
@@ -80,9 +77,6 @@ final class PermissionCardRenderingTests: XCTestCase {
         try render(entries, height: 1_500, name: "other-changes")
     }
 
-    /// The answer a row leads to keeps its title on one line at its own width, as a native button does, so a
-    /// row too narrow for its answers stacks them rather than wrapping the title inside the fill; and the
-    /// front card of the dock counts the requests behind it.
     func testTheLeadingAnswerKeepsItsTitleOnOneLineAndTheBandCountsTheRequestsBehind() throws {
         let button = NSHostingController(rootView: Button("Allow for this conversation") {}.parityPrimaryActionButton())
         let own = button.sizeThatFits(in: CGSize(width: 1_000, height: 1_000))

@@ -4,16 +4,6 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// GitHub's device flow with Yardlet's own GitHub OAuth app, as the `gh` CLI signs in
-/// (docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow).
-/// GitHub's MCP server has no dynamic client registration, so without an app of the host's own a
-/// person pastes a personal access token; with this one they sign in. The device flow needs only
-/// the app's client ID, which is public, so the app carries no secret (docs/CONNECTORS.md, "GitHub sign-in").
-///
-/// The token is an OAuth app user token: it does not expire and has no refresh token, so the
-/// stored credential keeps the access token alone. GitHub ends it when the person revokes the app
-/// or leaves it unused for a year; then the server refuses it and the connector asks for a new
-/// sign-in.
 enum GitHubDeviceSignIn {
     struct Endpoints: Equatable, Sendable {
         var deviceCode: URL
@@ -25,11 +15,8 @@ enum GitHubDeviceSignIn {
         )
     }
 
-    /// The scopes a personal access token for GitHub's MCP server usually has: repositories,
-    /// organization membership, and Actions workflows. The server offers the tools these allow.
     static let scope = "repo read:org workflow"
 
-    /// The client ID a build carries, from `YardletGitHubOAuthClientID` in Info.plist.
     static let clientIDKey = "YardletGitHubOAuthClientID"
 
     static func clientID(from info: [String: Any]?) -> String? {
@@ -39,20 +26,15 @@ enum GitHubDeviceSignIn {
 
     struct DeviceCode: Equatable, Sendable {
         let deviceCode: String
-        /// What the person types on GitHub's page, such as `WDJB-MJHT`.
         let userCode: String
         let verificationURI: URL
         let expiresIn: Int
-        /// Seconds between token requests; GitHub raises it with `slow_down`.
         let interval: Int
     }
 
     enum Failure: Error, Equatable, LocalizedError {
-        /// The person pressed Cancel on GitHub's page.
         case denied
-        /// The code ran out (15 minutes) before the person entered it.
         case expired
-        /// The app does not have device flow turned on in its GitHub settings.
         case deviceFlowDisabled
         case refused(String)
 
@@ -80,8 +62,6 @@ enum GitHubDeviceSignIn {
                           expiresIn: int(body["expires_in"]) ?? 900, interval: max(int(body["interval"]) ?? 5, 1))
     }
 
-    /// Asks for the token every `interval` seconds until the person approves, cancels, or the
-    /// code expires. `sleep` waits between requests (tests pass one that does not).
     static func waitForToken(
         clientID: String,
         code: DeviceCode,
@@ -136,8 +116,6 @@ enum GitHubDeviceSignIn {
         }
     }
 
-    /// GitHub answers these endpoints with JSON when asked to, and with HTTP 200 even for the
-    /// errors the flow expects (`authorization_pending`).
     private static func post(_ url: URL, _ fields: [(String, String)], http: any ConnectorHTTPTransport) async throws -> ToolJSON {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = "POST"

@@ -225,7 +225,6 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"content": [{"type": "text", "text": "qa-user@example.test"}]}
             else:
                 result = {"content": [{"type": "text", "text": f"Unknown tool {name}"}], "isError": True}
-            # Answer as an event stream, with a progress notification first, as streaming servers do.
             reply = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result})
             note = json.dumps({"jsonrpc": "2.0", "method": "notifications/progress",
                                "params": {"progressToken": 1, "progress": 1}})

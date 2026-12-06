@@ -1,57 +1,36 @@
 import AppKit
 import SwiftUI
 
-/// When a sidebar task row's hover card opens and closes. The Codex app's (26.1016) tooltip provider
-/// opens a row's card 200 ms after the pointer rests on it, opens the next row's at once while one
-/// is open or was closed less than 300 ms ago, and opens it at once over the row's end, where its
-/// buttons are. Every interval the card uses is here, so trying another is one change.
 enum SidebarHoverCardTiming {
-    /// How long the pointer rests on a row before its card opens.
     static let openDelay: Duration = .milliseconds(200)
-    /// How soon after a card closed the next row's opens without waiting.
     static let warmInterval: Duration = .milliseconds(300)
-    /// How long a card waits for the pointer that left its row to reach it (or another row) before
-    /// it closes; the Codex app keeps it while the pointer heads for it.
     static let closeGrace: Duration = .milliseconds(150)
 }
 
-/// Where the card sits beside its row, and how wide it is (the Codex app's `w-[20rem]`).
 enum SidebarHoverCardMetrics {
     static let width: CGFloat = 320
-    /// The gap between the row's end and the card.
     static let gap: CGFloat = 4
-    /// The width at a row's end where the pointer opens the card at once: the pin and archive buttons.
     static let immediateWidth: CGFloat = 58
-    /// The space the card keeps from the window's bottom edge.
     static let margin: CGFloat = 8
-    /// The coordinate space rows report their frames in, the window's sidebar and content together.
     static let space = "SidebarHoverCard"
 }
 
-/// What a task row's hover card shows: the task, its place, its harness, its state and its pull
-/// request, which the row's help showed before (2026-10-23 user decision: the Codex app's hover card).
 struct SidebarHoverCardContent: Equatable {
     struct Status: Equatable {
         let status: SidebarTaskStatus
-        /// The status's words, with the error or the limit's reset under them.
         var text: String { status.help }
     }
 
     let taskID: UUID
     let title: String
     let harness: HarnessKind
-    /// The project the task belongs to, or nil for a chat.
     let projectName: String?
-    /// The task's folder, with `~` for the home folder: its worktree's when it runs in one.
     let folder: String
-    /// The worktree's name or branch, when the task runs in one.
     let worktree: String?
     let status: Status?
     let isScheduledRun: Bool
     let cpuPercent: Int?
     let pullRequest: TaskPullRequestRowMark?
-    /// The account an agent's start put the task on, or a schedule's run moved it to, and why; nil
-    /// for a task the person started on their own account.
     let accountName: String?
     let accountReason: String?
 
@@ -72,38 +51,29 @@ struct SidebarHoverCardContent: Equatable {
     }
 }
 
-/// The window's one sidebar hover card: which row's card is open, and the timing of opening it,
-/// moving it to another row and closing it (`SidebarHoverCardTiming`). Rows report the pointer; the
-/// window draws the card above the sidebar and the content beside it (`SidebarHoverCardLayer`).
 @MainActor @Observable
 final class SidebarHoverCardState {
     struct Card: Equatable {
         var content: SidebarHoverCardContent
-        /// The row, in `SidebarHoverCardMetrics.space`.
         var rowFrame: CGRect
     }
 
-    /// The card on screen.
     private(set) var card: Card?
 
     @ObservationIgnored private var hovered: Card?
     @ObservationIgnored private var isPointerInCard = false
     @ObservationIgnored private var closedAt: ContinuousClock.Instant?
-    /// A row whose card a click put away: it opens again once the pointer has left it.
     @ObservationIgnored private var suppressedTaskID: UUID?
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var closing: Task<Void, Never>?
     @ObservationIgnored private let clock = ContinuousClock()
-    /// Where the pointer rested when the sidebar scrolled under it.
     @ObservationIgnored private var restingPointer: NSPoint?
-    /// The pointer's place on the screen.
     @ObservationIgnored private let pointerLocation: () -> NSPoint
 
     init(pointerLocation: @escaping () -> NSPoint = { NSEvent.mouseLocation }) {
         self.pointerLocation = pointerLocation
     }
 
-    /// The pointer is on a task's row, at its end where the buttons are when `atEnd`.
     func rowHovered(_ content: SidebarHoverCardContent, frame: CGRect, atEnd: Bool) {
         closing?.cancel()
         closing = nil
@@ -132,7 +102,6 @@ final class SidebarHoverCardState {
         }
     }
 
-    /// The pointer left a task's row.
     func rowLeft(_ taskID: UUID) {
         if suppressedTaskID == taskID { suppressedTaskID = nil }
         guard hovered?.content.taskID == taskID else { return }
@@ -142,27 +111,22 @@ final class SidebarHoverCardState {
         closeSoon()
     }
 
-    /// A row's content changed while the pointer is on it or its card is open: the card shows it now.
     func rowChanged(_ content: SidebarHoverCardContent) {
         if hovered?.content.taskID == content.taskID { hovered?.content = content }
         if card?.content.taskID == content.taskID { card?.content = content }
     }
 
-    /// A row was laid out again where it is: the card stays beside it.
     func rowMoved(_ taskID: UUID, to frame: CGRect) {
         if hovered?.content.taskID == taskID { hovered?.rowFrame = frame }
         if card?.content.taskID == taskID { card?.rowFrame = frame }
     }
 
-    /// The sidebar scrolled: the card closes, and the rows passing under the resting pointer open none
-    /// until the pointer moves.
     func sidebarScrolled() {
         dismiss()
         closedAt = nil
         restingPointer = pointerLocation()
     }
 
-    /// The pointer came onto the card or left it.
     func cardHovered(_ isInside: Bool) {
         isPointerInCard = isInside
         if isInside {
@@ -173,8 +137,6 @@ final class SidebarHoverCardState {
         }
     }
 
-    /// Closes the card now: a click on its row or on its pull request, a scroll, the window going out
-    /// of use. The row under the pointer opens it again only after the pointer has left it.
     func dismiss() {
         if let pointed = hovered?.content.taskID ?? card?.content.taskID { suppressedTaskID = pointed }
         opening?.cancel()
@@ -222,15 +184,12 @@ private struct SidebarHoverCardStateKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The window's sidebar hover card, which task rows report the pointer to; nil where there is none.
     var sidebarHoverCard: SidebarHoverCardState? {
         get { self[SidebarHoverCardStateKey.self] }
         set { self[SidebarHoverCardStateKey.self] = newValue }
     }
 }
 
-/// Draws the open card beside its row, over the sidebar and the content: top-aligned with the row
-/// (the Codex app's `side: right, align: start`) and moved up to stay in the window.
 struct SidebarHoverCardLayer: View {
     let state: SidebarHoverCardState
     var onOpenPullRequest: (URL) -> Void = { NSWorkspace.shared.open($0) }
@@ -252,9 +211,7 @@ struct SidebarHoverCardLayer: View {
                 .transition(.opacity)
             }
         }
-        // Over nothing but the card, the layer lets the pointer through to the sidebar and the content.
         .allowsHitTesting(state.card != nil)
-        // The window going out of use closes it, as the Codex app's card closes when its window blurs.
         .onChange(of: windowState) { _, now in
             if now != .key { state.dismiss() }
         }
@@ -262,9 +219,6 @@ struct SidebarHoverCardLayer: View {
     }
 }
 
-/// The card: the task's title, then a line each for its project and folder, its worktree, its
-/// harness, its state, a scheduled run, its processes' CPU and its pull request, which opens on a
-/// click. The Codex app's card rows: a 16 pt icon column, 20 pt lines, 6 pt between icon and words.
 struct SidebarHoverCardView: View {
     let content: SidebarHoverCardContent
     var onOpenPullRequest: (URL) -> Void = { _ in }
@@ -373,7 +327,6 @@ struct SidebarHoverCardView: View {
     }
 }
 
-/// The pull request line: plain until the pointer is on it, then the row hover fill.
 private struct SidebarHoverCardLinkStyle: ButtonStyle {
     @State private var isHovered = false
 
@@ -388,7 +341,6 @@ private struct SidebarHoverCardLinkStyle: ButtonStyle {
 }
 
 extension SidebarTaskStatus {
-    /// A state that needs the person or went wrong, whose words read in the primary colour.
     var isProblem: Bool {
         switch self {
         case .awaitingApproval, .needsInput, .waitingInBrowser, .failed, .usageLimit: true

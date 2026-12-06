@@ -1,11 +1,7 @@
 import Foundation
 import YardletRemote
 
-/// Schedule editing stays on the host's center. The wire definition is a presentation value;
-/// identity, history, account and filesystem authority always come from the host (§15.35).
 extension AppModelRemoteBridge {
-    /// A schedule's wire definition and listed name, and what they were masked from. Masking reads nothing but
-    /// its inputs, so a list read can do it off the main actor.
     struct MaskedSchedule: Sendable {
         let schedule: ScheduledTask
         let projectID: UUID?
@@ -26,19 +22,16 @@ extension AppModelRemoteBridge {
         }
     }
 
-    /// `projectID` and `root` are the schedule's `sharedProjectID` and `sharedRoot`.
     nonisolated static func scheduleDefinition(_ schedule: ScheduledTask, projectID: UUID?, root: URL?) -> Data? {
         var copy = schedule
         copy.origin = nil
         copy.name = Self.scheduleText(copy.name, root: root)
         copy.prompt = Self.scheduleText(copy.prompt, root: root)
         copy.destination.accountID = nil
-        // A project travels by ID; the host folder itself never does (§15.35).
         copy.destination.projectID = projectID
         copy.destination.workspacePath = schedule.destination.workspacePath == nil ? nil : hostFolder
         for index in copy.state.runs.indices {
             if let account = copy.state.runs[index].account {
-                // Keep the history's explanation without exporting routing identifiers or usage data.
                 func displayAccount(_ name: String) -> AccountChoice {
                     AccountChoice(harness: schedule.destination.harness, connection: nil, snapshot: nil,
                                   knownLabel: Self.scheduleText(name, root: root))
@@ -56,7 +49,6 @@ extension AppModelRemoteBridge {
         guard let model else { return [] }
         let listed = Set(model.sidebarSessions.map(\.id))
         return model.scheduledSessionJobs.compactMap { item in
-            // Only the tasks this device can see; paths stay visible only inside the task's listed project.
             guard listed.contains(item.session.id) else { return nil }
             let root = model.project(for: item.session)?.primaryRoot
             let original = item.job
@@ -69,22 +61,16 @@ extension AppModelRemoteBridge {
         }
     }
 
-    /// What a schedule's unregistered or hidden folder is called on the wire.
     nonisolated static let hostFolder = "yardlet-host-folder"
 
-    /// The project other devices see a schedule start in: none when the host hides it or it is gone,
-    /// so the schedule reads like one in an unregistered folder and keeps its place when saved back.
     static func sharedProjectID(_ destination: ScheduleDestination, model: AppModel) -> UUID? {
         model.projects.project(id: destination.projectID).flatMap { $0.isHidden ? nil : $0.id }
     }
 
-    /// The folder whose paths a schedule's text may show: its project's, when other devices see that project.
     static func sharedRoot(_ destination: ScheduleDestination, model: AppModel) -> URL? {
         sharedProjectID(destination, model: model).flatMap { model.projects.project(id: $0)?.primaryRoot }
     }
 
-    /// Secrets and absolute paths outside the schedule's project are presentation-only masks.
-    /// Unchanged masked instructions are resolved back to the host's original on save.
     nonisolated static func scheduleText(_ text: String, root: URL?) -> String {
         var result = RemoteSummary.masked(text)
         for match in absolutePath.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
@@ -100,7 +86,6 @@ extension AppModelRemoteBridge {
 
     nonisolated private static let absolutePath = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9:/])(?:/|~/)[^\s\"'<>]+"#)
 
-    /// The same selectors as a new task, including the permission choices the local menu confirms.
     static func scheduleSettings(_ options: ComposerSessionOptions) -> [RemoteSetting] {
         var result = settings(options)
         for index in result.indices {
@@ -143,7 +128,6 @@ extension AppModelRemoteBridge {
         return .success(choice)
     }
 
-    /// A schedule pinned to the native login or a removed account does not inherit another account.
     static func scheduleConnection(accountID: String?, harness: HarnessKind, connections: ProviderConnectionStore) -> ProviderConnection? {
         guard let accountID else { return connections.selected(for: harness) }
         guard accountID != AccountChoice.nativeID(for: harness) else { return nil }
@@ -180,7 +164,6 @@ extension AppModelRemoteBridge {
                 ?? RemoteTaskProjection.chatsProjectID) == (projectID ?? RemoteTaskProjection.chatsProjectID) } ?? false
             let folder = samePlace ? existing?.destination.workspaceURL ?? place.folder : place.folder
             let baseline = changedAccount ? nil : (sameHarness ? existing?.destination.modelChoice : model.composerDrafts.home.modelChoices[harness])
-            // Opening the host's own new-task menu loads its model catalog without starting a turn.
             let initial = ComposerSessionOptionsProjection.newTask(harness: harness, choice: baseline,
                 catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder)
             if let menu = initial.model?.menu {
@@ -240,7 +223,6 @@ extension AppModelRemoteBridge {
                 let place = try place(projectID, in: model).get()
                 destination.projectID = place.project?.id
                 destination.workspacePath = place.folder?.path(percentEncoded: false)
-                // Unregistered, hidden or removed projects' folders stay on the host, including edits to their instructions.
                 if let existing, Self.sharedProjectID(existing.destination, model: model) == supplied.destination.projectID,
                    supplied.destination.projectID != nil || supplied.destination.workspacePath == Self.hostFolder {
                     destination.projectID = existing.destination.projectID
@@ -285,8 +267,6 @@ extension AppModelRemoteBridge {
         } catch { return .failure(error) }
     }
 
-    /// Whether the schedule starts its task in a permission the Mac asks to confirm (Bypass permissions, Full access), read
-    /// as saving it checks; a schedule that continues a task runs in that task's.
     static func startsElevated(_ schedule: ScheduledTask, in model: AppModel) -> Bool {
         let destination = schedule.destination
         guard destination.mode == .newTask else { return false }

@@ -1,27 +1,16 @@
 import Foundation
 
-// What an IMAP server sends (RFC 9051 and RFC 3501), read into values the mailbox can use. The client
-// (`IMAPClient`) assembles each response with its literals and hands the bytes here.
-
-/// A folder as the server lists it.
 struct IMAPMailbox: Hashable, Sendable {
-    /// The name people read, decoded from IMAP's modified UTF-7 (`&vPSwuNO4ycDVaA-` is "보낸편지함").
     var name: String
-    /// The name as the server sent it, for commands that name the folder.
     var rawName: String
-    /// What separates levels in the name (`/`, `.`); nil when the server keeps no hierarchy.
     var delimiter: String?
-    /// The folder's attributes, lowercased: `\sent`, `\drafts`, `\junk`, `\trash`, `\archive`, `\all`,
-    /// `\noselect`, `\haschildren`.
     var attributes: Set<String>
 
-    /// Whether the folder holds messages that SELECT can open.
     var isSelectable: Bool {
         !attributes.contains("\\noselect") && !attributes.contains("\\nonexistent")
     }
 }
 
-/// A folder's counts from STATUS, read without opening it.
 struct IMAPStatus: Hashable, Sendable {
     var messages: Int
     var unseen: Int
@@ -29,15 +18,12 @@ struct IMAPStatus: Hashable, Sendable {
     var uidValidity: UInt32?
 }
 
-/// The folder SELECT or EXAMINE opened.
 struct IMAPSelection: Hashable, Sendable {
     var exists: Int
     var uidValidity: UInt32?
     var uidNext: UInt32?
 }
 
-/// An address of an envelope. The name is as the message's header gave it: RFC 2047 encoded words
-/// (`=?UTF-8?B?…?=`) are left for the caller to decode.
 struct IMAPAddress: Hashable, Sendable {
     var name: String?
     var mailbox: String
@@ -46,8 +32,6 @@ struct IMAPAddress: Hashable, Sendable {
     var address: String { host.isEmpty ? mailbox : "\(mailbox)@\(host)" }
 }
 
-/// A message's envelope as the server parsed its header. Strings are as the header gave them: the
-/// subject's RFC 2047 encoded words are not decoded and the date is not read.
 struct IMAPEnvelope: Hashable, Sendable {
     var date: String?
     var subject: String?
@@ -61,41 +45,26 @@ struct IMAPEnvelope: Hashable, Sendable {
     var messageID: String?
 }
 
-/// A message's MIME structure from BODYSTRUCTURE: enough to fetch the text or HTML part alone and to tell
-/// whether the message carries attachments.
 struct IMAPBodyStructure: Hashable, Sendable {
-    /// The two halves of the MIME type, lowercased: `text` and `plain`, `multipart` and `mixed`.
     var type: String
     var subtype: String
-    /// The Content-Type parameters, names lowercased and values as sent: `charset`, `name`, `boundary`.
     var parameters: [String: String]
     var contentID: String?
-    /// The Content-Transfer-Encoding, lowercased (`base64`, `quoted-printable`, `7bit`); nil for a
-    /// multipart.
     var encoding: String?
-    /// The encoded size in bytes; nil for a multipart.
     var size: Int?
-    /// The Content-Disposition, lowercased (`attachment`, `inline`), and its parameters, names lowercased.
     var disposition: String?
     var dispositionParameters: [String: String]
-    /// The section that `BODY[…]` names this part by: "1", "1.2". A multipart message's top level has
-    /// the empty section, and a message of one part has the single section "1".
     var section: String
-    /// A multipart's parts, or an attached message's own body.
     var parts: [IMAPBodyStructure]
 
     var isMultipart: Bool { type == "multipart" }
     var charset: String? { parameters["charset"] }
 
-    /// The file name as sent: the disposition's `filename`, else the type's `name`. Names encoded with
-    /// RFC 2047 or RFC 2231 are left for the caller to decode.
     var filename: String? {
         dispositionParameters["filename"] ?? dispositionParameters["filename*"]
             ?? parameters["name"] ?? parameters["name*"]
     }
 
-    /// A part the message carries as a file rather than as its text: one marked as an attachment, an
-    /// attached message, or a named part that is not text and not marked inline.
     var isAttachment: Bool {
         guard !isMultipart else { return false }
         if let disposition { return disposition == "attachment" }
@@ -107,8 +76,6 @@ struct IMAPBodyStructure: Hashable, Sendable {
         isMultipart ? parts.contains(where: \.hasAttachments) : isAttachment
     }
 
-    /// The first part of this type and subtype in reading order, outside attachments and attached
-    /// messages: `firstPart(type: "text", subtype: "html")`.
     func firstPart(type: String, subtype: String) -> IMAPBodyStructure? {
         if isMultipart {
             for part in parts {
@@ -121,25 +88,17 @@ struct IMAPBodyStructure: Hashable, Sendable {
     }
 }
 
-/// What a FETCH response gave for one message. Items the command did not ask for stay empty.
 struct IMAPFetch: Hashable, Sendable {
     var sequence: UInt32
     var uid: UInt32?
     var gmailThreadID: UInt64?
-    /// The flags as sent: `\Seen`, `\Flagged`, `$Forwarded`.
     var flags: Set<String> = []
     var internalDate: Date?
-    /// RFC822.SIZE: the whole message's size in bytes.
     var size: Int?
     var envelope: IMAPEnvelope?
     var bodyStructure: IMAPBodyStructure?
-    /// `BODY[…]` results by their section as the server named it, uppercased and without the origin:
-    /// "1", "1.2", "TEXT", "HEADER", "HEADER.FIELDS (REFERENCES)", and "" for the whole message.
-    /// RFC822, RFC822.HEADER and RFC822.TEXT land under "", "HEADER" and "TEXT".
     var sections: [String: Data] = [:]
 
-    /// Adds what another FETCH response for the same message gave: a server may split one message's
-    /// items over several responses.
     mutating func merge(_ other: IMAPFetch) {
         uid = other.uid ?? uid
         gmailThreadID = other.gmailThreadID ?? gmailThreadID
@@ -152,8 +111,6 @@ struct IMAPFetch: Hashable, Sendable {
     }
 }
 
-/// IMAP's modified UTF-7 for folder names (RFC 3501, section 5.1.3): printable ASCII stands for itself,
-/// `&` is written `&-`, and other text is UTF-16 in base64 with `,` for `/` between `&` and `-`.
 enum IMAPModifiedUTF7 {
     static func encode(_ name: String) -> String {
         var out = ""
@@ -179,7 +136,6 @@ enum IMAPModifiedUTF7 {
         return out
     }
 
-    /// The name people read; a name that is not valid modified UTF-7 is returned as it is.
     static func decode(_ raw: String) -> String {
         guard raw.contains("&") else { return raw }
         let scalars = Array(raw.unicodeScalars)
@@ -208,16 +164,12 @@ enum IMAPModifiedUTF7 {
     }
 }
 
-/// One value of a response: an atom (a word or a number), a string (quoted or a literal), NIL, or a
-/// parenthesized list.
 enum IMAPValue: Hashable, Sendable {
     case atom(String)
     case string(Data)
     case null
     case list([IMAPValue])
 
-    /// An atom's or a string's text; nil for NIL and lists. Strings that are not UTF-8 are read as raw
-    /// header bytes are (`MIMECharset.header`), since an envelope's subject and names are such bytes.
     var text: String? {
         switch self {
         case let .atom(atom): atom
@@ -251,17 +203,14 @@ enum IMAPValue: Hashable, Sendable {
     }
 }
 
-/// A server's word on a command or on itself, OK, NO, BAD, PREAUTH or BYE, with its response code.
 struct IMAPCondition: Hashable, Sendable {
     enum Kind: String, Sendable {
         case ok = "OK", no = "NO", bad = "BAD", preauth = "PREAUTH", bye = "BYE"
     }
 
     var kind: Kind
-    /// The response code's name, uppercased (`APPENDUID`, `CAPABILITY`, `TRYCREATE`), and its arguments.
     var code: String?
     var codeArguments: [IMAPValue] = []
-    /// Everything after the condition's word as the server wrote it, the response code included.
     var text: String
 }
 
@@ -275,17 +224,14 @@ enum IMAPUntagged: Sendable {
     case exists(Int)
     case expunge(UInt32)
     case fetch(IMAPFetch)
-    /// A response the client has no use for, by its name (`RECENT`, `ENABLED`, `NAMESPACE`).
     case other(String)
 }
 
 enum IMAPResponse: Sendable {
-    /// `+`: the server waits for the rest of a command; the text is a SASL challenge or a remark.
     case continuation(String)
     case tagged(String, IMAPCondition)
     case untagged(IMAPUntagged)
 
-    /// Reads one whole response, its literals included as they arrived (`{5}` CRLF and five bytes).
     static func parse(_ bytes: [UInt8]) throws -> IMAPResponse {
         var parser = IMAPParser(bytes)
         if parser.consume(.plus) {
@@ -357,13 +303,10 @@ enum IMAPResponse: Sendable {
             while true {
                 parser.skipSpaces()
                 guard !parser.atEnd else { break }
-                // A CONDSTORE server ends the list with `(MODSEQ n)`, which is not a result.
                 if let number = try parser.value().number32 { numbers.append(number) }
             }
             return .search(numbers)
         case "ESEARCH":
-            // RFC 4731's form, which an IMAP4rev2 server sends for every SEARCH: an optional `(TAG "A5")`
-            // and `UID`, then named results, the matches under ALL as a sequence set (`2:4,9`).
             var numbers: [UInt32] = []
             parser.skipSpaces()
             if parser.peek() == .openParen { _ = try parser.value() }
@@ -386,7 +329,6 @@ enum IMAPResponse: Sendable {
         }
     }
 
-    /// The numbers of a sequence set as a server writes one, a run in either order: `2:4,9` is 2, 3, 4 and 9.
     private static func sequenceNumbers(_ set: String) -> [UInt32] {
         set.split(separator: ",").flatMap { run -> [UInt32] in
             let ends = run.split(separator: ":").compactMap { UInt32($0) }
@@ -436,7 +378,6 @@ extension IMAPEnvelope {
         guard let fields = value.list, fields.count >= 10 else { return nil }
         func addresses(_ value: IMAPValue) -> [IMAPAddress] {
             (value.list ?? []).compactMap { entry in
-                // A group's start and end carry no host (RFC 3501, section 7.4.2); only members are kept.
                 guard let parts = entry.list, parts.count >= 4,
                       let mailbox = parts[2].text, let host = parts[3].text else { return nil }
                 return IMAPAddress(name: parts[0].text, mailbox: mailbox, host: host)
@@ -456,8 +397,6 @@ extension IMAPBodyStructure {
         self.init(value, section: "1", multipartSection: "")
     }
 
-    /// `section` names the part when it is a single part; a multipart is named `multipartSection` and
-    /// numbers its parts beneath it. An attached message's body is numbered beneath the message's part.
     private init?(_ value: IMAPValue, section: String, multipartSection: String) {
         guard let fields = value.list, let first = fields.first else { return nil }
         if first.list != nil {
@@ -516,7 +455,6 @@ extension IMAPBodyStructure {
     }
 }
 
-/// INTERNALDATE and APPEND's date: `17-Jul-1996 02:44:25 -0700`.
 enum IMAPDate {
     private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
@@ -539,7 +477,6 @@ enum IMAPDate {
         return utc.addingTimeInterval(TimeInterval(-offset))
     }
 
-    /// The date in UTC, as APPEND takes it.
     static func format(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
@@ -553,7 +490,6 @@ enum IMAPDate {
     }
 }
 
-/// A cursor over one response's bytes.
 struct IMAPParser {
     private let bytes: [UInt8]
     private var index = 0
@@ -587,7 +523,6 @@ struct IMAPParser {
         while peek() == .space { index += 1 }
     }
 
-    /// The rest of the response as text, trimmed.
     mutating func rest() -> String {
         let text = IMAPValue.text(Data(bytes[min(index, bytes.count)...]))
         index = bytes.count
@@ -603,7 +538,6 @@ struct IMAPParser {
         endsAtom(byte) || byte == .openBracket
     }
 
-    /// A folder name may hold brackets (`[Gmail]/Spam`) when it is not quoted.
     static func endsAString(_ byte: UInt8) -> Bool {
         byte <= .space || byte == 0x7F || byte == .openParen || byte == .closeParen || byte == .quote
     }
@@ -619,7 +553,6 @@ struct IMAPParser {
         return number
     }
 
-    /// A string, quoted or a literal, or an atom that may hold brackets.
     mutating func astring() throws -> String {
         switch peek() {
         case .quote, .openBrace, .tilde:
@@ -659,7 +592,6 @@ struct IMAPParser {
         }
     }
 
-    /// What OK, NO, BAD, PREAUTH or BYE says: the response code in brackets and the text.
     mutating func condition(_ kind: IMAPCondition.Kind) -> IMAPCondition {
         skipSpaces()
         let textStart = index
@@ -671,7 +603,6 @@ struct IMAPParser {
                 skipSpaces()
                 guard let byte = peek(), byte != .closeBracket else { break }
                 guard let argument = try? value() else {
-                    // An argument this reader cannot take apart is passed over, up to the code's end.
                     while let byte = peek(), byte != .closeBracket { index += 1 }
                     break
                 }
@@ -683,7 +614,6 @@ struct IMAPParser {
         return IMAPCondition(kind: kind, code: code, codeArguments: arguments, text: rest())
     }
 
-    /// A FETCH item's section, from `[` to its `]`: `1.2`, `HEADER.FIELDS (REFERENCES)`.
     mutating func section() throws -> String {
         try expect(.openBracket)
         let start = index
@@ -700,7 +630,6 @@ struct IMAPParser {
         throw failure()
     }
 
-    /// A partial FETCH's `<origin>`, which the section's key leaves out.
     mutating func skipOrigin() {
         guard consume(.lessThan) else { return }
         while let byte = peek(), byte != .greaterThan { index += 1 }
@@ -738,7 +667,6 @@ struct IMAPParser {
         return data
     }
 
-    /// The response could not be read; the error shows how it began.
     func failure() -> IMAPFailure {
         .unexpected(IMAPValue.text(Data(bytes.prefix(160))))
     }

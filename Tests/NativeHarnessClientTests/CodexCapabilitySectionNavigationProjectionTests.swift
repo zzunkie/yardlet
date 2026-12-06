@@ -2,7 +2,6 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class CodexCapabilitySectionNavigationProjectionTests: XCTestCase {
-    /// The sheet's sections; history moved to the import sheet (B18).
     private let sections = ["controls", "skills", "plugins"]
 
     func testUnknownFocusFallsBackToFirstSection() {

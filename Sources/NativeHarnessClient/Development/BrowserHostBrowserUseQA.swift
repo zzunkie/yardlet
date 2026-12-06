@@ -4,17 +4,10 @@ import Foundation
 import IOSurface
 import YardletAgentTools
 
-/// QA for how well an agent uses the browser, against the real browser host (docs/AGENT_BROWSER_TOOLS.md, "QA (without a model turn)"), run by
-/// `run-check.sh … --ui-fixture-browser-check-only=browser-use`: screen sizes (the agent's browser_resize and
-/// the panel drawing a size larger than itself), reading and acting across frames and shadow roots, and
-/// handing a tab to the person and waiting. The agent's calls go through the Yardlet MCP broker as a
-/// harness's would, for the task the QA window shows, so its tabs are the panel's. It also records how
-/// large a snapshot of each QA page is. Checks land in `result.json`.
 @MainActor
 final class BrowserHostBrowserUseQA {
     private let output: URL
     private let base: String
-    /// The task the QA window shows: the agent's calls are this task's, so its panel shows the agent's tabs.
     private let session: UUID
     private var record: [String: JSONValue] = [:]
     private var checks: [JSONValue] = []
@@ -43,8 +36,6 @@ final class BrowserHostBrowserUseQA {
         await measureSnapshots()
         await finish()
     }
-
-    // MARK: Screen sizes
 
     private func exerciseViewport() async {
         await navigate("viewport")
@@ -96,7 +87,6 @@ final class BrowserHostBrowserUseQA {
                 && desktopRead?["userAgent"]?.stringValue?.contains("Android") == false && desktopRead?["dark"] == .bool(true),
               desktop.text + " / " + Self.describe(desktopRead))
 
-        // A size larger than the panel: the tab is drawn at it, and the panel shows it scaled down to fit.
         let large = await call("browser_resize", ["width": .integer(1600), "height": .integer(1000)])
         let largeRead = await pageValue("window.qa.read()")
         check("viewport: a custom 1600×1000 size reaches the page", !large.isError && largeRead?["width"] == .integer(1600),
@@ -104,8 +94,6 @@ final class BrowserHostBrowserUseQA {
         await exerciseViewportInPanel()
     }
 
-    /// The agent uses a tab while no panel shows it (drawn at `BrowserViewport.offscreenDefault`), and the person opens
-    /// the panel once the agent's turn is over: the page lays out and is drawn at the panel's size and scale.
     private func exerciseAgentTabShownLater() async {
         await closePanel()
         let before = Set(client.tabs(forSession: session).map(\.id))
@@ -152,7 +140,6 @@ final class BrowserHostBrowserUseQA {
         capture(view, named: "agent-tab-shown-later.png")
         await closePanel()
 
-        // The same for a tab a page opened in a new window from the agent's click.
         await navigate("")
         let tabsBefore = client.tabs(forSession: session).count
         let snapshot = await call(AgentToolCatalog.snapshot)
@@ -186,8 +173,6 @@ final class BrowserHostBrowserUseQA {
         await closePanel()
     }
 
-    /// The panel shows the agent's 1600×1000 tab scaled down to fit and passes the person's click to where it
-    /// lands on the page; when the agent's turn ends, its size goes and the tab takes the panel's size again.
     private func exerciseViewportInPanel() async {
         guard let controller = await openPanel(), let view = controller.view else { return }
         _ = await waitUntilAsync(.seconds(10)) { controller.tab?.currentURL?.contains("/viewport") == true }
@@ -198,7 +183,6 @@ final class BrowserHostBrowserUseQA {
               surfaceWidth == Int(1600 * scale), "surface \(surfaceWidth) px at scale \(scale), view \(view.bounds.size)")
         capture(view, named: "viewport-panel-scaled.png")
 
-        // Where the panel draws the page: scaled to fit, centered across and from the top, as the Claude app.
         let fit = min(1, view.bounds.width / 1600, view.bounds.height / 1000)
         let left = (view.bounds.width - 1600 * fit) / 2
         let box = await pageValue("(() => { const r = document.getElementById('target').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
@@ -220,8 +204,6 @@ final class BrowserHostBrowserUseQA {
         await exerciseViewportMenu(controller, view)
     }
 
-    /// The person's Viewport menu: Mobile stays past the agent's turn, the agent's size over it says it replaced the
-    /// person's and the menu marks it as the agent's, and Responsive returns the panel's size.
     private func exerciseViewportMenu(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         controller.setViewport(BrowserViewportEmulation.mobile)
         let phone = await waitUntilAsync(.seconds(5)) { await self.pageValue("innerWidth") == .integer(375) }
@@ -250,8 +232,6 @@ final class BrowserHostBrowserUseQA {
               Self.describe(await pageValue("innerWidth")))
     }
 
-    // MARK: Frames and shadow roots
-
     private func exerciseFrames() async {
         await navigate("frames")
         let loaded = await waitUntilAsync(.seconds(10)) {
@@ -265,8 +245,6 @@ final class BrowserHostBrowserUseQA {
             check("frames: the snapshot reads “\(name)”", snapshot.text.contains("\"\(name)\""),
                   snapshot.text.split(separator: "\n").filter { $0.contains(name) }.joined(separator: " | "))
         }
-        // browser_wait_for reads the page and its frames from the same origin, ignoring case and runs of spaces; a
-        // frame from another origin it does not read, and its result says where the text is.
         let sameOrigin = await call(AgentToolCatalog.waitFor, ["text": .string("same-origin   BUTTON"), "timeout": .integer(5)])
         check("frames: browser_wait_for finds text in a frame from the same origin, ignoring case and spaces",
               !sameOrigin.isError, sameOrigin.text)
@@ -297,11 +275,6 @@ final class BrowserHostBrowserUseQA {
         }
     }
 
-    // MARK: Handing a tab to the person
-
-    /// The agent hands the tab to the person: the call waits; the task's panel opens on the tab with the agent's reason
-    /// and the person's I'm done and Decline; text on the page also ends the wait; a timeout leaves the tab handed over,
-    /// and the next call reads an answer given meanwhile; the end of the agent's turn ends a handoff.
     private func exerciseHandoff() async {
         await navigate("handoff")
         await closePanel()
@@ -374,12 +347,10 @@ final class BrowserHostBrowserUseQA {
               ended.text.contains("turn ended") && controller.handoff == nil && BrowserHandoffNotices.pending.isEmpty, ended.text)
     }
 
-    /// A call's result once it answers; nil while it waits. (A task group would wait for the call to end.)
     @MainActor private final class Answered {
         var result: AgentToolResult?
     }
 
-    /// Ends a waiting handoff as the end of the turn would, so the run goes on.
     private func finishHandoff(_ call: Task<AgentToolResult, Never>) async {
         broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
         _ = await call.value
@@ -390,9 +361,6 @@ final class BrowserHostBrowserUseQA {
         try? await Task.sleep(for: .milliseconds(800))
     }
 
-    // MARK: Snapshot sizes
-
-    /// How large reading each QA page is: characters, lines and references, and about a quarter as many tokens.
     private func measureSnapshots() async {
         var sizes: [String: JSONValue] = [:]
         for path in ["a11y", "large", "frames", "compat", "checkout", "login", "viewport", "vault/login"] {
@@ -408,8 +376,6 @@ final class BrowserHostBrowserUseQA {
         record["snapshotSizes"] = .object(sizes)
         write()
     }
-
-    // MARK: Panel
 
     private func openPanel(on key: UUID? = nil) async -> BrowserHostPaneController? {
         let previous = BrowserHostPaneController.current
@@ -442,8 +408,6 @@ final class BrowserHostBrowserUseQA {
         }
     }
 
-    // MARK: Calls
-
     private func call(_ tool: String, _ arguments: [String: ToolJSON] = [:]) async -> AgentToolResult {
         await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: tool, arguments: .object(arguments)))
     }
@@ -453,7 +417,6 @@ final class BrowserHostBrowserUseQA {
         if result.isError { check("load \(path)", false, result.text) }
     }
 
-    /// A value from the agent's active tab itself, read over the tab's own CDP connection (not an agent tool).
     private func pageValue(_ expression: String) async -> JSONValue? {
         let result = try? await client.tab(forSession: session)?.devTools.send("Runtime.evaluate", [
             "expression": .string(expression), "returnByValue": .bool(true)
@@ -468,7 +431,6 @@ final class BrowserHostBrowserUseQA {
         }
     }
 
-    /// A PNG result's width and height, from its header.
     private static func imageSize(_ result: AgentToolResult) -> (Int, Int)? {
         for part in result.content {
             guard case .image(let data, _) = part, let bytes = Data(base64Encoded: data), bytes.count > 24 else { continue }
@@ -491,8 +453,6 @@ final class BrowserHostBrowserUseQA {
         }
         return false
     }
-
-    // MARK: Record
 
     private func check(_ name: String, _ ok: Bool, _ detail: String) {
         checks.append(.object(["check": .string(name), "ok": .bool(ok), "detail": .string(String(detail.prefix(800)))]))

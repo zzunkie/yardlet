@@ -2,34 +2,17 @@ import AppKit
 import QuartzCore
 import YardletSimulatorHostProtocol
 
-/// A booted device's screen in a simulator panel, and the person's hands on it.
-///
-/// The screen is fit into the view, keeping its proportions, with the room around it left empty and no bezel. Its
-/// frames reach the layer from the simulator host's pipe queue, or an Android stream's decoder, without the main
-/// thread (`SimulatorFrameDisplay`); the view only sizes the layer and says which size it shows the screen at. While
-/// nobody can see the view (no window, hidden, its window covered or minimized) it asks for no frames.
-///
-/// Input goes to the device as the hardware does: a press, a drag and a release are one finger; a trackpad scroll is
-/// a finger dragged by as much (the device draws the glide after it), since HID scroll messages are not used; keys go
-/// by their place on the keyboard, past the Mac's input method, so the device's own keyboard layout composes text.
-/// ⇧⌘H is Home and ⌘L an iOS simulator's lock button, as in Simulator.app, and ⌘W closes the tab; the window's and
-/// the menus' keys are Yardlet's first.
 @MainActor
 final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
-    /// The device the view shows, with the Xcode or SDK that runs it.
     typealias Configuration = MacSimulatorScreens.Target
 
-    /// Room left around the screen.
     static let margin: CGFloat = 16
-    /// How far from the screen's edges a scroll starts its finger, so it does not start an edge gesture (Home,
-    /// Notification Center, Control Center, going back).
     static let scrollStartInset: CGFloat = 24
 
     let frameDisplay: SimulatorFrameDisplay
     let screens: MacSimulatorScreens
     var configuration: Configuration? {
         willSet {
-            // What the old device holds is let go on the old device.
             if newValue != configuration { endInput() }
         }
         didSet {
@@ -38,15 +21,12 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
             updateSubscription()
         }
     }
-    /// The person pressed, typed or scrolled on the device.
     var onPersonInput: (() -> Void)?
-    /// ⌘W with the screen focused.
     var onCloseTab: (() -> Void)?
 
     private let screenLayer = CALayer()
     private var subscribed: (target: Configuration, pixelWidth: Int, pixelHeight: Int)?
     private var windowObservers: [NSObjectProtocol] = []
-    /// The finger a press or a scroll puts down, where it is now.
     private var finger: SimulatorPoint?
     private var fingerIsScroll = false
     private var wheelEnd: Task<Void, Never>?
@@ -71,15 +51,11 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    // MARK: - Size and visibility
-
-    /// The device's screen as the helper attached it; nil until then.
     private var screen: SimulatorScreen? {
         guard let configuration, case let .attached(screen) = screens.link(of: configuration.device) else { return nil }
         return screen
     }
 
-    /// Where the screen is drawn: fit into the view, inside its margin, on whole points.
     var screenRect: CGRect {
         let room = bounds.insetBy(dx: Self.margin, dy: Self.margin)
         guard let screen, screen.pixelWidth > 0, screen.pixelHeight > 0, room.width > 0, room.height > 0 else {
@@ -99,8 +75,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         return (Int((rect.width * scale).rounded()), Int((rect.height * scale).rounded()))
     }
 
-    /// Nobody can see the view: no window, a window that is covered, minimized, on another space or in a hidden
-    /// app, or the view itself is hidden.
     private var isOccluded: Bool {
         guard let window else { return true }
 #if DEBUG
@@ -110,8 +84,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
     }
 
 #if DEBUG
-    /// QA draws the panel in a window that is never on screen, whose device must still send frames: a QA bundle
-    /// launched with `--ui-fixture-browser-ignore-occlusion`, as for the browser panel, or a test.
     static var ignoresWindowOcclusion = BrowserHostView.qaIgnoresWindowOcclusion
 #endif
 
@@ -148,18 +120,15 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         needsLayout = true
     }
 
-    /// The screen came or changed: the layer takes its place, and the frames its size.
     func screenDidChange() {
         needsLayout = true
     }
 
-    /// Asks for frames of the device at the size the view shows it, or for none while nobody can see it.
     func updateSubscription() {
         guard let configuration, !isOccluded else {
             stopFrames()
             return
         }
-        // Another device, or the same emulator on another serial.
         if let subscribed, subscribed.target != configuration { stopFrames() }
         let size = screenPixelSize
         if let subscribed, let size, subscribed.pixelWidth == size.width, subscribed.pixelHeight == size.height {
@@ -170,7 +139,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         subscribed = (configuration, size?.width ?? 0, size?.height ?? 0)
     }
 
-    /// The panel goes: no more frames for it.
     func stopFrames() {
         guard let subscribed else { return }
         self.subscribed = nil
@@ -192,9 +160,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         })
     }
 
-    // MARK: - Touches
-
-    /// A point of the view as a fraction of the screen; nil outside it, unless `clamped`, which brings it to the edge.
     private func screenPoint(_ point: NSPoint, clamped: Bool) -> SimulatorPoint? {
         let rect = screenRect
         guard rect.width > 0, rect.height > 0 else { return nil }
@@ -228,9 +193,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         liftFinger()
     }
 
-    /// A trackpad's scroll is a finger put down where the pointer is, dragged by the scroll's distance and lifted when
-    /// the fingers leave the trackpad; the glide after it is the device's own. A mouse wheel's clicks drag the same
-    /// way, lifted when the wheel rests.
     override func scrollWheel(with event: NSEvent) {
         guard event.momentumPhase.isEmpty else { return }
         let isWheel = event.phase.isEmpty
@@ -258,7 +220,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         }
     }
 
-    /// Where a scroll puts its finger: under the pointer, kept off the screen's edges.
     private func scrollStart(at location: NSPoint) -> SimulatorPoint? {
         let rect = screenRect
         guard rect.contains(location) else { return nil }
@@ -291,8 +252,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         if let device = configuration?.device { screens.touch(.up, at: point, on: device) }
     }
 
-    // MARK: - Keys
-
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         performSimulatorShortcut(event, customizedOnly: false) || super.performKeyEquivalent(with: event)
     }
@@ -312,7 +271,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         case .simulatorClose:
             onCloseTab?()
         default:
-            // The window's keys and the menus' come first; a key none of them takes reaches `keyDown`.
             return false
         }
         return true
@@ -320,7 +278,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
 
     override func keyDown(with event: NSEvent) {
         if !MacShortcutPreferences.shared.snapshot.overrides.isEmpty, performSimulatorShortcut(event, customizedOnly: true) { return }
-        // A held key repeats on the device.
         guard !event.isARepeat, let device = configuration?.device,
               let usage = SimulatorKeyMap.usage(forKeyCode: event.keyCode) else { return }
         onPersonInput?()
@@ -334,8 +291,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         screens.key(usage, .up, on: device)
     }
 
-    /// Shift, Control, Option and Command go down and up as keys; Caps Lock, which switches the device's keyboard
-    /// between its languages, is pressed once at each change.
     override func flagsChanged(with event: NSEvent) {
         guard let device = configuration?.device, let usage = SimulatorKeyMap.usage(forKeyCode: event.keyCode) else {
             return
@@ -346,7 +301,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
             return
         }
         guard let flag = SimulatorKeyMap.modifierFlags[event.keyCode] else { return }
-        // The other key of the pair may still hold the flag: the key's own state decides.
         let isDown = event.modifierFlags.contains(flag) && !pressedKeys.contains(usage)
         if isDown {
             pressedKeys.insert(usage)
@@ -361,8 +315,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         return super.resignFirstResponder()
     }
 
-    /// Lets go of every key held and lifts the finger, so nothing stays pressed on the device when the view loses the
-    /// keyboard, leaves its window or shows another device.
     private func endInput() {
         liftFinger()
         releaseKeys()
@@ -376,8 +328,6 @@ final class SimulatorScreenView: NSView, SimulatorScreenSubscriber {
         for usage in pressedKeys { screens.key(usage, .up, on: device) }
         pressedKeys = []
     }
-
-    // MARK: - Accessibility
 
     override func accessibilityLabel() -> String? {
         L10n.string("Simulator screen")

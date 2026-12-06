@@ -6,8 +6,6 @@ import Observation
 import YardletRemote
 
 extension RemoteHostStore {
-    /// The hosts in `file`, with the person told of a file that could not be read or saved as they are of
-    /// Yardlet's other state files (`StateFile`). The store keeps its own file: the phone app shares it.
     static func file(_ file: URL) -> RemoteHostStore {
         RemoteHostStore(fileURL: file) { event in
             switch event {
@@ -18,11 +16,6 @@ extension RemoteHostStore {
     }
 }
 
-/// The other Macs this one paired with as a client, and the ones open in windows now (File › Connect to
-/// Mac…). Nothing runs until a host's window opens: no listener, no daemon, no login item, only outgoing
-/// connections while a window is open. What stays on this Mac is the list of hosts
-/// (`~/.yardlet/remote/hosts.json`), a key per host and what each host's window last showed
-/// (`RemoteHostCache`); removing a host removes all three and asks the host to forget this Mac.
 @MainActor
 @Observable
 final class RemoteHostDirectory {
@@ -45,12 +38,8 @@ final class RemoteHostDirectory {
     }
 
     private(set) var hosts: [RemoteSavedHost]
-    /// The host IDs whose windows are open now.
     private(set) var openHostIDs: Set<String> = []
-    /// A connection link opened with Yardlet, for the connect window's field; nothing pairs until the person
-    /// chooses Connect there.
     var openedLink: String?
-    /// Open a host's window and the connect window; the app's windows set them.
     @ObservationIgnored var openHostWindow: ((String) -> Void)?
     @ObservationIgnored var openConnectWindow: (() -> Void)?
     @ObservationIgnored private var models: [String: RemoteHostModel] = [:]
@@ -58,14 +47,10 @@ final class RemoteHostDirectory {
     @ObservationIgnored private let keys: any RemoteClientKeyStoring
     @ObservationIgnored private let hello: RemoteHandshakeHello
     @ObservationIgnored private let timing: RemoteHostConnection.Timing
-    /// Where each host's window keeps what it last showed; nil keeps nothing.
     @ObservationIgnored private let cacheRoot: URL?
     @ObservationIgnored private let discovery: RemoteHostDiscovery?
-    /// Each host's `attention` events, for notifications.
     @ObservationIgnored var onAttention: ((RemoteHostModel, RemoteEvent) -> Void)?
-    /// Each host's withdrawn task notifications (hostID, taskID).
     @ObservationIgnored var onWithdrawTaskNotification: ((String, String) -> Void)?
-    /// Puts what a host's page copied for this computer on its clipboard (§15.25); the app sets it.
     @ObservationIgnored var copyText: (String) -> Void = { _ in }
 
     init(store: RemoteHostStore, keys: any RemoteClientKeyStoring, hello: RemoteHandshakeHello,
@@ -85,23 +70,19 @@ final class RemoteHostDirectory {
         hosts.first { $0.id == id }
     }
 
-    /// The models of the host windows that are open now, in `hosts` order.
     var openModels: [RemoteHostModel] {
         _ = openHostIDs
         return hosts.compactMap { models[$0.id] }
     }
 
-    /// The models of the host windows that are open and connected now, in `hosts` order.
     var connectedModels: [RemoteHostModel] {
         openModels.filter(\.isConnected)
     }
 
-    /// The tasks that need the person across the host windows that are open and connected now.
     var attentionBadgeCount: Int {
         connectedModels.reduce(0) { $0 + $1.attentionBadgeCount }
     }
 
-    /// The model of a host's window, connecting from now on; nil for a host no longer saved.
     func model(for hostID: String) -> RemoteHostModel? {
         if let model = models[hostID] { return model }
         guard let host = store.host(hostID), let key = keys.load(hostID: hostID) else { return nil }
@@ -122,26 +103,22 @@ final class RemoteHostDirectory {
         return model
     }
 
-    /// A `yardlet-remote://pair` link another app opened with Yardlet: shown in the connect window.
     func receive(link: URL) {
         openedLink = link.absoluteString
         openConnectWindow?()
     }
 
-    /// A click on a host task's notification: the host's window, on that task.
     func reveal(hostID: String, taskID: String) {
         guard let model = model(for: hostID) else { return }
         model.select(.task(taskID))
         openHostWindow?(hostID)
     }
 
-    /// "Allow once" from a host task's notification, answered while the host's window is open.
     func allowOnce(hostID: String, taskID: String, requestID: String) async -> Bool {
         guard let model = models[hostID] else { return false }
         return await model.allowOnce(taskID: taskID, requestID: requestID)
     }
 
-    /// The host's window closed: its connection ends.
     func close(_ hostID: String) {
         if let model = models.removeValue(forKey: hostID) {
             for task in model.tasks { onWithdrawTaskNotification?(hostID, task.id) }
@@ -151,12 +128,10 @@ final class RemoteHostDirectory {
         hosts = store.all()
     }
 
-    /// Hands what the open windows keep on this Mac to the state file writer now, as Yardlet quits.
     func persistNow() {
         for model in models.values { model.files.savePanels() }
     }
 
-    /// Pairs with the host a link names (§12), or pairs again with one saved before. The host as saved.
     func pair(link text: String) async throws -> RemoteSavedHost {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               let link = RemoteSecurePairingURL.parse(url) else { throw PairingFailure.notALink }
@@ -175,7 +150,6 @@ final class RemoteHostDirectory {
         var host = earlier ?? RemoteSavedHost(name: link.name, hostKey: link.macKey, direct: link.hosts,
                                               relayURL: link.relayURL, room: link.room, alternateRelayURL: link.alternateRelayURL)
         if earlier != nil {
-            // Paired again: the old key's device is the host's to remove; this window takes the new key.
             models.removeValue(forKey: host.id)?.stop()
             host.direct = link.hosts + host.direct.filter { !link.hosts.contains($0) }
         }
@@ -186,7 +160,6 @@ final class RemoteHostDirectory {
         return host
     }
 
-    /// Enroll through the signed-in account; older hosts ask a paired device to compare a number.
     func connect(to mac: RemoteAccountClient.Mac, service: RemoteControlService,
                  onCode: @escaping @Sendable (String) -> Void) async throws -> RemoteSavedHost {
         guard let relay = service.relayURL, let accountID = service.account?.id,
@@ -199,12 +172,10 @@ final class RemoteHostDirectory {
         }
         var host = RemoteSavedHost(name: mac.name, hostKey: publicKey, direct: [])
         let key = RemoteKeyPair.generate()
-        // Reserve a new key before asking the host to trust it. A refused or cancelled request releases it.
         keys.save(key, hostID: host.id)
         var enrolled = false
         defer { if !enrolled { keys.delete(hostID: host.id) } }
         guard keys.load(hostID: host.id) == key else { throw PairingFailure.keyUnavailable }
-        // Look on the LAN while fetching the grant. A host allowing only local connections need not open a relay room.
         var nearby: [String] = []
         let (found, addresses) = AsyncStream<[String]>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let stop = discovery?.watch(RemoteIdentity.discoveryID(for: publicKey)) { resolved in
@@ -237,7 +208,6 @@ final class RemoteHostDirectory {
         }
         host.direct = target.direct
         host.update(from: reply)
-        // A host that waited for approval sends no directory until the next handshake.
         if reply.pending == true {
             host.room = mac.room
             host.relayURL = relay.absoluteString
@@ -251,9 +221,6 @@ final class RemoteHostDirectory {
         return host
     }
 
-    /// Removes a host: the host is asked to forget this Mac when it can be reached now (§15.6), then its
-    /// entry, key and cache go. A host that cannot be reached keeps this Mac in its device list until removed
-    /// there.
     func forget(_ hostID: String) async {
         if let model = models[hostID], model.isConnected {
             _ = await model.response(to: .forgetDevice)
@@ -271,7 +238,6 @@ final class RemoteHostDirectory {
         hosts = store.all()
     }
 
-    /// Connects for a moment to send `forgetDevice`, giving up after a few seconds.
     private static func askToForget(target: RemoteHostTarget, key: RemoteKeyPair, hello: RemoteHandshakeHello,
                                     timing: RemoteHostConnection.Timing) async {
         var timing = timing

@@ -63,7 +63,6 @@ final class ConversationWidgetProjectionTests: XCTestCase {
             XCTAssertNil(ConversationWidget.of(activity), "Must not match non-Yardlet tool \(name)")
         }
 
-        // Failed calls and non-Yardlet outputs never project a widget.
         let failed = HarnessActivity(
             id: "call-failed",
             kind: "other",
@@ -95,13 +94,10 @@ final class ConversationWidgetProjectionTests: XCTestCase {
 }
 
 extension ConversationWidgetProjectionTests {
-    /// The answer once the app drew the view off screen (its size, errors and picture) is still Yardlet's to the
-    /// conversation, which draws the view and not the picture, which is for the model.
     func testARenderedAnswerStillDrawsTheView() throws {
         let html = "<div>Architecture diagram</div>"
         let input = String(decoding: try JSONSerialization.data(withJSONObject: ["title": "Diagram", "widget_code": html]),
                            as: UTF8.self)
-        // The longest answer: errors in a script of three-byte characters, each longer than is kept.
         let errors = (0..<8).map { "ReferenceError: \($0) " + String(repeating: "차트", count: 1_000) }
         let answer = WidgetToolCatalog.result(rendered: WidgetRender(
             width: 704, height: 1_500, maximumHeight: 1_200, isDark: true, errors: errors, errorCount: errors.count,

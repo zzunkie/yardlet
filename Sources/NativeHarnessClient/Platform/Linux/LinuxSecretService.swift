@@ -2,13 +2,6 @@ import Foundation
 import Glibc
 import YardletRemote
 
-/// The Linux host's remote keys (docs/LINUX_HOST.md, "Keys"): in the desktop's keyring, the Secret Service, when the
-/// host runs in a session that has one unlocked, and otherwise in a file the person alone may read
-/// (`RemoteFileIdentityStore`). A headless server usually has no keyring, and a systemd service starts at boot before
-/// any keyring is unlocked, so a host started as a service keeps new keys in the file. Where the keys are does not
-/// change once they exist: a key file is read first, and keys made in the keyring leave a marker beside the file
-/// (`identity.keyring`, which holds no secret) so a keyring that cannot be read yet (still locked after a reboot) makes
-/// the host wait for it rather than make new keys, which would unpair every device.
 struct LinuxRemoteIdentityStore: RemoteIdentityStoring {
     struct KeyringUnavailable: Error, CustomStringConvertible {
         var reason: String
@@ -18,7 +11,6 @@ struct LinuxRemoteIdentityStore: RemoteIdentityStoring {
     let file: RemoteFileIdentityStore
     let marker: URL
     let keyring: LinuxSecretService?
-    /// Whether new keys go to the keyring: not for a systemd service (`INVOCATION_ID`), which starts before any login.
     let keepsNewKeysInKeyring: Bool
 
     static let attributes = ["application": "com.zzunkie.yardlet", "item": "remote-identity"]
@@ -54,7 +46,6 @@ struct LinuxRemoteIdentityStore: RemoteIdentityStoring {
         try file.save(identity)
     }
 
-    /// Where the keys are, for the host's status.
     var place: String {
         FileManager.default.fileExists(atPath: marker.path(percentEncoded: false))
             && !FileManager.default.fileExists(atPath: file.fileURL.path(percentEncoded: false))
@@ -62,9 +53,6 @@ struct LinuxRemoteIdentityStore: RemoteIdentityStoring {
     }
 }
 
-/// libsecret, loaded when the system has it (`libsecret-1.so.0`, with GLib), for one secret string under a set of
-/// attributes in the default collection: the same calls `secret-tool` makes. Nothing links it, so a server without it
-/// runs as before. The calls block, so they are made off the main thread (the remote's identity loader is an actor).
 final class LinuxSecretService: @unchecked Sendable {
     struct Failure: Error {
         var message: String
@@ -110,14 +98,12 @@ final class LinuxSecretService: @unchecked Sendable {
         self.passwordFree = unsafeBitCast(passwordFree, to: PasswordFree.self)
     }
 
-    /// libsecret and GLib, or nil when the system does not have them.
     static func load() -> LinuxSecretService? {
         guard let secret = dlopen("libsecret-1.so.0", RTLD_NOW | RTLD_LOCAL),
               let glib = dlopen("libglib-2.0.so.0", RTLD_NOW | RTLD_LOCAL) else { return nil }
         return LinuxSecretService(secret: secret, glib: glib)
     }
 
-    /// The secret stored under `attributes`, nil when there is none.
     func lookup(_ attributes: [String: String]) -> Result<String?, Failure> {
         withAttributes(attributes) { table in
             var error: UnsafeMutableRawPointer?
@@ -138,7 +124,6 @@ final class LinuxSecretService: @unchecked Sendable {
         }
     }
 
-    /// A GLib string table of `attributes` for the call; the strings are the call's own until it returns.
     private func withAttributes<T>(_ attributes: [String: String], _ body: (OpaquePointer?) -> T) -> T {
         let strings = attributes.flatMap { [strdup($0.key), strdup($0.value)] }
         defer { strings.forEach { free($0) } }
@@ -150,7 +135,6 @@ final class LinuxSecretService: @unchecked Sendable {
         return body(table)
     }
 
-    /// A GError's message (`struct GError { GQuark domain; gint code; gchar *message; }`), freed.
     private func take(_ error: UnsafeMutableRawPointer?) -> Failure? {
         guard let error else { return nil }
         defer { errorFree(error) }

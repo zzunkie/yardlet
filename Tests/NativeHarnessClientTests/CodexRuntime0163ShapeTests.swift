@@ -2,13 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Codex CLI 0.163.0's App Server, as recorded on 2026-10-16 through Yardlet's adapter (a resume of
-/// a copied 190 MB thread, and one steered turn on a new sandbox thread). The shapes are the
-/// recorded ones; the text, IDs and paths are made up. New in 0.163 against 0.157.1:
-/// `thread/readState/changed`, `thread/prediction/updated`, `Turn.rootTurnId`, the
-/// `partial_answer` message phase, the `flexUnavailable` and `tooManyDenials` error kinds (and any
-/// other kind as a bare string or object), and a sub-agent's `model` and `reasoningEffort`. None of
-/// these, and no notification or item type Yardlet does not know, may end a turn.
 final class CodexRuntime0163ShapeTests: XCTestCase {
     private let threadID = "0000bbbb-0000-0000-0000-000000000163"
     private let turnID = "0000bbbb-0000-0000-0000-0000000000t1"
@@ -48,7 +41,6 @@ final class CodexRuntime0163ShapeTests: XCTestCase {
         XCTAssertNil(activeTurnID)
     }
 
-    /// A turn that fails says so in the provider's words, whatever kind of error 0.163 names.
     func testA0163TurnErrorOfANewKindStillSaysWhatHappened() async throws {
         let (adapter, transport, handle) = try await startedThread()
         let collected = collect(from: await adapter.events(for: handle))
@@ -73,7 +65,6 @@ final class CodexRuntime0163ShapeTests: XCTestCase {
         let state = try await adapter.presentationState(for: handle)
         XCTAssertEqual(CodexTurnErrorPresentation(state.thread?.turns.last?.error)?.text,
                        "Too many actions were denied in this turn.")
-        // Any kind 0.163 may add, as a bare string or an object, keeps the provider's words.
         for kind: JSONValue in [.string("flexUnavailable"), .object(["somethingNew": .object(["httpStatusCode": .integer(503)])])] {
             let presented = CodexTurnErrorPresentation(.object(["message": .string("Flex processing is unavailable."),
                                                                 "codexErrorInfo": kind]))
@@ -81,7 +72,6 @@ final class CodexRuntime0163ShapeTests: XCTestCase {
         }
     }
 
-    /// The resume Yardlet sends (bootstrap page of three, full items) answered in 0.163's shape.
     func testA0163ResumeAnswerBringsItsLatestTurns() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos"), "platformFamily": .string("unix"),
@@ -127,8 +117,6 @@ final class CodexRuntime0163ShapeTests: XCTestCase {
         let instructionSources = await adapter.instructionSources(for: handle.localSessionID)
         XCTAssertEqual(instructionSources, ["/tmp/qa/AGENTS.md"])
     }
-
-    // MARK: - Recorded shapes
 
     private func recordedTurn() -> [(String, JSONValue)] {
         let thread: JSONValue = .string(threadID)
@@ -193,11 +181,9 @@ final class CodexRuntime0163ShapeTests: XCTestCase {
             ("item/agentMessage/delta", .object(["threadId": thread, "turnId": turn, "itemId": .string("msg-1"),
                                                  "delta": .string("The check ")])),
             ("item/completed", .object(["threadId": thread, "turnId": turn, "item": partial])),
-            // An item and a notification no Yardlet knows yet.
             ("item/started", .object(["threadId": thread, "turnId": turn, "item": item("futureThing", id: "future-1", [:])])),
             ("item/completed", .object(["threadId": thread, "turnId": turn, "item": item("futureThing", id: "future-1", [:])])),
             ("thread/somethingNew/changed", .object(["threadId": thread, "detail": .object(["any": .bool(true)])])),
-            // A retried stream error is the turn reconnecting, not its end.
             ("error", .object(["threadId": thread, "turnId": turn, "willRetry": .bool(true), "error": .object([
                 "message": .string("Reconnecting... 1/5"), "codexErrorInfo": .string("flexUnavailable")])])),
             ("item/completed", .object(["threadId": thread, "turnId": turn, "item": item("subAgentActivity", id: "agent-1", [
@@ -245,8 +231,6 @@ final class CodexRuntime0163ShapeTests: XCTestCase {
         .object(fields.merging(["type": .string(type), "id": .string(id)]) { _, new in new })
     }
 
-    // MARK: - Driving the adapter
-
     private func startedThread() async throws -> (CodexAdapter, FakeCodexTransport, HarnessSessionHandle) {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],
@@ -260,7 +244,6 @@ final class CodexRuntime0163ShapeTests: XCTestCase {
         return (adapter, transport, handle)
     }
 
-    /// Everything the task hears until its turn ends and it is ready again.
     private func collect(from stream: AsyncStream<HarnessEventEnvelope>) -> Task<[HarnessEventPayload], Never> {
         Task {
             var payloads: [HarnessEventPayload] = []

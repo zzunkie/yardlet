@@ -5,18 +5,10 @@ import XCTest
 @testable import NativeHarnessClient
 import YardletAgentTools
 
-/// An IMAP mail account behind the mailbox's contract, against a fake IMAP server that answers as Korean
-/// webmail does (no special-use attributes, folder names in Korean) and a fake SMTP server: folders by
-/// role, a list page and a message read without marking it, flags and an archive made on first use, a
-/// draft saved and saved over, a send without its Bcc line and its copy in Sent unless the server filed
-/// one, new mail from the inbox's STATUS and its newest messages' flags, a search where the server's TEXT
-/// finds less than it should and which an agent can keep to one folder, and adding an account through
-/// Settings › Connectors with its password in the secure store only, whose tools draft with the task's
-/// files and whose card before a send names them.
 final class IMAPMailTransportTests: XCTestCase {
-    private static let now = Date(timeIntervalSince1970: 1_793_620_800) // 2026-11-02 12:00 UTC
-    private static let drafts = "&x4TC3Lz0rQDVaA-"   // 임시보관함
-    private static let sent = "&vPSwuNO4ycDVaA-"     // 보낸편지함
+    private static let now = Date(timeIntervalSince1970: 1_793_620_800)
+    private static let drafts = "&x4TC3Lz0rQDVaA-"
+    private static let sent = "&vPSwuNO4ycDVaA-"
     private static let settings = MailServerSettings(
         preset: nil, imapHost: "imap.example.com", imapPort: 993, imapSecurity: .tls, imapUsername: "dana@example.com",
         smtpHost: "smtp.example.com", smtpPort: 465, smtpSecurity: .tls, smtpUsername: "dana@example.com")
@@ -225,8 +217,6 @@ final class IMAPMailTransportTests: XCTestCase {
             "UID EXPUNGE 2",
         ], "Sent was empty, so there was no copy to look for")
 
-        // A server that files its own copy of what it sends, as webmail services do, gets no second one;
-        // the copy is found among Sent's newest messages, not by the server's search.
         state.filesSentCopies = true
         composition.draftID = nil
         let third = try await transport.saveDraft(composition)
@@ -243,8 +233,6 @@ final class IMAPMailTransportTests: XCTestCase {
         ])
     }
 
-    /// New mail is read from the inbox's newest messages and their flags, the FETCH its list makes, not
-    /// from UID SEARCH, which some servers answer without the messages.
     func testNewMailIsTheInboxStatusAndTheUnreadMessagesAfterTheLastUID() async throws {
         let state = FakeMailState()
         let opener = FakeMailOpener(imap: { FakeIMAPServer(answer: state.answer) })
@@ -268,10 +256,6 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertFalse(server.commands.contains { $0.contains("SEARCH") })
     }
 
-    /// The server's search in the inbox and Sent, numbers read as sequence numbers by the list's FETCH:
-    /// what TEXT misses is found by subject and sender; nothing found is no results when the server finds
-    /// its last message by number, and a failure when it cannot. An agent's `folderId` keeps the search to
-    /// that folder, as it keeps a list and Outlook's search.
     func testSearchFallsBackToSubjectAndSenderAndSaysWhenTheServerCannotSearch() async throws {
         let state = FakeMailState()
         let opener = FakeMailOpener(imap: { FakeIMAPServer(answer: state.answer) })
@@ -319,8 +303,6 @@ final class IMAPMailTransportTests: XCTestCase {
         }
     }
 
-    /// A Google account signed in for Gmail's agent tools only is missing from the mailbox until its row's app
-    /// password adds it, over Gmail's servers at any domain; the address is matched without regard to case.
     @MainActor
     func testGoogleAccountsMissingFromTheMailboxConnectWithAnAppPasswordOverGmailServers() async throws {
         func gmail(_ address: String, status: ConnectorRecord.Status = .connected, mailbox: Bool = false) -> ConnectorRecord {
@@ -358,8 +340,6 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertEqual(center.googleAccountsMissingFromMailbox.compactMap(\.address), ["solo@example.test"])
     }
 
-    /// The setup's check signs in to both servers before anything is stored; the password then lives in
-    /// the secure store only, and the account is a connector and a mailbox account under one connection.
     @MainActor
     func testAddingAnAccountChecksBothServersAndKeepsThePasswordInTheSecureStoreOnly() async throws {
         let state = FakeMailState()
@@ -396,7 +376,6 @@ final class IMAPMailTransportTests: XCTestCase {
         let file = String(decoding: try JSONEncoder().encode(repository.records), as: UTF8.self)
         XCTAssertFalse(file.contains("correct horse"), "No password in connectors.json")
 
-        // The password is bound to these servers: the account's record naming another server finds none to send there.
         var moved = connected
         moved.mailServer?.imapHost = "imap.elsewhere.test"
         var elsewhere = environment
@@ -417,8 +396,6 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertEqual(accounts.map(\.0.provider), [.imap])
         XCTAssertEqual(accounts.map(\.0.serviceName), ["Example Mail"])
 
-        // An agent's draft carries files from the task's folders as Gmail's does, and the card before it is
-        // sent reads the draft back and names them.
         let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-imap-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

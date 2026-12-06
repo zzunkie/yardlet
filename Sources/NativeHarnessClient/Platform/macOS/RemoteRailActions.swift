@@ -2,9 +2,7 @@ import AppKit
 import Foundation
 import YardletRemote
 
-/// Desktop dialogs and opening actions for a host task; its facts remain portable.
 extension RemoteHostModel {
-    /// Uses the host's existing compact command and its availability (`compactOffer`), in both context surfaces.
     func railCompact(_ taskID: String) -> ComposerContextUsageDetails.Compact? {
         guard let offer = compactOffer(taskID) else { return nil }
         return ComposerContextUsageDetails.Compact(isAvailable: offer.isAvailable, unavailableReason: offer.unavailableReason,
@@ -30,7 +28,6 @@ extension RemoteHostModel {
             actions.accountMenu = .remote(taskID: taskID, harness: harness, model: self)
         }
         actions.openChanges = openChanges
-        // The Connectors card's switches act on the task as its composer's menu does (§15.33).
         actions.connectors = ComposerConnectorEnvironment(setOn: { [weak self] id, isOn in
             Task { _ = await self?.actOnComposer(taskID, action: "connector", itemID: id.uuidString, value: isOn ? "on" : "off") }
         })

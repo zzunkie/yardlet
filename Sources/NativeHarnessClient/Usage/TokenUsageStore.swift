@@ -1,13 +1,7 @@
 import Foundation
 import CSQLite
 
-/// The counts Settings › Usage keeps, in one SQLite file in its own folder (`~/.yardlet/usage/`):
-/// tokens and API-equivalent cost by day, harness, model, session, folder and account, and those of the
-/// turns schedules' runs started by day and schedule; how far each transcript has been read; and the
-/// responses counted in the last two weeks, so one copied into a forked conversation is not counted
-/// again. Only `TokenUsageLedger` opens it, from its own actor.
 final class TokenUsageStore {
-    /// One row of counts, as `usage` keeps it.
     struct Row: Equatable, Sendable {
         var day: Int
         var harness: String
@@ -18,8 +12,6 @@ final class TokenUsageStore {
         var amount: TokenUsageAmount
     }
 
-    /// One day of a schedule's counts, as `schedule_usage` keeps it: the requests of the turns its runs started,
-    /// which `usage` counts as well.
     struct ScheduleRow: Equatable, Sendable {
         var day: Int
         var schedule: String
@@ -57,8 +49,6 @@ final class TokenUsageStore {
         sqlite3_close(database)
     }
 
-    // MARK: Reading
-
     func fileStates() throws -> [String: FileState] {
         var states: [String: FileState] = [:]
         try query("SELECT path, inode, offset, carry FROM files") { statement in
@@ -71,7 +61,6 @@ final class TokenUsageStore {
         return states
     }
 
-    /// The output counted for each response seen since `day`.
     func seen(since day: Int) throws -> [Int64: Int64] {
         var seen: [Int64: Int64] = [:]
         try query("SELECT hash, output FROM seen WHERE day >= \(day)") { statement in
@@ -102,9 +91,6 @@ final class TokenUsageStore {
         return rows
     }
 
-    // MARK: Writing
-
-    /// Adds the rows and the schedules' rows, records the responses seen and where each file was read to, all at once.
     func apply(rows: [Row], scheduleRows: [ScheduleRow], seen: [(hash: Int64, output: Int64, day: Int)],
                files: [String: FileState]) throws {
         try execute("BEGIN")
@@ -167,7 +153,6 @@ final class TokenUsageStore {
         }
     }
 
-    /// Drops counts from before `usageDay` and responses seen before `seenDay`.
     func prune(usageBefore usageDay: Int, seenBefore seenDay: Int) throws {
         try execute("""
             DELETE FROM usage WHERE day < \(usageDay); DELETE FROM schedule_usage WHERE day < \(usageDay);
@@ -175,17 +160,12 @@ final class TokenUsageStore {
             """)
     }
 
-    // MARK: Amounts
-
-    /// The columns of a `TokenUsageAmount` in both count tables: tokens of each kind, requests, the cost of each
-    /// kind, and whether any of it had a price.
     private static let amountColumns = """
         fresh INTEGER NOT NULL, write INTEGER NOT NULL, read INTEGER NOT NULL, output INTEGER NOT NULL,
         requests INTEGER NOT NULL, cost_fresh REAL NOT NULL, cost_write REAL NOT NULL, cost_read REAL NOT NULL,
         cost_output REAL NOT NULL, priced INTEGER NOT NULL
         """
     private static let amountNames = "fresh, write, read, output, requests, cost_fresh, cost_write, cost_read, cost_output, priced"
-    /// A count added to the row it falls in.
     private static let addingAmounts = """
         fresh = fresh + excluded.fresh, write = write + excluded.write, read = read + excluded.read,
         output = output + excluded.output, requests = requests + excluded.requests,
@@ -194,7 +174,6 @@ final class TokenUsageStore {
         priced = priced + excluded.priced
         """
 
-    /// The amount in the ten columns from `first`, in the order of `amountNames`.
     private static func amount(_ statement: OpaquePointer, from first: Int32) -> TokenUsageAmount {
         var amount = TokenUsageAmount(
             freshInput: sqlite3_column_int64(statement, first), cacheWrite: sqlite3_column_int64(statement, first + 1),
@@ -209,7 +188,6 @@ final class TokenUsageStore {
         return amount
     }
 
-    /// Binds the amount to the ten parameters from `first` (counted from 1), in the order of `amountNames`.
     private static func bind(_ amount: TokenUsageAmount, to statement: OpaquePointer, from first: Int32) {
         for (index, value) in [amount.freshInput, amount.cacheWrite, amount.cacheRead, amount.output,
                                Int64(amount.requests)].enumerated() {
@@ -220,8 +198,6 @@ final class TokenUsageStore {
         }
         sqlite3_bind_int64(statement, first + 9, amount.kindCost.isEmpty ? 0 : 1)
     }
-
-    // MARK: SQLite
 
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 

@@ -4,12 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A detached Codex task, opened after a relaunch, shows its newest turns as the Codex app does:
-/// commands and file changes, not only the messages its reading snapshot keeps. Opening reads the
-/// saved thread through the task's App Server (`thread/read` without its turns, then the newest
-/// page of `thread/turns/list`, in the shapes a real `codex app-server` 0.157.1 gives for a
-/// not-loaded thread) and never resumes it, starts a turn or connects the task. The snapshot is the
-/// first paint; the thread replaces it in the same view.
 @MainActor
 final class CodexDetachedThreadReadTests: XCTestCase {
     private static let threadID = "thread-saved"
@@ -21,7 +15,6 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         XCTAssertEqual(model.transcriptBySessionID[session.id], fixture.snapshot, "the snapshot is the first paint")
         XCTAssertFalse(Self.kinds(in: Self.snapshotPresentation(fixture.snapshot)).contains("command"))
 
-        // What the task's composer does when the task is opened.
         await model.refreshConversationStatus(for: session)
 
         let methods = await fixture.transport.requestMethods
@@ -60,8 +53,6 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         XCTAssertFalse(fixture.model.isAttached(fixture.session.id))
     }
 
-    /// The read thread replaces the snapshot in the conversation already on screen: the same
-    /// scroll view, now with the turns' work.
     func testTheThreadReplacesTheSnapshotInTheSameView() async throws {
         let fixture = try DetachedCodexFixture(in: self)
         await fixture.model.refreshConversationStatus(for: fixture.session)
@@ -85,8 +76,6 @@ final class CodexDetachedThreadReadTests: XCTestCase {
                       "the thread arrives in the view the snapshot was drawn in")
         let after = host.accessibilityElements().map(\.description).joined(separator: "\n")
         XCTAssertTrue(after.contains("All tests pass now."), after)
-        // A finished turn folds its work, as Codex does; unfolded, the first turn shows its command
-        // and its file change, which the snapshot never held.
         let worked = L10n.format("Worked for %lld seconds", Int64(12))
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: worked), after)
         host.settle(passes: 12)
@@ -96,8 +85,6 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         try WindowlessRender.writePNG(host.capture().bitmap, to: try WindowlessRender.directory("codex-thread-read-qa")
             .appending(path: "detached-read-light.png"))
     }
-
-    // MARK: - Fixtures
 
     @Observable
     final class Feed {
@@ -120,8 +107,6 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         }
     }
 
-    /// A saved Codex task that has not connected this launch, with its reading snapshot, behind the
-    /// product route (the YHP Codex adapter over the App Server adapter) and a fake App Server.
     @MainActor
     struct DetachedCodexFixture {
         let transport: FakeCodexTransport
@@ -173,8 +158,6 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         }
     }
 
-    /// A not-loaded thread as `thread/read` with `includeTurns` gives it: two finished turns with
-    /// their commands, a file change, reasoning and answers.
     static var savedThread: JSONValue {
         func user(_ id: String, _ text: String) -> JSONValue {
             .object(["id": .string(id), "type": .string("userMessage"),
@@ -238,7 +221,6 @@ final class CodexDetachedThreadReadTests: XCTestCase {
                                                  latestTurnIsComplete: true)
     }
 
-    /// The conversation's scroll view: the tallest one.
     private static func scrollView(in view: NSView) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(all)

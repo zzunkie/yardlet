@@ -2,12 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The IMAP client against exchanges as servers send them: a greeting with capabilities, AUTHENTICATE
-/// PLAIN through a continuation, folders with special-use attributes and Korean names in modified UTF-7,
-/// a message's envelope and MIME structure, a body part as a literal among other untagged responses,
-/// searches in Korean, answered over two lines and as an IMAP4rev2 server's ESEARCH, APPEND through a
-/// continuation, MOVE done by hand where the server lacks it, and CREATE of a folder that is already
-/// there.
 final class IMAPClientTests: XCTestCase {
     func testSessionReadsFoldersAndMessagesAndFilesAReplyAsAServerSendsThem() async throws {
         try await runSession(chunkSize: nil)

@@ -4,20 +4,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A Codex task's next-message prediction, made the way the Codex app 26.1013 makes it: after each
-/// turn of a saved thread, `thread/prediction/request` first (App Server 0.163 answers it `-32601
-/// "thread/prediction/request is not implemented yet"`, checked against the real binary), then the
-/// app's own path — an ephemeral `experimentalPredictionMode` fork with one short turn whose final
-/// message is `{"suggestion": …}`. The answer reaches the task as `.nextMessageSuggestion`. Fixtures
-/// follow the 0.163 experimental schema (`generate-json-schema --experimental`); no CLI or model runs.
 final class CodexMessagePredictionTests: XCTestCase {
-    /// `initialize`'s `userAgent` as App Server 0.163.0 writes it.
     static let userAgent = "native-harness-client/0.163.0 (Mac OS 27.0.0; arm64) unknown (native-harness-client; 0.0.1)"
     static let unimplemented: JSONValue = .object([
         "code": .integer(-32601), "message": .string("thread/prediction/request is not implemented yet")
     ])
-
-    // MARK: - Protocol
 
     func testTheRequestAndTheForkAreTheShapesTheSchemaAndTheAppUse() throws {
         let request = CodexMessagePrediction.request(id: 7, threadID: "thread-1", sourceTurnID: "turn-1")
@@ -102,8 +93,6 @@ final class CodexMessagePredictionTests: XCTestCase {
         XCTAssertNil(CodexMessagePrediction.effort(for: nil))
     }
 
-    // MARK: - The adapter
-
     func testAfterATurnTheAdapterForksThreadAndShowsWhatItPredicts() async throws {
         let transport = Self.scriptedTransport()
         let adapter = predictingAdapter(transport)
@@ -143,7 +132,6 @@ final class CodexMessagePredictionTests: XCTestCase {
         let sent = afterFirst.filter { $0.method == "turn/start" && $0.params["threadId"]?.stringValue == "thread-1" }
         XCTAssertEqual(sent.count, 1, "Nothing is sent for it")
 
-        // The runtime said it has no request, so the next turn forks straight away; the model list is kept.
         try await adapter.send("Run the whole test suite", to: handle)
         await Self.finishTurn("turn-2", on: transport)
         try await waitUntil { await transport.requestMethods.filter { $0 == "turn/start" }.count == 4 }
@@ -211,7 +199,6 @@ final class CodexMessagePredictionTests: XCTestCase {
         await transport.emit(method: "turn/started", params: .object(["threadId": .string("prediction-1"),
             "turn": .object(["id": .string("p-turn-1"), "status": .string("inProgress"), "items": .array([])])]))
 
-        // The person (or a queued follow-up) starts the next turn before the prediction is back.
         await transport.emit(method: "turn/started", params: .object(["threadId": .string("thread-1"),
             "turn": .object(["id": .string("turn-2"), "status": .string("inProgress"), "items": .array([])])]))
         try await waitUntil { await transport.requestMethods.contains("thread/unsubscribe") }
@@ -242,7 +229,6 @@ final class CodexMessagePredictionTests: XCTestCase {
                                on: transport, status: "failed")
         try await waitUntil { await transport.requestMethods.contains("thread/unsubscribe") }
 
-        // The model runs a command instead of predicting: the turn is stopped at once.
         try await adapter.send("Try again", to: handle)
         await Self.finishTurn("turn-2", on: transport)
         try await waitUntil { await transport.requestMethods.filter { $0 == "turn/start" }.count == 4 }
@@ -268,8 +254,6 @@ final class CodexMessagePredictionTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// Nor for a task no one has looked at within `NextMessageSuggestionPreference.unseenWindow`, as Claude Code's
-    /// terminal suggests only while it has focus; one off screen for less still asks.
     func testNothingIsAskedWithTheSettingOffForAThreadKeptNowhereInPlanModeOrOnAnotherProvider() async throws {
         func turnEnds(asks: Bool = true, provider: String = "openai",
                       prepare: (CodexAdapter, UUID) async throws -> Void = { _, _ in }) async throws -> [String] {
@@ -305,7 +289,6 @@ final class CodexMessagePredictionTests: XCTestCase {
         }
         XCTAssertTrue(recentlySeen.contains("thread/prediction/request"), "Seen a minute ago: it still asks")
 
-        // Plan mode, as the app leaves it out.
         let transport = Self.scriptedTransport()
         let adapter = predictingAdapter(transport)
         let handle = try await adapter.createSession(.init(localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/sandbox"),
@@ -321,15 +304,11 @@ final class CodexMessagePredictionTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    // MARK: - Fixtures
-
     func predictingAdapter(_ transport: FakeCodexTransport) -> CodexAdapter {
         CodexAdapter(executableURL: URL(filePath: "/tmp/fake-codex"), transport: transport,
                      predictsNextMessages: true, asksForNextMessageSuggestions: { true })
     }
 
-    /// App Server 0.163 for one thread on `gpt-6-luna`, with two turns and two prediction forks.
-    /// `predictionRequests` > 0 is a runtime that implements `thread/prediction/request`.
     static func scriptedTransport(provider: String = "openai", predictionRequests: Int = 0) -> FakeCodexTransport {
         var responses: [String: [JSONValue]] = [
             "initialize": [.object(["platformOs": .string("macos"), "userAgent": .string(Self.userAgent)])],
@@ -357,9 +336,6 @@ final class CodexMessagePredictionTests: XCTestCase {
             "turn": .object(["id": .string(id), "status": .string("completed"), "items": .array([])])]))
     }
 
-    /// The fork's notifications in the order the real 0.163 run sent them (2026-10-17, one turn on a
-    /// new sandbox thread): its MCP servers starting, the turn, the prompt as a `userMessage`, the
-    /// answer, moderation metadata, token usage, and the turn's end.
     static func finishPrediction(thread: String, turn: String, message: String, on transport: FakeCodexTransport,
                           status: String = "completed", startsTurn: Bool = true) async {
         let ids: [String: JSONValue] = ["threadId": .string(thread), "turnId": .string(turn)]
@@ -411,9 +387,6 @@ final class CodexMessagePredictionTests: XCTestCase {
     }
 }
 
-/// The prediction through the app model on the product route (YHP) to a scripted App Server 0.163:
-/// it waits in the Codex task's draft after the turn ends, never joins the conversation or the saved
-/// draft, and the next send lets it go without sending it.
 @MainActor final class CodexMessagePredictionAppModelTests: XCTestCase {
     private static let prediction = "Rerun only the failing tests and check that they pass"
 
@@ -440,8 +413,6 @@ final class CodexMessagePredictionTests: XCTestCase {
                        "The prediction itself was never sent")
     }
 
-    /// The whole window on a Codex task whose turn ended, with the prediction as the empty
-    /// composer's faint text: `.build/next-prompt-qa/codex-task-prediction-{light,dark}.png`.
     func testACodexTaskWithAPredictionDraws() async throws {
         let (model, task, _) = try await makeTaskWithAPrediction()
         model.splits.activate(.session(task.id))
@@ -461,8 +432,6 @@ final class CodexMessagePredictionTests: XCTestCase {
         }
     }
 
-    /// A Codex task on the product route whose first turn ended with an answer and whose prediction
-    /// arrived from the fork.
     private func makeTaskWithAPrediction() async throws -> (AppModel, SessionRecord, FakeCodexTransport) {
         let root = FileManager.default.temporaryDirectory.appending(path: "codex-prediction-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -517,7 +486,6 @@ final class CodexMessagePredictionTests: XCTestCase {
     }
 }
 
-/// Every event a session's stream carries, in order.
 private actor CodexPredictionEventRecorder {
     private let adapter: any HarnessAdapter
     private let handle: HarnessSessionHandle

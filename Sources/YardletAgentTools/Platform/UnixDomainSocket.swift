@@ -5,11 +5,6 @@ import Glibc
 #endif
 import Foundation
 
-// The local endpoint between the Yardlet MCP server and the app: a Unix domain socket in a
-// directory only the user can open (0700), carrying one framed call and its result per
-// connection. This is the POSIX platform layer; a Windows build would use a named pipe with the
-// same framing.
-
 package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
     case pathTooLong(String)
     case unsafeDirectory(String)
@@ -27,7 +22,6 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
         }
     }
 
-    /// True when nothing is listening: the app is not running, or runs without this endpoint.
     package var meansNothingIsListening: Bool {
         if case .system(let call, let code) = self, call == "connect" {
             return code == ENOENT || code == ECONNREFUSED
@@ -35,8 +29,6 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
         return false
     }
 
-    /// True when the call went out and no answer came: the peer did not answer in time, or closed the
-    /// connection first. The call may have run.
     package var meansTheCallWentUnanswered: Bool {
         switch self {
         case .closed: true
@@ -49,8 +41,6 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
 #if canImport(Darwin) || canImport(Glibc)
 
 package enum UnixDomainSocket {
-    /// Creates `path` as a directory with mode 0700, or checks that an existing one is a
-    /// directory the current user owns that no one else can open.
     package static func preparePrivateDirectory(_ path: String) throws {
         if mkdir(path, 0o700) != 0 {
             let code = errno
@@ -66,7 +56,6 @@ package enum UnixDomainSocket {
         }
     }
 
-    /// Connects, sends one framed call, and reads one framed result.
     package static func exchange(path: String, request: Data, timeout: TimeInterval,
                                  maximumReplyLength: Int) throws -> Data {
         let descriptor = try connect(path: path, timeout: timeout)
@@ -110,7 +99,6 @@ package enum UnixDomainSocket {
 
     static func configure(_ descriptor: Int32, timeout: TimeInterval) {
         #if canImport(Darwin)
-        // A peer that went away must surface as an error, not a SIGPIPE that ends the process.
         var on: Int32 = 1
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         #endif
@@ -159,8 +147,6 @@ package enum UnixDomainSocket {
         return data
     }
 
-    /// True when the peer runs as the current user. The private directory already keeps other
-    /// users out; this is the second check.
     static func peerIsCurrentUser(_ descriptor: Int32) -> Bool {
         #if canImport(Darwin)
         var user: uid_t = 0
@@ -172,8 +158,6 @@ package enum UnixDomainSocket {
         #endif
     }
 
-    /// The process ID of the peer as it connected, or nil when the system does not say. The app checks it
-    /// against the processes it started for the task a call names.
     static func peerProcessID(_ descriptor: Int32) -> Int32? {
         #if canImport(Darwin)
         var processID: pid_t = 0
@@ -186,7 +170,6 @@ package enum UnixDomainSocket {
     }
 
     #if !canImport(Darwin)
-    /// The peer's process and user as it connected (`SO_PEERCRED`, Linux's `struct ucred`: a pid, a uid and a gid).
     static func peerCredentials(_ descriptor: Int32) -> (process: Int32, user: uid_t)? {
         var credentials: (Int32, UInt32, UInt32) = (0, 0, 0)
         var length = socklen_t(MemoryLayout.size(ofValue: credentials))
@@ -195,7 +178,6 @@ package enum UnixDomainSocket {
         return (credentials.0, uid_t(credentials.1))
     }
 
-    /// `SO_PEERCRED`, the same on every Linux architecture Yardlet builds for.
     private static let peerCredentialsOption: Int32 = 17
     #endif
 
@@ -220,9 +202,6 @@ package enum UnixDomainSocket {
     #endif
 }
 
-/// Accepts connections on a socket in a private directory and answers each framed call with
-/// the handler's framed result, given the peer's process ID. Connections from another user are
-/// dropped unread.
 package final class UnixSocketListener: @unchecked Sendable {
     package typealias Handler = @Sendable (Data, Int32?) async -> Data
 
@@ -238,7 +217,7 @@ package final class UnixSocketListener: @unchecked Sendable {
         let directory = (path as NSString).deletingLastPathComponent
         try UnixDomainSocket.preparePrivateDirectory(directory)
         var address = try UnixDomainSocket.socketAddress(path)
-        unlink(path)  // A socket left by an earlier run of this process ID.
+        unlink(path)
         let descriptor = socket(AF_UNIX, UnixDomainSocket.streamType, 0)
         guard descriptor >= 0 else { throw UnixSocketError.system("socket", errno) }
         let bound = withUnsafePointer(to: &address) { pointer in
@@ -260,7 +239,6 @@ package final class UnixSocketListener: @unchecked Sendable {
 
     deinit { stop() }
 
-    /// Stops accepting and removes the socket. Calls already accepted still finish.
     package func stop() {
         lock.lock()
         defer { lock.unlock() }
@@ -308,19 +286,11 @@ package final class UnixSocketListener: @unchecked Sendable {
 
 #endif
 
-/// The MCP server's side: forwards each call to the app named in the environment Yardlet gave
-/// the server when it injected it into a harness session.
 package struct UnixSocketToolInvoker: AgentToolInvoking {
     package let endpoint: String?
     package let token: String?
     package let session: String?
-    /// The app run that started this server (`AgentToolEnvironment.appProcess`); nil from an earlier build.
     package let appProcess: Int32?
-    /// How long a call waits for the app's answer. Any call may wait for the person: on a card Yardlet or a
-    /// connector's server raises, directly or from inside a wrapper such as `run_yardlet_script`, for another
-    /// task's turn, or on a handed-over tab. The app answers every call within its caller harness's limit on
-    /// one call (`SessionToolPolicy.waitCeiling`, at most 25 minutes), so this only catches an app that stopped
-    /// answering; an app that quit closes the connection at once.
     package var timeout: TimeInterval = 31 * 60
 
     package init(environment: [String: String]) {
@@ -330,11 +300,6 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         appProcess = environment[AgentToolEnvironment.appProcess].flatMap { Int32($0) }.flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// True when the Yardlet app process that issued this server's token (`YARDLET_TOOLS_APP_PID`)
-    /// has already exited. Its per-run socket and token can never become valid again, so a harness
-    /// that replayed this stale server specification from saved conversation state (such as
-    /// Antigravity CLI on `session/load`) must receive an empty list and see the server exit rather
-    /// than receiving a duplicate 45-tool fallback server alongside the current Yardlet run's server.
     package var appProcessHasExited: Bool {
         guard let appProcess else { return false }
         #if canImport(Darwin) || canImport(Glibc)
@@ -364,11 +329,6 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         }
     }
 
-    /// Asks the app for this task's tools. The app may read a connector's list from its server the
-    /// first time, so this waits longer than a local answer needs. When the Yardlet app run that
-    /// started this server has already exited, returns an empty released list so the server exits
-    /// cleanly instead of advertising stale fallback tools; any other unreachable failure leaves the
-    /// list to the MCP server's own built-in catalog.
     package func listTools() async -> AgentToolList? {
         guard let endpoint, let token, let session else { return nil }
         if appProcessHasExited {
@@ -386,11 +346,6 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         return nil
     }
 
-    /// Asks the app to wait until this task's list differs from `fingerprint`. The app answers
-    /// within `AgentToolListWatching.hold`; this waits a little longer. When the app run that
-    /// started this server has already exited, reports `.released` so the server exits cleanly; a
-    /// refusal (an unrecognized token on a live run) or missing socket without a dead app is
-    /// `unavailable`.
     package func waitForToolListChange(from fingerprint: String?) async -> AgentToolListWatch {
         guard let endpoint, let token, let session else { return .unavailable }
         if appProcessHasExited { return .released }
@@ -406,7 +361,6 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         return answer.changed ? .changed : .unchanged
     }
 
-    /// One framed request and its reply off the caller's thread; nil on any failure.
     private static func exchange(endpoint: String, body: Data, timeout: TimeInterval) async -> Data? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -451,10 +405,6 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         #endif
     }
 
-    /// Nothing answers at the endpoint: the app run that started this server ended (Yardlet quit, or quit and
-    /// opened again), or it runs and its endpoint went (the system clears old files from the temporary folder
-    /// it is in), which the next task Yardlet starts or resumes sets up again. A server from an earlier build
-    /// does not know its app run.
     private static func notListening(appProcess: Int32?) -> AgentToolResult {
         let tools = "its browser, task suggestion and connector tools are unavailable"
         guard let appProcess else {

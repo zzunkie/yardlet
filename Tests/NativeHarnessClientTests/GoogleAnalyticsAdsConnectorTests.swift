@@ -3,11 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Google Analytics 4 and Google Ads on the account's one Google sign-in (docs/CONNECTORS.md,
-/// "Google"): turned on per account, their scopes asked for only then, the account named by its
-/// OpenID user info when it has none of Gmail, Calendar, and Drive, and requests that only read:
-/// reports through the Data API, and Google Ads only through listing customers and GAQL SELECTs.
-/// Google is a local fake: nothing leaves the machine.
 @MainActor
 final class GoogleAnalyticsAdsConnectorTests: XCTestCase {
     private func signedIn(_ services: Set<LocalConnectorService>, google: FakeAnalyticsAds,
@@ -41,7 +36,6 @@ final class GoogleAnalyticsAdsConnectorTests: XCTestCase {
         XCTAssertEqual(scope, "https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/userinfo.email "
             + "https://www.googleapis.com/auth/adwords")
         XCTAssertFalse(scope?.contains("gmail") == true)
-        // A new account starts with Gmail, Calendar, and Drive only; the two are turned on by hand.
         XCTAssertEqual(LocalConnectorService.googleDefaults, [.gmail, .googleCalendar, .googleDrive])
         XCTAssertTrue(LocalConnectorService.googleAnalytics.approvalRequiredTools.isEmpty)
         XCTAssertTrue(GoogleAdsToolCatalog.tools.allSatisfy { $0["annotations"]?["readOnlyHint"] == .bool(true) })
@@ -89,8 +83,6 @@ final class GoogleAnalyticsAdsConnectorTests: XCTestCase {
     }
 }
 
-/// Google's sign-in (`FakeGoogle`) with the OpenID user info endpoint, the Analytics Data API, and
-/// the Google Ads API, as far as these tests need.
 final class FakeAnalyticsAds: ConnectorHTTPTransport, @unchecked Sendable {
     static let endpoints: GoogleOAuth.Endpoints = {
         var endpoints = FakeGoogle.endpoints
