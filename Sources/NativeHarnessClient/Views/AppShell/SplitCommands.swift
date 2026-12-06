@@ -34,18 +34,23 @@ struct YardletSplitCommandSet {
 /// The window's task tabs (`SplitStore.tabs`) for the File and Window menus.
 struct YardletTabCommandSet {
     var canCloseTab = false
-    var closeFileTab: (() -> Void)?
     var canReopenClosedTab = false
     var newTab: () -> Void = {}
     var closeTab: () -> Void = {}
     var selectNextTab: () -> Void = {}
     var selectPreviousTab: () -> Void = {}
     var reopenClosedTab: () -> Void = {}
+
+    /// File › Close uses the focused file, then a window tab, then the window itself.
+    func closeAction(focusedFile: (() -> Void)?) -> (() -> Void)? {
+        focusedFile ?? (canCloseTab ? closeTab : nil)
+    }
 }
 
 struct YardletTabCommands: Commands {
     @FocusedValue(\.yardletSplitCommands) private var split
     @FocusedValue(\.yardletTaskCommands) private var task
+    @FocusedValue(\.yardletCloseFileTab) private var focusedFile
 
     private var tabs: YardletTabCommandSet? { split?.tabs }
 
@@ -56,8 +61,8 @@ struct YardletTabCommands: Commands {
                 .disabled(tabs == nil)
         }
         CommandGroup(replacing: .saveItem) {
-            if let tabs, tabs.canCloseTab || tabs.closeFileTab != nil {
-                Button(L10n.string("Close Tab")) { (tabs.closeFileTab ?? tabs.closeTab)() }
+            if let close = tabs?.closeAction(focusedFile: focusedFile) {
+                Button(L10n.string("Close Tab"), action: close)
                     .keyboardShortcut(MacShortcut.closeTab.menuBinding)
                 Button(L10n.string("Close Window")) { NSApp.keyWindow?.performClose(nil) }
                     .keyboardShortcut(MacShortcut.closeWindow.menuBinding)
@@ -96,7 +101,16 @@ private struct YardletSplitCommandsKey: FocusedValueKey {
     typealias Value = YardletSplitCommandSet
 }
 
+private struct YardletCloseFileTabKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
 extension FocusedValues {
+    var yardletCloseFileTab: (() -> Void)? {
+        get { self[YardletCloseFileTabKey.self] }
+        set { self[YardletCloseFileTabKey.self] = newValue }
+    }
+
     var yardletSplitCommands: YardletSplitCommandSet? {
         get { self[YardletSplitCommandsKey.self] }
         set { self[YardletSplitCommandsKey.self] = newValue }

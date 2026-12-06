@@ -71,13 +71,19 @@ enum TaskSidePanelTabs {
                     simulator: ((UUID) -> WorkSurfaceTab)? = nil) -> WorkSurfaceTab? {
         if let path = TaskSurfaceNavigationProjection.filePath(inTab: id) {
             let url = URL(filePath: path)
-            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-            let peers = filePaths.filter { $0 != path && $0.split(separator: "/").last == parts.last }
+            func components(_ path: String) -> [Substring] {
+                var parts = path.split(separator: "/", omittingEmptySubsequences: false)
+                while parts.count > 1 && parts.last?.isEmpty == true { parts.removeLast() }
+                return parts
+            }
+            let parts = components(path)
+            let peers = filePaths.map(components).filter { $0 != parts }
             var length = 1
-            while length < parts.count && peers.contains(where: {
-                $0.split(separator: "/", omittingEmptySubsequences: false).suffix(length).elementsEqual(parts.suffix(length))
-            }) { length += 1 }
-            return WorkSurfaceTab(id: id, title: parts.suffix(length).joined(separator: "/"),
+            while length < parts.count && peers.contains(where: { $0.suffix(length).elementsEqual(parts.suffix(length)) }) {
+                length += 1
+            }
+            let title = parts.suffix(length).joined(separator: "/")
+            return WorkSurfaceTab(id: id, title: title.isEmpty ? url.lastPathComponent : title,
                                   systemName: SessionRailOutputsCard.symbol(url))
         }
         if let key = TaskSurfaceNavigationProjection.browserKey(inTab: id) {

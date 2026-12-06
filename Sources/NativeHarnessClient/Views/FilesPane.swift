@@ -33,6 +33,8 @@ struct FilesPane: View {
     var openFile: ((URL) -> Void)?
     var openExplorer: (() -> Void)?
     private var isExplorer: Bool { tab?.id == "files" }
+    private var isFileTab: Bool { TaskSurfaceNavigationProjection.filePath(inTab: tab?.id) != nil }
+    @FocusState private var isReaderFocused: Bool
     @FocusState private var isSearchFocused: Bool
     @State private var confirmsDiscard = false
     @State private var preview: (documentID: UUID, revision: UUID, content: WorkspaceFilePreview)?
@@ -45,11 +47,26 @@ struct FilesPane: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
+        if isFileTab {
+            pane
+                .focusable(interactions: .edit)
+                .focusEffectDisabled()
+                .focused($isReaderFocused)
+                .focusedValue(\.yardletCloseFileTab, onClose)
+                // The source editor takes focus itself. A preview or error page can take it here,
+                // and native descendants such as PDFView and the editor share the same close action.
+                .taskFocus(.files, isFocused: $isReaderFocused, enabled: previewTakesFocus)
+        } else {
+            pane
+        }
+    }
+
+    private var pane: some View {
         VStack(spacing: 0) {
             WorkSurfaceHeader(
                 title: tab?.title ?? state.preferences.selectedPath.map { URL(filePath: $0).lastPathComponent } ?? L10n.string("Files"),
                 systemName: tab?.systemName ?? (state.preferences.selectedPath == nil ? "folder" : "doc.text"),
-                workspaceURL: state.preferences.selectedPath.map(fileURL) ?? workspaceURL,
+                workspaceURL: isExplorer ? workspaceURL : state.preferences.selectedPath.map(fileURL) ?? workspaceURL,
                 // Closes the tab as every tab's close does; the folder button goes back to the list.
                 onClose: onClose
             ) {
@@ -77,6 +94,11 @@ struct FilesPane: View {
             if !isExplorer { state.restore(in: workspaceURL) }
             if isExplorer || tab == nil { await state.loadIndex(in: workspaceURL) }
         }
+    }
+
+    private var previewTakesFocus: Bool {
+        if let document = state.document { return !showsSource(document) }
+        return state.media != nil || state.fileError != nil || state.preferences.selectedPath == nil
     }
 
     @ViewBuilder
@@ -183,7 +205,7 @@ struct FilesPane: View {
 
     private func selectFileView(_ view: WorkspaceFileView) {
         state.selectFileView(view)
-        if view == .source { keyboardFocus?.move(to: .files) }
+        if isFileTab || view == .source { keyboardFocus?.move(to: .files) }
     }
 
     private func documentContent(_ document: WorkspaceFileDocument) -> some View {
@@ -265,6 +287,7 @@ struct FilesPane: View {
     private func openMarkdownLink(_ url: URL, relativeTo folder: URL) -> OpenURLAction.Result {
         guard url.scheme == nil || url.isFileURL else { openURL(url); return .handled }
         guard let target = WorkspaceMarkdownLinks.fileURL(url, relativeTo: folder) else { return .discarded }
+        if state.isLocal, FileMenuActions.openFolderLink(target, in: workspaceURL) { return .handled }
         if let openFile {
             openFile(target)
         } else if state.isLocal {

@@ -87,6 +87,7 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(state.panels.trailingTabs, ["files", "file:lost.pdf"])
         XCTAssertEqual(state.panels.trailingSurfaceID, "file:lost.pdf")
         XCTAssertEqual(state.files.preferences.query, "lost")
+        XCTAssertNil(state.files.preferences.selectedPath)
         XCTAssertEqual(state.snapshot.migrated, state.snapshot)
 
         let folder = try workspace()
@@ -118,6 +119,47 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(outside.document?.text, "First draft")
         XCTAssertFalse(outside.canEdit)
         XCTAssertEqual(state.openFilePaths.count, 2)
+    }
+
+    @MainActor
+    func testDirectoryLinksAndSavedPathsWithTrailingSlashes() throws {
+        let folder = try workspace(), outside = try workspace()
+        let link = try XCTUnwrap(URL(string: "../\(outside.lastPathComponent)/"))
+        let target = try XCTUnwrap(WorkspaceMarkdownLinks.fileURL(link, relativeTo: folder))
+        XCTAssertNotNil(WorkspaceFileLocation.folder(target, in: folder))
+        let path = try WorkspaceFileLocation.opening(target, in: folder).relativePath
+        XCTAssertFalse(path.hasSuffix("/"))
+        XCTAssertEqual(try WorkspaceFileLocation.opening(URL(filePath: "/"), in: folder).relativePath, "/")
+        let state = TaskWorkspaceState()
+        XCTAssertFalse(state.openFileTab(target, in: folder))
+        XCTAssertTrue(state.openFilePaths.isEmpty)
+        let missing = outside.appending(path: "missing", directoryHint: .isDirectory)
+        XCTAssertTrue(state.openFileTab(missing, in: folder))
+        XCTAssertTrue(state.openFileTab(URL(filePath: path + "/missing"), in: folder))
+        XCTAssertEqual(state.openFilePaths, [path + "/missing"])
+        let peers = ["/first/docs/", "/second/docs"]
+        func title(_ path: String) -> String? {
+            TaskSidePanelTabs.tab(TaskSurfaceNavigationProjection.fileTabID(path), filePaths: peers)?.title
+        }
+        XCTAssertEqual(title(peers[0]), "first/docs")
+        XCTAssertEqual(title(peers[1]), "second/docs")
+        XCTAssertEqual(title("/"), "/")
+        XCTAssertEqual(title("///"), "/")
+        XCTAssertEqual(TaskSidePanelTabs.tab("file:/docs/", filePaths: ["/docs/", "docs"])?.title, "/docs")
+    }
+
+    @MainActor
+    func testCaseVariantsShareATabOnlyWhenTheyNameTheSameFile() throws {
+        let folder = try workspace()
+        let original = try write("Readme.md", text: "Original", in: folder)
+        let variant = folder.appending(path: "README.md")
+        let aliasesOriginal = FileManager.default.fileExists(atPath: variant.path)
+        if !aliasesOriginal { _ = try write("README.md", text: "Other", in: folder) }
+        let state = TaskWorkspaceState()
+        XCTAssertTrue(state.openFileTab(variant, in: folder))
+        XCTAssertTrue(state.openFileTab(original, in: folder))
+        XCTAssertEqual(state.openFilePaths.count, aliasesOriginal ? 1 : 2)
+        XCTAssertEqual(state.shownFileTab?.title, "Readme.md")
     }
 
     @MainActor

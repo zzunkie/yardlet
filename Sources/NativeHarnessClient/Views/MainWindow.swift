@@ -1323,16 +1323,6 @@ struct MainWindow: View {
         return { [model] in Task { await model.followSessionListsNow() } }
     }
 
-    private var closeShownFileTab: (() -> Void)? {
-        guard !hasPresentedModal, archivedReading == nil, let owner = panelOwnerID else { return nil }
-        let workspace = panelWorkspace(owner)
-        guard let id = workspace.panels.trailingSurfaceID, TaskSurfaceNavigationProjection.filePath(inTab: id) != nil else { return nil }
-        return {
-            workspace.closeSidePanelTabs([id])
-            workspace.keyboardFocus.move(to: .visibleContent(in: workspace.panels))
-        }
-    }
-
     private func splitCommands(_ lists: SidebarLists) -> YardletSplitCommandSet {
         YardletSplitCommandSet(
             canSplitRight: sidebarSection == .tasks && canSplit(.right),
@@ -1362,7 +1352,6 @@ struct MainWindow: View {
             activate: activateRow,
             tabs: YardletTabCommandSet(
                 canCloseTab: sidebarSection == .tasks && model.splits.canCloseTab,
-                closeFileTab: closeShownFileTab,
                 canReopenClosedTab: model.splits.canReopenClosedTab,
                 newTab: newTab,
                 closeTab: { closeTab() },
@@ -1686,14 +1675,7 @@ struct MainWindow: View {
             guard url.isFileURL || url.scheme == nil else { return .systemAction }
             // A folder opens in Finder, as the Codex app opens a folder link; an app or another package
             // is shown there rather than run.
-            if let folder = WorkspaceFileLocation.folder(url, in: session.workspaceURL) {
-                if NSWorkspace.shared.isFilePackage(atPath: folder.path(percentEncoded: false)) {
-                    NSWorkspace.shared.activateFileViewerSelecting([folder])
-                } else {
-                    NSWorkspace.shared.open(folder)
-                }
-                return .handled
-            }
+            if FileMenuActions.openFolderLink(url, in: session.workspaceURL) { return .handled }
             let owner = model.taskWorkspaces.state(for: panelOwnerID(for: session, filePanelOwnerID: filePanelOwnerID))
             if !owner.openFileTab(url, in: session.workspaceURL) { NSSound.beep() }
             return .handled

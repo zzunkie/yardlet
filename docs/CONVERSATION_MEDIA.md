@@ -48,7 +48,8 @@ it in place (`TranscriptPictureMovie`, `TranscriptPictureSound`).
   Files panel's (`AVPlayerView`), with full screen and picture in picture.
 - On the Mac, opening a file from a chip, a conversation link, the task's output list or the Files explorer opens
   a side-panel tab for that file. Opening the same file again selects its tab. The explorer stays available from
-  the panel's + menu. Each task can keep up to nine file tabs alongside its browser pages.
+  the panel's + menu. Each task can keep up to nine file tabs alongside its browser pages. Command-W closes the
+  file tab while the file has keyboard focus. Directory links in conversations and Markdown previews open in Finder.
 
 ## Mermaid diagrams
 

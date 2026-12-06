@@ -129,6 +129,62 @@ final class RightPanelRenderingTests: XCTestCase {
         try WindowlessRender.writePNG(host.capture().bitmap, to: output.appending(path: "crowded-markdown.png"))
     }
 
+    func testCloseCommandFollowsFileFocusIncludingNativeEditorsAndPreviews() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try WorkspaceFilePreviewRenderingTests.pdfData().write(to: folder.appending(path: "Report.pdf"))
+        try WorkspaceFilePreviewRenderingTests.pngData().write(to: folder.appending(path: "Preview.png"))
+        try WorkspaceFilePreviewRenderingTests.writeSilentAudio(to: folder.appending(path: "Silence.wav"))
+        try "let value = 2".write(to: folder.appending(path: "Example.swift"), atomically: true, encoding: .utf8)
+        try "# Heading".write(to: folder.appending(path: "Notes.md"), atomically: true, encoding: .utf8)
+        try "Name,Qty\nPears,2".write(to: folder.appending(path: "Prices.csv"), atomically: true, encoding: .utf8)
+        let workspace = TaskWorkspaceState()
+        let outside = NSTextView()
+        let probe = CloseCommandProbe()
+        let host = WindowlessRender.Host(CloseCommandFixture(workspace: workspace, folder: folder,
+                                                             outside: outside, probe: probe),
+                                         size: NSSize(width: 680, height: 350), titled: true, alpha: 0)
+        defer { host.close() }
+        host.window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        host.window.orderBack(nil)
+        host.window.makeKey()
+        // A menu action keeps the tested first responder in place while Command-W is dispatched.
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let item = ActionMenuItem("Close") {
+            let tabs = YardletTabCommandSet(canCloseTab: probe.multipleWindowTabs, closeTab: { probe.fallback = .windowTab })
+            (tabs.closeAction(focusedFile: probe.fileAction) ?? { probe.fallback = .window })()
+        }
+        item.keyEquivalent = "w"
+        item.keyEquivalentModifierMask = .command
+        menu.addItem(item)
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.window.windowNumber, context: nil,
+            characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13))
+
+        for name in ["Example.swift", "Report.pdf", "Notes.md", "Prices.csv", "Preview.png", "Silence.wav", "Missing.txt"] {
+            XCTAssertTrue(workspace.openFileTab(folder.appending(path: name), in: folder))
+            await host.settle { probe.ownsFocus }
+            if name == "Example.swift" { XCTAssertTrue(host.window.firstResponder is WorkspaceFileTextView) }
+            XCTAssertTrue(host.window.makeFirstResponder(outside))
+            await host.settle { !probe.ownsFocus }
+            for multiple in [true, false] {
+                probe.multipleWindowTabs = multiple
+                probe.fallback = nil
+                guard menu.performKeyEquivalent(with: key) else { return XCTFail("Command-W did not reach the menu") }
+                await host.settle { probe.fallback != nil }
+                XCTAssertEqual(probe.fallback, multiple ? .windowTab : .window)
+            }
+            XCTAssertEqual(workspace.shownFileTab?.title, name)
+            workspace.keyboardFocus.move(to: .files)
+            await host.settle { probe.ownsFocus }
+            guard menu.performKeyEquivalent(with: key) else { return XCTFail("Command-W did not reach the menu") }
+            await host.settle { workspace.shownFileTab == nil }
+            await host.settle { !probe.ownsFocus }
+        }
+    }
+
     /// A side panel below the area's header leaves its toggle to the header's, right above it; beside the
     /// conversation, and for the terminal or a panel no header toggles, it keeps its own close button.
     func testAPanelBelowTheAreaHeaderLeavesItsToggleToTheHeader() {
@@ -162,6 +218,41 @@ final class RightPanelRenderingTests: XCTestCase {
         // The Review tab reads Git in the background before it draws its diff.
         host.settle(passes: 40, interval: 0.05)
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: name))
+    }
+}
+
+@MainActor
+private final class CloseCommandProbe {
+    enum Fallback { case windowTab, window }
+    var multipleWindowTabs = true
+    var fallback: Fallback?
+    var fileAction: (() -> Void)?
+    var ownsFocus: Bool { fileAction != nil }
+}
+
+private struct CloseCommandFixture: View {
+    let workspace: TaskWorkspaceState
+    let folder: URL
+    let outside: NSTextView
+    let probe: CloseCommandProbe
+    @FocusedValue(\.yardletCloseFileTab) private var closeFileTab
+
+    var body: some View {
+        HStack {
+            OutsideEditor(editor: outside)
+            if let tab = workspace.shownFileTab {
+                TaskFilesPane(workspaceURL: folder, workspace: workspace, tab: tab,
+                              onClose: { workspace.closeSidePanelTabs([tab.id]) }, openInBrowser: { _ in })
+            }
+        }
+        .environment(\.taskKeyboardFocus, workspace.keyboardFocus)
+        .onChange(of: closeFileTab != nil, initial: true) { _, _ in probe.fileAction = closeFileTab }
+    }
+
+    private struct OutsideEditor: NSViewRepresentable {
+        let editor: NSTextView
+        func makeNSView(context: Context) -> NSTextView { editor }
+        func updateNSView(_ view: NSTextView, context: Context) {}
     }
 }
 

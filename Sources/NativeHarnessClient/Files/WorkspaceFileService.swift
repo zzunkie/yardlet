@@ -29,10 +29,22 @@ struct WorkspaceFileLocation: Equatable, Sendable {
     /// inside the task's folder as `resolve` reads it, and elsewhere by its absolute path. Only the
     /// person sees it; nothing reaches the agent, and the panel saves only files inside the folder.
     static func opening(_ url: URL, in workspace: URL) throws -> Self {
-        if let inside = try? resolve(url, in: workspace) { return inside }
         let (path, line, column) = try target(of: url, in: workspace)
-        return Self(relativePath: URL(filePath: path).standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false),
-                    line: line, column: column)
+        let absolute = normalizedPath(of: URL(filePath: path))
+        let relative = PathRules.current.relativePath(of: absolute, in: normalizedPath(of: workspace))
+        return Self(relativePath: relative.flatMap { $0.isEmpty ? nil : $0 } ?? absolute, line: line, column: column)
+    }
+
+    /// The on-disk spelling when available, with symlinks resolved and only roots keeping a trailing separator.
+    static func normalizedPath(of url: URL) -> String {
+        let file = url.standardizedFileURL.resolvingSymlinksInPath()
+        #if os(macOS)
+        if let path = try? file.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath {
+            // Keep the system folder aliases used in saved tabs (for example /var on macOS).
+            return PathRules.current.nativePath(of: URL(filePath: path).standardizedFileURL)
+        }
+        #endif
+        return PathRules.current.nativePath(of: file)
     }
 
     /// The folder a link names, when one is there.

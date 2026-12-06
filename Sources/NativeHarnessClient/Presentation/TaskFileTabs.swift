@@ -58,10 +58,10 @@ extension TaskWorkspaceState {
     @discardableResult
     func openFileTab(_ url: URL, in workspace: URL) -> Bool {
         typealias Navigation = TaskSurfaceNavigationProjection
-        guard let location = try? WorkspaceFileLocation.opening(url, in: workspace) else { return false }
+        guard WorkspaceFileLocation.folder(url, in: workspace) == nil,
+              let location = try? WorkspaceFileLocation.opening(url, in: workspace) else { return false }
         let paths = openFilePaths
-        let absolute = WorkspaceFileLocation.url(for: location.relativePath, in: workspace)
-            .standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+        let absolute = WorkspaceFileLocation.normalizedPath(of: WorkspaceFileLocation.url(for: location.relativePath, in: workspace))
         // A migrated Files tab can still carry the relative path from its original snapshot.
         let path = paths.contains(location.relativePath) ? location.relativePath : absolute
         guard paths.contains(path) || paths.count < Navigation.maxTabsPerKind else { return false }

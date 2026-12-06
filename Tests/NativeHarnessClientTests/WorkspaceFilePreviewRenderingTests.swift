@@ -222,10 +222,7 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
         XCTAssertEqual(writer.status, .completed)
 
         let audio = root.appending(path: "silence.wav")
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
-        let samples = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
-        samples.frameLength = samples.frameCapacity
-        try AVAudioFile(forWriting: audio, settings: format.settings).write(from: samples)
+        try Self.writeSilentAudio(to: audio)
 
         let gif = root.appending(path: "animated.gif")
         let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(gif as CFURL, UTType.gif.identifier as CFString, 2, nil))
@@ -343,7 +340,7 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
     }
 
     /// A 1,600 by 1,000 pixel picture at 144 dpi: bands of color with dark bars across its middle.
-    private static func pngData() throws -> Data {
+    static func pngData() throws -> Data {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 1_600, pixelsHigh: 1_000, bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
@@ -355,6 +352,13 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
         for row in 0..<6 { NSRect(x: 80, y: 120 + row * 44, width: 640 - row * 60, height: 18).fill() }
         NSGraphicsContext.restoreGraphicsState()
         return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    static func writeSilentAudio(to audio: URL) throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        let samples = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
+        samples.frameLength = samples.frameCapacity
+        try AVAudioFile(forWriting: audio, settings: format.settings).write(from: samples)
     }
 
     /// A one-page US Letter PDF with large lines of text down its page.

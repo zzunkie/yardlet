@@ -27,6 +27,14 @@ enum FileMenuActions {
 
     static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
+    /// A directory link opens in Finder. A package is revealed there without launching it.
+    static func openFolderLink(_ url: URL, in workspace: URL) -> Bool {
+        guard let folder = WorkspaceFileLocation.folder(url, in: workspace) else { return false }
+        if NSWorkspace.shared.isFilePackage(atPath: folder.path(percentEncoded: false)) { reveal(folder) }
+        else { open(folder) }
+        return true
+    }
+
     static func copyPath(_ url: URL) { TranscriptClipboard.copy(url.path(percentEncoded: false)) }
 
     /// Opens the file in Preview, falling back to its own app where Preview is missing.
