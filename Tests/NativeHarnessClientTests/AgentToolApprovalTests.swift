@@ -438,6 +438,13 @@ final class AgentToolApprovalTests: XCTestCase {
                                          sessionID: session, origin: .wrapped)
         XCTAssertEqual(approvals.titles.count, 2, "once-approval asks every time")
 
+        // Direct calls are not affected by the wrapped gate, even without a cached task-approval.
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session))
+        let directRefusal = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
+                                                          sessionID: session, origin: .direct)
+        XCTAssertNil(directRefusal, "Direct calls must not be gated by the wrapped-simulator approval")
+        XCTAssertEqual(approvals.titles.count, 2, "Direct call does not ask on Yardlet's card")
+
         // "Allow for this task" caches: later calls don't ask.
         approvals.chosen = BrowserNavigationAnswer.taskID
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.swipe, arguments: .object([:]),
@@ -447,10 +454,6 @@ final class AgentToolApprovalTests: XCTestCase {
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.type, arguments: .object([:]),
                                          sessionID: session, origin: .wrapped)
         XCTAssertEqual(approvals.titles.count, 3, "task-approval caches")
-        // Direct calls are not affected by this gate.
-        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
-                                         sessionID: session, origin: .direct)
-        XCTAssertEqual(approvals.titles.count, 3)
 
         // Releasing the task clears the simulator actions approval.
         broker.releaseAgentTools(for: session)

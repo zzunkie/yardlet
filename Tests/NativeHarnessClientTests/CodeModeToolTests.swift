@@ -647,24 +647,24 @@ final class CodeModeToolTests: XCTestCase {
             arguments: .object([:]), method: AgentToolCall.listMethod
         ))
         let listed = try XCTUnwrap(rawList)
-        let names = listed.tools.compactMap { $0["name"]?.stringValue }
-        // spawn_task + show_widget direct, plus the gate tools — regardless of how many surfaces are on.
+        let names = Set(listed.tools.compactMap { $0["name"]?.stringValue })
+        var expected: Set<String> = [
+            TaskSuggestionToolCatalog.spawnTask, WidgetToolCatalog.showWidget,
+            CodeModeToolCatalog.searchTools, CodeModeToolCatalog.callTool
+        ]
         #if canImport(JavaScriptCore)
-        XCTAssertEqual(names.count, 5, "Five-gate: spawn_task, show_widget, search, call, run_script. Got: \(names)")
-        XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript))
+        expected.insert(CodeModeToolCatalog.runScript)
+        XCTAssertEqual(names, expected, "Five-gate: spawn_task, show_widget, search, call, run_script")
         #else
-        XCTAssertEqual(names.count, 4, "Four-gate (no JSC): spawn_task, show_widget, search, call. Got: \(names)")
+        XCTAssertEqual(names, expected, "Four-gate (no JSC): spawn_task, show_widget, search, call")
         XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript))
         #endif
-        XCTAssertTrue(names.contains(TaskSuggestionToolCatalog.spawnTask))
-        XCTAssertTrue(names.contains(WidgetToolCatalog.showWidget))
-        XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools))
-        XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool))
+        XCTAssertEqual(names.count, expected.count)
         // The gated surfaces are behind search, not listed flat.
         XCTAssertFalse(names.contains(AgentToolCatalog.screenshot), "browser tools should be gated")
         XCTAssertFalse(names.contains(SimulatorToolCatalog.tap), "simulator tools should be gated")
         XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, "connector tools should be gated")
-        _ = (sessionStub, scheduleStub, suggestions)
+        _ = (sim, stub, suggestions, sessionStub, scheduleStub)
     }
 
     func testCallYardletToolPassesThroughImages() async throws {
@@ -685,6 +685,7 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertEqual(image?.0, "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==")
         XCTAssertEqual(image?.1, "image/png")
         XCTAssertTrue(text(of: result).contains("Simulator"), "text companion should pass through too")
+        _ = (sim, stub)
     }
 
     func testCallYardletToolWeighedByYardletOnWire() throws {
