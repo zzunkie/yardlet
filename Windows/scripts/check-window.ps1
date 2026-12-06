@@ -6,7 +6,8 @@
 param(
     [Parameter(Mandatory)] [string] $Executable,
     [Parameter(Mandatory)] [string] $Name,
-    [Parameter(Mandatory)] [string] $OutDirectory
+    [Parameter(Mandatory)] [string] $OutDirectory,
+    [version] $MinimumRuntime
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -111,6 +112,8 @@ $started = Get-Date
 $standardError = Join-Path $OutDirectory "$Name-stderr.txt"
 $process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `
     -RedirectStandardError $standardError -RedirectStandardOutput (Join-Path $OutDirectory "$Name-stdout.txt")
+# Keep the process handle so Windows PowerShell can read its exit code after it closes.
+$null = $process.Handle
 $shown = Wait-For { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne [IntPtr]::Zero } 90
 if ($process.HasExited -or -not $shown) {
     $summary.result = if ($process.HasExited) { "exited with $($process.ExitCode) before showing a window" } else { 'no window within 90 seconds' }
@@ -172,6 +175,14 @@ foreach ($group in @($groups.Keys)) {
     $summary["loaded_${group}_files"] = $counts[$group]
 }
 $loaded | Set-Content (Join-Path $OutDirectory "$Name-modules.txt") -Encoding UTF8
+
+if ($MinimumRuntime) {
+    $xaml = $process.Modules | Where-Object ModuleName -eq 'Microsoft.UI.Xaml.dll'
+    $summary.xamlPath = $xaml.FileName
+    $framework = Get-AppxPackage -Name "Microsoft.WindowsAppRuntime.$($MinimumRuntime.Major)" |
+        Where-Object { $_.Architecture -eq 'X64' -and (Join-Path $_.InstallLocation 'Microsoft.UI.Xaml.dll') -eq $xaml.FileName }
+    $summary.frameworkVersion = $framework.Version
+}
 
 $window = $process.MainWindowHandle
 $summary.foreground = [Desktop]::BringForward($window)
@@ -274,7 +285,16 @@ if ($summary.sidebarUnnamed) { $summary.result = "$($summary.sidebarUnnamed) tas
 $process.Refresh()
 $summary.workingSetAfterTypingMB = [math]::Round($process.WorkingSet64 / 1MB, 1)
 [void]$process.CloseMainWindow()
-if (-not $process.WaitForExit(10000)) { $process.Kill() }
+if (-not $process.WaitForExit(10000)) {
+    $process.Kill()
+    $summary.result = 'the window did not close in time'
+} elseif ($process.ExitCode -ne 0) {
+    $summary.result = "the app exited with $($process.ExitCode)"
+}
+if (-not $ready) { $summary.result = 'the app did not become ready' }
+if ($MinimumRuntime -and (-not $framework -or [version]$framework.Version -lt $MinimumRuntime)) {
+    $summary.result = "expected XAML from runtime $MinimumRuntime or later, loaded $($summary.xamlPath)"
+}
 Set-TimeZone -Id $zoneBefore
 
 $summary | ConvertTo-Json | Set-Content (Join-Path $OutDirectory "$Name-summary.json") -Encoding UTF8

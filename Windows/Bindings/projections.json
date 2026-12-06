@@ -2,23 +2,23 @@
   "packages": [
     {
       "id": "Microsoft.WindowsAppSDK.Foundation",
-      "version": "2.6.5",
-      "sha512": "Tr1MqgcGrxmRsxVXimykQyuCRe9pQfv0HWliR9gQA2Jk7cVngWmUZl4vbMFUzvlyEwa7W7edjDOizeTiiGvcDQ=="
+      "version": "2.7.0",
+      "sha512": "pA4rN8gmrGmpME/IZeHxtVpqUyj0s9eDKD3GI6itScYNuy4XjspjmRzGoLP6gleC/Na3RSohH81wfF0IP22TqA=="
     },
     {
       "id": "Microsoft.WindowsAppSDK.InteractiveExperiences",
-      "version": "2.6.5",
-      "sha512": "IIwhM0Qec/hdm3Y9r6awMAMTv9mR5FA+TWJvRJzai3Gs2fYL5j4ah4yChkEVVn89F6n1btiVxczUECT5vy5diw=="
+      "version": "2.7.0",
+      "sha512": "IjwdiGVDRYGtZPaJjOsTgsFMc+h3Sf0lf21szsz16F5Uro3OqhS3Q/wrT9EBWXylch6omxQqeVDHowmPBLPXIg=="
     },
     {
       "id": "Microsoft.WindowsAppSDK.WinUI",
-      "version": "2.6.5",
-      "sha512": "eNmFFLMf3NrkvJDhXCHVfIYcS+xjldnWSHzRZt2REmtQsaRcJvdpfiqBVTqWrPntI30M+urxCQuDoag+4NH4rw=="
+      "version": "2.7.0",
+      "sha512": "WMhpk2d0yIcqhU282aBdZ4tdweQK7hcYcRYmIBuCDr+5udIdjBTKt11F7AEyhtjJ2Uixkj1Ta+ivsj4dSDikGw=="
     },
     {
       "id": "Microsoft.WindowsAppSDK.Runtime",
-      "version": "2.6.5",
-      "sha512": "i2SDGAY6nfJI1UHmBpK84T26sNIq6HTa0vOXpE9BQBBieoKYt7RQ/BRpeT2P4/jg6Y8FSpgaZYLitJC8TagsrQ=="
+      "version": "2.7.0",
+      "sha512": "xkFOFGhahpTwwm+FdlP5usNaYBxGds0wACmkeSUeTR0NPwEjywzUwX3URitzmUelnC0m/LLIqy6kHey+3qXQWA=="
     },
     {
       "id": "Microsoft.Windows.SDK.Contracts",
