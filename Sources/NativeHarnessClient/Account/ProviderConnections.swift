@@ -839,6 +839,7 @@ final class ProviderConnectionStore {
 
     /// A Claude turn can report billing even before the first account lookup finishes.
     func recordSubscriptionPayment(required: Bool, for connection: ProviderConnection?) {
+        if let connection, !connections.contains(where: { $0.id == connection.id }) { return }
         let key = connection?.id ?? AccountChoice.nativeID(for: .claudeCode)
         let current = snapshot(for: .claudeCode, connection: connection)
         // A second refusal also invalidates an explicit recheck that is still in flight.
@@ -1216,7 +1217,7 @@ final class ProviderConnectionStore {
         var running: [Task<Void, Never>] = []
         for harness in defaults {
             guard let descriptor = HarnessCatalog.descriptor(for: harness) else { continue }
-            let retry = rechecksSubscription && defaultSnapshots[harness]?.state == .paymentRequired
+            let retry = rechecksSubscription && needsSubscriptionRecheck(for: harness, connection: nil)
             let task = schedule(AccountSnapshotCache.defaultKey(for: harness), policy: retry ? .restart : policy) { isLatest in
                 let executable = runtimeSelections.selectedURL(for: harness)
                 let snapshot = await self.readDefault(descriptor, executableURL: executable)
@@ -1228,7 +1229,7 @@ final class ProviderConnectionStore {
         // Each saved account is checked by its own CLI process, so they run side by side.
         for connection in connections where saved.contains(connection.harness)
             && (connectionIDs?.contains(connection.id) ?? true) {
-            let retry = rechecksSubscription && snapshots[connection.id]?.state == .paymentRequired
+            let retry = rechecksSubscription && needsSubscriptionRecheck(for: connection.harness, connection: connection)
             let task = schedule(connection.id, policy: retry ? .restart : policy) { isLatest in
                 let value = await self.read(connection, executableURL: runtimeSelections.selectedURL(for: connection.harness))
                 guard isLatest(), self.connections.contains(connection) else { return }
@@ -1364,6 +1365,12 @@ final class ProviderConnectionStore {
         connection.map { snapshots[$0.id] } ?? defaultSnapshots[harness]
     }
 
+    /// A missing folder or runtime can temporarily hide the billing refusal from the displayed reading.
+    func needsSubscriptionRecheck(for harness: HarnessKind, connection: ProviderConnection?) -> Bool {
+        let key = connection?.id ?? AccountSnapshotCache.defaultKey(for: harness)
+        return snapshot(for: harness, connection: connection)?.state == .paymentRequired || cache.entries[key]?.state == .paymentRequired
+    }
+
     /// The account a task runs under, as its row in an account list shows it.
     func choice(for harness: HarnessKind, connection: ProviderConnection?) -> AccountChoice {
         let saved = connection.map { connection in connections.first { $0.id == connection.id } ?? connection }
@@ -1430,6 +1437,7 @@ final class ProviderConnectionStore {
     }
 
     static func usageSummary(_ snapshot: HarnessAccountSnapshot) -> String {
+        if snapshot.state == .paymentRequired { return snapshot.state.displayName }
         let quota = snapshot.usage.filter { $0.evidence == .exactQuota }
         guard !quota.isEmpty else { return snapshot.state.displayName }
         return quota.map { metric in

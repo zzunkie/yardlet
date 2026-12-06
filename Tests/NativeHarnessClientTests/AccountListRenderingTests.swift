@@ -242,6 +242,37 @@ import YardletRemote
         }
     }
 
+    func testDefaultClaudeSignInRechecksBillingOnExitOrAfterAConsoleProbe() async throws {
+        let reading = try claude("billing@example.test", short: 0, weekly: 0, at: Date())
+        for verifiedByProbe in [false, true] {
+            let store = ProviderConnectionStore(defaultLoader: { _, _ in reading })
+            store.publishDefaults([reading])
+            store.recordSubscriptionPayment(required: true, for: nil)
+            let model = AccountCenterModel(connections: store)
+            let runtime = RuntimeSelectionStore(defaults: SuggestionVolatileDefaults(), discoversRuntimes: false,
+                                                loadsPersistedSelections: false)
+            // Enter ends the fixture command successfully; a completed probe can end the console first.
+            model.seedConnectionFlow(harness: .claudeCode, command: AccountInteractiveCommand(
+                executableURL: URL(filePath: "/bin/sh"), arguments: ["-c", "read -r reply"], initialInput: nil))
+            let page = ConnectionCenterContent(tab: .accounts, model: model, runtimeSelections: runtime,
+                connections: store, initialHarness: nil, addingAccount: .constant(false),
+                setupExpanded: .constant(false), onFinish: {})
+            let host = WindowlessRender.Host(page, size: NSSize(width: 629, height: 400), appearance: .light)
+            defer { model.closeConsole(); host.close() }
+            await host.settle(until: { model.loginController.processIdentifier != nil })
+            if verifiedByProbe {
+                let token = store.beginRead(ofDefault: .claudeCode)
+                XCTAssertTrue(store.finishRead(token, with: reading))
+                XCTAssertFalse(store.choice(for: .claudeCode, connection: nil).canSelect)
+                model.loginController.completeVerifiedConnection()
+            } else {
+                model.loginController.pressEnter()
+            }
+            await host.settle(until: { store.defaultSnapshots[.claudeCode]?.state == .signedIn })
+            XCTAssertTrue(store.choice(for: .claudeCode, connection: nil).canSelect)
+        }
+    }
+
     /// The Home sheet and Settings both return after OAuth while a slow quota read is pending.
     /// Exercise a CLI that exits and one that stays in its editor, using only fixture processes.
     func testAntigravityBrowserSignInReturnsBeforeQuota() async throws {

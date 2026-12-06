@@ -491,9 +491,9 @@ struct ConnectionCenterContent: View {
 
     /// Checks a harness's accounts again after its sign-in console ran: the login may have
     /// changed, so a check that started before is not reused. A fixture's default logins stay.
-    private func recheckAccounts(of harness: HarnessKind) async {
-        let choice = connections.choice(for: harness, connection: model.activeConnection)
-        if completedSignIn, choice.snapshot?.state == .paymentRequired {
+    private func recheckAccounts(of harness: HarnessKind, activeConnection: ProviderConnection?, didCompleteSignIn: Bool) async {
+        if didCompleteSignIn, connections.needsSubscriptionRecheck(for: harness, connection: activeConnection) {
+            let choice = connections.choice(for: harness, connection: activeConnection)
             await connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: runtimeSelections)
             return
         }
@@ -1206,10 +1206,14 @@ struct ConnectionCenterContent: View {
                 }
                 if model.loginController.operation == .connect && model.loginController.exitCode == 0 { return }
             }
-            // A default login confirmed by a probe already published its reading. A saved
-            // account with its own folder still needs its list entry refreshed.
-            if model.loginController.connectionVerified && model.activeConnection?.homePath == nil { return }
-            Task { await recheckAccounts(of: descriptor.id) }
+            // Closing the console clears its account and outcome. Keep both for the check it requested.
+            let activeConnection = model.activeConnection
+            let didCompleteSignIn = completedSignIn
+            if model.loginController.connectionVerified, activeConnection?.homePath == nil,
+               !connections.needsSubscriptionRecheck(for: descriptor.id, connection: activeConnection) { return }
+            Task {
+                await recheckAccounts(of: descriptor.id, activeConnection: activeConnection, didCompleteSignIn: didCompleteSignIn)
+            }
         }
     }
 
