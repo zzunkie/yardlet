@@ -62,6 +62,29 @@ final class AccountBoundaryTests: XCTestCase {
             payload: .object(["code": .integer(-32000)])
         )
         XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(noMessage))
+
+        // The prefix alone wraps transient failures and must not match.
+        let wrappedTransient = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object(["message": .string("Failed to refresh token: upstream timeout")])
+        )
+        XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(wrappedTransient))
+
+        let wrappedCachedTransient = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object(["message": .string("failed to refresh cached Login token: connect ECONNREFUSED")])
+        )
+        XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(wrappedCachedTransient))
+
+        // The expiry phrase may appear in `data` instead of `message`.
+        let inData = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object([
+                "message": .string("token refresh failed"),
+                "data": .string("Your access token could not be refreshed")
+            ])
+        )
+        XCTAssertTrue(HarnessAccountBroker.isTokenExpiredError(inData))
     }
 
     func testCodexExpiredTokenProducesSignedOutSnapshotThroughBroker() async throws {
@@ -96,8 +119,11 @@ final class AccountBoundaryTests: XCTestCase {
         let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .codex))
         let snapshot = await HarnessAccountBroker().snapshot(for: descriptor, executableURL: executable)
         XCTAssertEqual(snapshot.state, .signedOut)
+        XCTAssertEqual(snapshot.accountLabel, "owner@example.test", "The email from account/read is preserved")
+        XCTAssertEqual(snapshot.providerID, "openai-codex")
         XCTAssertTrue(snapshot.canLogin)
         XCTAssertFalse(snapshot.canLogout)
+        XCTAssertFalse(snapshot.usage.isEmpty, "Not-exposed usage metric is included")
     }
 
     func testCodexTransientErrorKeepsSignedInSnapshot() async throws {
@@ -1286,6 +1312,75 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertFalse(requestMethods.contains("turn/start"))
     }
 
+    func testCodexAccountMonitorPublishesSignedOutOnTokenExpiry() async throws {
+        let transport = FakeCodexAccountTransport(responses: [
+            "initialize": [.object(["platformOs": .string("macos")])],
+            "account/read": [.object([
+                "account": .object([
+                    "email": .string("expired@example.test"),
+                    "planType": .string("pro")
+                ])
+            ])]
+        ])
+        await transport.setError(
+            CodexRPCRequestFailure(requestID: 3, payload: .object([
+                "message": .string("Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again.")
+            ])),
+            for: "account/rateLimits/read"
+        )
+        let monitor = CodexAccountMonitor(
+            executableURL: URL(filePath: "/tmp/codex"),
+            transport: transport
+        )
+        let stream = try await monitor.start()
+        var iterator = stream.makeAsyncIterator()
+        let snapshotValue = await iterator.next()
+        let snapshot = try XCTUnwrap(snapshotValue)
+        XCTAssertEqual(snapshot.state, .signedOut)
+        XCTAssertEqual(snapshot.accountLabel, "expired@example.test", "Email preserved from account/read")
+        XCTAssertTrue(snapshot.canLogin)
+        await monitor.stop()
+    }
+
+    func testCodexApiKeyAccountIgnoresTokenExpiryError() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-codex-apikey-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appending(path: "codex")
+        try Data("""
+        #!/bin/sh
+        while IFS= read -r line; do
+          id=$(echo "$line" | /usr/bin/python3 -c "import sys,json; print(json.loads(sys.stdin.read()).get('id',''))" 2>/dev/null || echo "")
+          method=$(echo "$line" | /usr/bin/python3 -c "import sys,json; print(json.loads(sys.stdin.read()).get('method',''))" 2>/dev/null || echo "")
+          case "$method" in
+            initialize)
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              ;;
+            account/read)
+              printf '{"id":%s,"result":{"account":{"email":"key@example.test","type":"apiKey","planType":"team"}}}\\n' "$id"
+              ;;
+            account/rateLimits/read)
+              printf '{"id":%s,"error":{"code":-32000,"message":"Your access token could not be refreshed"}}\\n' "$id"
+              ;;
+            account/usage/read)
+              printf '{"id":%s,"error":{"code":-32000,"message":"upstream timeout"}}\\n' "$id"
+              ;;
+            *)
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              ;;
+          esac
+        done
+        """.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+
+        let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .codex))
+        let snapshot = await HarnessAccountBroker().snapshot(for: descriptor, executableURL: executable)
+        XCTAssertEqual(snapshot.state, .signedIn, "apiKey account stays signed in despite token-shaped error")
+        XCTAssertEqual(snapshot.accountLabel, "key@example.test")
+        XCTAssertEqual(snapshot.providerID, "openai")
+    }
+
     /// Codex resets go through each account's own App Server (`scripts/fixtures/codex-usage-reset.py`):
     /// the count and the reset that expires first come with the limits, a use names that reset and
     /// one attempt ID, the account is read again afterwards, an attempt without an answer is sent
@@ -1415,6 +1510,7 @@ private actor OpenedAddresses {
 
 private actor FakeCodexAccountTransport: CodexTransport {
     private var responses: [String: [JSONValue]]
+    private var errors: [String: Error] = [:]
     private let stream: AsyncStream<CodexRawFrame>
     private let continuation: AsyncStream<CodexRawFrame>.Continuation
     private(set) var didStop = false
@@ -1433,6 +1529,9 @@ private actor FakeCodexAccountTransport: CodexTransport {
     func request(_ request: CodexRPCRequest) async throws -> CodexRPCIncomingMessage {
         requestMethods.append(request.method)
         requests.append(request)
+        if let error = errors[request.method] {
+            throw error
+        }
         guard var values = responses[request.method], !values.isEmpty else {
             throw HarnessAdapterError.invalidProviderEvent(
                 "Missing fake response for \(request.method)"
@@ -1457,6 +1556,14 @@ private actor FakeCodexAccountTransport: CodexTransport {
     func stop() async {
         didStop = true
         continuation.finish()
+    }
+
+    func setError(_ error: Error, for method: String) {
+        errors[method] = error
+    }
+
+    func clearError(for method: String) {
+        errors[method] = nil
     }
 
     func emit(method: String, params: JSONValue) {

@@ -81,10 +81,12 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Authentication required. Not logged in. Set the KIRO_API_KEY environment variable or run `kiro-cli login` first. Then reconnect to start the Kiro agent."))
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Sign in to Kiro to send a prompt."))
         XCTAssertFalse(ProviderSignIn.asksToSignIn("Authentication required for HTTP server"))
-        // Codex token refresh failures are sign-in problems.
+        // Codex token refresh failures are sign-in problems; the prefix alone is not
+        // (it wraps transient errors too).
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again."))
         XCTAssertTrue(ProviderSignIn.asksToSignIn("cached Login token is expired and cannot be refreshed"))
-        XCTAssertTrue(ProviderSignIn.asksToSignIn("failed to refresh cached Login token"))
+        XCTAssertFalse(ProviderSignIn.asksToSignIn("Failed to refresh token: upstream timeout"))
+        XCTAssertFalse(ProviderSignIn.asksToSignIn("failed to refresh cached Login token: connect ECONNREFUSED"))
         XCTAssertEqual(SidebarTaskStatus.usageLimit(limit).help,
                        L10n.string("Session limit reached") + "\n" + (ProviderNoticeText.limitReset(limit) ?? ""))
         XCTAssertEqual(SidebarTaskStatus.running.help, L10n.string("Running"))

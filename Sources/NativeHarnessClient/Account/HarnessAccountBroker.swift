@@ -258,25 +258,34 @@ actor HarnessAccountBroker {
                 params: .object(["refreshToken": .bool(false)])
             )).result
             let accountUsage: JSONValue?
+            let isApiKey = account?["account"]?["type"]?.stringValue == "apiKey"
             if Self.codexAccountIsSignedIn(account) {
                 // Quota endpoints require authentication and are supplementary to
                 // the account state. A missing/older endpoint must not turn a valid
                 // signed-in or signed-out account snapshot into an internal error.
                 // However, an authentication failure here (the App Server tried to
                 // refresh the token and it was rejected) proves the login is expired.
+                // API-key accounts do not use OAuth tokens and are not affected.
                 do {
                     rateLimits = try await transport.request(
                         CodexProtocol.accountRateLimits(id: 3)
                     ).result
-                } catch let failure as CodexRPCRequestFailure where Self.isTokenExpiredError(failure) {
+                } catch let failure as CodexRPCRequestFailure where !isApiKey && Self.isTokenExpiredError(failure) {
                     await transport.stop()
-                    return Self.codexExpiredTokenSnapshot()
+                    return Self.codexExpiredTokenSnapshot(account: account)
                 } catch {
                     rateLimits = nil
                 }
-                accountUsage = try? await transport.request(
-                    CodexProtocol.accountUsage(id: 4)
-                ).result
+                do {
+                    accountUsage = try await transport.request(
+                        CodexProtocol.accountUsage(id: 4)
+                    ).result
+                } catch let failure as CodexRPCRequestFailure where !isApiKey && Self.isTokenExpiredError(failure) {
+                    await transport.stop()
+                    return Self.codexExpiredTokenSnapshot(account: account)
+                } catch {
+                    accountUsage = nil
+                }
             } else {
                 rateLimits = nil
                 accountUsage = nil
@@ -1225,23 +1234,36 @@ actor HarnessAccountBroker {
     }
 
     /// Whether a Codex RPC failure is an unambiguous token-expiry rejection, not a transient error.
+    /// The App Server may put the detail in `message` or in `data`; both are checked.
     static func isTokenExpiredError(_ failure: CodexRPCRequestFailure) -> Bool {
-        guard let message = failure.payload["message"]?.stringValue else { return false }
-        return ProviderSignIn.asksToSignIn(message)
+        for key in ["message", "data"] {
+            if let text = failure.payload[key]?.stringValue, ProviderSignIn.asksToSignIn(text) {
+                return true
+            }
+        }
+        return false
     }
 
-    /// A snapshot for a Codex account whose cached token is confirmed expired.
-    private static func codexExpiredTokenSnapshot() -> HarnessAccountSnapshot {
-        HarnessAccountSnapshot(
+    /// A snapshot for a Codex account whose cached token is confirmed expired. The
+    /// `account` from `account/read` is kept so the email and provider ID survive.
+    static func codexExpiredTokenSnapshot(account: JSONValue? = nil) -> HarnessAccountSnapshot {
+        let accountValue = account?["account"]
+        let email = accountValue?["email"]?.stringValue
+        let providerID = accountValue?["type"]?.stringValue == "apiKey" ? "openai" : "openai-codex"
+        return HarnessAccountSnapshot(
             id: HarnessKind.codex.rawValue,
             harness: .codex,
-            providerID: "openai-codex",
+            providerID: providerID,
             state: .signedOut,
-            accountLabel: nil,
+            accountLabel: email,
             detail: ProviderSignIn.neededHere(.codex),
             credentialOwner: L10n.string("Codex CLI / system credential store"),
             checkedAt: Date(),
-            usage: [],
+            usage: [AccountUsageMetric(
+                id: "not-exposed", label: L10n.string("Usage"), usedFraction: nil,
+                detail: L10n.string("This CLI does not expose account quota in a stable machine-readable command."),
+                resetsAt: nil, evidence: .notExposed
+            )],
             canLogin: true,
             canLogout: false
         )
