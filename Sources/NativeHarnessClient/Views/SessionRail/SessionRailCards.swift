@@ -258,13 +258,15 @@ struct SessionRailSettingsCard: View {
             }
             if let account = settings.accountName {
                 row(L10n.string("Account")) {
-                    if let choose = actions.chooseAccount {
-                        Button(action: choose) {
+                    if let menu = actions.accountMenu {
+                        Menu { SessionRailAccountMenuItems(menu: menu, currentName: account) } label: {
                             ParityComposerControl(title: account, systemName: nil, showsChevron: true)
                         }
-                        .buttonStyle(.borderless)
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
                         .parityPointer()
-                        .help(L10n.string("Choose account…"))
+                        .help(account)
                         .accessibilityLabel(L10n.string("Account"))
                         .accessibilityValue(account)
                     } else {

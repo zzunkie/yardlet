@@ -290,7 +290,8 @@ struct MenuLine: Identifiable {
             MenuLine(id: index,
                      kind: item.isSeparatorItem ? .separator : item.isSectionHeader ? .header : .item,
                      title: item.title, subtitle: item.subtitle, isEnabled: item.isEnabled,
-                     indentation: item.indentationLevel, hasSubmenu: item.submenu != nil, image: item.image)
+                     indentation: item.indentationLevel, hasSubmenu: item.submenu != nil,
+                     image: item.image ?? (item.state == .on ? NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) : nil))
         }
     }
 }
@@ -299,7 +300,7 @@ struct MenuLine: Identifiable {
 /// dimmed read-only lines.
 struct MenuPanel: View {
     let lines: [MenuLine]
-    var width: CGFloat = 300
+    var width: CGFloat? = 300
     var highlighted: Int?
     @Environment(\.colorScheme) private var colorScheme
 

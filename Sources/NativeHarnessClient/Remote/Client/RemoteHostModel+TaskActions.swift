@@ -2,6 +2,16 @@ import Foundation
 import YardletRemote
 
 extension RemoteHostModel {
+    func readTaskAccounts(_ taskID: String, refresh: Bool = false) async throws(RemoteError) -> [RemoteAccount] {
+        let response = await response(to: .taskAccounts(taskID: taskID, refresh: refresh))
+        guard response.ok, let accounts = response.taskAccounts else { throw response.error ?? RemoteError(.unavailable) }
+        return accounts
+    }
+
+    func chooseTaskAccount(_ accountID: String, taskID: String) async -> Bool {
+        await perform(.taskAction(taskID: taskID, action: .init(.chooseAccount, value: accountID)))
+    }
+
     func taskAction(_ session: SessionRecord, _ action: RemoteTaskAction) {
         guard taskActions else { return }
         send(.taskAction(taskID: session.id.uuidString, action: action))

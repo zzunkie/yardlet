@@ -15,7 +15,7 @@ struct SessionRailServices {
     var instructionSources: @MainActor () -> TaskInstructionSources = { TaskInstructionSources(origin: .detected, paths: []) }
     /// The account the task runs on, read with Git (as a turn ends, and when Yardlet comes forward).
     var account: @MainActor () -> SessionRailAccount? = { nil }
-    var chooseAccount: (() -> Void)?
+    var accountMenu: SessionRailAccountMenu?
     /// The pull request the title bar shows for the task (`TaskPullRequestMonitor`).
     var pullRequest: TaskPullRequest?
     /// The pull request's full status and auto-fix; nil where nothing may ask `gh`.
@@ -185,6 +185,7 @@ struct SessionRailHost: View {
         SessionRailView(content: content, folds: $folds, preferences: services.preferences,
                         actions: actions, isRaised: isRaised)
             .task(id: gitKey) { await refreshGit() }
+            .onChange(of: session.connection) { account = services.account() }
             .task(id: terminalsKey) { await followBackgroundTerminals() }
             .task(id: antigravitySubagentsKey) { await followAntigravitySubagents() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

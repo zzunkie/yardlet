@@ -54,12 +54,18 @@ enum AccountListProjection {
             let known = store.knownAccounts
             // An account whose tasks are moving away takes none; the task's own still shows.
             let accounts = store.connections(for: session.harness).filter {
-                $0 == session.connection || (!store.isMovingAway($0) && TaskAccountSwitch.allows($0, for: session))
+                $0.id == session.connection?.id || (!store.isMovingAway($0) && TaskAccountSwitch.allows($0, for: session))
             }
-            return sortedByRemainingLimit(accounts.map {
+            var choices = accounts.map {
                 AccountChoice(harness: $0.harness, connection: $0, snapshot: store.snapshots[$0.id],
                               known: known[$0.id])
-            })
+            }
+            // Even a default login or a removed folder remains the running task's current binding.
+            if case .switchTask = mode, TaskAccountSwitch.supports(session.harness),
+               !choices.contains(where: { $0.connection?.id == session.connection?.id }) {
+                choices.append(store.choice(for: session.harness, connection: session.connection))
+            }
+            return sortedByRemainingLimit(choices)
         case .manage:
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
             return store.choices(for: manageHarnesses, includingMoving: true).filter {
@@ -86,7 +92,7 @@ enum AccountListProjection {
     /// The row marked as chosen: the next new task's account, none while it starts on the one automatic
     /// assignment picks, or the account the task runs under.
     static func isSelected(_ choice: AccountChoice, mode: AccountListMode, store: ProviderConnectionStore) -> Bool {
-        if let session = mode.session { return choice.connection == session.connection }
+        if let session = mode.session { return choice.connection?.id == session.connection?.id }
         return !store.startsNewTasksAutomatically(for: choice.harness)
             && store.selection[choice.harness] == choice.connection?.id
     }
@@ -95,7 +101,7 @@ enum AccountListProjection {
     /// check did not find signed out: the switch would refuse it.
     static func canChoose(_ choice: AccountChoice, mode: AccountListMode) -> Bool {
         guard let session = mode.session else { return choice.canSelect }
-        return choice.connection != session.connection && choice.canSelect && choice.snapshot?.state != .signedOut
+        return choice.connection?.id != session.connection?.id && choice.canSelect && choice.snapshot?.state != .signedOut
     }
 
     /// Whether the row offers its harness's sign-in. Moving a task never signs in.
@@ -137,7 +143,8 @@ enum AccountListProjection {
         switch mode {
         case let .newTask(harness): ([harness], [harness], nil)
         case let .switchTask(session), let .continueAfterLimit(session):
-            ([], [session.harness], Set(choices.compactMap { $0.connection?.id }))
+            (choices.contains { $0.connection == nil } ? [session.harness] : [], [session.harness],
+             Set(choices.compactMap { $0.connection?.id }))
         case .manage: (manageHarnesses, manageHarnesses, nil)
         }
     }
@@ -148,7 +155,7 @@ enum AccountListProjection {
         case .newTask:
             return choices.isEmpty ? L10n.string("Connect a harness to use an account.") : nil
         case let .switchTask(session), let .continueAfterLimit(session):
-            guard choices.allSatisfy({ $0.connection == session.connection }) else { return nil }
+            guard choices.allSatisfy({ $0.connection?.id == session.connection?.id }) else { return nil }
             return noOtherAccountText(for: session.harness)
         case .manage:
             guard choices.isEmpty else { return nil }
@@ -202,4 +209,14 @@ enum AccountListProjection {
 extension AccountChoice {
     /// The smallest share any of the account's plan limits has left, from its last reading.
     var remainingFraction: Double? { snapshot.flatMap(ProviderConnectionStore.remainingFraction) }
+}
+
+extension ProviderConnectionStore {
+    func checkList(_ mode: AccountListMode, choices: [AccountChoice], manageHarnesses: [HarnessKind] = [],
+                   policy: AccountCheckPolicy = .ifStale, rechecksSubscription: Bool = false,
+                   runtimeSelections: RuntimeSelectionStore) async {
+        let scope = AccountListProjection.checkScope(mode, choices: choices, manageHarnesses: manageHarnesses)
+        await check(defaultsOf: scope.defaults, savedOf: scope.saved, connectionIDs: scope.connectionIDs,
+                    policy: policy, rechecksSubscription: rechecksSubscription, runtimeSelections: runtimeSelections)
+    }
 }

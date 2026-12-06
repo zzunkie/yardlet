@@ -507,7 +507,7 @@ struct TaskDetail: View {
             onChoose: { composerActions.apply($0) },
             prepareModels: composerActions.prepareModels,
             onPrepareSettings: composerActions.prepareProviderSettings,
-            chooseAccount: railServices?.chooseAccount,
+            accountMenu: railServices?.accountMenu,
             compact: .make(options: options, actions: promptActions, isRunning: isRunning,
                            isAttached: isProviderAttached),
             connectors: composerConnectors,

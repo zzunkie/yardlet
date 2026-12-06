@@ -180,8 +180,7 @@ extension AppModelRemoteBridge {
             providerCapabilities: model.composerProviderCapabilities(for: session),
             providerUsage: model.providerUsageBySessionID[session.id], codexTokenUsage: tokenUsage,
             entries: entries, isAttached: model.isAttached(session.id))
-        let account = model.connections.choices(for: [session.harness], includingMoving: true)
-            .first { $0.connection?.id == session.connection?.id }.map(SessionRailAccount.init(choice:))
+        let account = SessionRailAccount(choice: model.connections.choice(for: session.harness, connection: session.connection))
         let roots = [session.workspaceURL] + session.additionalRoots.map { URL(filePath: $0) }
         var sources = instructionSources ?? TaskInstructionSources(origin: .detected, paths: [])
         sources.paths = sources.paths.filter { path in roots.contains { RemoteFileReader.relativePath(path, in: $0) != nil } }
@@ -208,11 +207,11 @@ extension AppModelRemoteBridge {
         result.instructionPaths = sources.paths
         result.instructionOrigin = sources.origin == .provider ? "provider" : "detected"
         result.accountName = content.settings?.accountName
-        result.accountWindows = account?.windows.map {
+        result.accountWindows = account.windows.map {
             .init(id: $0.id, name: $0.name, remainingPercent: $0.remainingPercent,
                   resetsAt: milliseconds($0.resetsAt), evidence: $0.evidence.rawValue)
-        } ?? []
-        result.accountCheckedAt = milliseconds(account?.checkedAt)
+        }
+        result.accountCheckedAt = milliseconds(account.checkedAt)
         result.contextUsage = options.contextUsage.map {
             .init(inputTokens: $0.inputTokens, cachedInputTokens: $0.cachedInputTokens, outputTokens: $0.outputTokens,
                   reasoningTokens: $0.reasoningTokens, totalCostUSD: $0.totalCostUSD,

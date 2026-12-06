@@ -152,7 +152,7 @@ enum RemoteRailProjection {
     static func content(session: SessionRecord, projectName: String, options: ComposerSessionOptions?,
                         outputs: [RemoteOutput], hostName: String?, facts: RemoteRailFacts?,
                         connectors: ComposerConnectorList? = nil,
-                        suggestions: [ConversationTaskSuggestion] = []) -> SessionRailContent {
+                        suggestions: [ConversationTaskSuggestion] = [], fallbackAccountName: String? = nil) -> SessionRailContent {
         var options = options ?? ComposerSessionOptions(harnessName: session.harness.displayName,
             input: HarnessComposerInputPolicy(harness: session.harness), submission: .providerInput)
         if let facts { applyContext(facts, to: &options) }
@@ -162,7 +162,7 @@ enum RemoteRailProjection {
                     subtask: HarnessSubtaskReference(taskID: $0.taskID, taskType: $0.taskType)),
                 state: TranscriptActivityState(rawValue: $0.state) ?? .running))
         }
-        let account = facts?.accountName.map { name in
+        let account = (facts?.accountName ?? fallbackAccountName).map { name in
             SessionRailAccount(name: name, windows: (facts?.accountWindows ?? []).map {
                 AccountLimitWindow(id: $0.id, name: $0.name, remainingPercent: $0.remainingPercent,
                     resetsAt: $0.resetsAt.map(date), evidence: UsageEvidenceKind(rawValue: $0.evidence) ?? .notExposed)

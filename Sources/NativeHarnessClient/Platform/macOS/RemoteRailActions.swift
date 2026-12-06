@@ -21,10 +21,13 @@ extension RemoteHostModel {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    func railActions(_ taskID: String, openChanges: @escaping () -> Void, draftFix: @escaping (String) -> Void) -> SessionRailActions {
+    func railActions(_ taskID: String, harness: HarnessKind, openChanges: @escaping () -> Void, draftFix: @escaping (String) -> Void) -> SessionRailActions {
         var actions = SessionRailActions()
         actions.prepareModels = { [weak self] hasChoices in
             await self?.readTaskSettings(taskID, prepare: !hasChoices, modelsOnly: true)
+        }
+        if taskActions, isConnected, TaskAccountSwitch.supports(harness) {
+            actions.accountMenu = .remote(taskID: taskID, harness: harness, model: self)
         }
         actions.openChanges = openChanges
         // The Connectors card's switches act on the task as its composer's menu does (§15.33).

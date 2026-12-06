@@ -14,7 +14,7 @@ struct RemoteTaskAccounts: View {
     @Environment(\.dismiss) private var dismiss
 
     private var choosable: [RemoteAccount] {
-        (accounts ?? []).filter { $0.available == true && $0.state != .unavailable }
+        (accounts ?? []).filter(\.canChooseForTask)
     }
 
     var body: some View {
@@ -41,7 +41,7 @@ struct RemoteTaskAccounts: View {
                     ForEach(accounts ?? [], id: \.id) { account in
                         let choice = Self.choice(account, harness: session.harness)
                         AccountRow(choice: choice, accountLine: account.detail, selected: account.current == true,
-                            canChoose: account.available == true && account.state != .unavailable,
+                            canChoose: account.canChooseForTask,
                             isHighlighted: highlighted == account.id,
                             freshness: account.checkedAt.map {
                                 AccountFreshness(checkedAt: Date(timeIntervalSince1970: Double($0) / 1000), status: nil, isChecking: false)
@@ -67,12 +67,11 @@ struct RemoteTaskAccounts: View {
     }
 
     private func choose(_ account: RemoteAccount) {
-        guard account.available == true && account.state != .unavailable, !choosing else { return }
+        guard account.canChooseForTask, !choosing else { return }
         Task {
             choosing = true
             defer { choosing = false }
-            if await model.perform(.taskAction(taskID: session.id.uuidString,
-                action: .init(.chooseAccount, value: account.id))) { dismiss() }
+            if await model.chooseTaskAccount(account.id, taskID: session.id.uuidString) { dismiss() }
             else { error = model.commandError }
         }
     }
@@ -92,8 +91,15 @@ struct RemoteTaskAccounts: View {
     }
 
     private func refresh(force: Bool = false) async {
-        let response = await model.response(to: .taskAccounts(taskID: session.id.uuidString, refresh: force))
-        if response.ok { accounts = response.taskAccounts ?? []; error = nil }
-        else { error = RemoteHostModel.message(for: response.error, host: model.name) }
+        do {
+            accounts = try await model.readTaskAccounts(session.id.uuidString, refresh: force)
+            error = nil
+        } catch {
+            self.error = RemoteHostModel.message(for: error, host: model.name)
+        }
     }
+}
+
+extension RemoteAccount {
+    var canChooseForTask: Bool { available == true && state != .unavailable }
 }

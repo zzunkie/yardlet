@@ -2556,6 +2556,8 @@ device, task or project ID and result, never a title or account value. These act
 - `taskAction.resume`: `kind: "resume"`, the title menu's Resume or Retry for a detached idle task.
 - `taskAccounts`, with `taskId`, reads the host account choices as `taskAccounts: [RemoteAccount]`, using the type from §15.17. `taskAction.chooseAccount`
   names an available account ID in `value`; it applies Choose account, without sending a continuation prompt.
+  The remote Mac window's session rail reads these rows for its **Settings › Account** menu. The optional
+  `organization` distinguishes logins with the same address. A pending move offers `cancelAccountMove` (§15.31).
   A running task moves when its turn ends, as on the host. Optional `refresh: true` rereads all listed accounts,
   including the current account, as the local refresh button does. The current and unavailable accounts, detail
   and usage windows draw with the local account row. Optional `state` is `signedIn`, `signedOut`, `actionRequired`,

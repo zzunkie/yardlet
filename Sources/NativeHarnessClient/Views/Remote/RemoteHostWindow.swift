@@ -1472,12 +1472,14 @@ struct RemoteTaskView: View {
     @ViewBuilder
     private var rail: some View {
         if let session = railSession {
+            let facts = model.taskRailFacts[conversation.taskID]
             RemoteTaskRail(
                 session: session, projectName: projectName, options: settingsOptions, outputs: outputs,
-                hostName: model.name, facts: model.taskRailFacts[conversation.taskID],
+                hostName: model.name, facts: facts,
+                fallbackAccountName: task?.accountName,
                 connectors: model.composerStates[conversation.taskID]?.connectorList,
                 suggestions: conversation.openSuggestions,
-                hostActions: model.railActions(conversation.taskID, openChanges: { openSidePanel(TaskSurface.diff.rawValue) },
+                hostActions: model.railActions(conversation.taskID, harness: session.harness, openChanges: { openSidePanel(TaskSurface.diff.rawValue) },
                     draftFix: { text in
                         let typed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
                         draft.text = typed.isEmpty ? text : draft.text + "\n\n" + text

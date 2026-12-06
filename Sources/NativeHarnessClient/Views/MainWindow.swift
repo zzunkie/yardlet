@@ -2650,14 +2650,13 @@ struct MainWindow: View {
             projectName: projects.displayName(for: session),
             instructionSources: { model.instructionSources(for: session) },
             account: { [connections = model.connections] in
-                connections.choices(for: [session.harness], includingMoving: true)
-                    .first { $0.connection?.id == session.connection?.id }
-                    .map(SessionRailAccount.init(choice:))
+                SessionRailAccount(choice: connections.choice(for: session.harness, connection: session.connection))
             },
-            chooseAccount: TaskAccountSwitch.supports(session.harness) ? {
-                rememberShellFocus()
-                accountSwitchSession = session
-            } : nil,
+            accountMenu: TaskAccountSwitch.supports(session.harness) ? .local(
+                session: session, store: model.connections, runtimes: model.runtimeSelections,
+                choose: { connection in Task { await model.chooseAccount(connection, for: session) } },
+                manage: { presentAccounts(session.harness) }
+            ) : nil,
             pullRequest: model.pullRequests.pullRequest(for: session.id),
             details: model.pullRequestDetails,
             generatedFiles: { model.generatedFilesBySessionID[session.id] ?? [] },
