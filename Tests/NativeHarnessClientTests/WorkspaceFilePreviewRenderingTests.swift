@@ -358,7 +358,7 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
     }
 
     /// A one-page US Letter PDF with large lines of text down its page.
-    private static func pdfData() throws -> Data {
+    static func pdfData() throws -> Data {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 612, height: 792)
         let consumer = try XCTUnwrap(CGDataConsumer(data: data))

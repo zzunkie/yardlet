@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The inside of one rail card.
 struct SessionRailCardBody: View {
@@ -97,7 +98,9 @@ struct SessionRailOutputsCard: View {
         case "csv", "tsv", "xls", "xlsx", "numbers": "tablecells"
         case "zip": "doc.zipper"
         case "html", "htm": "globe"
-        default: "doc.text"
+        default:
+            UTType(filenameExtension: url.pathExtension)?.conforms(to: .sourceCode) == true
+                ? "chevron.left.forwardslash.chevron.right" : "doc.text"
         }
     }
 }

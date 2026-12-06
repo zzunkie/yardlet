@@ -72,9 +72,9 @@ struct NewTaskWorkspace<Home: View>: View {
             } else {
                 Color.clear.onAppear { closeTab(shown) }
             }
-        } else if shown == "files" {
-            FilesPane(workspaceURL: folder, state: workspaceState.files, onClose: { closeTab("files") },
-                      openInBrowser: { openPage($0.absoluteString) })
+        } else if let tab = workspaceState.shownFileTab {
+            TaskFilesPane(workspaceURL: folder, workspace: workspaceState, tab: tab, onClose: { closeTab(tab.id) },
+                          openInBrowser: { openPage($0.absoluteString) })
                 .id(folder)
         } else if let key = Navigation.browserKey(inTab: shown) {
             browser(key)
@@ -137,13 +137,13 @@ struct NewTaskWorkspace<Home: View>: View {
 
     private var navigation: WorkSurfaceNavigation {
         let tasks = sidePanelTasks
-        let filePath = workspaceState.files.preferences.selectedPath
+        let filePaths = workspaceState.openFilePaths
         return WorkSurfaceNavigation(
             tabs: panels.trailingTabs.compactMap { id in
                 if let taskID = Navigation.taskID(inTab: id) {
                     return tasks?.record(taskID).map { TaskSidePanelTabs.taskTab($0) }
                 }
-                return TaskSidePanelTabs.tab(id, selectedFilePath: filePath, browserTabs: workspaceState.browserTabs)
+                return TaskSidePanelTabs.tab(id, filePaths: filePaths, browserTabs: workspaceState.browserTabs)
             },
             activeID: panels.trailingSurfaceID,
             choices: TaskSidePanelTabs.draftChoices,

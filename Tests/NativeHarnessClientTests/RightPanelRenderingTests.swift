@@ -65,6 +65,70 @@ final class RightPanelRenderingTests: XCTestCase {
         }
     }
 
+    func testOpeningFilesInTheExplorerAndSwitchingAcrossACrowdedStrip() async throws {
+        typealias Nav = TaskSurfaceNavigationProjection
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try WorkspaceFilePreviewRenderingTests.pdfData().write(to: folder.appending(path: "Report.pdf"))
+        try "# Project notes\n\nReview the latest report.\n".write(
+            to: folder.appending(path: "Notes.md"), atomically: true, encoding: .utf8)
+        let task = SessionRecord(harness: .codex, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/usr/bin/false"),
+                                 title: "Review the project files")
+        let workspace = TaskWorkspaceState()
+        workspace.layout.panelWidth = 420
+        workspace.setPanels(Nav.showing("files", in: workspace.panels))
+        let host = WindowlessRender.Host(PanelHost(session: task, workspace: workspace)
+            .background(ParityTheme.canvas).environment(\.colorScheme, .light),
+            size: NSSize(width: 1100, height: 580), appearance: .light)
+        defer { host.close() }
+        let output = try WindowlessRender.directory("file-tabs-qa")
+        await host.settle { workspace.files.matches.contains("Report.pdf") }
+        XCTAssertTrue(host.hosting.pressButton(labeled: "Report.pdf"))
+        await host.settle { workspace.shownFileTab?.title == "Report.pdf" }
+        XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Files")))
+        await host.settle { workspace.panels.trailingSurfaceID == "files" }
+        XCTAssertTrue(host.hosting.pressButton(labeled: "Notes.md"))
+        await host.settle { workspace.shownFileTab?.title == "Notes.md" }
+        let notes = try XCTUnwrap(workspace.openFilePaths.last)
+        let reader = workspace.fileTabs.reader(for: notes, in: task.workspaceURL)
+        await host.settle { reader.document != nil }
+        let viewKey = WorkspaceFilePreviewKind.markdown.preferenceKey
+        let previousView = UserDefaults.standard.string(forKey: viewKey)
+        defer { UserDefaults.standard.set(previousView, forKey: viewKey) }
+        reader.selectFileView(.preview)
+        await host.settle { host.accessibilityElements().contains { $0.description.contains("Project notes") } }
+        try WindowlessRender.writePNG(host.capture().bitmap, to: output.appending(path: "markdown.png"))
+
+        for index in 1...7 {
+            let file = folder.appending(path: "Implementation notes \(index).txt")
+            try "Notes".write(to: file, atomically: true, encoding: .utf8)
+            XCTAssertTrue(workspace.openFileTab(file, in: task.workspaceURL))
+        }
+        XCTAssertNotNil(workspace.openBrowserTab())
+        XCTAssertTrue(workspace.openFileTab(folder.appending(path: "Report.pdf"), in: task.workspaceURL))
+        await host.settle {
+            host.accessibilityElements(visibleOnly: true).contains { $0.label == L10n.format("Close tab %@", "Report.pdf") }
+        }
+        // Wait for the PDF's asynchronously drawn text in the middle of the page.
+        try await waitUntil {
+            let bitmap = try host.capture().bitmap
+            for y in stride(from: bitmap.pixelsHigh / 3, to: bitmap.pixelsHigh * 2 / 3, by: 7) {
+                for x in stride(from: bitmap.pixelsWide * 2 / 3, to: bitmap.pixelsWide * 4 / 5, by: 7) {
+                    if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.redComponent < 0.2 {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+        try WindowlessRender.writePNG(host.capture().bitmap, to: output.appending(path: "crowded-pdf.png"))
+        XCTAssertTrue(host.hosting.pressButton(labeled: L10n.format("Close tab %@", "Report.pdf")))
+        XCTAssertEqual(workspace.panels.trailingSurfaceID, Nav.fileTabID(notes))
+        await host.settle { host.accessibilityElements().contains { $0.description.contains("Project notes") } }
+        try WindowlessRender.writePNG(host.capture().bitmap, to: output.appending(path: "crowded-markdown.png"))
+    }
+
     /// A side panel below the area's header leaves its toggle to the header's, right above it; beside the
     /// conversation, and for the terminal or a panel no header toggles, it keeps its own close button.
     func testAPanelBelowTheAreaHeaderLeavesItsToggleToTheHeader() {

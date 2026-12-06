@@ -31,7 +31,7 @@ struct WorkspaceFileLocation: Equatable, Sendable {
     static func opening(_ url: URL, in workspace: URL) throws -> Self {
         if let inside = try? resolve(url, in: workspace) { return inside }
         let (path, line, column) = try target(of: url, in: workspace)
-        return Self(relativePath: URL(filePath: path).standardizedFileURL.path(percentEncoded: false),
+        return Self(relativePath: URL(filePath: path).standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false),
                     line: line, column: column)
     }
 

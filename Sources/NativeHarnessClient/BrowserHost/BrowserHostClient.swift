@@ -75,7 +75,7 @@ final class BrowserHostClient {
     private var nextCookieImport = 1
 
     /// The most tabs one task keeps, as the Claude app's Browser pane (⌘1…⌘9 reach all of them).
-    nonisolated static let maxTabsPerSession = 9
+    nonisolated static let maxTabsPerSession = TaskSurfaceNavigationProjection.maxTabsPerKind
 
     private(set) var launchCount = 0
     private(set) var hostProcessID: Int?

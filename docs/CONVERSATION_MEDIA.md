@@ -46,7 +46,9 @@ it in place (`TranscriptPictureMovie`, `TranscriptPictureSound`).
   sound is a row with its name and length. No player exists until the person presses play; nothing plays by itself.
 - One plays at a time across the app (`TranscriptMediaPlayback`): starting another pauses it. The controls are the
   Files panel's (`AVPlayerView`), with full screen and picture in picture.
-- Any other file is a chip that opens it in the Files panel.
+- On the Mac, opening a file from a chip, a conversation link, the task's output list or the Files explorer opens
+  a side-panel tab for that file. Opening the same file again selects its tab. The explorer stays available from
+  the panel's + menu. Each task can keep up to nine file tabs alongside its browser pages.
 
 ## Mermaid diagrams
 

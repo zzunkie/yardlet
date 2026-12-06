@@ -67,8 +67,19 @@ enum TaskSidePanelTabs {
 
     /// - Parameter simulator: a Simulator tab by its key, while the panel offers them; without it they are left out.
     @MainActor
-    static func tab(_ id: String, selectedFilePath: String?, browserTabs: TaskBrowserTabs? = nil,
+    static func tab(_ id: String, filePaths: [String] = [], browserTabs: TaskBrowserTabs? = nil,
                     simulator: ((UUID) -> WorkSurfaceTab)? = nil) -> WorkSurfaceTab? {
+        if let path = TaskSurfaceNavigationProjection.filePath(inTab: id) {
+            let url = URL(filePath: path)
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            let peers = filePaths.filter { $0 != path && $0.split(separator: "/").last == parts.last }
+            var length = 1
+            while length < parts.count && peers.contains(where: {
+                $0.split(separator: "/", omittingEmptySubsequences: false).suffix(length).elementsEqual(parts.suffix(length))
+            }) { length += 1 }
+            return WorkSurfaceTab(id: id, title: parts.suffix(length).joined(separator: "/"),
+                                  systemName: SessionRailOutputsCard.symbol(url))
+        }
         if let key = TaskSurfaceNavigationProjection.browserKey(inTab: id) {
             return browserTabs.map { browserTab(key, in: $0) }
         }
@@ -79,8 +90,7 @@ enum TaskSidePanelTabs {
         case "diff":
             WorkSurfaceTab(id: id, title: L10n.string("Review"), systemName: "plus.rectangle")
         case "files":
-            WorkSurfaceTab(id: id, title: selectedFilePath.map { URL(filePath: $0).lastPathComponent } ?? L10n.string("Files"),
-                           systemName: selectedFilePath == nil ? "folder" : "doc.text")
+            WorkSurfaceTab(id: id, title: L10n.string("Files"), systemName: "folder")
         case "sideChat":
             WorkSurfaceTab(id: id, title: L10n.string("Side chat"), systemName: "bubble.left.and.bubble.right")
         case TaskSurfaceNavigationProjection.terminalID:
@@ -125,6 +135,14 @@ enum TaskSidePanelTabs {
         WorkSurfaceTab(id: TaskSurfaceNavigationProjection.simulatorTabID(key),
                        title: device?.name ?? L10n.string("Simulator"),
                        systemName: SimulatorTabSymbol.name(for: device?.platform))
+    }
+}
+
+extension TaskWorkspaceState {
+    var shownFileTab: WorkSurfaceTab? {
+        guard let id = panels.trailingSurfaceID,
+              id == "files" || TaskSurfaceNavigationProjection.filePath(inTab: id) != nil else { return nil }
+        return TaskSidePanelTabs.tab(id, filePaths: openFilePaths)
     }
 }
 
@@ -313,8 +331,14 @@ struct WorkSurfaceHeader<Trailing: View>: View {
             if let navigation {
                 // Offered the row first, the tabs keep their titles while they fit; the empty part after them
                 // takes what they leave rather than half the row.
-                tabStrip(navigation)
-                    .layoutPriority(1)
+                Group {
+                    if navigation.tabs.contains(where: { TaskSurfaceNavigationProjection.filePath(inTab: $0.id) != nil }) {
+                        fittingTabStrip(navigation)
+                    } else {
+                        tabStrip(navigation)
+                    }
+                }
+                .layoutPriority(1)
                 if let newTab = navigation.newTab {
                     ParityHeaderButton(systemName: "plus", help: newTab.help, action: newTab.action)
                 } else if !navigation.choices.isEmpty {
@@ -382,6 +406,25 @@ struct WorkSurfaceHeader<Trailing: View>: View {
     /// lower in a tab's content keeps its own height.
     private var row: WorkSurfaceHeaderRow? { navigation == nil ? nil : sharedRow }
 
+    /// Below the combined icon widths the strip scrolls, leaving the + and panel controls in place.
+    @ViewBuilder
+    private func fittingTabStrip(_ navigation: WorkSurfaceNavigation) -> some View {
+        let count = navigation.tabs.count + (navigation.tabs.contains { $0.id == navigation.activeID } ? 0 : 1)
+        let minimum = PanelTabMetrics.shownMinWidth + CGFloat(max(0, count - 1)) * (PanelTabMetrics.markWidth + PanelTabMetrics.spacing)
+        ViewThatFits(in: .horizontal) {
+            tabStrip(navigation).frame(idealWidth: minimum)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    tabStrip(navigation)
+                }
+                .scrollIndicators(.hidden)
+                .onChange(of: navigation.activeID, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id, anchor: .center) }
+                }
+            }
+        }
+    }
+
     /// Every tab keeps its title while the strip has room, shortened evenly once it has not (`PanelTabStripLayout`).
     private func tabStrip(_ navigation: WorkSurfaceNavigation) -> some View {
         PanelTabStripLayout(shown: navigation.tabs.firstIndex { $0.id == navigation.activeID } ?? navigation.tabs.count) {
@@ -397,6 +440,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                         }
                     }
                 }
+                .id(tab.id)
                 .modifier(PanelTabDrag(owner: navigation.owner, tab: tab.id, preview: dragPreview(tab)))
                 .offset(x: slide(index, navigation))
                 .zIndex(drag?.subject == navigation.owner.map { .panelTab(owner: $0, tab: tab.id) } ? 1 : 0)

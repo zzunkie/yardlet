@@ -1592,7 +1592,7 @@ struct RemoteTaskView: View {
     /// refused close) stays.
     private var sidePanelNavigation: WorkSurfaceNavigation {
         WorkSurfaceNavigation(
-            tabs: panels.trailingTabs.filter { !Self.isBrowserTab($0) }.compactMap { TaskSidePanelTabs.tab($0, selectedFilePath: nil) }
+            tabs: panels.trailingTabs.filter { !Self.isBrowserTab($0) }.compactMap { TaskSidePanelTabs.tab($0) }
                 + browserTabs,
             activeID: panels.trailingSurfaceID,
             choices: sidePanelChoices,

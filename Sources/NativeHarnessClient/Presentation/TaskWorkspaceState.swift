@@ -135,6 +135,8 @@ struct TaskWorkspaceSnapshot: Codable, Equatable {
     /// Each browser tab is a side-panel tab of its own (2026-10-23).
     static let browserTabsPanelsRevision = 3
 
+    static let fileTabsPanelsRevision = 4
+
     /// A snapshot saved before the launcher, whose only side-panel tab is Review, most likely got it
     /// from the panel opening there on its own: it opens to the launcher instead, once. A snapshot
     /// saved before each browser tab was a side-panel tab turns its one Browser tab, which held the
@@ -174,6 +176,16 @@ struct TaskWorkspaceSnapshot: Codable, Equatable {
                 next.browser = BrowserPreviewPreferences(address: saved.address, tabs: saved.tabs,
                                                          selectedTab: saved.selectedTab, pages: pages)
             }
+        }
+        if (panelsRevision ?? 0) < Self.fileTabsPanelsRevision, let path = files?.selectedPath, !path.isEmpty,
+           next.panels.trailingSurfaceID == "files" || next.panels.trailingTabs.contains("files") {
+            let file = TaskSurfaceNavigationProjection.fileTabID(path)
+            let index = next.panels.trailingTabs.firstIndex(of: "files") ?? next.panels.trailingTabs.endIndex
+            if !next.panels.trailingTabs.contains("files") { next.panels.trailingTabs.append("files") }
+            next.panels.trailingTabs.insert(file, at: index + 1)
+            next.panels.recentTrailingTabs = next.panels.recentTrailingTabs.map { $0 == "files" ? file : $0 }
+            if next.panels.trailingSurfaceID == "files" { next.panels.trailingSurfaceID = file }
+            next.files?.selectedPath = nil
         }
         return next
     }
@@ -271,7 +283,8 @@ final class TaskWorkspaceState {
     @ObservationIgnored let conversationRender = ConversationRenderState()
     /// The Files panel's state and the side panel's browser tabs: replaced only when a task takes over
     /// the new-task screen's (`takeOver(from:taskID:)`).
-    private(set) var files: WorkspaceFilesState
+    private(set) var fileTabs: TaskFileTabs
+    var files: WorkspaceFilesState { fileTabs.explorer }
     private(set) var browserTabs: TaskBrowserTabs
     /// The browser engine the task's browser tabs open in, and the observer that keeps them the side
     /// panel's tabs (`attachBrowser`); nil in a build without the engine, where each tab is a WebKit
@@ -315,7 +328,7 @@ final class TaskWorkspaceState {
         railFolds = snapshot.railFolds ?? SessionRailFolds()
         showsSessionRail = snapshot.showsSessionRail
         simulators = snapshot.simulators ?? [:]
-        files = WorkspaceFilesState(preferences: snapshot.files ?? .init())
+        fileTabs = TaskFileTabs(preferences: snapshot.files ?? .init())
         browserTabs = TaskBrowserTabs(pages: snapshot.browser?.pages ?? [], visited: snapshot.browser?.visited ?? [])
         // A Claude subtask is not restored; a saved panel list opens the tab it leads to.
         if let shown = panels.trailingSurfaceID, !TaskSurfaceNavigationProjection.isTab(shown),
@@ -323,6 +336,11 @@ final class TaskWorkspaceState {
             panels.trailingSurfaceID = nil
         }
         panels = TaskSurfaceNavigationProjection.reconciled(panels)
+        let excess = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.filePath(inTab: $0) != nil }
+            .dropFirst(TaskSurfaceNavigationProjection.maxTabsPerKind)
+        if !excess.isEmpty {
+            panels = TaskSurfaceNavigationProjection.closingTrailingTabs(Array(excess), in: panels)
+        }
         transcript.bookmark = snapshot.transcript
         codex.bookmark = snapshot.codex
         transcript.onChange = { [weak self] in self?.onChange?() }
@@ -469,10 +487,10 @@ final class TaskWorkspaceState {
         terminalStartRequested = startRequested
         isExpanded = draft.isExpanded
 
-        let files = draft.files
+        let fileTabs = draft.fileTabs
         let browserTabs = draft.browserTabs
-        draft.replace(files: WorkspaceFilesState(), browserTabs: TaskBrowserTabs())
-        replace(files: files, browserTabs: browserTabs)
+        draft.replace(fileTabs: TaskFileTabs(), browserTabs: TaskBrowserTabs())
+        replace(fileTabs: fileTabs, browserTabs: browserTabs)
 
         let shells = draft.terminalTabs.filter { !$0.hasEnded }
         if !shells.isEmpty {
@@ -498,10 +516,10 @@ final class TaskWorkspaceState {
         draft.onChange?()
     }
 
-    private func replace(files: WorkspaceFilesState, browserTabs: TaskBrowserTabs) {
+    private func replace(fileTabs: TaskFileTabs, browserTabs: TaskBrowserTabs) {
         self.files.onChange = nil
         self.browserTabs.onChange = nil
-        self.files = files
+        self.fileTabs = fileTabs
         self.browserTabs = browserTabs
         files.onChange = { [weak self] in self?.onChange?() }
         browserTabs.onChange = { [weak self] in self?.onChange?() }
@@ -518,7 +536,7 @@ final class TaskWorkspaceState {
                                      browser: browserTabs.preferences(order: browserKeys, latest: latestBrowser),
                                      railFolds: railFolds.isDefault ? nil : railFolds,
                                      showsSessionRail: showsSessionRail,
-                                     panelsRevision: TaskWorkspaceSnapshot.browserTabsPanelsRevision,
+                                     panelsRevision: TaskWorkspaceSnapshot.fileTabsPanelsRevision,
                                      simulators: simulators.isEmpty ? nil : simulators)
     }
 
@@ -533,6 +551,7 @@ final class TaskWorkspaceState {
         let closesSideChat = panels.trailingTabs.contains("sideChat") && !value.trailingTabs.contains("sideChat")
         let closedSimulators = TaskSurfaceNavigationProjection.simulatorKeys(in: panels)
             .filter { !value.trailingTabs.contains(TaskSurfaceNavigationProjection.simulatorTabID($0)) }
+        fileTabs.releaseClosedReaders(in: value)
         panels = value
         onChange?()
         if closesSideChat { onSideChatClose?() }

@@ -34,6 +34,7 @@ struct YardletSplitCommandSet {
 /// The window's task tabs (`SplitStore.tabs`) for the File and Window menus.
 struct YardletTabCommandSet {
     var canCloseTab = false
+    var closeFileTab: (() -> Void)?
     var canReopenClosedTab = false
     var newTab: () -> Void = {}
     var closeTab: () -> Void = {}
@@ -55,8 +56,8 @@ struct YardletTabCommands: Commands {
                 .disabled(tabs == nil)
         }
         CommandGroup(replacing: .saveItem) {
-            if let tabs, tabs.canCloseTab {
-                Button(L10n.string("Close Tab")) { tabs.closeTab() }
+            if let tabs, tabs.canCloseTab || tabs.closeFileTab != nil {
+                Button(L10n.string("Close Tab")) { (tabs.closeFileTab ?? tabs.closeTab)() }
                     .keyboardShortcut(MacShortcut.closeTab.menuBinding)
                 Button(L10n.string("Close Window")) { NSApp.keyWindow?.performClose(nil) }
                     .keyboardShortcut(MacShortcut.closeWindow.menuBinding)

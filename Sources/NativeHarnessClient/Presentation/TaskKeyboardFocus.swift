@@ -21,7 +21,7 @@ enum TaskFocusTarget: Equatable {
 
     static func visibleContent(in panels: TaskSurfaceNavigationProjection.PanelState) -> Self {
         if panels.trailingSurfaceID == TaskSurfaceNavigationProjection.terminalID { return .terminal }
-        if panels.trailingSurfaceID == "files" { return .files }
+        if panels.trailingSurfaceID == "files" || TaskSurfaceNavigationProjection.filePath(inTab: panels.trailingSurfaceID) != nil { return .files }
         if panels.trailingSurfaceID == "sideChat" { return .sideChat }
         if TaskSurfaceNavigationProjection.browserKey(inTab: panels.trailingSurfaceID) != nil { return .browser }
         if panels.trailingSurfaceID == "diff" { return .diff }

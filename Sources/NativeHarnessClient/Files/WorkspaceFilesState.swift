@@ -193,8 +193,10 @@ final class WorkspaceFilesState {
                 try Task.checkCancellation()
                 var shown: WorkspaceFileDocument?
                 if case let .document(file) = content, let draft {
+                    let editable = !provider.isLocal || !location.isOutsideWorkspace
                     shown = await Task.detached(priority: .utility) {
-                        WorkspaceFileDocument(path: file.path, text: draft.text, sourceDigest: draft.digest, encoding: draft.encoding)
+                        WorkspaceFileDocument(path: file.path, text: draft.text, sourceDigest: draft.digest,
+                                              encoding: draft.encoding, isEditable: editable)
                     }.value
                 }
                 guard let self, !Task.isCancelled, self.loadID == id else { return }

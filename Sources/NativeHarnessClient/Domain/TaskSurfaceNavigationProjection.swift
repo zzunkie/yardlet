@@ -84,6 +84,17 @@ enum TaskSurfaceNavigationProjection {
     /// The terminal, below the conversation (`PanelState.isTerminalPresented`) or, with the terminal set to
     /// open on the right, as a side-panel tab of this id.
     static let terminalID = "terminal"
+    /// Files and browser pages each have their own per-task allowance.
+    static let maxTabsPerKind = 9
+    private static let fileTabPrefix = "file:"
+
+    static func fileTabID(_ path: String) -> String { fileTabPrefix + path }
+
+    static func filePath(inTab id: String?) -> String? {
+        guard let id, id.hasPrefix(fileTabPrefix), id.count > fileTabPrefix.count else { return nil }
+        return String(id.dropFirst(fileTabPrefix.count))
+    }
+
     private static let taskTabPrefix = "task:"
     private static let browserTabPrefix = "browser:"
     private static let simulatorTabPrefix = "simulator:"
@@ -138,7 +149,7 @@ enum TaskSurfaceNavigationProjection {
     /// A surface that stays in the strip as a tab.
     static func isTab(_ id: String) -> Bool {
         trailingTabIDs.contains(id) || id == terminalID || taskID(inTab: id) != nil || browserKey(inTab: id) != nil
-            || simulatorKey(inTab: id) != nil
+            || simulatorKey(inTab: id) != nil || filePath(inTab: id) != nil
     }
 
     static func focusedIndex(surfaceIDs: [String], focusedID: String?) -> Int? {
@@ -167,8 +178,7 @@ enum TaskSurfaceNavigationProjection {
              launcherID:
             .trailing
         default:
-            taskID(inTab: surfaceID) != nil || browserKey(inTab: surfaceID) != nil || simulatorKey(inTab: surfaceID) != nil
-                ? .trailing : .primary
+            isTab(surfaceID) ? .trailing : .primary
         }
     }
 
@@ -218,7 +228,8 @@ enum TaskSurfaceNavigationProjection {
         return reconciled(next)
     }
 
-    /// Closes one tab. The panel moves to the tab used before it, and hides after its last tab closes.
+    /// Closing a file selects its neighbor. Other tabs return to the tab used before them.
+    /// Closing the last tab hides the panel.
     static func closingTrailingTab(_ surfaceID: String, in state: PanelState) -> PanelState {
         closingTrailingTabs([surfaceID], in: state)
     }
@@ -231,8 +242,13 @@ enum TaskSurfaceNavigationProjection {
         next.trailingTabs.removeAll { closing.contains($0) }
         next.recentTrailingTabs.removeAll { closing.contains($0) }
         if let shown = next.trailingSurfaceID, closing.contains(shown) {
-            next.trailingSurfaceID = next.recentTrailingTabs.first(where: next.trailingTabs.contains)
-                ?? next.trailingTabs.last
+            if filePath(inTab: shown) != nil, let index = state.trailingTabs.firstIndex(of: shown) {
+                next.trailingSurfaceID = state.trailingTabs.dropFirst(index + 1).first { !closing.contains($0) }
+                    ?? next.trailingTabs.last
+            } else {
+                next.trailingSurfaceID = next.recentTrailingTabs.first(where: next.trailingTabs.contains)
+                    ?? next.trailingTabs.last
+            }
         }
         return reconciled(next)
     }

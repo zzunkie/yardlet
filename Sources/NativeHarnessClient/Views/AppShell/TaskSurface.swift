@@ -165,9 +165,9 @@ struct TaskDetail: View {
                         }
                     } else if let key = TaskSurfaceNavigationProjection.browserKey(inTab: panelState.trailingSurfaceID) {
                         browserTabPane(key)
-                    } else if panelState.trailingSurfaceID == "files" {
-                        FilesPane(workspaceURL: session.workspaceURL, state: workspaceState.files,
-                                  onClose: { closeSidePanelTab("files") }, openInBrowser: openInTaskBrowser)
+                    } else if let tab = workspaceState.shownFileTab {
+                        TaskFilesPane(workspaceURL: session.workspaceURL, workspace: workspaceState, tab: tab,
+                                      onClose: { closeSidePanelTab(tab.id) }, openInBrowser: openInTaskBrowser)
                     } else if let id = panelState.trailingSurfaceID,
                               let key = TaskSurfaceNavigationProjection.simulatorKey(inTab: id) {
                         if offersSimulator, let simulatorPanel {
@@ -900,13 +900,14 @@ struct TaskDetail: View {
     }
 
     private var sidePanelNavigation: WorkSurfaceNavigation {
+        let filePaths = workspaceState.openFilePaths
         let tasks = sidePanelTasks
         return WorkSurfaceNavigation(
             tabs: panelState.trailingTabs.compactMap { id in
                 if let taskID = TaskSurfaceNavigationProjection.taskID(inTab: id) {
                     return tasks?.record(taskID).map { TaskSidePanelTabs.taskTab($0) }
                 }
-                return TaskSidePanelTabs.tab(id, selectedFilePath: workspaceState.files.preferences.selectedPath,
+                return TaskSidePanelTabs.tab(id, filePaths: filePaths,
                                              browserTabs: workspaceState.browserTabs,
                                              simulator: simulatorTabs)
             },
