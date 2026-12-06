@@ -52,7 +52,7 @@ enum CodeModePreference {
     /// Whether a task of this harness gets Code Mode (the five-gate structure). In `auto`, Codex and
     /// Pi never do (each runs its own code mode; Pi's reaches an MCP server's tools by default,
     /// docs/mcp.md "Control tool exposure"); every other harness does, regardless of connector count.
-    static func isOn(_ mode: Mode, harness: HarnessKind?, connectorToolCount: Int) -> Bool {
+    static func isOn(_ mode: Mode, harness: HarnessKind?) -> Bool {
         switch mode {
         case .off: return false
         case .auto:

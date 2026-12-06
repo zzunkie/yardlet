@@ -2537,6 +2537,7 @@
 "Item: %@" = "項目: %@";
 "Allow this task to run these browser actions?" = "このタスクに次のブラウザ操作の実行を許可しますか？";
 "Allow this task to run this browser action?" = "このタスクにこのブラウザ操作の実行を許可しますか？";
+"Allow this task to run simulator actions?" = "このタスクにシミュレーター操作の実行を許可しますか？";
 "Allow this task to use %@ in %@?" = "このタスクに %2$@ の %1$@ の使用を許可しますか？";
 "Allow this task to read from %@?" = "このタスクに %@ からの読み取りを許可しますか？";
 "First read: %@. Its later reads from %@ go without asking." = "最初の読み取り: %1$@。以降の %2$@ からの読み取りは確認なしで行われます。";

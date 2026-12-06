@@ -2642,6 +2642,7 @@
 "Item: %@" = "Item: %@";
 "Allow this task to run these browser actions?" = "Allow this task to run these browser actions?";
 "Allow this task to run this browser action?" = "Allow this task to run this browser action?";
+"Allow this task to run simulator actions?" = "Allow this task to run simulator actions?";
 "Allow this task to use %@ in %@?" = "Allow this task to use %@ in %@?";
 "Allow this task to read from %@?" = "Allow this task to read from %@?";
 "First read: %@. Its later reads from %@ go without asking." = "First read: %@. Its later reads from %@ go without asking.";

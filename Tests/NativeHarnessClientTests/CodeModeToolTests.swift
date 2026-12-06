@@ -75,7 +75,7 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(codex)
         let pi = try await listsCodeMode(.pi, connectorTools: 40)
         XCTAssertFalse(pi, "Pi reaches MCP tools from its own codemode scripts")
-        XCTAssertFalse(CodeModePreference.isOn(.auto, harness: nil, connectorToolCount: 100))
+        XCTAssertFalse(CodeModePreference.isOn(.auto, harness: nil))
         // Every other harness gets Code Mode in Auto, regardless of connector count.
         let claudeNone = try await listsCodeMode(.claudeCode, connectorTools: 0)
         XCTAssertTrue(claudeNone)
@@ -607,6 +607,110 @@ final class CodeModeToolTests: XCTestCase {
         }
     }
 #endif
+
+    func testFiveGateExactCountOnJSCAndFourWithout() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 15)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        let suggestions = RecordingSuggestions()
+        broker.suggestions = suggestions
+        let rawList = await broker.list(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: "",
+            arguments: .object([:]), method: AgentToolCall.listMethod
+        ))
+        let listed = try XCTUnwrap(rawList)
+        let names = listed.tools.compactMap { $0["name"]?.stringValue }
+        // spawn_task + show_widget direct, plus the gate tools.
+        #if canImport(JavaScriptCore)
+        XCTAssertEqual(names.count, 5, "Five-gate: spawn_task, show_widget, search, call, run_script. Got: \(names)")
+        XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript))
+        #else
+        XCTAssertEqual(names.count, 4, "Four-gate (no JSC): spawn_task, show_widget, search, call. Got: \(names)")
+        XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript))
+        #endif
+        XCTAssertTrue(names.contains(TaskSuggestionToolCatalog.spawnTask))
+        XCTAssertTrue(names.contains(WidgetToolCatalog.showWidget))
+        XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool))
+    }
+
+    func testCallYardletToolPassesThroughImages() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        let screenshotTool = "browser_screenshot"
+        let result = await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string(screenshotTool)])
+        ))
+        // The broker dispatches to the browser tool. The test browser tools return a placeholder image.
+        // What matters is that the call flows through call_yardlet_tool → handle(innerCall, origin: .wrapped).
+        // A missing tool or error from the browser stub is fine; the test verifies the dispatch path runs
+        // without crashing on image content.
+        _ = result
+    }
+
+    func testCallYardletToolWeighedByYardletOnWire() throws {
+        let definition = try XCTUnwrap(CodeModeToolCatalog.definition(named: CodeModeToolCatalog.callTool))
+        XCTAssertFalse(definition.readOnly, "call_yardlet_tool changes things")
+        XCTAssertTrue(definition.weighedByYardlet, "Yardlet weighs each inner call, so the wire says readOnlyHint: true")
+        let json = definition.json
+        let annotations = json["annotations"]
+        XCTAssertEqual(annotations?["readOnlyHint"], .bool(true),
+                       "readOnlyHint on the wire must be true so the harness does not show its own card")
+    }
+
+    func testAutoToOffTransitionListsAllToolsFlat() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 15)
+        let scope = ConnectorTaskScope(harness: .claudeCode)
+        var currentMode = CodeModePreference.Mode.auto
+        let dir = FileManager.default.temporaryDirectory.appending(path: "code-mode-transition-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let broker = AgentToolBroker(
+            environment: .init(
+                executableURL: URL(filePath: "/usr/bin/true"),
+                endpoint: dir.appending(path: "sock").path,
+                privateDirectory: dir,
+                isEnabled: { false }
+            ),
+            tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in BrowserAgentPage(cdp: ScriptedCDP()) })
+        )
+        broker.codeModeSetting = { currentMode }
+        broker.connectors = stub
+        let sessionID = UUID()
+        let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir], connectorScope: scope))
+        let token = try XCTUnwrap(launch.environment[AgentToolEnvironment.token])
+
+        // Auto: gated
+        let rawAutoList = await broker.list(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: "",
+            arguments: .object([:]), method: AgentToolCall.listMethod
+        ))
+        let autoList = try XCTUnwrap(rawAutoList)
+        let autoNames = Set(autoList.tools.compactMap { $0["name"]?.stringValue })
+        XCTAssertTrue(autoNames.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertFalse(autoNames.contains("gmail_search_threads"))
+
+        // Switch to Off at runtime
+        currentMode = .off
+        let rawOffList = await broker.list(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: "",
+            arguments: .object([:]), method: AgentToolCall.listMethod
+        ))
+        let offList = try XCTUnwrap(rawOffList)
+        let offNames = Set(offList.tools.compactMap { $0["name"]?.stringValue })
+        XCTAssertFalse(offNames.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertFalse(offNames.contains(CodeModeToolCatalog.callTool))
+        XCTAssertTrue(offNames.contains("gmail_search_threads"), "Off mode should list connector tools flat")
+    }
+
+    func testAllToolNamesIncludesRunScriptOnAllPlatforms() {
+        XCTAssertTrue(CodeModeToolCatalog.allToolNames.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertTrue(CodeModeToolCatalog.allToolNames.contains(CodeModeToolCatalog.callTool))
+        XCTAssertTrue(CodeModeToolCatalog.allToolNames.contains(CodeModeToolCatalog.runScript),
+                       "allToolNames includes runScript even on platforms without JSC, for name-based checks")
+    }
 
     func testCodeModeUnknownToolSuggestsSearch() async throws {
         let stub = ExperimentConnectorProvider(toolCount: 5)

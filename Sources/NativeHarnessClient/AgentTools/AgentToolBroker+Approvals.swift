@@ -3,7 +3,7 @@ import YardletAgentTools
 
 // Yardlet's own approvals for agent tool calls (docs/AGENT_BROWSER_TOOLS.md, "Approvals"). They are weighed
 // where a tool actually runs, here, rather than by the name the harness saw, so a call made inside
-// `run_yardlet_script`, `call_connector_tool`, `call_simulator_tool` or `browser_batch` is weighed as a direct
+// `call_yardlet_tool`, `run_yardlet_script`, `call_connector_tool`, `call_simulator_tool` or `browser_batch` is weighed as a direct
 // one would be, and a harness's own card is not followed by a second one:
 //
 // - A read-only task (Plan, Codex's read-only) runs only what changes nothing: the read-only tools, scrolling

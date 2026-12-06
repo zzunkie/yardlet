@@ -2537,6 +2537,7 @@
 "Item: %@" = "항목: %@";
 "Allow this task to run these browser actions?" = "이 작업이 다음 브라우저 동작을 실행하도록 허용할까요?";
 "Allow this task to run this browser action?" = "이 작업이 이 브라우저 동작을 실행하도록 허용할까요?";
+"Allow this task to run simulator actions?" = "이 작업이 시뮬레이터 동작을 실행하도록 허용할까요?";
 "Allow this task to use %@ in %@?" = "이 작업이 %2$@에서 %1$@을(를) 사용하도록 허용할까요?";
 "Allow this task to read from %@?" = "이 작업이 %@에서 읽도록 허용할까요?";
 "First read: %@. Its later reads from %@ go without asking." = "처음 읽는 도구: %1$@. 이후 %2$@에서 읽을 때는 묻지 않습니다.";

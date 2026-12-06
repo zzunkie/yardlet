@@ -174,8 +174,8 @@ final class AgentToolApprovalTests: XCTestCase {
         for tool in [SessionToolCatalog.readTask, SessionToolCatalog.runAgent, SessionToolCatalog.createTask,
                      AgentToolCatalog.scroll, AgentToolCatalog.resize, AgentToolCatalog.snapshot,
                      AgentToolCatalog.tabList, AgentToolCatalog.screenshot, AgentToolCatalog.consoleMessages,
-                     AgentToolCatalog.waitFor, CodeModeToolCatalog.runScript, ConnectorGatewayToolCatalog.callTool,
-                     SimulatorGatewayToolCatalog.callTool] {
+                     AgentToolCatalog.waitFor, CodeModeToolCatalog.callTool, CodeModeToolCatalog.runScript,
+                     ConnectorGatewayToolCatalog.callTool, SimulatorGatewayToolCatalog.callTool] {
             let refusal = await broker.approvalRefusal(tool: tool, arguments: .object([:]), sessionID: session, origin: .direct)
             XCTAssertNil(refusal, tool)
         }
@@ -325,6 +325,7 @@ final class AgentToolApprovalTests: XCTestCase {
     }
 
     func testHarnessCardsOfferNoLastingAllowForWhatYardletAsksEachTime() {
+        XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(CodeModeToolCatalog.callTool)"))
         XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(CodeModeToolCatalog.runScript)"))
         XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(AgentToolCatalog.batch)"))
         func codexCard(server: String, tool: String) -> [String] {

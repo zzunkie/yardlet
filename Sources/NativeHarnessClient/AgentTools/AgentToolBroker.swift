@@ -193,8 +193,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     /// once its harness is told the list changed (`toolsMayHaveChanged`).
     var sharesTerminal: @MainActor () -> Bool = { TerminalSharingPreference.isOn() }
     /// The person's MCP Code Mode choice (`CodeModePreference`). Where it is on for a task
-    /// (`codeModeIsOn`), the task gets `search_yardlet_tools` and `run_yardlet_script` in place of its
-    /// connector tools' schemas.
+    /// (`codeModeIsOn`), the task gets `search_yardlet_tools`, `call_yardlet_tool` and
+    /// `run_yardlet_script` in place of its connector tools' schemas.
     var codeModeSetting: @MainActor () -> CodeModePreference.Mode = { CodeModePreference.mode() }
     /// The app, which answers the scheduled-task tools. Nil, as in tests, offers none.
     weak var schedules: (any ScheduleToolHandling)?
@@ -308,7 +308,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             AgentToolEnvironment.session: localSessionID.uuidString,
             AgentToolEnvironment.appProcess: String(ProcessInfo.processInfo.processIdentifier)
         ]
-        if CodeModePreference.isOn(codeModeSetting(), harness: connectorScope?.harness, connectorToolCount: 0) {
+        if CodeModePreference.isOn(codeModeSetting(), harness: connectorScope?.harness) {
             launchEnvironment[AgentToolEnvironment.codeModeHint] = "1"
         }
         // Antigravity persists the session's `mcpServers` spec in its conversation database and
@@ -435,7 +435,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
 
     private func run(_ call: AgentToolCall, origin: AgentToolCallOrigin) async -> AgentToolResult {
         guard let sessionID = authorizedSession(call) else { return Self.unrecognizedToken }
-        if CodeModeToolCatalog.definition(named: call.tool) != nil,
+        if CodeModeToolCatalog.allToolNames.contains(call.tool),
            !codeModeIsOn(for: sessionID) {
             return .failure("MCP Code Mode is off for this task. It is set in Yardlet's Settings → General → Tasks.",
                             .refused, retry: .no)
@@ -520,7 +520,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         if ConnectorGatewayToolCatalog.definition(named: call.tool) != nil {
             return await handleConnectorGateway(call, for: sessionID)
         }
-        if CodeModeToolCatalog.definition(named: call.tool) != nil {
+        if CodeModeToolCatalog.allToolNames.contains(call.tool) {
             return await handleCodeMode(call, for: sessionID)
         }
         if let refusal = await connectorApprovalRefusal(tool: call.tool, sessionID: sessionID, origin: origin,
@@ -693,7 +693,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                 + "so its view appears in the conversation.", .invalidArguments, retry: .withChanges)
         }
         // The gate tools and other wrappers cannot be nested.
-        if CodeModeToolCatalog.definition(named: innerTool) != nil
+        if CodeModeToolCatalog.allToolNames.contains(innerTool)
             || innerTool == SimulatorGatewayToolCatalog.callTool
             || innerTool == ConnectorGatewayToolCatalog.callTool {
             return .failure("\(innerTool) is a gate tool and cannot be called through \(CodeModeToolCatalog.callTool).",
@@ -863,8 +863,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     }
 
     private func codeModeIsOn(for sessionID: UUID) -> Bool {
-        CodeModePreference.isOn(codeModeSetting(), harness: connectorScopes[sessionID]?.harness,
-                                connectorToolCount: 0)
+        CodeModePreference.isOn(codeModeSetting(), harness: connectorScopes[sessionID]?.harness)
     }
 
     private func usesCompactToolSurface(for sessionID: UUID) -> Bool {
@@ -872,7 +871,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     }
 
     private static let ownReservedNames: Set<String> = {
-        var names: Set<String> = []
+        var names = CodeModeToolCatalog.allToolNames
         let catalogs: [[AgentToolDefinition]] = [
             TaskSuggestionToolCatalog.tools,
             SessionToolCatalog.tools,
@@ -918,21 +917,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
 
     private func tools(for sessionID: UUID) async -> [ToolJSON] {
         let compact = usesCompactToolSurface(for: sessionID)
-        let browserOn = browserToolsByTask[sessionID] != false
-        let browserDefinitions = browserOn ? AgentToolCatalog.browserTools : []
-        let vaultDefinitions = browserOn && vault?.offersTool == true ? [VaultToolCatalog.tool] : []
-        let simulatorUsable = simulatorToolsByTask[sessionID] == true && simulators?.simulatorPlatformIsUsable == true
-        let simulatorDefinitions: [AgentToolDefinition]
-        if simulatorUsable {
-            simulatorDefinitions = compact ? SimulatorGatewayToolCatalog.tools : SimulatorToolCatalog.tools
-        } else {
-            simulatorDefinitions = []
-        }
         let suggestionDefinitions = suggestions == nil ? [] : TaskSuggestionToolCatalog.tools
         let widgetDefinitions = offersWidget(to: sessionID) ? [WidgetToolCatalog.tool] : []
-        let sessionDefinitions = sessions == nil ? [] : (SessionToolCatalog.tools + SettingsToolCatalog.tools)
-        let terminalDefinitions = sessions != nil && sharesTerminal() ? [TerminalToolCatalog.tool] : []
-        let scheduleDefinitions = schedules == nil ? [] : ScheduleToolCatalog.tools
 
         let codeMode = codeModeIsOn(for: sessionID)
 
@@ -952,6 +938,19 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         }
 
         // Code Mode off: every tool is listed flat, as the escape hatch.
+        let browserOn = browserToolsByTask[sessionID] != false
+        let browserDefinitions = browserOn ? AgentToolCatalog.browserTools : []
+        let vaultDefinitions = browserOn && vault?.offersTool == true ? [VaultToolCatalog.tool] : []
+        let simulatorUsable = simulatorToolsByTask[sessionID] == true && simulators?.simulatorPlatformIsUsable == true
+        let simulatorDefinitions: [AgentToolDefinition]
+        if simulatorUsable {
+            simulatorDefinitions = compact ? SimulatorGatewayToolCatalog.tools : SimulatorToolCatalog.tools
+        } else {
+            simulatorDefinitions = []
+        }
+        let sessionDefinitions = sessions == nil ? [] : (SessionToolCatalog.tools + SettingsToolCatalog.tools)
+        let terminalDefinitions = sessions != nil && sharesTerminal() ? [TerminalToolCatalog.tool] : []
+        let scheduleDefinitions = schedules == nil ? [] : ScheduleToolCatalog.tools
         let connectorTools = await filteredConnectorTools(for: sessionID)
         // Antigravity's compact surface still uses its connector gateway when Code Mode is off.
         let coreDefinitions = browserDefinitions + vaultDefinitions + simulatorDefinitions + suggestionDefinitions

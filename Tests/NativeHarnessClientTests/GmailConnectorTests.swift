@@ -485,7 +485,7 @@ final class GmailConnectorTests: XCTestCase {
                 let list = try XCTUnwrapAsync(await broker.list(AgentToolCall(
                     token: token, session: task.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod)))
                 let names = list.tools.compactMap { $0["name"]?.stringValue }
-                if CodeModePreference.isOn(mode, harness: harness, connectorToolCount: 3) {
+                if CodeModePreference.isOn(mode, harness: harness) {
                     XCTAssertEqual(mode, .auto)
                     XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript), harness.rawValue)
                     XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, harness.rawValue)

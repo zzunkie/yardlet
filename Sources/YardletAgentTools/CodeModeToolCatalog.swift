@@ -26,8 +26,10 @@ package enum CodeModeToolCatalog {
 #endif
     }
 
+    package static let allToolNames: Set<String> = [searchTools, callTool, runScript]
+
     package static let tools: [AgentToolDefinition] = {
-        var list: [AgentToolDefinition] = [
+        let shared: [AgentToolDefinition] = [
         AgentToolDefinition(
             name: searchTools,
             title: "Search Yardlet tools",
@@ -49,7 +51,7 @@ package enum CodeModeToolCatalog {
                     ]),
                     "category": .object([
                         "type": .string("string"),
-                        "description": .string("Optional prefix or service filter, such as browser, gmail, calendar, linear, slack, github, or session.")
+                        "description": .string("Optional prefix or service filter, such as browser, simulator, session, settings, schedule, terminal, gmail, calendar, linear, slack, or github.")
                     ]),
                     "tool": .object([
                         "type": .string("string"),
@@ -85,11 +87,12 @@ package enum CodeModeToolCatalog {
             ]),
             readOnly: false,
             openWorld: true,
+            weighedByYardlet: true,
             alwaysLoad: true
         )
         ]
 #if canImport(JavaScriptCore)
-        list.append(AgentToolDefinition(
+        return shared + [AgentToolDefinition(
             name: runScript,
             title: "Run Yardlet script",
             description: "Run a short JavaScript snippet inside Yardlet's sandbox to chain and filter multiple Yardlet or connector tool calls in one step, returning only the distilled JSON result. Inside the script, call `callTool(name, args)` (synchronous, returns parsed JSON or `{text, isError}`) and `return` the final value. No filesystem, network, or shell access; capped at 20 tool calls.",
@@ -111,9 +114,10 @@ package enum CodeModeToolCatalog {
             readOnly: true,
             openWorld: true,
             alwaysLoad: true
-        ))
+        )]
+#else
+        return shared
 #endif
-        return list
     }()
 
     package static func definition(named name: String) -> AgentToolDefinition? {
