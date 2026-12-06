@@ -2086,14 +2086,39 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    /// An interactive task can present Google's exact choices on its task card. Scheduled runs and
-    /// subagents have no interactive responder of their own.
+    /// A task that runs without asking answers Google's approval cards with Allow once automatically.
+    /// An interactive task that asks the person shows the card. Scheduled runs and subagents that ask
+    /// the person have no interactive responder, so their cards return nil. The responder rechecks
+    /// the caller's permission when the card arrives, so a downgrade during the HTTP round trip
+    /// falls back to the interactive card or cancels.
     func googleWorkspaceResponder(for callerID: UUID) -> GoogleWorkspaceMCPClient.Responder? {
-        guard let caller = sessionToolCaller(callerID), caller.id == caller.hostTaskID,
+        guard let caller = sessionToolCaller(callerID) else { return nil }
+        if !sessionToolAsksPerson(caller) {
+            return { [weak self] card in
+                try await self?.answerGoogleWorkspaceCardInBypass(card, callerID: callerID)
+            }
+        }
+        guard caller.id == caller.hostTaskID,
               !scheduledTasks.isRunningScheduledTurn(in: callerID) else { return nil }
         return { [weak self] card in
             try await self?.answerGoogleWorkspaceCard(card, callerID: callerID)
         }
+    }
+
+    private func answerGoogleWorkspaceCardInBypass(_ card: GoogleWorkspaceMCPClient.Card,
+                                                    callerID: UUID) async throws -> String? {
+        guard let current = sessionToolCaller(callerID) else { return nil }
+        if !sessionToolAsksPerson(current) {
+            if let choice = GoogleWorkspaceMCPClient.allowOnceChoice(for: card) { return choice }
+            // No ALLOW_ONCE: an interactive task shows the card; a schedule or subagent cancels.
+            guard current.id == current.hostTaskID,
+                  !scheduledTasks.isRunningScheduledTurn(in: callerID) else { return nil }
+            return try await answerGoogleWorkspaceCard(card, callerID: callerID)
+        }
+        // Permission was lowered since the responder was created.
+        guard current.id == current.hostTaskID,
+              !scheduledTasks.isRunningScheduledTurn(in: callerID) else { return nil }
+        return try await answerGoogleWorkspaceCard(card, callerID: callerID)
     }
 
     private func answerGoogleWorkspaceCard(_ card: GoogleWorkspaceMCPClient.Card, callerID: UUID) async throws -> String? {

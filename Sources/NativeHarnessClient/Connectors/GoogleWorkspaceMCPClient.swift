@@ -15,6 +15,9 @@ struct GoogleWorkspaceMCPClient: Sendable {
         let detail: String
         let actions: [PermissionRequestAction]
     }
+    static func allowOnceChoice(for card: Card) -> String? {
+        card.actions.contains(where: { $0.id == "ALLOW_ONCE" }) ? "ALLOW_ONCE" : nil
+    }
     typealias Responder = @Sendable (Card) async throws -> String?
     typealias RefreshToken = @Sendable (String) async throws -> String
 

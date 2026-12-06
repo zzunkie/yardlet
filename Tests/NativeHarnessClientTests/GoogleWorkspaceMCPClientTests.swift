@@ -150,6 +150,48 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
         XCTAssertEqual(last["params"]?["inputResponses"]?["request"]?["action"], .string("cancel"))
     }
 
+    func testAllowOnceChoicePicksAllowOnceAndIgnoresAlwaysOptions() async throws {
+        let server = GoogleScriptedServer([.form(), .done])
+        let client = GoogleWorkspaceMCPClient(endpoint: endpoint, transport: server)
+        let result = try await client.callTool(name: "send_message", arguments: .object([:]),
+                                                accountAddress: address, token: token, responder: { card in
+            XCTAssertTrue(card.actions.contains { $0.id == "ALLOW_ONCE" })
+            XCTAssertTrue(card.actions.contains { $0.id == "ALLOW_AUDIENCE_ALWAYS" })
+            return GoogleWorkspaceMCPClient.allowOnceChoice(for: card)
+        })
+        XCTAssertFalse(result == .null)
+        let requests = await server.requests
+        XCTAssertEqual(requests.count, 2)
+        let envelope = try JSONDecoder().decode(ToolJSON.self, from: XCTUnwrap(requests.last?.httpBody))
+        XCTAssertEqual(envelope["params"]?["inputResponses"]?["request"]?["content"]?["choice"], .string("ALLOW_ONCE"))
+    }
+
+    func testAllowOnceChoiceReturnsNilWhenNoAllowOnce() async throws {
+        let noAllowOnce = GoogleScriptedServer.Frame(body: """
+        {"id":1,"result":{"resultType":"input_required","requestState":"opaque","inputRequests":{"request":{
+          "method":"elicitation/create","params":{"mode":"form","message":"Unusual action",
+          "requestedSchema":{"type":"object","title":"Special","properties":{"choice":{"oneOf":[
+          {"const":"DENY_ONCE","title":"Deny"},
+          {"const":"ALLOW_TOOL_ALWAYS","title":"Always for tool"}]}}}}}}}}
+        """)
+        let server = GoogleScriptedServer([noAllowOnce, .denied])
+        let client = GoogleWorkspaceMCPClient(endpoint: endpoint, transport: server)
+        do {
+            _ = try await client.callTool(name: "send_message", arguments: .object([:]),
+                                           accountAddress: address, token: token, responder: { card in
+                XCTAssertNil(GoogleWorkspaceMCPClient.allowOnceChoice(for: card))
+                return GoogleWorkspaceMCPClient.allowOnceChoice(for: card)
+            })
+            XCTFail("Expected denial")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "UserDeniedAction")
+        }
+        let requests = await server.requests
+        XCTAssertEqual(requests.count, 2)
+        let envelope = try JSONDecoder().decode(ToolJSON.self, from: XCTUnwrap(requests.last?.httpBody))
+        XCTAssertEqual(envelope["params"]?["inputResponses"]?["request"]?["action"], .string("cancel"))
+    }
+
     func testDiagnosticsAndSingleTokenRefresh() async throws {
         let unauthorized = GoogleScriptedServer.Frame(body: "", status: 401)
         let cases: [([GoogleScriptedServer.Frame], GoogleWorkspaceMCPError)] = [
