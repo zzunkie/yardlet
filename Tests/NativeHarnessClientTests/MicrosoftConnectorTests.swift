@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
@@ -44,9 +45,9 @@ final class MicrosoftConnectorTests: XCTestCase {
     }
 
     private func call(_ center: ConnectorCenter, _ name: String, _ arguments: [String: ToolJSON] = [:],
-                      folders: [URL] = []) async throws -> AgentToolResult {
+                      folders: [URL] = [], taskID: UUID? = nil) async throws -> AgentToolResult {
         try XCTUnwrapAsync(await center.callNamingTheOnlyAccount(name, arguments,
-                                                                 for: ConnectorToolContext(workspaceRoots: folders)))
+                                                                 for: ConnectorToolContext(taskID: taskID, workspaceRoots: folders)))
     }
 
     private func json(_ result: AgentToolResult, file: StaticString = #filePath, line: UInt = #line) throws -> ToolJSON {
@@ -131,6 +132,66 @@ final class MicrosoftConnectorTests: XCTestCase {
     }
 
     // MARK: - Tools
+
+    func testMailDownloadsTheListedAttachmentInTheCallingTask() async throws {
+        let bytes = try mailAttachmentPDF("Outlook report")
+        let microsoft = FakeMicrosoft(attachment: bytes)
+        let (center, _) = try await signedIn([.outlookMail], microsoft: microsoft)
+        let task = UUID()
+        let read = "outlook_get_message"
+        let message = try json(try await call(center, read, ["messageId": .string("report"), "attachmentId": .null], taskID: task))
+        let file = try XCTUnwrap(message["attachments"]?.arrayValue?.first)
+        let id = try XCTUnwrap(file["attachmentId"])
+        XCTAssertEqual(file["filename"], .string("../../report.pdf"))
+        XCTAssertEqual(file["size"], .integer(Int64(bytes.count)))
+        XCTAssertEqual(file["mimeType"], .string("application/pdf"))
+
+        let arguments: [String: ToolJSON] = ["messageId": .string("report"), "attachmentId": id]
+        let download = try json(try await call(center, read, arguments, taskID: task))
+        let url = try checkedMailDownload(download, taskID: task)
+        XCTAssertEqual(url.lastPathComponent, "report.pdf")
+        XCTAssertEqual(download["mimeType"], file["mimeType"])
+        XCTAssertEqual(download["size"], file["size"])
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertTrue(PDFDocument(url: url)?.string?.contains("Outlook report") == true)
+        XCTAssertEqual(microsoft.graphRequests.suffix(2).compactMap(\.url).map { $0.path(percentEncoded: true) }, [
+            "/v1.0/me/messages/report/attachments/doc%3D", "/v1.0/me/messages/report/attachments/doc%3D/$value"
+        ])
+
+        let requests = microsoft.graphRequests.count
+        for invalid in [["messageId": ToolJSON.string("report"), "attachmentId": .string("..")],
+                        ["messageId": .string(".."), "attachmentId": id]] {
+            let refused = try await call(center, read, invalid, taskID: task)
+            XCTAssertTrue(refused.isError)
+        }
+        let noTask = try await call(center, read, arguments)
+        XCTAssertTrue(noTask.isError)
+        XCTAssertEqual(microsoft.graphRequests.count, requests)
+        let large = try await call(center, read, ["messageId": .string("report"), "attachmentId": .string("large")], taskID: task)
+        XCTAssertTrue(large.isError && large.text.contains(String(MailAttachmentDownload.maximumBytes)), large.text)
+        XCTAssertEqual(microsoft.graphRequests.count, requests + 1)
+    }
+
+    func testAttachmentTransportRefusesDeclaredAndStreamedOversizeResponses() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AttachmentResponseProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let http: any ConnectorHTTPTransport = URLSessionConnectorTransport(session: session)
+        for path in ["declared", "chunked"] {
+            let request = URLRequest(url: URL(string: "https://graph.test/\(path)")!)
+            do {
+                _ = try await http.send(request, maximumBytes: 8)
+                XCTFail("Oversized \(path) body was accepted")
+            } catch let limit as ConnectorResponseLimit {
+                XCTAssertEqual(limit.maximumBytes, 8)
+            }
+        }
+        let exact = URLRequest(url: URL(string: "https://graph.test/exact")!)
+        let (data, response) = try await http.send(exact, maximumBytes: 8)
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(data, Data(repeating: 1, count: 8))
+    }
 
     func testMailSearchesSendsRepliesAndAttachesFilesThroughGraph() async throws {
         let microsoft = FakeMicrosoft()
@@ -365,6 +426,10 @@ final class FakeMicrosoft: ConnectorHTTPTransport, @unchecked Sendable {
         var body: ToolJSON
     }
 
+    private let attachment: Data
+
+    init(attachment: Data = Data()) { self.attachment = attachment }
+
     private let lock = NSLock()
     private var recorded: [URLRequest] = []
     private var forms: [[String: String]] = []
@@ -506,6 +571,16 @@ final class FakeMicrosoft: ConnectorHTTPTransport, @unchecked Sendable {
                                          "nextExpectedRanges": .array([.string("0-")])])
         case ("DELETE", "me/messages/d1"):
             return (Data(), Self.ok(url, status: 204))
+        case ("GET", "me/messages/report"), ("GET", "me/messages/report/attachments/doc%3D"),
+             ("GET", "me/messages/report/attachments/large"):
+            let large = path.hasSuffix("/large")
+            let file: [String: ToolJSON] = [
+                "id": .string(large ? "large" : "doc="), "name": .string("../../report.pdf"), "contentType": .string("application/pdf"),
+                "size": .integer(Int64(large ? MailAttachmentDownload.maximumBytes + 1 : attachment.count))
+            ]
+            return Self.reply(url, 200, path.hasSuffix("/report") ? ["attachments": .array([.object(file)])] : file)
+        case ("GET", "me/messages/report/attachments/doc%3D/$value"):
+            return (attachment, Self.ok(url))
         case ("GET", "me/messages/d1"):
             func file(_ id: String, _ name: String, _ size: Int64, inline: Bool) -> ToolJSON {
                 .object(["id": .string(id), "name": .string(name), "size": .integer(size), "isInline": .bool(inline)])
@@ -578,4 +653,21 @@ final class FakeMicrosoft: ConnectorHTTPTransport, @unchecked Sendable {
         ((try? JSONEncoder().encode(ToolJSON.object(body))) ?? Data(),
          HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!)
     }
+}
+
+private final class AttachmentResponseProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let headers = url.path == "/declared" ? ["Content-Length": "9"] : [:]
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(repeating: 1, count: 8))
+        if url.path == "/chunked" { client?.urlProtocol(self, didLoad: Data([1])) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

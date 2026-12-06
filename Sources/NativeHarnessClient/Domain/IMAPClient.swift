@@ -50,6 +50,7 @@ actor IMAPClient {
     private var isTLS = false
     private var buffer = MailReadBuffer()
     private var nextTag = 1
+    private var remainingResponseBytes: Int?
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -147,9 +148,14 @@ actor IMAPClient {
     /// is. `items` are FETCH's data items as IMAP writes them (`UID FLAGS ENVELOPE`,
     /// `BODY.PEEK[1]<0.2048>`). Responses for one message are merged, and unsolicited ones for messages
     /// the command did not name are left out.
-    func fetch(sequence: [UInt32]? = nil, uids: [UInt32]? = nil, items: String) async throws -> [IMAPFetch] {
+    func fetch(sequence: [UInt32]? = nil, uids: [UInt32]? = nil, items: String,
+               maximumResponseBytes: Int? = nil) async throws -> [IMAPFetch] {
         await acquire()
-        defer { release() }
+        remainingResponseBytes = maximumResponseBytes
+        defer {
+            remainingResponseBytes = nil
+            release()
+        }
         let command: String
         let wanted: (IMAPFetch) -> Bool
         if let uids {
@@ -545,6 +551,7 @@ actor IMAPClient {
                 let line = try await readLine()
                 bytes += line
                 guard let length = Self.literalLength(endingLine: line) else { break }
+                try chargeResponse(length)
                 bytes += [0x0D, 0x0A]
                 bytes += try await read(length)
             }
@@ -568,9 +575,21 @@ actor IMAPClient {
 
     private func readLine() async throws -> [UInt8] {
         while true {
-            if let line = buffer.takeLine() { return line }
+            if let line = buffer.takeLine() {
+                try chargeResponse(line.count + 2)
+                return line
+            }
+            if let remainingResponseBytes, buffer.count >= remainingResponseBytes {
+                throw IMAPFailure.unexpected("The response exceeds the size limit.")
+            }
             try await fill()
         }
+    }
+
+    private func chargeResponse(_ count: Int) throws {
+        guard let remainingResponseBytes else { return }
+        guard count <= remainingResponseBytes else { throw IMAPFailure.unexpected("The response exceeds the size limit.") }
+        self.remainingResponseBytes = remainingResponseBytes - count
     }
 
     private func read(_ count: Int) async throws -> [UInt8] {

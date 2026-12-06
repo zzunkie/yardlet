@@ -543,21 +543,21 @@ private enum MIMEMultipart {
 
 /// Content-Transfer-Encoding and the encodings inside headers, undone on bytes.
 enum MIMETransfer {
-    static func decode(_ content: ArraySlice<UInt8>, encoding: String?) -> ArraySlice<UInt8> {
+    static func decode(_ content: ArraySlice<UInt8>, encoding: String?, prefixLimit: Int = .max) -> ArraySlice<UInt8> {
         let token = encoding?.trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t"))
             .prefix { !$0.isWhitespace && $0 != ";" && $0 != "(" }.lowercased()
         switch token {
-        case "base64"?: return base64(content)[...]
-        case "quoted-printable"?: return quotedPrintable(content)[...]
-        default: return content
+        case "base64"?: return base64(content, prefixLimit: prefixLimit)[...]
+        case "quoted-printable"?: return quotedPrintable(content, prefixLimit: prefixLimit)[...]
+        default: return content.prefix(prefixLimit)
         }
     }
 
     /// Base64, skipping whitespace and anything outside the alphabet; missing padding is fine, and the
     /// bytes of a cut last group that are whole are kept.
-    static func base64(_ input: ArraySlice<UInt8>) -> [UInt8] {
+    static func base64(_ input: ArraySlice<UInt8>, prefixLimit: Int = .max) -> [UInt8] {
         var output: [UInt8] = []
-        output.reserveCapacity(input.count / 4 * 3 + 3)
+        output.reserveCapacity(min(input.count / 4 * 3 + 3, prefixLimit))
         var accumulator: UInt32 = 0
         var bits = 0
         base64Values.withUnsafeBufferPointer { values in
@@ -567,6 +567,7 @@ enum MIMETransfer {
                     accumulator = accumulator << 6 | UInt32(value)
                     bits += 6
                     if bits >= 8 {
+                        guard output.count < prefixLimit else { return }
                         bits -= 8
                         output.append(UInt8(truncatingIfNeeded: accumulator >> UInt32(bits)))
                     }
@@ -583,12 +584,12 @@ enum MIMETransfer {
     /// Quoted-printable: `=XX` in either case, soft line breaks (`=` before CRLF or LF, with or without
     /// trailing spaces), and the trailing whitespace of a line dropped. An `=` that starts no escape stays;
     /// an escape cut at the end goes.
-    static func quotedPrintable(_ input: ArraySlice<UInt8>) -> [UInt8] {
+    private static func quotedPrintable(_ input: ArraySlice<UInt8>, prefixLimit: Int) -> [UInt8] {
         var output: [UInt8] = []
-        output.reserveCapacity(input.count)
+        output.reserveCapacity(min(input.count, prefixLimit))
         var index = input.startIndex
         let end = input.endIndex
-        while index < end {
+        while index < end && output.count < prefixLimit {
             let byte = input[index]
             if byte == 0x3D {
                 if index + 2 < end, let high = hexValue(input[index + 1]), let low = hexValue(input[index + 2]) {
@@ -615,7 +616,7 @@ enum MIMETransfer {
                 if after == end || input[after] == 0x0A || input[after] == 0x0D {
                     index = after
                 } else {
-                    output += input[index..<after]
+                    output += input[index..<after].prefix(prefixLimit - output.count)
                     index = after
                 }
             } else {

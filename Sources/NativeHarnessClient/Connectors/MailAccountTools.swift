@@ -28,8 +28,9 @@ enum MailAccountToolCatalog {
                         "pageToken": Schema.string("nextPageToken from the previous page.")
                     ], readOnly: true),
         Schema.tool(getMessage, "Get message",
-                    "Reads one message: headers, body as text, and its attachments' names and sizes.",
-                    properties: ["messageId": Schema.string("The message's ID, from search_messages.")],
+                    "Reads a message and lists its attachments. Give attachmentId to save one and return its local path.",
+                    properties: ["messageId": Schema.string("The message's ID, from search_messages."),
+                                 "attachmentId": Schema.string("An attachment ID listed by this tool.")],
                     required: ["messageId"], readOnly: true),
         Schema.tool(listFolders, "List folders",
                     "Lists the account's folders with their IDs, what each is for (inbox, sent, drafts, archive, spam, "
@@ -63,6 +64,7 @@ struct MailAccountToolRunner {
     /// The calling task's folders, where attachments may come from besides the person's own
     /// (`GmailAttachmentFiles`).
     var taskFolders: [URL] = []
+    var taskID: UUID?
 
     typealias Problem = ConnectorToolArguments.Problem
     private typealias Arguments = ConnectorToolArguments
@@ -113,6 +115,12 @@ struct MailAccountToolRunner {
 
     private func message(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let id = try Arguments.required(arguments, "messageId")
+        if let requested = arguments["attachmentId"], requested != .null {
+            let attachmentID = try Arguments.required(arguments, "attachmentId")
+            guard let taskID else { throw Problem.invalid("Downloading an attachment requires a calling task.") }
+            let file = try await transport.session.attachment(attachmentID, in: id)
+            return try MailAttachmentDownload.save(file.data, filename: file.filename, mimeType: file.mimeType, taskID: taskID)
+        }
         let thread = try await transport.thread(id)
         return .object(["messages": .array(thread.messages.map { message in
             var fields: [String: ToolJSON] = [
@@ -130,7 +138,8 @@ struct MailAccountToolRunner {
             if !message.cc.isEmpty { fields["cc"] = .array(message.cc.map { .string(MailComposition.formatted($0)) }) }
             if !message.attachments.isEmpty {
                 fields["attachments"] = .array(message.attachments.map {
-                    .object(["name": .string($0.name), "size": .integer(Int64($0.size)), "mimeType": .string($0.mimeType)])
+                    .object(["attachmentId": .string($0.id), "filename": .string($0.name), "name": .string($0.name),
+                             "size": .integer(Int64($0.size)), "mimeType": .string($0.mimeType)])
                 })
             }
             return .object(fields)

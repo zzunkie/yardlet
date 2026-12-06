@@ -38,14 +38,22 @@ struct GraphAPI: Sendable {
     /// An ID as one path segment, percent-encoded: message and item IDs carry `=`, `-`, and `_`,
     /// and a chat ID carries `:` and `@`.
     static func segment(_ id: String) throws -> String {
-        guard !id.isEmpty, id.count <= 1_024, !id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        guard !id.isEmpty, id != ".", id != "..", id.count <= 1_024,
+              !id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { throw Failure.invalidID(id) }
         let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         return id.addingPercentEncoding(withAllowedCharacters: unreserved) ?? id
     }
 
-    func get(_ path: [String], _ query: [URLQueryItem] = [], headers: [String: String] = [:]) async throws -> ToolJSON {
-        try await json("GET", url(path, query), body: nil, headers: headers)
+    func get(_ path: [String], _ query: [URLQueryItem] = [], headers: [String: String] = [:],
+             maximumBytes: Int? = nil) async throws -> ToolJSON {
+        try await json("GET", url(path, query), body: nil, headers: headers, maximumBytes: maximumBytes)
+    }
+
+    func bytes(_ path: [String], maximumBytes: Int) async throws -> Data {
+        let (data, response) = try await send("GET", url(path, []), body: nil, headers: [:], maximumBytes: maximumBytes)
+        try Self.checkStatus(data, response)
+        return data
     }
 
     /// The next page of a list, from the `@odata.nextLink` an earlier answer gave. Only a link
@@ -95,12 +103,13 @@ struct GraphAPI: Sendable {
 
     // MARK: Requests
 
-    private func json(_ method: String, _ url: URL, body: ToolJSON?, headers: [String: String]) async throws -> ToolJSON {
+    private func json(_ method: String, _ url: URL, body: ToolJSON?, headers: [String: String],
+                      maximumBytes: Int? = nil) async throws -> ToolJSON {
         var all = headers
         all["Accept"] = "application/json"
         let payload = try body.map { try JSONEncoder().encode($0) }
         if payload != nil { all["Content-Type"] = "application/json" }
-        let (data, response) = try await send(method, url, body: payload, headers: all)
+        let (data, response) = try await send(method, url, body: payload, headers: all, maximumBytes: maximumBytes)
         return try Self.decode(data, response)
     }
 
@@ -117,8 +126,9 @@ struct GraphAPI: Sendable {
         return components.url!
     }
 
-    private func send(_ method: String, _ url: URL, body: Data?, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
-        try await session.send { Self.request(method, url, body: body, headers: headers) }
+    private func send(_ method: String, _ url: URL, body: Data?, headers: [String: String],
+                      maximumBytes: Int? = nil) async throws -> (Data, HTTPURLResponse) {
+        try await session.send(maximumBytes: maximumBytes) { Self.request(method, url, body: body, headers: headers) }
     }
 
     private static func request(_ method: String, _ url: URL, body: Data?, headers: [String: String]) -> URLRequest {
@@ -129,11 +139,15 @@ struct GraphAPI: Sendable {
         return request
     }
 
-    private static func decode(_ data: Data, _ response: HTTPURLResponse) throws -> ToolJSON {
+    private static func checkStatus(_ data: Data, _ response: HTTPURLResponse) throws {
         guard (200..<300).contains(response.statusCode) else {
             let message = (try? JSONDecoder().decode(ToolJSON.self, from: data))?["error"]?["message"]?.stringValue ?? ""
             throw Failure.http(status: response.statusCode, message: message)
         }
+    }
+
+    private static func decode(_ data: Data, _ response: HTTPURLResponse) throws -> ToolJSON {
+        try checkStatus(data, response)
         if data.isEmpty { return .object([:]) }
         guard let json = try? JSONDecoder().decode(ToolJSON.self, from: data) else { throw Failure.unreadableAnswer }
         return json

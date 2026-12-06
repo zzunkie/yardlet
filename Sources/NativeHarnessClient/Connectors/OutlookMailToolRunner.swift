@@ -9,6 +9,7 @@ struct OutlookMailToolRunner {
     /// The calling task's folders, where attachments may come from besides the person's own
     /// (`GmailAttachmentFiles`).
     var taskFolders: [URL] = []
+    var taskID: UUID?
 
     typealias Problem = ConnectorToolArguments.Problem
     private typealias Arguments = ConnectorToolArguments
@@ -78,10 +79,15 @@ struct OutlookMailToolRunner {
     }
 
     private func message(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
-        let id = try GraphAPI.segment(try Arguments.required(arguments, "messageId"))
+        let id = try Arguments.required(arguments, "messageId")
+        if let requested = arguments["attachmentId"], requested != .null {
+            let attachment = try Arguments.required(arguments, "attachmentId")
+            guard let taskID else { throw Problem.invalid("Saving an attachment requires a task.") }
+            return try await OutlookMailTransport.downloadAttachment(attachment, message: id, api: api, taskID: taskID)
+        }
         let html = Arguments.string(arguments, "format") == "html"
         let message = try await api.get(
-            ["me", "messages", id],
+            ["me", "messages", try GraphAPI.segment(id)],
             [URLQueryItem(name: "$select", value: Self.listFields + ",bccRecipients,replyTo,sentDateTime,body,internetMessageId"),
              URLQueryItem(name: "$expand", value: "attachments($select=id,name,contentType,size,isInline)")],
             headers: ["Prefer": "outlook.body-content-type=\"\(html ? "html" : "text")\""])
@@ -98,8 +104,12 @@ struct OutlookMailToolRunner {
         let (text, cut) = GraphShape.cut(body, Self.bodyLimit)
         fields[html ? "htmlBody" : "body"] = .string(text)
         if cut { fields["bodyTruncated"] = .bool(true) }
-        let attachments = (message["attachments"]?.arrayValue ?? []).map {
-            ToolJSON.object(Arguments.pick($0, ["id", "name", "contentType", "size", "isInline"]))
+        let attachments = (message["attachments"]?.arrayValue ?? []).map { attachment in
+            var metadata = Arguments.pick(attachment, ["id", "name", "contentType", "size", "isInline"])
+            metadata["attachmentId"] = attachment["id"]
+            metadata["filename"] = attachment["name"]
+            metadata["mimeType"] = attachment["contentType"]
+            return ToolJSON.object(metadata)
         }
         if !attachments.isEmpty { fields["attachments"] = .array(attachments) }
         return .object(fields)

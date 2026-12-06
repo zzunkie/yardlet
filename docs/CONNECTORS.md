@@ -341,7 +341,8 @@ registry package, or a server that another app or harness starts (the "Harnesses
   part and an 8-character FNV-1a of the original name. Characters outside `[A-Za-z0-9_-]` become `_`.
 - Titles start with `Linear: …` and descriptions with `[Linear] …`; a tool its service's accounts share starts with the
   service alone (`Gmail: …`, `[Gmail] …`). `inputSchema`, `outputSchema` and `annotations` are exactly what the server
-  gave, with `account` added to a shared tool's input. A tool only a server's views may call (`_meta.ui.visibility`
+  gave, with `account` added to a shared tool's input and local file support on mail tools. A tool only a server's
+  views may call (`_meta.ui.visibility`
   without `"model"`, GitHub's `ui_get`) is left out, and the view a tool names (`_meta.ui`) is taken off the copy a
   harness gets, since Yardlet draws it (the "MCP Apps" section).
 - Results pass on the server's `content` items (text, images, audio, resource links and others), `structuredContent` and
@@ -737,6 +738,20 @@ Each Workspace endpoint uses `https://<service>mcp.googleapis.com/mcp/v1`. Yardl
 `tools/list`, so the Workspace counts can change with Google's catalog. It sends each call to the endpoint
 that lists the tool. Each authenticated POST carries the bearer token, `MCP-Protocol-Version`, `Mcp-Method` and
 `Accept-Language`. A tool call also carries `Mcp-Name`.
+
+### Reading mail attachments
+
+Call `gmail_get_message`, `outlook_get_message` or `mail_get_message` with the account and message ID to list its
+attachments. Repeat the call with the selected `attachmentId` to save the file. The result includes its absolute
+`path`, safe `filename`, decoded byte `size` and `mimeType`. A task can open that path with its local file or PDF
+reader. Each download uses a fresh task-specific directory in the host's temporary folder. The connector chooses
+the destination, discards directory components in the file name, and limits each file to 25 MiB. Downloading uses
+the same approval as reading the message.
+
+Gmail first reads the message through Google's Workspace MCP server. For attachments Google lists, Yardlet looks
+up sizes and retrieves the selected MIME part through the Gmail REST API with the same account's agent grant.
+The native Mailbox screen uses its own sign-in. On Outlook, a cloud reference attachment remains a link.
+For a large IMAP message, the server lists the transfer-encoded size and the download reports the decoded size.
 
 ### Google app
 
@@ -1281,7 +1296,7 @@ Outlook Mail (`OutlookMailToolCatalog`, `OutlookMailToolRunner`):
 | Tool | Graph | Notes |
 |---|---|---|
 | `search_messages` | `GET me/messages` or `me/mailFolders/{id}/messages` | `query` as `$search` (KQL; Graph sorts by date and takes no `$orderby` with it), otherwise newest first; `folderId` (an ID or `inbox`, `archive`…), `unreadOnly`, 1–50 per page. No body |
-| `get_message` | `GET me/messages/{id}` with attachments' names | `format` text (default, `Prefer: outlook.body-content-type="text"`) or html, 40,000 characters |
+| `get_message` | `GET me/messages/{id}` with attachment metadata, or `GET …/attachments/{id}/$value` for a selected attachment | `format` text (default, `Prefer: outlook.body-content-type="text"`) or html, 40,000 characters |
 | `list_folders` | `GET me/mailFolders` or `…/childFolders` | |
 | `create_draft` | `POST me/messages`, or `createReply`/`createReplyAll`; then each file by `POST …/attachments`, or from 3 MB through `POST …/attachments/createUploadSession` | to, cc, bcc, subject, body or htmlBody, `replyToMessageId`, `replyAll`, `attachments` |
 | `send_draft` | `POST me/messages/{id}/send` | |
@@ -1387,7 +1402,7 @@ Microsoft Entra. The Microsoft page opens the steps in order (`ConnectorSetupAss
 
 ### Not included
 
-- Mail: reading attachments' content, sending a file over 3 MB, deleting, rules, shared mailboxes.
+- Mail: deleting, rules, shared mailboxes, downloading cloud reference attachments.
 - Calendar: recurrence rules on create, shared calendars of other people, rooms.
 - OneDrive: replacing or deleting files, sharing, SharePoint sites, reading Word, Excel, PowerPoint and PDF as text.
 - Teams: reading channel messages (administrator consent), creating chats or teams, meeting transcripts.
@@ -1411,7 +1426,7 @@ what belongs to connectors.
   that folder; with no folder, the inbox's newest messages or a search of the inbox, the archive and sent mail),
   `get_message`, `list_folders`, `create_draft` (a new message, or a reply with the original's subject and quote, with
   `attachments` by Gmail's rules, `GmailAttachmentFiles`) and `send_draft`. Names and arguments follow Outlook Mail's.
-  There is no delete. A message read through them is not marked read.
+  `get_message` also saves a selected attachment (see [Reading mail attachments](#reading-mail-attachments)). Reading preserves its flags.
 - **When the harness asks.** `send_draft` asks the person before every call, with the account named and the draft read
   back from the server: its recipients, subject, files and body, or its ID when it could not be read.
 - **Connecting** signs in to the IMAP server; a refused password marks the connector as needing the account again,

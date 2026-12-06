@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
@@ -51,6 +52,71 @@ final class GmailMailTransportTests: XCTestCase {
         XCTAssertEqual(modifies.map(\.path), Array(repeating: "/gmail/v1/users/me/threads/t-quote/modify", count: 4))
         XCTAssertEqual(modifies.map { $0.labels("addLabelIds") }, [[], ["UNREAD"], ["STARRED"], []])
         XCTAssertEqual(modifies.map { $0.labels("removeLabelIds") }, [["UNREAD"], [], [], ["INBOX"]])
+    }
+
+    func testDownloadsExternalAndInlinePDFsByTheirMessageMetadata() async throws {
+        let pdf = try mailAttachmentPDF("Quarterly results")
+        let gmail = FakeGmailThreads(pdf: pdf)
+        let session = OAuthAPISession(id: UUID(), credentials: InMemoryConnectorCredentialStore(), http: gmail, now: { Date() })
+        await session.use(ConnectorCredential(kind: .oauth, accessToken: "token", expiresAt: .distantFuture))
+        let api = GmailAPI(base: URL(string: "https://gmail.googleapis.com/gmail/v1/")!, session: session)
+
+        let metadata = try await api.attachmentMetadata(messageID: "download")
+        XCTAssertEqual(metadata.map(\.partID), ["0", "1.0", "2"])
+        XCTAssertEqual(metadata.map { $0.file.id }, [FakeGmailThreads.longAttachmentID, "part:1.0", "oversized"])
+        XCTAssertEqual(metadata.prefix(2).map { $0.file.size }, [pdf.count - 1, pdf.count + 1])
+        let fields = try XCTUnwrap(gmail.requests.first?.query["fields"]?.first)
+        XCTAssertFalse(fields.contains("data"))
+        let taskID = UUID()
+        for part in metadata.prefix(2) {
+            let result = try await api.downloadAttachment(messageID: "download", attachment: part.file, taskID: taskID)
+            let url = try checkedMailDownload(result, taskID: taskID)
+            XCTAssertEqual(result["filename"], .string("report.pdf"))
+            XCTAssertEqual(result["mimeType"], .string("application/pdf"))
+            XCTAssertEqual(result["size"], .integer(Int64(pdf.count)))
+            XCTAssertEqual(try Data(contentsOf: url), pdf)
+            XCTAssertTrue(try XCTUnwrap(PDFDocument(url: url)?.string).contains("Quarterly results"))
+        }
+        XCTAssertEqual(gmail.requests.map(\.path), ["/gmail/v1/users/me/messages/download",
+            "/gmail/v1/users/me/messages/download/attachments/" + FakeGmailThreads.longAttachmentID,
+            "/gmail/v1/users/me/messages/download"])
+
+        let underreported = try XCTUnwrap(metadata.first?.file)
+        do {
+            _ = try await api.attachmentData(messageID: "download", attachment: underreported, limit: pdf.count - 1)
+            XCTFail("Expected the actual byte count to exceed the limit")
+        } catch let error as ConnectorResponseLimit {
+            XCTAssertEqual(error.maximumBytes, pdf.count - 1)
+        }
+
+        let rootParts = try await api.attachmentMetadata(messageID: "inline-root")
+        let root = try XCTUnwrap(rootParts.first)
+        XCTAssertEqual(root.partID, "0")
+        XCTAssertEqual(root.file.id, "part:root")
+        let rootResult = try await api.downloadAttachment(messageID: "inline-root", attachment: root.file, taskID: taskID)
+        let rootFile = try checkedMailDownload(rootResult, taskID: taskID)
+        XCTAssertEqual(try Data(contentsOf: rootFile), pdf)
+
+        let count = gmail.requests.count
+        let oversized = try XCTUnwrap(metadata.last?.file)
+        do {
+            _ = try await api.downloadAttachment(messageID: "download", attachment: oversized, taskID: taskID)
+            XCTFail("Expected the size check before fetching the file")
+        } catch let error as ConnectorResponseLimit {
+            XCTAssertEqual(error.maximumBytes, MailAttachmentDownload.maximumBytes)
+        }
+        for value in ["..", "an/id", "part:1..0"] {
+            let invalid = MailAttachment(id: value, name: "x", size: 0, mimeType: "application/octet-stream")
+            do {
+                _ = try await api.downloadAttachment(messageID: "download", attachment: invalid, taskID: taskID)
+                XCTFail("Expected an invalid attachment ID")
+            } catch GmailAPI.Failure.invalidID(let id) { XCTAssertEqual(id, value) }
+        }
+        do {
+            _ = try await api.attachmentMetadata(messageID: "..")
+            XCTFail("Expected an invalid message ID")
+        } catch GmailAPI.Failure.invalidID(let id) { XCTAssertEqual(id, "..") }
+        XCTAssertEqual(gmail.requests.count, count)
     }
 
     /// A reply is a draft in its thread with `In-Reply-To` and `References`, addressed as mail apps
@@ -155,6 +221,10 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
         func labels(_ key: String) -> [String] { body?[key]?.arrayValue?.compactMap(\.stringValue) ?? [] }
     }
 
+    private let pdf: Data
+
+    init(pdf: Data = Data("%PDF-1.4".utf8)) { self.pdf = pdf }
+
     private let lock = NSLock()
     private var seen: [Seen] = []
     var requests: [Seen] { lock.withLock { seen } }
@@ -185,6 +255,33 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
             answer = .object(["drafts": .array([.object(["id": .string("d-q3"), "message": .object(["id": .string("q3")])])])])
         case ("GET", "/gmail/v1/users/me/drafts/d-q3"):
             answer = .object(["id": .string("d-q3"), "message": .object(["id": .string("q3")])])
+        case ("GET", "/gmail/v1/users/me/messages/inline-root"):
+            var body: [String: ToolJSON] = ["size": .integer(Int64(pdf.count))]
+            if query["fields"]?.first?.components(separatedBy: ",parts(").first?.contains(",data)") == true {
+                body["data"] = .string(ConnectorOAuth.base64URL(pdf))
+            }
+            answer = .object(["id": .string("inline-root"), "payload": .object([
+                "mimeType": .string("application/pdf"), "filename": .string("root.pdf"), "partId": .string("0"), "body": .object(body)
+            ])])
+        case ("GET", "/gmail/v1/users/me/messages/download"):
+            let external = ToolJSON.object(["filename": .string("../../report.pdf"), "mimeType": .string("application/pdf"),
+                "partId": .string("0"), "body": .object(["size": .integer(Int64(pdf.count - 1)), "attachmentId": .string(Self.longAttachmentID)])])
+            var inline: [String: ToolJSON] = ["size": .integer(Int64(pdf.count + 1))]
+            if query["fields"]?.first?.contains(",data)") == true {
+                inline["size"] = .integer(Int64(pdf.count))
+                inline["data"] = .string(ConnectorOAuth.base64URL(pdf))
+            }
+            let nested = ToolJSON.object(["mimeType": .string("multipart/related"), "parts": .array([
+                .object(["filename": .string("report.pdf"), "mimeType": .string("application/pdf"),
+                         "partId": .string("1.0"), "body": .object(inline)])
+            ])])
+            let huge = ToolJSON.object(["filename": .string("big.pdf"), "mimeType": .string("application/pdf"),
+                "body": .object(["size": .integer(Int64(MailAttachmentDownload.maximumBytes) + 1), "attachmentId": .string("oversized")])])
+            answer = .object(["id": .string("download"), "payload": .object([
+                "mimeType": .string("multipart/mixed"), "parts": .array([external, nested, huge])])])
+        case ("GET", "/gmail/v1/users/me/messages/download/attachments/" + Self.longAttachmentID):
+            let base64 = ConnectorOAuth.base64URL(pdf)
+            answer = .object(["data": .string(base64.prefix(4) + " \r\n\t" + base64.dropFirst(4)), "size": .integer(Int64(pdf.count))])
         case ("GET", "/gmail/v1/users/me/messages/q3"):
             answer = Self.quote(full: true)[2]
         case ("GET", "/gmail/v1/users/me/messages/q3/attachments/" + Self.longAttachmentID):
@@ -230,7 +327,7 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
             let text = ToolJSON.object(["mimeType": .string("text/plain"),
                                         "body": .object(["data": .string(Data(body.utf8).base64EncodedString())])])
             let file = ToolJSON.object(["mimeType": .string("application/pdf"), "filename": .string("견적서_v3.pdf"),
-                                        "body": .object(["attachmentId": .string(attachmentID), "size": .integer(186_400)])])
+                                        "body": .object(["attachmentId": .string(attachmentID), "size": .integer(id == "q3" ? 8 : 186_400)])])
             payload["parts"] = .array(attachment ? [text, file] : [text])
         }
         return .object(["id": .string(id), "threadId": .string("t"), "labelIds": .array(labels.map { .string($0) }),

@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
@@ -308,6 +309,61 @@ final class GmailConnectorTests: XCTestCase {
     }
 
     // MARK: - Tools
+
+    func testWorkspaceMessageDownloadsOnlyAListedAttachmentUsingTheSelectedAgentGrant() async throws {
+        let data = try mailAttachmentPDF("Attachment contents")
+        let google = FakeGoogle(attachment: data)
+        let (center, _) = try await signedIn(google: google)
+        google.signInAs = "second@example.test"
+        let second = try XCTUnwrap(center.addGmailAccount())
+        await center.waitForConnection(second.id)
+        let task = UUID()
+        let context = ConnectorToolContext(taskID: task)
+        let name = "gmail_get_message"
+        let tools = await center.connectorTools(for: context)
+        let schema = try XCTUnwrap(tools.first { $0["name"] == .string(name) })
+        XCTAssertEqual(schema["inputSchema"]?["additionalProperties"], .bool(false))
+        XCTAssertNotNil(schema["inputSchema"]?["properties"]?["attachmentId"])
+        let missing = await center.callConnectorTool(named: name, arguments: .object([
+            "account": .string("second@example.test"), "attachmentId": .string("example")
+        ]), for: context)
+        let optional = missing?.structuredContent?["error"]?["optional"]?.arrayValue
+        XCTAssertTrue(optional?.contains(.string("attachmentId")) == true)
+        XCTAssertEqual(schema["outputSchema"]?["$defs"]?["AttachmentMetadata"]?["properties"]?["size"]?["type"], .string("integer"))
+        XCTAssertNotNil(schema["outputSchema"]?["anyOf"]?.arrayValue?.first?["properties"]?["path"])
+        XCTAssertEqual(schema["annotations"]?["readOnlyHint"], .bool(true))
+        func read(_ id: String?, message: String = "msg") async throws -> AgentToolResult {
+            var args: [String: ToolJSON] = ["account": .string("second@example.test"), "messageId": .string(message)]
+            args["attachmentId"] = id.map(ToolJSON.string) ?? .null
+            let result = await center.callConnectorTool(named: name, arguments: .object(args), for: context)
+            return try XCTUnwrap(result)
+        }
+        let listing = try json(try await read(nil))
+        let part = try XCTUnwrap(listing["attachments"]?.arrayValue?.first)
+        XCTAssertEqual(part["filename"], .string("../../report.pdf"))
+        XCTAssertEqual(part["mimeType"], .string("application/pdf"))
+        XCTAssertEqual(part["size"], .integer(Int64(data.count)))
+        let id = try XCTUnwrap(part["attachmentId"]?.stringValue)
+        XCTAssertEqual(id, "part:root")
+        let saved = try json(try await read(id))
+        let url = try checkedMailDownload(saved, taskID: task)
+        XCTAssertEqual(url.lastPathComponent, "report.pdf")
+        XCTAssertEqual(saved["size"], .integer(Int64(data.count)))
+        XCTAssertEqual(try Data(contentsOf: url), data)
+        XCTAssertEqual(PDFDocument(url: url)?.string?.trimmingCharacters(in: .whitespacesAndNewlines), "Attachment contents")
+        let calls = google.requests.filter { $0.url?.path().contains("/users/me/messages/") == true }
+        XCTAssertTrue(calls.contains { $0.url?.path().hasSuffix("/attachments/rest-id") == true })
+        XCTAssertTrue(calls.allSatisfy { google.account(of: $0) == "second@example.test" })
+        let unknown = try await read("part:2")
+        XCTAssertTrue(unknown.isError)
+        let before = google.requests.count
+        let denied = try await read(id, message: "denied")
+        XCTAssertTrue(denied.isError)
+        XCTAssertFalse(google.requests.dropFirst(before).contains { $0.url?.host() == "gmail.google.test" })
+        let badID = try await read("../outside")
+        XCTAssertTrue(badID.isError)
+        XCTAssertEqual(google.requests.count, before + 1)
+    }
 
     func testCancellingAFirstSignInLeavesNoAccount() async throws {
         let agent = FakeUserAgent(answers: false)
@@ -626,6 +682,12 @@ final class FakeGoogle: ConnectorHTTPTransport, @unchecked Sendable {
     private var granted: String? = GoogleOAuth.scope(for: [.gmail])
     private var refreshTokenIssued = true
 
+    private let attachment: Data?
+
+    init(attachment: Data? = nil) {
+        self.attachment = attachment
+    }
+
     var requests: [URLRequest] { lock.withLock { recorded } }
     /// The account the browser signs in to next.
     var signInAs: String {
@@ -659,7 +721,8 @@ final class FakeGoogle: ConnectorHTTPTransport, @unchecked Sendable {
         guard let url = request.url else { throw URLError(.badURL) }
         if url.host() == "oauth2.google.test", url.path() == "/token" { return token(request) }
         guard let account = account(of: request) else { return reply(url, 401, [:]) }
-        if url.path() == "/mcp/v1", let host = url.host(), let names = Self.tools[host] {
+        if url.path() == "/mcp/v1", let host = url.host(), var names = Self.tools[host] {
+            if attachment != nil, host == "gmailmcp.googleapis.com" { names.append("get_message") }
             if let problem = lock.withLock({ endpointFailures[host] }) {
                 if problem == 0 { throw URLError(.notConnectedToInternet) }
                 return reply(url, problem, ["error": .object(["message": .string("SERVICE_DISABLED")])])
@@ -667,18 +730,53 @@ final class FakeGoogle: ConnectorHTTPTransport, @unchecked Sendable {
             let rpc = try JSONDecoder().decode(ToolJSON.self, from: request.httpBody ?? Data())
             let result: ToolJSON
             if rpc["method"] == .string("tools/list") {
-                result = .object(["tools": .array(names.map { name in .object([
-                    "name": .string(name), "inputSchema": .object(["type": .string("object")]),
-                    "annotations": .object(["readOnlyHint": .bool(!["create_file", "send_message", "create_event"].contains(name))])
-                ]) })])
+                result = .object(["tools": .array(names.map { name in
+                    var definition: [String: ToolJSON] = [
+                        "name": .string(name), "inputSchema": .object(["type": .string("object")]),
+                        "annotations": .object(["readOnlyHint": .bool(!["create_file", "send_message", "create_event"].contains(name))])
+                    ]
+                    if name == "get_message" {
+                        definition["inputSchema"] = .object(["type": .string("object"), "additionalProperties": .bool(false),
+                            "required": .array([.string("messageId")]), "properties": .object([
+                                "messageId": .object(["type": .string("string")]), "messageFormat": .object(["type": .string("string")])
+                            ])])
+                        definition["outputSchema"] = .object(["type": .string("object"), "$defs": .object([
+                            "AttachmentMetadata": .object(["type": .string("object"), "properties": .object([:])])
+                        ])])
+                    }
+                    return .object(definition)
+                })])
             } else {
                 guard let name = rpc["params"]?["name"]?.stringValue, names.contains(name),
                       rpc["params"]?["arguments"]?["account"] == nil else { return reply(url, 400, [:]) }
+                if name == "get_message" {
+                    let args = rpc["params"]?["arguments"]
+                    guard args?["attachmentId"] == nil else { return reply(url, 400, [:]) }
+                    if args?["messageId"] != .string("msg") {
+                        return reply(url, 200, ["id": .integer(1), "result": .object(["isError": .bool(true)])])
+                    }
+                    let message: ToolJSON = .object(["id": .string("msg"), "attachments": .array([
+                        .object(["id": .string("mcp-id"), "partId": .string(""), "filename": .string("../../report.pdf"),
+                                 "mimeType": .string("application/pdf")])
+                    ])])
+                    return reply(url, 200, ["id": .integer(1), "result": .object(["structuredContent": message, "content": .array([
+                        .object(["type": .string("text"), "text": .string(ConnectorToolArguments.text(message))])
+                    ])])])
+                }
                 let content: ToolJSON = name == "list_labels" ? .object(["labels": .array([])]) : .object(["account": .string(account)])
                 let text = String(decoding: try JSONEncoder().encode(content), as: UTF8.self)
                 result = .object(["content": .array([.object(["type": .string("text"), "text": .string(text)])])])
             }
             return reply(url, 200, ["id": .integer(1), "result": result])
+        }
+        if let attachment, url.path().hasSuffix("/users/me/messages/msg") {
+            return reply(url, 200, ["id": .string("msg"), "payload": .object([
+                "partId": .string(""), "filename": .string("../../report.pdf"), "mimeType": .string("application/pdf"),
+                "body": .object(["attachmentId": .string("rest-id"), "size": .integer(Int64(attachment.count))])
+            ])])
+        }
+        if let attachment, url.path().hasSuffix("/users/me/messages/msg/attachments/rest-id") {
+            return reply(url, 200, ["data": .string(attachment.base64EncodedString()), "size": .integer(Int64(attachment.count))])
         }
         if url.path().hasSuffix("/users/me/profile") { return reply(url, 200, ["emailAddress": .string(account)]) }
         if url.path().hasSuffix("/userinfo") { return reply(url, 200, ["email": .string(account)]) }

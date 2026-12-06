@@ -173,24 +173,24 @@ struct GmailMailTransport: MailAccountTransport {
 
     /// A message's attached files with their content, for a forward.
     private func files(of messageID: String) async throws -> [GmailOutgoingMessage.Attachment] {
-        let id = try GmailAPI.segment(messageID)
-        let json = try await api.get("users/me/messages/\(id)", [URLQueryItem(name: "format", value: "full")])
         var files: [GmailOutgoingMessage.Attachment] = []
-        for part in Self.attachmentParts(json["payload"]) {
-            var content = part.data
-            if content == nil, let attachment = part.id {
-                content = try await api.get("users/me/messages/\(id)/attachments/\(try GmailAPI.attachmentSegment(attachment))")["data"]?.stringValue
+        var remaining = GmailAttachmentFiles.limit
+        let id = try GmailAPI.segment(messageID)
+        let message = try await api.get("users/me/messages/\(id)", [URLQueryItem(name: "format", value: "full")],
+                                        maximumBytes: GmailAPI.messageResponseLimit)
+        for part in GmailMessage.parts(message["payload"], readText: false).attachments {
+            let file = part.file
+            guard file.size <= GmailAttachmentFiles.limit else {
+                throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: file.size)
             }
-            guard let data = content.flatMap(Self.base64URL) else { throw GmailAPI.Failure.unreadableAnswer }
-            files.append(GmailOutgoingMessage.Attachment(filename: part.name, mimeType: part.mimeType, data: data))
+            guard file.size <= remaining else {
+                throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: GmailAttachmentFiles.limit - remaining + file.size)
+            }
+            let data = try await api.attachmentData(messageID: id, attachment: file, inlineContent: part.content, limit: remaining)
+            remaining -= data.count
+            files.append(GmailOutgoingMessage.Attachment(filename: file.name, mimeType: file.mimeType, data: data))
         }
         return files
-    }
-
-    private static func base64URL(_ text: String) -> Data? {
-        var base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while base64.count % 4 != 0 { base64.append("=") }
-        return Data(base64Encoded: base64)
     }
 
     func changeCursor() async throws -> String {
@@ -324,40 +324,12 @@ struct GmailMailTransport: MailAccountTransport {
             snippet: message.snippet ?? "",
             text: text.trimmingCharacters(in: .whitespacesAndNewlines),
             html: parts.html,
-            attachments: attachmentParts(message.json["payload"]).enumerated().map { index, part in
-                MailAttachment(id: part.id ?? "\(id)-\(index)", name: part.name, size: part.size, mimeType: part.mimeType)
-            },
+            attachments: parts.attachments.map(\.file),
             isDraft: message.labelIds.contains("DRAFT"),
             isUnread: message.labelIds.contains("UNREAD"),
             messageID: message.header("Message-ID"),
             references: message.header("References"),
             replyTo: MailAddressList.parse(message.header("Reply-To") ?? ""))
-    }
-
-    /// A message's attached files: the ID Gmail reads a file's content by, or the content itself when
-    /// Gmail put a small file in the message (it then gives no ID).
-    struct AttachmentPart {
-        var id: String?
-        var data: String?
-        var name: String
-        var mimeType: String
-        var size: Int
-    }
-
-    static func attachmentParts(_ payload: ToolJSON?) -> [AttachmentPart] {
-        var found: [AttachmentPart] = []
-        func walk(_ part: ToolJSON, depth: Int) {
-            guard depth < 32 else { return }
-            let mimeType = part["mimeType"]?.stringValue ?? "application/octet-stream"
-            if let name = part["filename"]?.stringValue, !name.isEmpty, !mimeType.lowercased().hasPrefix("multipart/") {
-                found.append(AttachmentPart(id: part["body"]?["attachmentId"]?.stringValue,
-                                            data: part["body"]?["data"]?.stringValue,
-                                            name: name, mimeType: mimeType, size: integer(part["body"]?["size"]) ?? 0))
-            }
-            for child in part["parts"]?.arrayValue ?? [] { walk(child, depth: depth + 1) }
-        }
-        if let payload { walk(payload, depth: 0) }
-        return found
     }
 }
 

@@ -17,15 +17,20 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
             try Data("original".utf8).write(to: path)
             let args: ToolJSON = .object(["account": .string(address), "attachments": .array([
                 .object(["path": .string(path.path)])])])
-            _ = try await client.callTool(name: "send_message", arguments: args, accountAddress: address, token: token, responder: { card in
-                XCTAssertEqual(card.title, "Send · work@example.test")
-                XCTAssertEqual(card.actions.map(\.label), ["Once", "Deny", "Always for audience"])
-                XCTAssertEqual(card.actions.map(\.kind), ["allow_once", "reject_once", "allow_always"])
-                XCTAssertEqual(card.actions.map(\.decision), [.allow, .deny, .allow])
-                XCTAssertTrue(card.detail.contains("report_v1.pdf"))
-                try Data("changed".utf8).write(to: path)
-                return selected
-            })
+            do {
+                _ = try await client.callTool(name: "send_message", arguments: args, accountAddress: address, token: token, responder: { card in
+                    XCTAssertEqual(card.title, "Send · work@example.test")
+                    XCTAssertEqual(card.actions.map(\.label), ["Once", "Deny", "Always for audience"])
+                    XCTAssertEqual(card.actions.map(\.kind), ["allow_once", "reject_once", "allow_always"])
+                    XCTAssertEqual(card.actions.map(\.decision), [.allow, .deny, .allow])
+                    XCTAssertTrue(card.detail.contains("report_v1.pdf"))
+                    try Data("changed".utf8).write(to: path)
+                    return selected
+                })
+                XCTAssertNotEqual(selected, "DENY_ONCE")
+            } catch GoogleWorkspaceMCPError.denied {
+                XCTAssertEqual(selected, "DENY_ONCE")
+            }
             let requests = await server.requests
             XCTAssertEqual(requests.count, 2)
             for request in requests {
@@ -93,11 +98,11 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
     }
 
     func testDismissHeadlessAndUnsupportedSchemaCancelOnTheServer() async throws {
-        for mode in ["dismiss", "headless", "unsupported"] {
-            let server = GoogleScriptedServer([.form(extraField: mode == "unsupported"), .denied])
+        for mode in ["dismiss", "dismissSuccess", "headless", "unsupported"] {
+            let server = GoogleScriptedServer([.form(extraField: mode == "unsupported"), mode == "dismissSuccess" ? .done : .denied])
             let client = GoogleWorkspaceMCPClient(endpoint: endpoint, transport: server)
             let responder: GoogleWorkspaceMCPClient.Responder? = mode == "headless" ? nil : { @Sendable _ in
-                XCTAssertEqual(mode, "dismiss")
+                XCTAssertTrue(mode.hasPrefix("dismiss"))
                 return nil
             }
             do {
@@ -108,6 +113,7 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
                 switch mode {
                 case "headless": XCTAssertEqual(error as? GoogleWorkspaceMCPError, .unattended)
                 case "unsupported": XCTAssertEqual(error as? GoogleWorkspaceMCPError, .unsupported)
+                case "dismissSuccess": XCTAssertEqual(error as? GoogleWorkspaceMCPError, .denied)
                 default: XCTAssertEqual(error.localizedDescription, "UserDeniedAction")
                 }
             }

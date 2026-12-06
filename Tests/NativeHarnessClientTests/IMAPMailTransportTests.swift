@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import PDFKit
 import XCTest
 @testable import NativeHarnessClient
 import YardletAgentTools
@@ -73,6 +75,84 @@ final class IMAPMailTransportTests: XCTestCase {
             #"LIST "" "*""#,
             #"UID MOVE 10 "Archive""#,
         ], "Reading peeks, so only the mailbox's own change marks a message read")
+    }
+
+    @MainActor
+    func testMessageAttachmentIDsSaveTheSelectedPDFAndBoundTheServerResponse() async throws {
+        let pdf = try mailAttachmentPDF("December statement")
+        let encoded = pdf.base64EncodedString()
+        let filename = "../../evil.pdf"
+        let part = #"("APPLICATION" "PDF" NIL NIL NIL "BASE64" \#(encoded.utf8.count - 1) NIL ("ATTACHMENT" ("FILENAME" "\#(filename)")))"#
+        let oversized = #"("APPLICATION" "ZIP" NIL NIL NIL "BINARY" 1000000000 NIL ("ATTACHMENT" ("FILENAME" "large.zip")))"#
+        let raw = "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"\(filename)\"\r\n"
+            + "Content-Transfer-Encoding: base64\r\n\r\n\(encoded)"
+        let state = FakeMailState()
+        let opener = FakeMailOpener(imap: {
+            FakeIMAPServer { command, literal in
+                switch command {
+                case "UID FETCH 11 (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE)":
+                    return ("* 1 FETCH (UID 11 RFC822.SIZE \(raw.utf8.count) BODYSTRUCTURE \(part))\r\n", "OK")
+                case "UID FETCH 11 (BODY.PEEK[])":
+                    return ("* 1 FETCH (UID 11 BODY[] {\(raw.utf8.count)}\r\n\(raw))\r\n", "OK")
+                case "UID FETCH 12 (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE)",
+                     "UID FETCH 13 (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE)":
+                    let uid = command.split(separator: " ")[2]
+                    return ("* 2 FETCH (UID \(uid) RFC822.SIZE 1000010000 BODYSTRUCTURE (\(oversized)\(part) \"MIXED\"))\r\n", "OK")
+                case "UID FETCH 12 (BODY.PEEK[HEADER])":
+                    return ("* 2 FETCH (UID 12 BODY[HEADER] {0}\r\n)\r\n", "OK")
+                case "UID FETCH 12 (BODY.PEEK[2])":
+                    return ("* 2 FETCH (UID 12 BODY[2] {\(encoded.utf8.count)}\r\n\(encoded))\r\n", "OK")
+                case "UID FETCH 13 (BODY.PEEK[2])":
+                    return ("* 3 FETCH (UID 13 BODY[2] {1000000000}\r\n", "OK")
+                default:
+                    return state.answer(command, literal)
+                }
+            }
+        })
+        let center = ConnectorCenter(environment: .init(repository: InMemoryConnectorRepository(),
+            credentials: InMemoryConnectorCredentialStore(), http: FakeAppStoreConnect(), userAgent: nil,
+            sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9", mailSockets: opener))
+        let account = "dana@example.com"
+        let record = try await center.addMailAccount(address: account, password: "correct horse",
+                                                     settings: Self.settings, name: "Example Mail")
+        await center.waitForConnection(record.id)
+        let taskID = UUID()
+        func read(_ messageID: String, attachmentID: ToolJSON? = nil) async throws -> AgentToolResult {
+            var args: [String: ToolJSON] = ["account": .string(account), "messageId": .string(messageID)]
+            args["attachmentId"] = attachmentID ?? .null
+            let answer = await center.callConnectorTool(named: "mail_get_message", arguments: .object(args),
+                                                        for: .init(taskID: taskID))
+            return try XCTUnwrap(answer)
+        }
+        for (uid, attachmentID, size) in [(11, "0", pdf.count), (12, "2", encoded.utf8.count - 1)] {
+            let id = "7:\(uid):INBOX"
+            let listed = try await read(id)
+            let message = try JSONDecoder().decode(ToolJSON.self, from: Data(listed.text.utf8))["messages"]?.arrayValue?.first
+            let file = try XCTUnwrap(message?["attachments"]?.arrayValue?.last)
+            let listedID = try XCTUnwrap(file["attachmentId"])
+            XCTAssertEqual(listedID, .string(attachmentID))
+            XCTAssertEqual(file["filename"], .string(filename))
+            XCTAssertEqual(file["size"], .integer(Int64(size)))
+            XCTAssertEqual(file["mimeType"], .string("application/pdf"))
+
+            let saved = try await read(id, attachmentID: listedID)
+            let answer = try JSONDecoder().decode(ToolJSON.self, from: Data(saved.text.utf8))
+            let url = try checkedMailDownload(answer, taskID: taskID)
+            XCTAssertEqual(url.lastPathComponent, "evil.pdf")
+            XCTAssertEqual(answer["size"], .integer(Int64(pdf.count)))
+            XCTAssertEqual(answer["mimeType"], .string("application/pdf"))
+            XCTAssertEqual(try Data(contentsOf: url), pdf)
+            XCTAssertTrue(PDFDocument(url: url)?.string?.contains("December statement") == true)
+        }
+
+        for (message, attachment, detail) in [("7:12:INBOX", "1", "size limit"), ("7:12:INBOX", "../2", "No attachment"),
+                                              ("7:13:INBOX", "2", "size limit")] {
+            let result = try await read(message, attachmentID: .string(attachment))
+            XCTAssertTrue(result.isError && result.text.contains(detail), result.text)
+        }
+        let commands = opener.imapServers.flatMap(\.commands)
+        XCTAssertFalse(commands.contains("UID FETCH 12 (BODY.PEEK[1])"))
+        XCTAssertFalse(commands.contains { $0.contains("../2") || $0.contains("STORE") })
     }
 
     func testGmailThreadReferenceUsesTheAPIIdentifier() async throws {

@@ -64,6 +64,7 @@ struct GoogleWorkspaceMCPClient: Sendable {
             }
             var responses = inputs.mapValues { _ in ToolJSON.object(["action": .string("cancel")]) }
             var failure: GoogleWorkspaceMCPError?
+            var allowed = false
             if rounds >= Self.maxElicitationRounds {
                 failure = .roundLimit
             } else if responder == nil {
@@ -73,7 +74,8 @@ struct GoogleWorkspaceMCPClient: Sendable {
                 try Task.checkCancellation()
                 let choice = try await ApprovalWait.whilePersonReads { try await responder(form.card) }
                 try Task.checkCancellation()
-                if let choice, form.card.actions.contains(where: { $0.id == choice }) {
+                if let choice, let action = form.card.actions.first(where: { $0.id == choice }) {
+                    allowed = action.decision == .allow
                     responses[key] = .object(["action": .string("accept"), "content": .object([form.field: .string(choice)])])
                 }
             } else {
@@ -82,7 +84,7 @@ struct GoogleWorkspaceMCPClient: Sendable {
             params = call
             params["requestState"] = .string(state)
             params["inputResponses"] = .object(responses)
-            if !responses.values.contains(where: { $0["action"] == .string("accept") }) {
+            if !allowed {
                 // A cancellation is terminal even if a server returns another form.
                 let denied: ToolJSON
                 do {
@@ -93,7 +95,7 @@ struct GoogleWorkspaceMCPClient: Sendable {
                     throw error
                 }
                 if let failure { throw failure }
-                guard denied["resultType"] != .string("input_required") else { throw GoogleWorkspaceMCPError.denied }
+                guard denied["isError"] == .bool(true) else { throw GoogleWorkspaceMCPError.denied }
                 return denied
             }
             rounds += 1
@@ -184,5 +186,9 @@ struct GoogleWorkspaceTransport: ConnectorHTTPTransport {
     }()
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try await URLSessionConnectorTransport(session: Self.session).send(request)
+    }
+
+    func send(_ request: URLRequest, maximumBytes: Int) async throws -> (Data, HTTPURLResponse) {
+        try await URLSessionConnectorTransport(session: Self.session).send(request, maximumBytes: maximumBytes)
     }
 }
