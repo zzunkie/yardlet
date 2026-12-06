@@ -381,7 +381,7 @@ struct AccountListSection: View {
     private func row(_ choice: AccountChoice, style: AccountRow.Style) -> some View {
         let canChoose = canChooseAccounts && AccountListProjection.canChoose(choice, mode: mode)
         // A harness automatic assignment never uses has nothing to include or leave out.
-        let managesAssignment = mode == .manage && ProviderConnectionStore.allowsAutomaticAssignment(choice.harness)
+        let managesAssignment = mode == .manage && choice.duplicateOf == nil && ProviderConnectionStore.allowsAutomaticAssignment(choice.harness)
         let taskMove = mode == .manage ? choice.connection.flatMap { store.taskMoves[$0.id] } : nil
         return AccountRow(choice: choice, style: style, memberTitle: group.memberTitle(choice),
             selected: AccountListProjection.isSelected(choice, mode: mode, store: store),
@@ -563,7 +563,10 @@ struct AccountRow: View {
                     AccountTitleLine(title: title, organization: organization, weight: .medium)
                     Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(isManaged ? 2 : 1)
                         .accountDetailLine()
-                    if let warning {
+                    if choice.duplicateOf != nil {
+                        Text(AccountChoice.duplicateGuidance).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true).accountDetailLine()
+                    } else if let warning {
                         Text(warning).font(.system(size: 10.5)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true).accountDetailLine()
                     }
@@ -584,11 +587,12 @@ struct AccountRow: View {
         }
         .buttonStyle(.plain)
         // The row a task already runs under stays readable; it simply has nothing to do.
-        .disabled(!canChoose && !selected)
+        .disabled(!canChoose && !selected && choice.duplicateOf == nil)
         .allowsHitTesting(canChoose)
         .accessibilityLabel(title + (organization.map { ", " + $0 } ?? "") + ", " + subtitle
             + (warning.map { ", " + $0 } ?? "")
             + (isExcludedFromAutomaticAssignment ? ", " + L10n.string("Excluded from automatic assignment") : "")
+            + (choice.duplicateOf == nil ? "" : ", " + AccountChoice.duplicateGuidance)
             + (taskMoveLine.map { ", " + $0 } ?? ""))
         .accessibilityValue(selected ? selectedValue : choice.status)
         .help(choice.snapshot?.detail ?? choice.status)
@@ -607,7 +611,9 @@ struct AccountRow: View {
     }
 
     @ViewBuilder private var trailingStatus: some View {
-        if let usage, !usage.usageBlocks.isEmpty {
+        if choice.duplicateOf != nil {
+            Text(choice.status).font(.system(size: 11)).foregroundStyle(.secondary)
+        } else if let usage, !usage.usageBlocks.isEmpty {
             VStack(alignment: .trailing, spacing: 8) {
                 ForEach(usage.usageBlocks) { block in
                     AccountUsageBlockView(title: choice.fullTitle, block: block, resetChoice: usage.resetChoice(for: block),

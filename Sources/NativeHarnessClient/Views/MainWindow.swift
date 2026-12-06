@@ -2507,10 +2507,8 @@ struct MainWindow: View {
             return
         }
         let key = personalLoadKey
-        await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey) {
-            DotsService(executable: runtime, environmentManager: model.codexEnvironmentManager,
-                        connection: account.connection)
-        }
+        await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey,
+                                     makeClient: model.dotsReader(runtime: runtime, connection: account.connection))
         // The account whose dots were just read is the one the app watches for new messages.
         guard !Task.isCancelled, personalAgents.sourceKey == key, personalAgents.hasLoaded, personalAgents.failure == nil else { return }
         model.notePersonalAgentsRead(accountChoiceID: account.id, hasAgents: !personalAgents.agents.isEmpty)

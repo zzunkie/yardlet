@@ -68,12 +68,24 @@ extension AppModel {
             if !personalAgentCloudTasks.isEmpty { personalAgentCloudTasks = [] }
             return
         }
-        let manager = codexEnvironmentManager
-        let home = account.connection?.homePath ?? manager?.paths.nativeHomeURL.path()
+        let home = account.connection?.homePath ?? codexEnvironmentManager?.paths.nativeHomeURL.path()
             ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
         let source = PersonalAgentWatch.Source(key: accountID + "|" + home + "|" + runtime.path(), accountChoiceID: accountID)
-        personalAgentWatch.follow(source) {
-            DotsService(executable: runtime, environmentManager: manager, connection: account.connection)
+        personalAgentWatch.follow(source, makeClient: dotsReader(runtime: runtime, connection: account.connection))
+    }
+
+    func dotsReader(runtime: URL, connection: ProviderConnection?) -> () -> any PersonalAgentClient {
+        let manager = codexEnvironmentManager
+        let store = connections
+        let selections = runtimeSelections
+        return {
+            DotsService(executable: runtime, environmentManager: manager, connection: connection,
+                mayReadLogin: { @MainActor refreshing in
+                    guard let connection else { return true }
+                    await store.inspectRegistrations(for: .codex, runtimeSelections: selections, useRecent: !refreshing)
+                    return store.connections.contains { $0.id == connection.id && $0.homePath == connection.homePath }
+                        && store.duplicateOwners[connection.id] == nil && !store.heldAccountReads.contains(connection.id)
+                })
         }
     }
 

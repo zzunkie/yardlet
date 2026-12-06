@@ -5,7 +5,13 @@ import Foundation
 struct AccountChoice: Identifiable, Equatable {
     let harness: HarnessKind
     let connection: ProviderConnection?
-    let snapshot: HarnessAccountSnapshot?
+    var snapshot: HarnessAccountSnapshot?
+    var duplicateOf: String?
+
+    static var duplicateGuidance: String {
+        L10n.string("This sign-in is already listed. Remove the extra connection to keep its folder and tasks.")
+    }
+
     /// The account this choice reported when it was last checked, until it reports again, and after
     /// it signed out or its sign-in expired.
     var knownLabel: String? = nil
@@ -94,16 +100,17 @@ struct AccountChoice: Identifiable, Equatable {
         return "\(harness.displayName) · \(ProviderConnection.providerDisplayName(provider))"
     }
     var quotas: [AccountUsageMetric] {
-        snapshot?.state == .paymentRequired ? [] : snapshot?.usage.filter { $0.evidence == .exactQuota } ?? []
+        duplicateOf != nil || snapshot?.state == .paymentRequired ? [] : snapshot?.usage.filter { $0.evidence == .exactQuota } ?? []
     }
     var needsProvider: Bool { harness == .pi && snapshot?.state == .unknown && snapshot?.providerID == nil && connection?.providerID == nil }
     // A missing saved login does not rule out CLI-owned API keys or external providers.
     // Preserve runtime authentication semantics; only unavailable bindings block selection.
     var canSelect: Bool {
-        snapshot?.state != .unavailable && snapshot?.state != .actionRequired && snapshot?.state != .paymentRequired
+        duplicateOf == nil && snapshot?.state != .unavailable && snapshot?.state != .actionRequired && snapshot?.state != .paymentRequired
     }
     var needsLogin: Bool { needsProvider || snapshot?.state == .signedOut || snapshot?.state == .actionRequired }
     var status: String {
+        if duplicateOf != nil { return L10n.string("Duplicate sign-in") }
         guard let snapshot else { return L10n.string("Checking account…") }
         switch snapshot.state {
         case .signedIn: return L10n.string("Connected")

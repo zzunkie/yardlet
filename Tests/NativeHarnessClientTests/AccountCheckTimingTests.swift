@@ -165,7 +165,7 @@ import XCTest
         if [ "$1" = "auth" ]; then
           sleep 0.6
           if [ -z "$email" ]; then echo '{"loggedIn":false}'; exit 0; fi
-          printf '{"loggedIn":true,"email":"%s","subscriptionType":"max"}\\n' "$email"
+          printf '{"loggedIn":true,"authMethod":"claude.ai","email":"%s","orgId":"team","subscriptionType":"max"}\\n' "$email"
           exit 0
         fi
         read first; read second

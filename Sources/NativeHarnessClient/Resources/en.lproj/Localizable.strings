@@ -4645,3 +4645,6 @@
 
 /* Composer checklist */
 "Task checklist" = "Task checklist";
+"Duplicate sign-in" = "Duplicate sign-in";
+"This sign-in is already listed. Remove the extra connection to keep its folder and tasks." = "This sign-in is already listed. Remove the extra connection to keep its folder and tasks.";
+"Account identities could not be verified. Usage checks are paused." = "Account identities could not be verified. Usage checks are paused.";

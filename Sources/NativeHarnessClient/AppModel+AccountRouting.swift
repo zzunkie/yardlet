@@ -31,6 +31,7 @@ extension AppModel {
     /// With more than one account to choose from, the readings are checked first as the account list
     /// checks them (fresh ones kept).
     func assignAccount(harness: HarnessKind, model: String?, requested: String?) async -> Result<AccountStart, SessionToolError> {
+        await connections.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, useRecent: true)
         let requested = Self.nonEmpty(requested)
         if requested != nil || connections.choices(for: [harness]).filter(\.canSelect).count > 1 {
             await refreshAccountReadings(of: harness)
@@ -166,10 +167,7 @@ extension AppModel {
     }
 
     func accountChoice(harness: HarnessKind, connection: ProviderConnection?) -> AccountChoice {
-        let id = connection?.id ?? AccountChoice.nativeID(for: harness)
-        return AccountChoice(harness: harness, connection: connection,
-                             snapshot: connections.snapshot(for: harness, connection: connection),
-                             known: connections.knownAccounts[id])
+        connections.choice(for: harness, connection: connection)
     }
 
     /// The account an agent named, by its id or name, if a task on `harness` may start on it.

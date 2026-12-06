@@ -400,7 +400,7 @@ final class MainWindow {
     // MARK: Settings and other computers
 
     private func makeSettings() -> SettingsPane {
-        let pane = SettingsPane(remote: model.remoteControl, directory: directory, log: log)
+        let pane = SettingsPane(model: model, directory: directory, log: log)
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
         pane.onRemoveHost = { [weak self] hostID in self?.hostWindows[hostID]?.close() }
         settings = pane

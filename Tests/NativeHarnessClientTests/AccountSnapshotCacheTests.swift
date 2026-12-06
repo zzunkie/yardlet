@@ -455,11 +455,12 @@ import XCTest
         let url = root.appending(path: "claude")
         try Data(#"""
         #!/bin/sh
-        echo "$1" >> "$CLAUDE_CONFIG_DIR/calls"
+        if [ ! -f "$CLAUDE_CONFIG_DIR/.email" ]; then echo '{"loggedIn":false}'; exit 0; fi
+        if [ "$3" != "--json" ]; then echo "$1" >> "$CLAUDE_CONFIG_DIR/calls"; fi
         if [ "$1" = "auth" ]; then
           if [ -f "$CLAUDE_CONFIG_DIR/.broken" ]; then echo 'unexpected failure'; exit 1; fi
           if [ -f "$CLAUDE_CONFIG_DIR/.signed-out" ]; then echo '{"loggedIn":false}'; exit 0; fi
-          printf '{"loggedIn":true,"email":"%s","orgName":"Example Org","subscriptionType":"max","loginExpiresAt":"2030-01-01T12:00:00Z"}\n' "$(cat "$CLAUDE_CONFIG_DIR/.email")"
+          printf '{"loggedIn":true,"authMethod":"claude.ai","email":"%s","orgId":"org-id","orgName":"Example Org","subscriptionType":"max","loginExpiresAt":"2030-01-01T12:00:00Z"}\n' "$(cat "$CLAUDE_CONFIG_DIR/.email")"
           exit 0
         fi
         read first; read second

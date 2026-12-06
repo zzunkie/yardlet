@@ -95,6 +95,7 @@ extension AppModelRemoteBridge {
             guard let choice = choices.first(where: { $0.id == accountID }) else {
                 return .failure(RemoteError(.notFound))
             }
+            guard choice.duplicateOf == nil else { return .failure(RemoteError(.notAllowed)) }
             model.connections.setInAutomaticAssignment(included, for: choice)
             return .success(readAndWatchHostAccounts(in: model))
         }
@@ -251,23 +252,9 @@ extension AppModelRemoteBridge {
     }
 
     static func allHostAccountChoices(for harness: HarnessKind, in store: ProviderConnectionStore) -> [AccountChoice] {
-        let known = store.knownAccounts
-        let defaultKey = AccountChoice.nativeID(for: harness)
-        let native = AccountChoice(
-            harness: harness,
-            connection: nil,
-            snapshot: store.defaultSnapshots[harness],
-            known: known[defaultKey]
-        )
-        let saved = store.connections.filter { $0.harness == harness }.map { connection in
-            AccountChoice(
-                harness: harness,
-                connection: connection,
-                snapshot: store.snapshots[connection.id],
-                known: known[connection.id]
-            )
+        [store.choice(for: harness, connection: nil)] + store.connections(for: harness).map {
+            store.choice(for: harness, connection: $0)
         }
-        return [native] + saved
     }
 
     /// An account's limit windows as another device draws them, without the daily counts Yardlet keeps beside them.
@@ -298,7 +285,7 @@ extension AppModelRemoteBridge {
 
     static func remoteHostAccount(_ choice: AccountChoice, store: ProviderConnectionStore) -> RemoteAccount {
         let snapshot = choice.snapshot
-        let usage = remoteUsage(snapshot)
+        let usage = choice.duplicateOf == nil ? remoteUsage(snapshot) : []
         let isSelectedForNewTasks = AccountListProjection.isSelected(choice, mode: .manage, store: store)
         let isDefaultSelected = store.selection[choice.harness] == choice.connection?.id
         let canChoose = AccountListProjection.canChoose(choice, mode: .manage) && !(choice.connection.map(store.isMovingAway) ?? false)
@@ -306,13 +293,14 @@ extension AppModelRemoteBridge {
         var account = RemoteAccount(
             id: choice.id,
             name: choice.title,
-            detail: snapshot?.detail ?? AccountListProjection.accountLine(choice),
+            detail: choice.duplicateOf == nil ? snapshot?.detail ?? AccountListProjection.accountLine(choice) : AccountChoice.duplicateGuidance,
             usage: usage,
             current: isSelectedForNewTasks ? true : nil,
             available: canChoose ? true : nil
         )
         account.state = snapshot.flatMap { RemoteAccount.State(rawValue: $0.state.rawValue) }
         account.checkedAt = snapshot.map { RemoteJSON.milliseconds($0.checkedAt) }
+        account.duplicateOf = choice.duplicateOf
         account.harness = choice.harness.rawValue
         account.connectionName = choice.connection?.name
         account.providerId = choice.connection?.providerID ?? snapshot?.providerID

@@ -2776,6 +2776,7 @@ public struct RemoteAccount: Codable, Equatable, Sendable {
     public var checking: Bool?
     public var automaticAssignment: Bool?
     public var defaultSelected: Bool?
+    public var duplicateOf: String?
     public var id: String
     public var name: String
     public var detail: String?

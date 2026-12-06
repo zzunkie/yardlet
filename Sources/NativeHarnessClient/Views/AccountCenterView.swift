@@ -13,12 +13,15 @@ private struct PendingSignOut {
 
 extension AccountCenterModel {
     /// New tasks start on the account the console just signed in to.
-    func useFinishedSignIn() {
+    func useFinishedSignIn(runtimeSelections: RuntimeSelectionStore) async {
         guard loginController.phase == .completed, loginController.operation == .connect,
               let activeHarness else { return }
-        connections.selection[activeHarness] = activeConnection.flatMap { active in
+        let finished = activeConnection
+        await connections.inspectRegistrations(for: activeHarness, runtimeSelections: runtimeSelections)
+        guard self.activeHarness == activeHarness, activeConnection == finished else { return }
+        connections.selection[activeHarness] = connections.startConnection(finished.flatMap { active in
             connections.connections.first { $0.id == active.id }
-        }?.id
+        })?.id
     }
 }
 
@@ -132,8 +135,10 @@ struct HarnessCenterView: View {
                 Spacer()
                 Button(L10n.string("Done")) {
                     // A sign-in this sheet was opened for is used however the sheet closes.
-                    if returnsSetupToTask { model.useFinishedSignIn() }
-                    dismiss()
+                    Task {
+                        if returnsSetupToTask { await model.useFinishedSignIn(runtimeSelections: runtimeSelections) }
+                        dismiss()
+                    }
                 }
                     .keyboardShortcut(MacShortcut.dismiss.binding)
                     .disabled(model.loginController.isRunning)
@@ -469,8 +474,9 @@ struct ConnectionCenterContent: View {
         Task {
             do {
                 switch kind {
-                case .fromList: try connections.remove(connection)
+                case .fromList: try await connections.remove(connection, runtimeSelections: runtimeSelections)
                 case .signOutAndDelete:
+                    await connections.inspectRegistrations(for: connection.harness, runtimeSelections: runtimeSelections)
                     try await connections.signOutAndDelete(connection,
                         executableURL: runtimeSelections.selectedURL(for: connection.harness))
                 }
@@ -1199,9 +1205,11 @@ struct ConnectionCenterContent: View {
             guard wasRunning, !isRunning else { return }
             if descriptor.id == .antigravityCLI {
                 if model.loginController.phase == .completed, model.loginController.operation == .connect {
-                    model.useFinishedSignIn()
-                    model.closeConsole()
-                    if returnsSetupToTask { onFinish() }
+                    Task {
+                        await model.useFinishedSignIn(runtimeSelections: runtimeSelections)
+                        model.closeConsole()
+                        if returnsSetupToTask { onFinish() }
+                    }
                     return
                 }
                 if model.loginController.operation == .connect && model.loginController.exitCode == 0 { return }
@@ -1325,9 +1333,11 @@ struct ConnectionCenterContent: View {
     }
 
     private func finishConsole(usingAccount: Bool) {
-        if usingAccount { model.useFinishedSignIn() }
-        model.closeConsole()
-        if usingAccount { onFinish() }
+        Task {
+            if usingAccount { await model.useFinishedSignIn(runtimeSelections: runtimeSelections) }
+            model.closeConsole()
+            if usingAccount { onFinish() }
+        }
     }
 
     private func connectionHeading(descriptor: HarnessDescriptor) -> String {

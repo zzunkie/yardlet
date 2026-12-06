@@ -14,6 +14,29 @@ import YardletRemote
         super.tearDown()
     }
 
+    func testDuplicateSignInInSettings() async throws {
+        let store = ProviderConnectionStore()
+        let saved = ProviderConnection(id: "duplicate", name: "Work folder", harness: .codex, providerID: nil,
+                                       homePath: "/fixture/work", credentialSelector: nil)
+        try store.save(saved)
+        store.registrationLoader = { _, _, _ in .principal(user: "person", workspace: "work") }
+        let runtime = RuntimeSelectionStore(discoversRuntimes: false)
+        await store.inspectRegistrations(for: .codex, runtimeSelections: runtime)
+        store.publishDefaults([HarnessAccountSnapshot(id: "codex", harness: .codex, providerID: "openai-codex",
+            state: .signedIn, accountLabel: "person@example.test", accountOrganization: "Work",
+            detail: "", credentialOwner: "Codex", checkedAt: Date(), usage: [], canLogin: false, canLogout: true)])
+        store.usesFixtureSnapshots = true
+        let directory = try WindowlessRender.directory("account-list-qa")
+        let size = NSSize(width: 520, height: 430)
+        for capture in try WindowlessRender.hostedInBothAppearances("duplicate", in: directory, size: size, content: { appearance in
+            AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in },
+                        onRemove: { _, _ in }, harnessFilter: .constant(.codex)).frame(width: size.width, height: size.height)
+                .background(ParityTheme.canvas).environment(\.colorScheme, appearance.colorScheme)
+        }) {
+            XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
+        }
+    }
+
     func testEachModeDrawsTheSameRows() throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let (store, task) = try fixture()

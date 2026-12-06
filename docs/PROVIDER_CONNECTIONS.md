@@ -73,7 +73,7 @@ The screen flow is in [ACCOUNT_SELECTION_UX.md](ACCOUNT_SELECTION_UX.md).
 | OpenCode | A separate model provider | Per-account XDG data/config/state/cache | The existing CLI lookup boundary | Choose the environment in a new task |
 | Hermes Agent | A separate model provider | HERMES_HOME | No safe structured lookup | Choose the environment in a new task |
 | Kimi Code | Its own service or a provider set in the CLI | KIMI_CODE_HOME | Not shown; the CLI publishes none | Choose the environment in a new task |
-| Grok Build | Its own service | GROK_HOME | Not shown; the CLI publishes none | Choose the environment in a new task |
+| Grok Build | Its own service | GROK_HOME | Not polled by Yardlet. The CLI's plan lookup uses its background service. | Choose the environment in a new task |
 | Kiro CLI | Its own service | None | Not shown; `whoami` publishes none | Sign out and sign in with the CLI |
 | Other harnesses | The default or external provider settings that the CLI owns | Keep the existing connection | Only public lookups verified before | No extra paths are made up |
 
@@ -194,6 +194,46 @@ history in its account's folder (`ProviderSessionTitlePaths.forAccount`). Import
 too: the import list's `session/list` and the replay's `session/load` run in that account's environment, and the task
 imported keeps that account ([NATIVE_SESSION_STORAGE.md](NATIVE_SESSION_STORAGE.md), "Importing conversations from
 other apps").
+
+## Duplicate sign-ins
+
+When a harness has saved connections, the host compares their effective registrations with the default login before
+requesting account usage. Within one harness the default slot has priority, followed by saved connections in
+registration order. A saved destination of an already confirmed task move takes precedence over other saved slots,
+including after relaunch. Saving a new name keeps the registration order. A second registration of the same principal stays visible in
+**Settings › Harness Accounts** as **Duplicate sign-in**. New tasks use the first slot. Automatic assignment, usage
+polling and model discovery skip the duplicate. The Personal agents reader checks the saved slot before obtaining
+its Codex credential, including when its notification watch renews it. Signing in to another account in the same folder or removing a
+registration causes Yardlet to compare the slots again. Removing the primary registration immediately promotes
+one remaining slot and reads it. Other copies remain excluded throughout the check. A group of slots sharing a login
+offers removal from the list, so signing out or deleting a shared folder cannot disturb the remaining registration. **Remove from List** keeps the folder, the sign-in, and all
+existing task bindings. The existing task-move flow still requires compatible conversation storage and confirmation.
+
+The comparison is host-local. The remote account row can carry the owning slot's Yardlet ID. Older peers can omit this field.
+Two slots of the same harness with matching display names stay separate until the host establishes a match. Existing tasks keep their provider session ID and storage
+scope, including when the user explicitly resumes a task under a duplicate binding. An independently running vendor
+CLI can still use the sign-in in its own folder.
+
+| Harness | Default and saved sign-in, history | What the host can compare before polling |
+|---|---|---|
+| Codex | The CLI owns file or OS credential storage under the effective `CODEX_HOME`. Rollouts and session state follow the home. | App Server `accountSession/list` with `refreshWorkspaceMetadata: false`. Only the active session's **user ID and selected workspace account ID together** identify a principal. An inactive membership, email or plan supplies no match. `account/read` and quota reads follow the comparison because they can renew a login. |
+| Claude Code | The CLI owns OAuth in the config-specific macOS Keychain item or the CLI's credential file. History follows `CLAUDE_CONFIG_DIR/projects`, which can be shared. | `auth status --json` must report a current `claude.ai` login, an email and an **organization ID**. Personal and team organizations stay separate even with identical display names. A configured API key and an old name in `.claude.json` supply no OAuth identity. Only the eligible slot runs the usage control request. |
+| Antigravity CLI | A single OS keyring login (`gemini` / `antigravity`) and CLI-owned history. | Every valid local binding runs against the same native slot. A legacy alias adds no quota reader. The CLI's account-check action and `usage` run on the default login. |
+| Cursor Agent | Native sign-in uses fixed Keychain items on macOS. `CURSOR_CONFIG_DIR` can move chats without isolating sign-in. | One native slot. `status --format json` can name an email but supplies no second supported workspace binding. |
+| Muse Code | Native sign-in uses the CLI's credential store and a config pointer on macOS. History follows its data directory. | One supported native slot. A saved alias never starts a second `usage --json` reader. |
+| Kiro CLI | The CLI owns its sign-in database and session files. See the `KIRO_HOME` limitation above. | One supported native slot. `whoami` names the login and publishes no quota. |
+| Pi | The selected provider's keys or OAuth record and sessions live under `PI_CODING_AGENT_DIR` (default `~/.pi/agent`). | The same effective directory **and provider selector** identify the same slot. `auth check --provider … --json --no-refresh` reports readiness. It supplies no comparable workspace principal across different directories. |
+| OpenCode | Provider credentials are stored in its XDG data area. Connections isolate the XDG config, data, state and cache directories, including session storage. | Compare the effective directory set. `auth list` enumerates providers and credential types. It cannot establish that two separately configured directories use the same person and workspace. |
+| Hermes Agent | Provider credentials and history follow `HERMES_HOME` (default `~/.hermes`), with the provider fallback described above. | Compare the effective home. The account broker runs no provider refresh or usage probe. A pooled credential's provider name cannot identify its owner. |
+| Kimi Code | Config, named credentials and sessions follow `KIMI_CODE_HOME` (default `~/.kimi-code`). | Compare the effective home. `provider list` reports configured providers and models, without an account/workspace identity or quota. |
+| Grok Build | OAuth uses `GROK_HOME/auth.json` and sessions use the same home (default `~/.grok`). The default runtime can also receive an API key. | Compare the effective home. The broker checks file metadata or key presence. Grok 1.0.104 offers plan limits through `usage --json`, which needs its background service. Yardlet does not start that lookup. |
+
+For directory-based comparisons, Yardlet resolves symbolic links and keeps a default environment with separate
+credential or routing overrides out of the match. Different directories stay separate when the harness exposes no
+account-and-workspace identity. Yardlet never compares credential values to identify a user. If a Codex or Claude
+runtime cannot identify registrations safely, a saved slot that could overlap an unchecked login skips renewal-capable
+background reads. Claude can still report local sign-in status. A subsequent successful comparison restores the normal
+checks. The default login remains available.
 
 ## Signing in when a login is missing
 

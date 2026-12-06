@@ -289,13 +289,13 @@ import XCTest
         let shared = try directory()
         let projects = shared.appending(path: "projects")
         try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        let owner = #"{"loggedIn":true,"email":"owner@example.test","orgName":"owner@example.test's Organization"}"#
+        let owner = #"{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.test","orgId":"personal","orgName":"owner@example.test's Organization"}"#
         let old = try account(linkingTo: projects, login: owner)
-        let new = try account(linkingTo: projects, login: #"{"loggedIn":true,"email":"new@example.test","orgName":"Example Team"}"#)
+        let new = try account(linkingTo: projects, login: #"{"loggedIn":true,"authMethod":"claude.ai","email":"new@example.test","orgId":"team","orgName":"Example Team"}"#)
         let inactive = try account(linkingTo: projects, login: owner), out = try account(linkingTo: projects, login: owner)
         let team = try account(linkingTo: projects,
-            login: #"{"loggedIn":true,"email":"owner@example.test","orgName":"Example Team"}"#)
-        let impostor = try account(linkingTo: projects, login: #"{"loggedIn":true,"email":"other@example.test"}"#)
+            login: #"{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.test","orgId":"team","orgName":"Example Team"}"#)
+        let impostor = try account(linkingTo: projects, login: #"{"loggedIn":true,"authMethod":"claude.ai","email":"other@example.test","orgId":"other"}"#)
         let separate = try directory()
         try FileManager.default.createDirectory(at: separate.appending(path: "projects"), withIntermediateDirectories: true)
         try Data(owner.utf8).write(to: separate.appending(path: ".signed-in"))
@@ -416,7 +416,7 @@ import XCTest
         let shared = try directory()
         let projects = shared.appending(path: "projects")
         try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        let owner = #"{"loggedIn":true,"email":"owner@example.test","orgName":"owner@example.test's Organization"}"#
+        let owner = #"{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.test","orgId":"personal","orgName":"owner@example.test's Organization"}"#
         let old = try account(linkingTo: projects, login: owner), new = try account(linkingTo: projects, login: owner)
         let cli = try script(shared, """
         if [ "$1" = "auth" ] && [ -f "$CLAUDE_CONFIG_DIR/.signed-in" ]; then cat "$CLAUDE_CONFIG_DIR/.signed-in"; else echo '{"loggedIn":false}'; fi
@@ -468,6 +468,8 @@ import XCTest
         XCTAssertFalse(relaunched.choices(for: [.claudeCode]).contains { $0.connection == connection(old) },
             "The account takes no new task before the move goes on")
         let second = try await launch(relaunched)
+        await relaunched.inspectRegistrations(for: .claudeCode, runtimeSelections: runtime)
+        XCTAssertEqual(relaunched.duplicateOwners[connection(old).id], connection(new).id)
         second.continueAccountTaskMoves()
         try await waitUntil { !relaunched.connections.contains(connection(old)) }
         let moved = try XCTUnwrap(second.store.sessions.first { $0.id == working.id })

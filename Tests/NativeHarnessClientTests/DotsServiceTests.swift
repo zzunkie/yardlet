@@ -4,6 +4,23 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class DotsServiceTests: XCTestCase {
+    func testDuplicateLoginStopsBeforeCredentialRenewal() async {
+        let broker = DotsTestBroker()
+        let reader = DotsService(executable: URL(filePath: "/fixture/codex"), environmentManager: nil, connection: nil,
+                                 transport: broker, mayReadLogin: { _ in false })
+        for refresh in [false, true] {
+            do {
+                _ = try await reader.credentials(refresh: refresh)
+                XCTFail("The blocked registration obtained a credential")
+            } catch {
+                XCTAssertEqual(error as? PersonalAgentFailure, .accountChanged)
+            }
+        }
+        let renewals = await broker.renewalCount()
+        XCTAssertEqual(renewals, 0)
+        await reader.stop()
+    }
+
     func testWritesRefreshOnlyAfterRejectionAndRetainTheSameRequestIdentity() async throws {
         let fixture = DotsHTTPRecorder(postStatuses: [401, 200])
         let broker = DotsTestBroker()

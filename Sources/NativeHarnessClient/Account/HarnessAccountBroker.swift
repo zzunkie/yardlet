@@ -16,9 +16,32 @@ actor HarnessAccountBroker {
         self.museUsageStore = museUsageStore
     }
 
+    func registration(for harness: HarnessKind, executableURL: URL) async -> AccountRegistration {
+        if harness == .claudeCode {
+            guard let status = try? await AccountCommandRunner.run(executableURL: executableURL,
+                arguments: ["auth", "status", "--json"], environment: accountEnvironment(for: harness),
+                timeout: Self.claudeStatusTimeout) else { return .unverified }
+            return AccountRegistration.claude(Self.structuredAccountPayload(from: status.output))
+        }
+        let transport = CodexProcessTransport(executableURL: executableURL, requestTimeout: .seconds(6),
+                                             environmentManager: codexEnvironmentManager)
+        let result: AccountRegistration
+        do {
+            _ = try await transport.request(CodexProtocol.initialize(id: 1, clientVersion: "0.2"))
+            let reply = try await transport.request(.init(id: 2, method: "accountSession/list",
+                params: .object(["refreshWorkspaceMetadata": .bool(false)])))
+            result = AccountRegistration.codex(reply.result)
+        } catch {
+            result = .unverified
+        }
+        await transport.stop()
+        return result
+    }
+
     func snapshot(
         for descriptor: HarnessDescriptor,
-        executableURL: URL?
+        executableURL: URL?,
+        statusOnly: Bool = false
     ) async -> HarnessAccountSnapshot {
         guard let executableURL else { return .unavailable(for: descriptor) }
         do {
@@ -38,7 +61,7 @@ actor HarnessAccountBroker {
             }
             return try await commandSnapshot(
                 descriptor: descriptor,
-                executableURL: executableURL
+                executableURL: executableURL, statusOnly: statusOnly
             )
         } catch {
             // A status check that did not finish still knows whose login it is.
@@ -373,7 +396,7 @@ actor HarnessAccountBroker {
 
     private func commandSnapshot(
         descriptor: HarnessDescriptor,
-        executableURL: URL
+        executableURL: URL, statusOnly: Bool
     ) async throws -> HarnessAccountSnapshot {
         let arguments: [String]
         switch descriptor.id {
@@ -427,7 +450,7 @@ actor HarnessAccountBroker {
         var state = Self.commandAccountState(for: descriptor.id, result: result)
         var metrics: [AccountUsageMetric]?
         var usageProbeFailed: Bool?
-        if descriptor.id == .claudeCode, state == .signedIn {
+        if descriptor.id == .claudeCode, state == .signedIn, !statusOnly {
             let reading = await ClaudeUsageProbe.read(executableURL: executableURL, environment: accountEnvironment(for: .claudeCode))
             usageProbeFailed = false
             switch reading {
@@ -1157,6 +1180,7 @@ actor HarnessAccountBroker {
             providerID: accountValue?["type"]?.stringValue == "apiKey" ? "openai" : "openai-codex",
             state: signedIn ? .signedIn : needsSignIn ? .signedOut : .unknown,
             accountLabel: email,
+            accountOrganization: accountValue?["workspaceName"]?.stringValue,
             accountPlan: plan.map { L10n.format("ChatGPT %@ plan", planName($0)) },
             detail: plan.map { L10n.format("ChatGPT %@ plan", planName($0)) }
                 ?? (needsSignIn ? ProviderSignIn.neededHere(.codex) : L10n.string("Codex App Server account")),

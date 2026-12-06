@@ -15,6 +15,7 @@ private final class DotsRedirectPolicy: NSObject, URLSessionTaskDelegate {
 actor DotsService: PersonalAgentClient {
     struct Identity: Equatable { let account: String; let user: String }
     struct Credential { let identity: Identity; let token: String; let expires: TimeInterval? }
+    private let mayReadLogin: (@Sendable (Bool) async -> Bool)?
     private let transport: any CodexTransport
     private let session: URLSession
     /// The same policy with room for a 20 MiB file on a slow connection.
@@ -52,9 +53,11 @@ actor DotsService: PersonalAgentClient {
 
     init(executable: URL, environmentManager: CodexEnvironmentManager?, connection: ProviderConnection?,
          transport: (any CodexTransport)? = nil, configuration: URLSessionConfiguration? = nil,
+         mayReadLogin: (@Sendable (Bool) async -> Bool)? = nil,
          liveTiming: DotsLiveTiming = .init(),
          socket: (@Sendable (URL, URLSession) -> any DotsEventSocket)? = nil,
          durableSocket: (@Sendable (URLRequest, URLSession) -> any DotsEventSocket)? = nil) {
+        self.mayReadLogin = mayReadLogin
         self.transport = transport ?? CodexProcessTransport(executableURL: executable,
             environmentManager: connection?.codexEnvironmentManager() ?? environmentManager
                 ?? CodexEnvironmentManager(paths: .live()), environmentScope: .native,
@@ -686,6 +689,7 @@ actor DotsService: PersonalAgentClient {
     }
 
     func credentials(refresh: Bool = false) async throws -> Credential {
+        if let mayReadLogin, !(await mayReadLogin(refresh)) { throw PersonalAgentFailure.accountChanged }
         guard !stopped else { throw PersonalAgentFailure.stopped }
         if !initialized {
             if initializing == nil {
