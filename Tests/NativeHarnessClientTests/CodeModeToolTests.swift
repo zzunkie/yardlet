@@ -637,8 +637,10 @@ final class CodeModeToolTests: XCTestCase {
                                                             simulators: sim, browserEnabled: true)
         let suggestions = RecordingSuggestions()
         broker.suggestions = suggestions
-        broker.sessions = StubSessionToolHandler()
-        broker.schedules = StubScheduleToolHandler()
+        let sessionStub = StubSessionToolHandler()
+        let scheduleStub = StubScheduleToolHandler()
+        broker.sessions = sessionStub
+        broker.schedules = scheduleStub
         broker.sharesTerminal = { true }
         let rawList = await broker.list(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: "",
@@ -662,6 +664,7 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(names.contains(AgentToolCatalog.screenshot), "browser tools should be gated")
         XCTAssertFalse(names.contains(SimulatorToolCatalog.tap), "simulator tools should be gated")
         XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, "connector tools should be gated")
+        _ = (sessionStub, scheduleStub, suggestions)
     }
 
     func testCallYardletToolPassesThroughImages() async throws {
@@ -675,8 +678,12 @@ final class CodeModeToolTests: XCTestCase {
             arguments: .object(["tool": .string(SimulatorToolCatalog.screenshot)])
         ))
         XCTAssertFalse(result.isError, text(of: result))
-        let hasImage = result.content.contains { if case .image = $0 { return true }; return false }
-        XCTAssertTrue(hasImage, "call_yardlet_tool must pass through .image content from the inner tool")
+        let image = result.content.compactMap {
+            if case .image(let data, let mimeType) = $0 { return (data, mimeType) }; return nil
+        }.first
+        XCTAssertNotNil(image, "call_yardlet_tool must pass through .image content from the inner tool")
+        XCTAssertEqual(image?.0, "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==")
+        XCTAssertEqual(image?.1, "image/png")
         XCTAssertTrue(text(of: result).contains("Simulator"), "text companion should pass through too")
     }
 

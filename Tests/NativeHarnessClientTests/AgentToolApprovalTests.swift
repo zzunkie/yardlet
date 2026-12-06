@@ -426,20 +426,31 @@ final class AgentToolApprovalTests: XCTestCase {
             XCTAssertTrue(AgentToolBroker.changingSimulatorTools.contains(tool), "\(tool) should be in changingSimulatorTools")
         }
         XCTAssertFalse(AgentToolBroker.changingSimulatorTools.contains(SimulatorToolCatalog.handoff))
-        // First call asks.
+        // "Allow once" asks every time and does not cache.
+        approvals.chosen = BrowserNavigationAnswer.onceID
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
                                          sessionID: session, origin: .wrapped)
         XCTAssertEqual(approvals.titles.count, 1)
         XCTAssertEqual(approvals.titles.first, L10n.string("Allow this task to run simulator actions?"))
-        // After allowing for the task, later calls don't ask.
-        broker.allowedSimulatorActions.insert(session)
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session),
+                       "once-approval must not cache the permission")
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.type, arguments: .object([:]),
                                          sessionID: session, origin: .wrapped)
-        XCTAssertEqual(approvals.titles.count, 1)
+        XCTAssertEqual(approvals.titles.count, 2, "once-approval asks every time")
+
+        // "Allow for this task" caches: later calls don't ask.
+        approvals.chosen = BrowserNavigationAnswer.taskID
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.swipe, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 3)
+        XCTAssertTrue(broker.allowedSimulatorActions.contains(session))
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.type, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 3, "task-approval caches")
         // Direct calls are not affected by this gate.
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
                                          sessionID: session, origin: .direct)
-        XCTAssertEqual(approvals.titles.count, 1)
+        XCTAssertEqual(approvals.titles.count, 3)
 
         // Releasing the task clears the simulator actions approval.
         broker.releaseAgentTools(for: session)
