@@ -115,7 +115,7 @@ struct MailAccountToolRunner {
 
     private func message(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let id = try Arguments.required(arguments, "messageId")
-        if arguments["attachmentId"] != nil {
+        if let requested = arguments["attachmentId"], requested != .null {
             let attachmentID = try Arguments.required(arguments, "attachmentId")
             guard let taskID else { throw Problem.invalid("Downloading an attachment requires a calling task.") }
             let file = try await transport.session.attachment(attachmentID, in: id)

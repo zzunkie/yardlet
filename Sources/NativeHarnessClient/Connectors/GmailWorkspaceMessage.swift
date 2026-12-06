@@ -9,7 +9,7 @@ struct GmailWorkspaceMessage {
     init(arguments: ToolJSON, taskID: UUID?) throws {
         var fields = arguments.objectValue ?? [:]
         messageID = try GmailAPI.segment(ConnectorToolArguments.required(fields, "messageId"))
-        if let requested = fields.removeValue(forKey: "attachmentId") {
+        if let requested = fields.removeValue(forKey: "attachmentId"), requested != .null {
             guard let id = requested.stringValue, let taskID else {
                 throw ConnectorToolArguments.Problem.invalid("Downloading an attachment requires its ID and a calling task.")
             }
@@ -75,7 +75,7 @@ struct GmailWorkspaceMessage {
         }
         func match(_ part: ToolJSON) -> (id: String, file: MailAttachment)? {
             if let position = part["partId"]?.stringValue, let file = byPosition[position] {
-                return ("part:" + position, file)
+                return ("part:" + (position.isEmpty ? "root" : position), file)
             }
             guard let id = part["id"]?.stringValue, let file = byID[id] else { return nil }
             return (id, file)

@@ -129,6 +129,7 @@ struct GmailAPI: Sendable {
 
 extension GmailAPI {
     private static let metadataLimit = 1024 * 1024
+    private static let fieldMaskDepth = 16
     static let messageResponseLimit = ((MailAttachmentDownload.maximumBytes + 2) / 3) * 4 + metadataLimit
 
     func attachmentMetadata(messageID: String) async throws -> [GmailMessage.Attachment] {
@@ -143,13 +144,13 @@ extension GmailAPI {
         return try MailAttachmentDownload.save(data, filename: attachment.name, mimeType: attachment.mimeType, taskID: taskID)
     }
 
-    func attachmentData(messageID: String, attachment: MailAttachment, inlineContent: String? = nil) async throws -> Data {
+    func attachmentData(messageID: String, attachment: MailAttachment, inlineContent: String? = nil,
+                        limit: Int = MailAttachmentDownload.maximumBytes) async throws -> Data {
         let id = try Self.segment(messageID)
         let attachmentID = try Self.attachmentSegment(attachment.id)
-        let limit = MailAttachmentDownload.maximumBytes
         guard attachment.size >= 0 else { throw Failure.unreadableAnswer }
         guard attachment.size <= limit else { throw ConnectorResponseLimit(maximumBytes: limit) }
-        let encodedSize = ((attachment.size + 2) / 3) * 4
+        let encodedLimit = ((limit + 2) / 3) * 4
         let encoded: String?
         if let inlineContent {
             encoded = inlineContent
@@ -158,32 +159,43 @@ extension GmailAPI {
             let indices = position.split(separator: ".", omittingEmptySubsequences: false)
             let depth = position == "root" ? 0 : indices.count
             let valid = !position.isEmpty && indices.allSatisfy { !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }
-            guard depth < GmailMessage.maximumPartDepth, position == "root" || valid else {
+            guard depth < Self.fieldMaskDepth, position == "root" || valid else {
                 throw Failure.invalidID(attachmentID)
             }
             let payload = try await attachmentPayload(messageID: id, inlineDepth: depth,
                                                       maximumBytes: Self.messageResponseLimit)
-            guard let part = GmailMessage.parts(payload, readText: false, includeUnnamed: true).attachments.first(where: { $0.file == attachment }) else {
+            guard let part = GmailMessage.parts(payload, readText: false, includeUnnamed: true).attachments.first(where: { $0.file.id == attachment.id }) else {
                 throw Failure.unreadableAnswer
             }
             encoded = part.content
         } else {
-            let body = try await get("users/me/messages/\(id)/attachments/\(attachmentID)", maximumBytes: encodedSize + 1024)
+            let body = try await get("users/me/messages/\(id)/attachments/\(attachmentID)", maximumBytes: encodedLimit + Self.metadataLimit)
             encoded = body["data"]?.stringValue
         }
-        guard let encoded = encoded ?? (attachment.size == 0 ? "" : nil),
-              encoded.utf8.count <= encodedSize else { throw Failure.unreadableAnswer }
-        var base64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        let padding = (4 - (base64.utf8.count % 4)) % 4
-        base64 += String(repeating: "=", count: padding)
-        guard let data = Data(base64Encoded: base64), data.count == attachment.size else { throw Failure.unreadableAnswer }
+        guard let encoded = encoded ?? (attachment.size == 0 ? "" : nil) else { throw Failure.unreadableAnswer }
+        var base64 = Data()
+        base64.reserveCapacity(min(encoded.utf8.count, encodedLimit))
+        for byte in encoded.utf8 {
+            let normalized: UInt8
+            switch byte {
+            case 9, 10, 13, 32: continue
+            case 45: normalized = 43
+            case 95: normalized = 47
+            default: normalized = byte
+            }
+            guard base64.count < encodedLimit else { throw ConnectorResponseLimit(maximumBytes: limit) }
+            base64.append(normalized)
+        }
+        base64.append(contentsOf: repeatElement(61, count: (4 - base64.count % 4) % 4))
+        guard let data = Data(base64Encoded: base64) else { throw Failure.unreadableAnswer }
+        guard data.count <= limit else { throw ConnectorResponseLimit(maximumBytes: limit) }
         return data
     }
 
     private func attachmentPayload(messageID: String, inlineDepth: Int?, maximumBytes: Int) async throws -> ToolJSON {
         let id = try Self.segment(messageID)
         var fields = ""
-        for depth in (0..<GmailMessage.maximumPartDepth).reversed() {
+        for depth in (0..<Self.fieldMaskDepth).reversed() {
             let body = depth == inlineDepth ? "size,attachmentId,data" : "size,attachmentId"
             let nested = fields.isEmpty ? "" : ",parts(\(fields))"
             fields = "partId,filename,mimeType,body(\(body))" + nested

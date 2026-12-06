@@ -80,7 +80,7 @@ struct OutlookMailToolRunner {
 
     private func message(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let id = try Arguments.required(arguments, "messageId")
-        if arguments["attachmentId"] != nil {
+        if let requested = arguments["attachmentId"], requested != .null {
             let attachment = try Arguments.required(arguments, "attachmentId")
             guard let taskID else { throw Problem.invalid("Saving an attachment requires a task.") }
             return try await OutlookMailTransport.downloadAttachment(attachment, message: id, api: api, taskID: taskID)

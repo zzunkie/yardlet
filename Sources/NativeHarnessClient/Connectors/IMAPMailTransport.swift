@@ -365,10 +365,12 @@ actor IMAPMailSession {
                   let size = file.size else { throw missing }
             let limit = MailAttachmentDownload.maximumBytes
             let tooLarge = MailFailure(kind: .unavailable, message: "Attachment exceeds the download size limit.")
-            guard size <= Self.attachmentWireLimit(encoding: file.encoding, decodedLimit: limit) else { throw tooLarge }
+            let wireLimit = Self.attachmentWireLimit(encoding: file.encoding, decodedLimit: limit)
+            guard size <= wireLimit else { throw tooLarge }
             let fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[\(file.section)]",
-                                                 maximumResponseBytes: size + 65536)
-            guard let encoded = fetched.first?.sections[file.section], encoded.count == size else { throw missing }
+                                                 maximumResponseBytes: wireLimit + 65536)
+            guard let encoded = fetched.first?.sections[file.section] else { throw missing }
+            guard encoded.count <= wireLimit else { throw tooLarge }
             let bytes = MIMETransfer.decode(Array(encoded)[...], encoding: file.encoding, prefixLimit: limit + 1)
             guard bytes.count <= limit else { throw tooLarge }
             return (Data(bytes), file.filename.map(MIMEWords.decode) ?? L10n.string("Attachment"), "\(file.type)/\(file.subtype)")
@@ -376,7 +378,7 @@ actor IMAPMailSession {
     }
 
     static func attachmentWireLimit(encoding: String?, decodedLimit: Int) -> Int {
-        switch encoding {
+        switch encoding?.lowercased() {
         case "base64": decodedLimit * 2 + 4
         case "quoted-printable": decodedLimit * 4 + 3
         default: decodedLimit

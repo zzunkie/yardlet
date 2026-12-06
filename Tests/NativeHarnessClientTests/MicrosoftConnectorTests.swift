@@ -139,7 +139,7 @@ final class MicrosoftConnectorTests: XCTestCase {
         let (center, _) = try await signedIn([.outlookMail], microsoft: microsoft)
         let task = UUID()
         let read = "outlook_get_message"
-        let message = try json(try await call(center, read, ["messageId": .string("report")], taskID: task))
+        let message = try json(try await call(center, read, ["messageId": .string("report"), "attachmentId": .null], taskID: task))
         let file = try XCTUnwrap(message["attachments"]?.arrayValue?.first)
         let id = try XCTUnwrap(file["attachmentId"])
         XCTAssertEqual(file["filename"], .string("../../report.pdf"))

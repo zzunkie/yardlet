@@ -1659,6 +1659,8 @@ final class ConnectorCenter: ConnectorToolProviding {
             for other in accountRecords(record.credentialID) { update(other.id) { $0.status = .signInRequired } }
             return .error("\(record.displayName) needs the user to sign in again: Yardlet Settings → Connectors → "
                 + "\(record.name) → Reconnect.")
+        } catch let limit as ConnectorResponseLimit {
+            return .error("\(record.name): \(limit.localizedDescription)")
         } catch let failure as GraphAPI.Failure {
             return .error("\(record.name): \(failure.localizedDescription)")
         } catch let problem as ConnectorToolArguments.Problem {
@@ -2290,9 +2292,9 @@ final class ConnectorCenter: ConnectorToolProviding {
     private func sharedTools(_ service: LocalConnectorService, records: [ConnectorRecord]) -> [ToolJSON] {
         if let tools = service.tools { return tools }
         var seen: Set<String> = []
-        return records.flatMap(\.offeredTools).filter { tool in
-            guard let name = tool["name"]?.stringValue else { return false }
-            return seen.insert(name).inserted
+        return records.flatMap(\.offeredTools).compactMap { tool in
+            guard let name = tool["name"]?.stringValue, seen.insert(name).inserted else { return nil }
+            return service == .gmail ? GmailWorkspaceMessage.exposedTool(tool) : tool
         }
     }
 
@@ -2843,7 +2845,6 @@ final class ConnectorCenter: ConnectorToolProviding {
     /// as a task's tools change when an account is added or removed.
     static func exposedTool(_ tool: ToolJSON, of service: LocalConnectorService, prefix: String,
                             accounts: [String]) -> ToolJSON? {
-        let tool = service == .gmail ? GmailWorkspaceMessage.exposedTool(tool) : tool
         guard var fields = tool.objectValue, let name = fields["name"]?.stringValue else { return nil }
         fields["name"] = .string(ConnectorToolNaming.name(slug: prefix, tool: name))
         let title = fields["title"]?.stringValue ?? fields["annotations"]?["title"]?.stringValue ?? name

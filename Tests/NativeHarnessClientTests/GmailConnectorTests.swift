@@ -322,13 +322,19 @@ final class GmailConnectorTests: XCTestCase {
         let name = "gmail_get_message"
         let tools = await center.connectorTools(for: context)
         let schema = try XCTUnwrap(tools.first { $0["name"] == .string(name) })
+        XCTAssertEqual(schema["inputSchema"]?["additionalProperties"], .bool(false))
         XCTAssertNotNil(schema["inputSchema"]?["properties"]?["attachmentId"])
+        let missing = await center.callConnectorTool(named: name, arguments: .object([
+            "account": .string("second@example.test"), "attachmentId": .string("example")
+        ]), for: context)
+        let optional = missing?.structuredContent?["error"]?["optional"]?.arrayValue
+        XCTAssertTrue(optional?.contains(.string("attachmentId")) == true)
         XCTAssertEqual(schema["outputSchema"]?["$defs"]?["AttachmentMetadata"]?["properties"]?["size"]?["type"], .string("integer"))
         XCTAssertNotNil(schema["outputSchema"]?["anyOf"]?.arrayValue?.first?["properties"]?["path"])
         XCTAssertEqual(schema["annotations"]?["readOnlyHint"], .bool(true))
         func read(_ id: String?, message: String = "msg") async throws -> AgentToolResult {
             var args: [String: ToolJSON] = ["account": .string("second@example.test"), "messageId": .string(message)]
-            args["attachmentId"] = id.map(ToolJSON.string)
+            args["attachmentId"] = id.map(ToolJSON.string) ?? .null
             let result = await center.callConnectorTool(named: name, arguments: .object(args), for: context)
             return try XCTUnwrap(result)
         }
@@ -338,6 +344,7 @@ final class GmailConnectorTests: XCTestCase {
         XCTAssertEqual(part["mimeType"], .string("application/pdf"))
         XCTAssertEqual(part["size"], .integer(Int64(data.count)))
         let id = try XCTUnwrap(part["attachmentId"]?.stringValue)
+        XCTAssertEqual(id, "part:root")
         let saved = try json(try await read(id))
         let url = try checkedMailDownload(saved, taskID: task)
         XCTAssertEqual(url.lastPathComponent, "report.pdf")
@@ -729,6 +736,10 @@ final class FakeGoogle: ConnectorHTTPTransport, @unchecked Sendable {
                         "annotations": .object(["readOnlyHint": .bool(!["create_file", "send_message", "create_event"].contains(name))])
                     ]
                     if name == "get_message" {
+                        definition["inputSchema"] = .object(["type": .string("object"), "additionalProperties": .bool(false),
+                            "required": .array([.string("messageId")]), "properties": .object([
+                                "messageId": .object(["type": .string("string")]), "messageFormat": .object(["type": .string("string")])
+                            ])])
                         definition["outputSchema"] = .object(["type": .string("object"), "$defs": .object([
                             "AttachmentMetadata": .object(["type": .string("object"), "properties": .object([:])])
                         ])])
@@ -745,7 +756,7 @@ final class FakeGoogle: ConnectorHTTPTransport, @unchecked Sendable {
                         return reply(url, 200, ["id": .integer(1), "result": .object(["isError": .bool(true)])])
                     }
                     let message: ToolJSON = .object(["id": .string("msg"), "attachments": .array([
-                        .object(["id": .string("mcp-id"), "partId": .string("1"), "filename": .string("../../report.pdf"),
+                        .object(["id": .string("mcp-id"), "partId": .string(""), "filename": .string("../../report.pdf"),
                                  "mimeType": .string("application/pdf")])
                     ])])
                     return reply(url, 200, ["id": .integer(1), "result": .object(["structuredContent": message, "content": .array([
@@ -759,11 +770,10 @@ final class FakeGoogle: ConnectorHTTPTransport, @unchecked Sendable {
             return reply(url, 200, ["id": .integer(1), "result": result])
         }
         if let attachment, url.path().hasSuffix("/users/me/messages/msg") {
-            return reply(url, 200, ["id": .string("msg"), "payload": .object(["mimeType": .string("multipart/mixed"), "parts": .array([
-                .object(["partId": .string("0"), "mimeType": .string("text/plain")]),
-                .object(["partId": .string("1"), "filename": .string("../../report.pdf"), "mimeType": .string("application/pdf"),
-                         "body": .object(["attachmentId": .string("rest-id"), "size": .integer(Int64(attachment.count))])])
-            ])])])
+            return reply(url, 200, ["id": .string("msg"), "payload": .object([
+                "partId": .string(""), "filename": .string("../../report.pdf"), "mimeType": .string("application/pdf"),
+                "body": .object(["attachmentId": .string("rest-id"), "size": .integer(Int64(attachment.count))])
+            ])])
         }
         if let attachment, url.path().hasSuffix("/users/me/messages/msg/attachments/rest-id") {
             return reply(url, 200, ["data": .string(attachment.base64EncodedString()), "size": .integer(Int64(attachment.count))])

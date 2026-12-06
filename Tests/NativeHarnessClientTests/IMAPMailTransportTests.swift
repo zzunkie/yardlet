@@ -82,7 +82,7 @@ final class IMAPMailTransportTests: XCTestCase {
         let pdf = try mailAttachmentPDF("December statement")
         let encoded = pdf.base64EncodedString()
         let filename = "../../evil.pdf"
-        let part = #"("APPLICATION" "PDF" NIL NIL NIL "BASE64" \#(encoded.utf8.count) NIL ("ATTACHMENT" ("FILENAME" "\#(filename)")))"#
+        let part = #"("APPLICATION" "PDF" NIL NIL NIL "BASE64" \#(encoded.utf8.count - 1) NIL ("ATTACHMENT" ("FILENAME" "\#(filename)")))"#
         let oversized = #"("APPLICATION" "ZIP" NIL NIL NIL "BINARY" 1000000000 NIL ("ATTACHMENT" ("FILENAME" "large.zip")))"#
         let raw = "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"\(filename)\"\r\n"
             + "Content-Transfer-Encoding: base64\r\n\r\n\(encoded)"
@@ -119,12 +119,12 @@ final class IMAPMailTransportTests: XCTestCase {
         let taskID = UUID()
         func read(_ messageID: String, attachmentID: ToolJSON? = nil) async throws -> AgentToolResult {
             var args: [String: ToolJSON] = ["account": .string(account), "messageId": .string(messageID)]
-            args["attachmentId"] = attachmentID
+            args["attachmentId"] = attachmentID ?? .null
             let answer = await center.callConnectorTool(named: "mail_get_message", arguments: .object(args),
                                                         for: .init(taskID: taskID))
             return try XCTUnwrap(answer)
         }
-        for (uid, attachmentID, size) in [(11, "0", pdf.count), (12, "2", encoded.utf8.count)] {
+        for (uid, attachmentID, size) in [(11, "0", pdf.count), (12, "2", encoded.utf8.count - 1)] {
             let id = "7:\(uid):INBOX"
             let listed = try await read(id)
             let message = try JSONDecoder().decode(ToolJSON.self, from: Data(listed.text.utf8))["messages"]?.arrayValue?.first

@@ -13,7 +13,11 @@ enum MailAttachmentDownload {
         let manager = FileManager.default
         let folder = manager.temporaryDirectory.appending(component: "yardlet-mail-\(taskID.uuidString)-\(UUID().uuidString)",
                                                           directoryHint: .isDirectory)
+        #if os(Windows)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        #else
         try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        #endif
         do {
             let leaf = filename.split { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? ""
             let cleaned = leaf.components(separatedBy: CharacterSet(charactersIn: ":*?\"<>|")).joined(separator: "_")

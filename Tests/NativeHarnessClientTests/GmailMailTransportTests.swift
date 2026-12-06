@@ -64,7 +64,7 @@ final class GmailMailTransportTests: XCTestCase {
         let metadata = try await api.attachmentMetadata(messageID: "download")
         XCTAssertEqual(metadata.map(\.partID), ["0", "1.0", "2"])
         XCTAssertEqual(metadata.map { $0.file.id }, [FakeGmailThreads.longAttachmentID, "part:1.0", "oversized"])
-        XCTAssertEqual(metadata.prefix(2).map { $0.file.size }, [pdf.count, pdf.count])
+        XCTAssertEqual(metadata.prefix(2).map { $0.file.size }, [pdf.count - 1, pdf.count + 1])
         let fields = try XCTUnwrap(gmail.requests.first?.query["fields"]?.first)
         XCTAssertFalse(fields.contains("data"))
         let taskID = UUID()
@@ -80,6 +80,14 @@ final class GmailMailTransportTests: XCTestCase {
         XCTAssertEqual(gmail.requests.map(\.path), ["/gmail/v1/users/me/messages/download",
             "/gmail/v1/users/me/messages/download/attachments/" + FakeGmailThreads.longAttachmentID,
             "/gmail/v1/users/me/messages/download"])
+
+        let underreported = try XCTUnwrap(metadata.first?.file)
+        do {
+            _ = try await api.attachmentData(messageID: "download", attachment: underreported, limit: pdf.count - 1)
+            XCTFail("Expected the actual byte count to exceed the limit")
+        } catch let error as ConnectorResponseLimit {
+            XCTAssertEqual(error.maximumBytes, pdf.count - 1)
+        }
 
         let rootParts = try await api.attachmentMetadata(messageID: "inline-root")
         let root = try XCTUnwrap(rootParts.first)
@@ -256,11 +264,11 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
                 "mimeType": .string("application/pdf"), "filename": .string("root.pdf"), "partId": .string("0"), "body": .object(body)
             ])])
         case ("GET", "/gmail/v1/users/me/messages/download"):
-            let size = ToolJSON.integer(Int64(pdf.count))
             let external = ToolJSON.object(["filename": .string("../../report.pdf"), "mimeType": .string("application/pdf"),
-                "partId": .string("0"), "body": .object(["size": size, "attachmentId": .string(Self.longAttachmentID)])])
-            var inline: [String: ToolJSON] = ["size": size]
+                "partId": .string("0"), "body": .object(["size": .integer(Int64(pdf.count - 1)), "attachmentId": .string(Self.longAttachmentID)])])
+            var inline: [String: ToolJSON] = ["size": .integer(Int64(pdf.count + 1))]
             if query["fields"]?.first?.contains(",data)") == true {
+                inline["size"] = .integer(Int64(pdf.count))
                 inline["data"] = .string(ConnectorOAuth.base64URL(pdf))
             }
             let nested = ToolJSON.object(["mimeType": .string("multipart/related"), "parts": .array([
@@ -272,7 +280,8 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
             answer = .object(["id": .string("download"), "payload": .object([
                 "mimeType": .string("multipart/mixed"), "parts": .array([external, nested, huge])])])
         case ("GET", "/gmail/v1/users/me/messages/download/attachments/" + Self.longAttachmentID):
-            answer = .object(["data": .string(ConnectorOAuth.base64URL(pdf)), "size": .integer(Int64(pdf.count))])
+            let base64 = ConnectorOAuth.base64URL(pdf)
+            answer = .object(["data": .string(base64.prefix(4) + " \r\n\t" + base64.dropFirst(4)), "size": .integer(Int64(pdf.count))])
         case ("GET", "/gmail/v1/users/me/messages/q3"):
             answer = Self.quote(full: true)[2]
         case ("GET", "/gmail/v1/users/me/messages/q3/attachments/" + Self.longAttachmentID):

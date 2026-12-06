@@ -186,7 +186,7 @@ struct GmailMailTransport: MailAccountTransport {
             guard file.size <= remaining else {
                 throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: GmailAttachmentFiles.limit - remaining + file.size)
             }
-            let data = try await api.attachmentData(messageID: id, attachment: file, inlineContent: part.content)
+            let data = try await api.attachmentData(messageID: id, attachment: file, inlineContent: part.content, limit: remaining)
             remaining -= data.count
             files.append(GmailOutgoingMessage.Attachment(filename: file.name, mimeType: file.mimeType, data: data))
         }

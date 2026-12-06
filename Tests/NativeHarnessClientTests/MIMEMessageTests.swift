@@ -8,7 +8,7 @@ final class MIMEMessageTests: XCTestCase {
     func testAttachmentAtDecodedLimitCanArriveAs64ColumnBase64() {
         let content = Data(repeating: 0xC1, count: 3072)
         let encoded = content.base64EncodedData(options: [.lineLength64Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])
-        XCTAssertLessThanOrEqual(encoded.count, IMAPMailSession.attachmentWireLimit(encoding: "base64", decodedLimit: content.count))
+        XCTAssertLessThanOrEqual(encoded.count, IMAPMailSession.attachmentWireLimit(encoding: "BASE64", decodedLimit: content.count))
         let bytes = MIMETransfer.decode(Array(encoded)[...], encoding: "base64", prefixLimit: content.count + 1)
         XCTAssertEqual(Data(bytes), content)
     }
