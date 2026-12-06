@@ -20,6 +20,7 @@ struct TaskProviderNotices {
     var accounts: @MainActor () -> UsageLimitAccounts? = { nil }
     var refreshAccounts: @MainActor () async -> Void = {}
     var continueWithAccount: @MainActor (ProviderConnection) -> Void = { _ in }
+    var continueAfterPaymentRefusal: (@MainActor (ProviderConnection) -> Void)?
     var setAutoContinue: @MainActor (_ enabled: Bool, _ resetsAt: Date) -> Void = { _, _ in }
     /// Continues the task under its own account from a limit card whose reset has passed; nil where
     /// its harness has no such continue.
@@ -41,11 +42,10 @@ extension TaskProviderNotices {
     @MainActor
     func paymentRecovery(for message: String, harness: HarnessKind) -> (name: String, resume: @MainActor () -> Void)? {
         guard canContinue, ProviderSignIn.needsSubscriptionPayment(message, harness: harness),
-              let accounts = accounts(),
-              accounts.store.snapshot(for: harness, connection: accounts.session.connection)?.state == .paymentRequired,
+              let resume = continueAfterPaymentRefusal, let accounts = accounts(),
               let target = accounts.others.first(where: { accounts.store.snapshots[$0.id]?.state == .signedIn })
         else { return nil }
-        return (accounts.store.displayName(of: target), { continueWithAccount(target) })
+        return (accounts.store.displayName(of: target), { resume(target) })
     }
 }
 

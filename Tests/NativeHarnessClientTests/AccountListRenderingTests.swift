@@ -214,7 +214,7 @@ import YardletRemote
             title: "Task", connection: old)
         let options = UsageLimitAccounts(session: session, store: store,
             runtimeSelections: RuntimeSelectionStore(discoversRuntimes: false), others: targets)
-        let notices = TaskProviderNotices(canContinue: true, accounts: { options })
+        let notices = TaskProviderNotices(canContinue: true, accounts: { options }, continueAfterPaymentRefusal: { _ in })
         let message = "Claude Code can't use your Claude subscription · Pay or renew at https://claude.ai/settings/billing"
         let cardSize = NSSize(width: 485, height: 225)
         for capture in try WindowlessRender.hostedInBothAppearances("payment-error", in: directory, size: cardSize, content: { appearance in

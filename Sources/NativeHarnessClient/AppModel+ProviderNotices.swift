@@ -44,6 +44,9 @@ extension AppModel {
             continueWithAccount: { [self] connection in
                 Task { await continueAfterUsageLimit(using: connection, for: session) }
             },
+            continueAfterPaymentRefusal: { [self] connection in
+                Task { await continuations.continueWithAccount(connection, for: session, afterPaymentRefusal: true) }
+            },
             setAutoContinue: { [self] enabled, resetsAt in
                 setUsageLimitAutoContinue(enabled, resetsAt: resetsAt, for: session)
             },

@@ -31,6 +31,8 @@ struct ClaudeSessionProjection: Sendable {
     private var turnLimit: HarnessRateLimit?
     /// The words of the CLI's notice of a request it could not make (`errorNotice`), until what follows it.
     private var heldErrorNotice: String?
+    /// A billing refusal can arrive in the CLI's synthetic notice before a generic error result.
+    private var reportedBillingRefusal = false
     var hasLiveTasks: Bool { tasks.values.contains { !$0.terminal } }
     /// The plan-limit status the CLI last reported, nil before any report.
     var rateLimitStatus: HarnessRateLimit.Status? { latestRateLimit?.status }
@@ -57,6 +59,14 @@ struct ClaudeSessionProjection: Sendable {
                 && frame["result"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
                     == held.trimmingCharacters(in: .whitespacesAndNewlines)
             if !repeated { shown.append(.assistantMessageCompleted(held)) }
+        }
+        if type == "assistant", frame["error"]?.stringValue != nil {
+            let message = Self.assistantText(frame)
+            if ProviderSignIn.needsSubscriptionPayment(message, harness: .claudeCode) {
+                if !reportedBillingRefusal { shown.append(.error(message: message, recoverable: true)) }
+                reportedBillingRefusal = true
+                return shown
+            }
         }
         if let notice = Self.errorNotice(in: frame) {
             heldErrorNotice = notice
@@ -187,6 +197,7 @@ struct ClaudeSessionProjection: Sendable {
                 }
 
             case let .error(message, _, _) where frame["type"]?.stringValue == "result":
+                if reportedBillingRefusal { continue }
                 if ProviderSignIn.needsSubscriptionPayment(message, harness: .claudeCode) {
                     result.append(payload)
                     continue
@@ -208,6 +219,7 @@ struct ClaudeSessionProjection: Sendable {
         if frame["type"]?.stringValue == "result" {
             isCompacting = false
             rejectedThisTurn = false
+            reportedBillingRefusal = false
             turnLimit = nil
             // Foreground completion does not end provider-declared background work. Keep its
             // correlation so a late progress/completion still updates the same card.

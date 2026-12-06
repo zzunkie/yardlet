@@ -492,8 +492,8 @@ struct ConnectionCenterContent: View {
     /// Checks a harness's accounts again after its sign-in console ran: the login may have
     /// changed, so a check that started before is not reused. A fixture's default logins stay.
     private func recheckAccounts(of harness: HarnessKind) async {
-        if harness == .claudeCode, completedSignIn {
-            let choice = connections.choice(for: harness, connection: model.activeConnection)
+        let choice = connections.choice(for: harness, connection: model.activeConnection)
+        if completedSignIn, choice.snapshot?.state == .paymentRequired {
             await connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: runtimeSelections)
             return
         }

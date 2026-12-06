@@ -357,6 +357,9 @@ import XCTest
         XCTAssertTrue(automaticChoices().contains(connection(old).id))
         XCTAssertEqual(model.scheduledTasks.schedules.first?.destination.accountID, connection(old).id)
 
+        connections.recordSubscriptionPayment(required: true, for: connection(old))
+        XCTAssertTrue(connections.taskMoveTargets(for: connection(old)).contains(connection(new)))
+
         // The move looks again with no wake, or soon after a change in a conversation, later than this test waits,
         // so only the end of a turn can move a task in time.
         model.taskWaitTiming.moveFallback = testWaitLimit * 2

@@ -43,7 +43,7 @@ extension AppModel {
     }
 
     func continueAfterUsageLimit(using connection: ProviderConnection, for session: SessionRecord) async {
-        await continuations.continueAfterUsageLimit(using: connection, for: session)
+        await continuations.continueWithAccount(connection, for: session)
     }
 
     func setUsageLimitAutoContinue(_ enabled: Bool, resetsAt: Date, armedBy: UsageLimitAutoContinue.ArmedBy? = nil,
