@@ -38,12 +38,17 @@ actor OAuthAPISession {
     }
 
     /// Sends a request with the account's bearer token. `make` builds it afresh for a retry.
-    func send(_ make: @Sendable () -> URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func send(maximumBytes: Int? = nil, _ make: @Sendable () -> URLRequest) async throws -> (Data, HTTPURLResponse) {
+        func attempt() async throws -> (Data, HTTPURLResponse) {
+            let request = authorized(make())
+            if let maximumBytes { return try await http.send(request, maximumBytes: maximumBytes) }
+            return try await http.send(request)
+        }
         let used = try await accessToken()
-        let first = try await http.send(authorized(make()))
+        let first = try await attempt()
         guard first.1.statusCode == 401 else { return first }
         try await refresh(from: used)
-        let second = try await http.send(authorized(make()))
+        let second = try await attempt()
         if second.1.statusCode == 401 { throw Failure.signInRequired }
         return second
     }

@@ -53,10 +53,11 @@ enum OutlookMailToolCatalog {
                         "pageToken": Schema.string("nextPageToken from the previous page.")
                     ], readOnly: true),
         Schema.tool(getMessage, "Get message",
-                    "Reads one message: headers, body as text (or HTML), and its attachments' names and sizes.",
+                    "Reads a message and lists its attachments, or saves one attachment to a local file.",
                     properties: [
                         "messageId": Schema.string("The message's ID."),
-                        "format": Schema.enumeration("text (default) or html.", ["text", "html"])
+                        "format": Schema.enumeration("text (default) or html.", ["text", "html"]),
+                        "attachmentId": Schema.string("Save this listed attachment and return its path.")
                     ], required: ["messageId"], readOnly: true),
         Schema.tool(listFolders, "List folders",
                     "Lists the mailbox's top folders with their IDs and unread and total counts.",

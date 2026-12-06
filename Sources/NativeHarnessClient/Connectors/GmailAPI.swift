@@ -32,8 +32,8 @@ struct GmailAPI: Sendable {
         try await get("users/me/profile")
     }
 
-    func get(_ path: String, _ query: [URLQueryItem] = []) async throws -> ToolJSON {
-        try await send(method: "GET", path: path, query: query, body: nil)
+    func get(_ path: String, _ query: [URLQueryItem] = [], maximumBytes: Int? = nil) async throws -> ToolJSON {
+        try await send(method: "GET", path: path, query: query, body: nil, maximumBytes: maximumBytes)
     }
 
     func post(_ path: String, _ body: ToolJSON) async throws -> ToolJSON {
@@ -86,13 +86,14 @@ struct GmailAPI: Sendable {
 
     private static func segment(_ id: String, maxLength: Int) throws -> String {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-:.")
-        guard !id.isEmpty, id.count <= maxLength, id.unicodeScalars.allSatisfy(allowed.contains) else {
+        guard !id.isEmpty, id != ".", id != "..", id.utf8.count <= maxLength, id.unicodeScalars.allSatisfy(allowed.contains) else {
             throw Failure.invalidID(id)
         }
         return id
     }
 
-    private func send(method: String, path: String, query: [URLQueryItem], body: ToolJSON?) async throws -> ToolJSON {
+    private func send(method: String, path: String, query: [URLQueryItem], body: ToolJSON?,
+                      maximumBytes: Int? = nil) async throws -> ToolJSON {
         var components = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty {
             components.queryItems = query
@@ -100,12 +101,13 @@ struct GmailAPI: Sendable {
             components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         let payload = try body.map { try JSONEncoder().encode($0) }
-        return try await send(method: method, url: components.url!, payload: payload, contentType: "application/json")
+        return try await send(method: method, url: components.url!, payload: payload, contentType: "application/json",
+                              maximumBytes: maximumBytes)
     }
 
     private func send(method: String, url: URL, payload: Data?, contentType: String,
-                      timeout: TimeInterval = 30) async throws -> ToolJSON {
-        let (data, response) = try await session.send {
+                      timeout: TimeInterval = 30, maximumBytes: Int? = nil) async throws -> ToolJSON {
+        let (data, response) = try await session.send(maximumBytes: maximumBytes) {
             var request = URLRequest(url: url, timeoutInterval: timeout)
             request.httpMethod = method
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -122,6 +124,74 @@ struct GmailAPI: Sendable {
         if data.isEmpty { return .object([:]) }
         guard let json = try? JSONDecoder().decode(ToolJSON.self, from: data) else { throw Failure.unreadableAnswer }
         return json
+    }
+}
+
+extension GmailAPI {
+    private static let metadataLimit = 1024 * 1024
+    static let messageResponseLimit = ((MailAttachmentDownload.maximumBytes + 2) / 3) * 4 + metadataLimit
+
+    func attachmentMetadata(messageID: String) async throws -> [GmailMessage.Attachment] {
+        let payload = try await attachmentPayload(messageID: messageID, inlineDepth: nil, maximumBytes: Self.metadataLimit)
+        let parts = GmailMessage.parts(payload, readText: false, includeUnnamed: true).attachments
+        guard parts.allSatisfy({ $0.file.size >= 0 }) else { throw Failure.unreadableAnswer }
+        return parts
+    }
+
+    func downloadAttachment(messageID: String, attachment: MailAttachment, taskID: UUID) async throws -> ToolJSON {
+        let data = try await attachmentData(messageID: messageID, attachment: attachment)
+        return try MailAttachmentDownload.save(data, filename: attachment.name, mimeType: attachment.mimeType, taskID: taskID)
+    }
+
+    func attachmentData(messageID: String, attachment: MailAttachment, inlineContent: String? = nil) async throws -> Data {
+        let id = try Self.segment(messageID)
+        let attachmentID = try Self.attachmentSegment(attachment.id)
+        let limit = MailAttachmentDownload.maximumBytes
+        guard attachment.size >= 0 else { throw Failure.unreadableAnswer }
+        guard attachment.size <= limit else { throw ConnectorResponseLimit(maximumBytes: limit) }
+        let encodedSize = ((attachment.size + 2) / 3) * 4
+        let encoded: String?
+        if let inlineContent {
+            encoded = inlineContent
+        } else if attachmentID.hasPrefix("part:") {
+            let position = attachmentID.dropFirst(5)
+            let indices = position.split(separator: ".", omittingEmptySubsequences: false)
+            let depth = position == "root" ? 0 : indices.count
+            let valid = !position.isEmpty && indices.allSatisfy { !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }
+            guard depth < GmailMessage.maximumPartDepth, position == "root" || valid else {
+                throw Failure.invalidID(attachmentID)
+            }
+            let payload = try await attachmentPayload(messageID: id, inlineDepth: depth,
+                                                      maximumBytes: Self.messageResponseLimit)
+            guard let part = GmailMessage.parts(payload, readText: false, includeUnnamed: true).attachments.first(where: { $0.file == attachment }) else {
+                throw Failure.unreadableAnswer
+            }
+            encoded = part.content
+        } else {
+            let body = try await get("users/me/messages/\(id)/attachments/\(attachmentID)", maximumBytes: encodedSize + 1024)
+            encoded = body["data"]?.stringValue
+        }
+        guard let encoded = encoded ?? (attachment.size == 0 ? "" : nil),
+              encoded.utf8.count <= encodedSize else { throw Failure.unreadableAnswer }
+        var base64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let padding = (4 - (base64.utf8.count % 4)) % 4
+        base64 += String(repeating: "=", count: padding)
+        guard let data = Data(base64Encoded: base64), data.count == attachment.size else { throw Failure.unreadableAnswer }
+        return data
+    }
+
+    private func attachmentPayload(messageID: String, inlineDepth: Int?, maximumBytes: Int) async throws -> ToolJSON {
+        let id = try Self.segment(messageID)
+        var fields = ""
+        for depth in (0..<GmailMessage.maximumPartDepth).reversed() {
+            let body = depth == inlineDepth ? "size,attachmentId,data" : "size,attachmentId"
+            let nested = fields.isEmpty ? "" : ",parts(\(fields))"
+            fields = "partId,filename,mimeType,body(\(body))" + nested
+        }
+        let query = [URLQueryItem(name: "format", value: "full"), URLQueryItem(name: "fields", value: "id,payload(\(fields))")]
+        let result = try await get("users/me/messages/\(id)", query, maximumBytes: maximumBytes)
+        guard result["id"]?.stringValue == id, let payload = result["payload"] else { throw Failure.unreadableAnswer }
+        return payload
     }
 }
 
@@ -164,27 +234,45 @@ struct GmailMessage {
         return formatter.string(from: internalDate)
     }
 
-    /// The first plain-text and HTML parts, and the attachments, from a payload's part tree.
-    static func parts(_ payload: ToolJSON?) -> (plain: String?, html: String?, attachments: [ToolJSON]) {
+    static let maximumPartDepth = 32
+
+    struct Attachment {
+        let partID: String
+        let file: MailAttachment
+        let content: String?
+    }
+
+    static func parts(_ payload: ToolJSON?, readText: Bool = true, includeUnnamed: Bool = false)
+        -> (plain: String?, html: String?, attachments: [Attachment]) {
         var plain: String?
         var html: String?
-        var attachments: [ToolJSON] = []
-        func walk(_ part: ToolJSON, depth: Int) {
-            guard depth < 32 else { return }
-            let mimeType = part["mimeType"]?.stringValue?.lowercased() ?? ""
+        var attachments: [Attachment] = []
+        func walk(_ part: ToolJSON, position: String, depth: Int) {
+            guard depth < maximumPartDepth else { return }
+            let mimeType = part["mimeType"]?.stringValue?.lowercased() ?? "application/octet-stream"
             let filename = part["filename"]?.stringValue ?? ""
             let body = part["body"]
-            if !filename.isEmpty, !mimeType.hasPrefix("multipart/") {
-                var item: [String: ToolJSON] = ["filename": .string(filename), "mimeType": .string(mimeType)]
-                if let size = body?["size"] { item["size"] = size }
-                attachments.append(.object(item))
-            } else if let data = body?["data"]?.stringValue, let decoded = decode(data, charset: charset(of: part)) {
-                if mimeType == "text/plain", plain == nil { plain = decoded }
-                if mimeType == "text/html", html == nil { html = decoded }
+            let externalID = body?["attachmentId"]?.stringValue
+            let unnamedFile = includeUnnamed && (externalID != nil || (body != nil && !mimeType.hasPrefix("text/")))
+            if !mimeType.hasPrefix("multipart/"), !filename.isEmpty || unnamedFile {
+                let partID = part["partId"]?.stringValue ?? position
+                let id = externalID ?? "part:" + (position.isEmpty ? "root" : position)
+                let size: Int = switch body?["size"] {
+                case .integer(let value): Int(exactly: value) ?? -1
+                case nil: 0
+                default: -1
+                }
+                let file = MailAttachment(id: id, name: filename.isEmpty ? "attachment" : filename, size: size, mimeType: mimeType)
+                attachments.append(Attachment(partID: partID, file: file, content: body?["data"]?.stringValue))
+            } else if readText, (mimeType == "text/plain" && plain == nil || mimeType == "text/html" && html == nil),
+                      let data = body?["data"]?.stringValue, let decoded = decode(data, charset: charset(of: part)) {
+                if mimeType == "text/plain" { plain = decoded } else { html = decoded }
             }
-            for child in part["parts"]?.arrayValue ?? [] { walk(child, depth: depth + 1) }
+            for (index, child) in (part["parts"]?.arrayValue ?? []).enumerated() {
+                walk(child, position: position.isEmpty ? String(index) : "\(position).\(index)", depth: depth + 1)
+            }
         }
-        if let payload { walk(payload, depth: 0) }
+        if let payload { walk(payload, position: "", depth: 0) }
         return (plain, html, attachments)
     }
 

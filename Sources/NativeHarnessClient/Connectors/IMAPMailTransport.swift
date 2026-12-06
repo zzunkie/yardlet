@@ -42,7 +42,8 @@ struct IMAPMessageRef: Hashable, Sendable {
 
     static func parse(_ id: String) throws -> IMAPMessageRef {
         let parts = id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
-        guard parts.count == 3, let validity = UInt32(parts[0]), let uid = UInt32(parts[1]), !parts[2].isEmpty else {
+        guard parts.count == 3, let validity = UInt32(parts[0]), validity > 0, let uid = UInt32(parts[1]), uid > 0,
+              !parts[2].isEmpty, parts[2].rangeOfCharacter(from: .controlCharacters) == nil else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This message could not be read"))
         }
         return IMAPMessageRef(validity: validity, uid: uid, folder: String(parts[2]))
@@ -310,18 +311,13 @@ actor IMAPMailSession {
     func thread(_ threadID: String) async throws -> MailThread {
         let ref = try IMAPMessageRef.parse(threadID)
         return try await run { client in
-            try await self.open(client, ref)
-            var items = "UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE"
-            if await client.capabilities.contains("X-GM-EXT-1") { items += " X-GM-THRID" }
-            guard let head = try await client.fetch(uids: [ref.uid], items: items).first else {
-                throw Self.gone
-            }
+            let head = try await self.messageHead(client, ref)
             let flags = Set(head.flags.map { $0.lowercased() })
             let date = head.internalDate ?? .distantPast
             let message: MailMessage
             if (head.size ?? 0) <= Self.wholeMessageLimit {
-                let raw = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[]").first?.sections[""] ?? Data()
-                message = Self.message(MIMEMessage.parse(raw), id: threadID, flags: flags, date: date)
+                let part = try await self.wholeMessage(client, ref)
+                message = Self.message(part, id: threadID, flags: flags, date: date)
             } else {
                 message = try await self.largeMessage(client, ref, head: head, flags: flags, date: date)
             }
@@ -331,6 +327,59 @@ actor IMAPMailSession {
                 isStarred: flags.contains("\\flagged"), hasAttachments: !message.attachments.isEmpty, hasDraft: message.isDraft)
             return MailThread(summary: summary, messages: [message], webURL: nil,
                               gmailThreadID: head.gmailThreadID.map { String($0, radix: 16) })
+        }
+    }
+
+    private func messageHead(_ client: IMAPClient, _ ref: IMAPMessageRef) async throws -> IMAPFetch {
+        try await open(client, ref)
+        var items = "UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE"
+        if await client.capabilities.contains("X-GM-EXT-1") { items += " X-GM-THRID" }
+        guard let head = try await client.fetch(uids: [ref.uid], items: items, maximumResponseBytes: Self.wholeMessageLimit).first
+        else { throw Self.gone }
+        return head
+    }
+
+    private func wholeMessage(_ client: IMAPClient, _ ref: IMAPMessageRef) async throws -> MIMEPart {
+        let fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[]", maximumResponseBytes: Self.wholeMessageLimit + 65536)
+        guard let raw = fetched.first?.sections[""] else { throw Self.gone }
+        guard raw.count <= Self.wholeMessageLimit else {
+            throw MailFailure(kind: .unavailable, message: "The message exceeds the size reported by the server.")
+        }
+        return MIMEMessage.parse(raw)
+    }
+
+    func attachment(_ attachmentID: String, in messageID: String) async throws -> (data: Data, filename: String, mimeType: String) {
+        let ref = try IMAPMessageRef.parse(messageID)
+        let missing = MailFailure(kind: .unavailable, message: "No attachment with that ID on this message.")
+        return try await run { client in
+            let head = try await self.messageHead(client, ref)
+            if (head.size ?? 0) <= Self.wholeMessageLimit {
+                guard let index = Int(attachmentID), String(index) == attachmentID, index >= 0 else { throw missing }
+                let files = try await self.wholeMessage(client, ref).attachments
+                guard files.indices.contains(index) else { throw missing }
+                let file = files[index]
+                return (file.body, file.filename ?? L10n.string("Attachment"), file.contentType)
+            }
+
+            guard let file = Self.files(head.bodyStructure).first(where: { $0.section == attachmentID }),
+                  let size = file.size else { throw missing }
+            let limit = MailAttachmentDownload.maximumBytes
+            let tooLarge = MailFailure(kind: .unavailable, message: "Attachment exceeds the download size limit.")
+            guard size <= Self.attachmentWireLimit(encoding: file.encoding, decodedLimit: limit) else { throw tooLarge }
+            let fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[\(file.section)]",
+                                                 maximumResponseBytes: size + 65536)
+            guard let encoded = fetched.first?.sections[file.section], encoded.count == size else { throw missing }
+            let bytes = MIMETransfer.decode(Array(encoded)[...], encoding: file.encoding, prefixLimit: limit + 1)
+            guard bytes.count <= limit else { throw tooLarge }
+            return (Data(bytes), file.filename.map(MIMEWords.decode) ?? L10n.string("Attachment"), "\(file.type)/\(file.subtype)")
+        }
+    }
+
+    static func attachmentWireLimit(encoding: String?, decodedLimit: Int) -> Int {
+        switch encoding {
+        case "base64": decodedLimit * 2 + 4
+        case "quoted-printable": decodedLimit * 4 + 3
+        default: decodedLimit
         }
     }
 

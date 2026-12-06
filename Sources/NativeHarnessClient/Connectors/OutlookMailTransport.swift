@@ -162,6 +162,23 @@ struct OutlookMailTransport: MailAccountTransport {
         return messages.sorted { (Self.date($0["receivedDateTime"]) ?? .distantPast) < (Self.date($1["receivedDateTime"]) ?? .distantPast) }
     }
 
+    static func downloadAttachment(_ id: String, message messageID: String, api: GraphAPI, taskID: UUID) async throws -> ToolJSON {
+        let path = ["me", "messages", try GraphAPI.segment(messageID), "attachments", try GraphAPI.segment(id)]
+        let metadata = try await api.get(path, [URLQueryItem(name: "$select", value: "id,name,contentType,size")],
+                                         maximumBytes: 64 * 1024)
+        guard metadata["id"] == .string(id), let filename = metadata["name"]?.stringValue,
+              let size = integer(metadata["size"]), size >= 0 else { throw GraphAPI.Failure.unreadableAnswer }
+        guard metadata["@odata.type"] != .string("#microsoft.graph.referenceAttachment") else {
+            throw ConnectorToolArguments.Problem.invalid("This attachment is a link to a file.")
+        }
+        let limit = MailAttachmentDownload.maximumBytes
+        guard size <= limit else { throw GraphAPI.Failure.tooLarge(bytes: size, limit: limit) }
+        let data = try await api.bytes(path + ["$value"], maximumBytes: limit)
+        return try MailAttachmentDownload.save(data, filename: filename,
+                                               mimeType: metadata["contentType"]?.stringValue ?? "application/octet-stream",
+                                               taskID: taskID)
+    }
+
     private func files(of messageID: String) async throws -> [MailAttachment] {
         let json = try await api.get(["me", "messages", try GraphAPI.segment(messageID), "attachments"],
                                      [URLQueryItem(name: "$select", value: "id,name,size,contentType,isInline")])

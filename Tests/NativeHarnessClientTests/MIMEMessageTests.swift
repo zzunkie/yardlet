@@ -5,6 +5,20 @@ import XCTest
 /// Mail read over IMAP arrives as raw RFC 5322 messages, in the charsets and encodings each service and
 /// mailer writes; the mailbox reads its subject, body, attachments and list snippet from them.
 final class MIMEMessageTests: XCTestCase {
+    func testAttachmentAtDecodedLimitCanArriveAs64ColumnBase64() {
+        let content = Data(repeating: 0xC1, count: 3072)
+        let encoded = content.base64EncodedData(options: [.lineLength64Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])
+        XCTAssertLessThanOrEqual(encoded.count, IMAPMailSession.attachmentWireLimit(encoding: "base64", decodedLimit: content.count))
+        let bytes = MIMETransfer.decode(Array(encoded)[...], encoding: "base64", prefixLimit: content.count + 1)
+        XCTAssertEqual(Data(bytes), content)
+    }
+
+    func testQuotedPrintableStopsAtTheDecodedPrefixIncludingInsideWhitespace() {
+        let wire = Array("=41=\r\nB    C=44".utf8)[...]
+        XCTAssertEqual(String(decoding: MIMETransfer.decode(wire, encoding: "quoted-printable"), as: UTF8.self), "AB    CD")
+        XCTAssertEqual(String(decoding: MIMETransfer.decode(wire, encoding: "quoted-printable", prefixLimit: 3), as: UTF8.self), "AB ")
+    }
+
     /// A Korean webmail message: the subject in `ks_c_5601-1987` encoded words split in the middle of a
     /// character, and an `euc-kr` quoted-printable body with a character only code page 949 has. A
     /// subject some Korean mailers send as raw code page 949 bytes reads the same in a message whose top

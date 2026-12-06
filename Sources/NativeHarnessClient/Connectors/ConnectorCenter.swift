@@ -1637,12 +1637,13 @@ final class ConnectorCenter: ConnectorToolProviding {
     }
 
     private func callMicrosoftTool(_ record: ConnectorRecord, tool: String, arguments: ToolJSON,
-                                   taskFolders: [URL]) async -> AgentToolResult {
+                                   context: ConnectorToolContext) async -> AgentToolResult {
         let graph = GraphAPI(base: environment.microsoft.graph, session: accountSession(for: record))
         do {
             switch record.localService {
             case .outlookMail?:
-                return try await OutlookMailToolRunner(api: graph, taskFolders: taskFolders).call(tool, arguments)
+                return try await OutlookMailToolRunner(api: graph, taskFolders: context.workspaceRoots, taskID: context.taskID)
+                    .call(tool, arguments)
             case .outlookCalendar?:
                 return try await OutlookCalendarToolRunner(api: graph, account: record.account, timeZone: environment.timeZone(),
                                                            now: environment.now)
@@ -1789,18 +1790,18 @@ final class ConnectorCenter: ConnectorToolProviding {
     }
 
     /// The tools' runner for a mail account, over the connection the mailbox shares; nil without its servers.
-    private func mailAccountRunner(_ record: ConnectorRecord, taskFolders: [URL] = []) -> MailAccountToolRunner? {
+    private func mailAccountRunner(_ record: ConnectorRecord, context: ConnectorToolContext = .init()) -> MailAccountToolRunner? {
         guard let address = record.account, let session = imapSession(record) else { return nil }
         let account = MailAccount(id: record.id, address: address, provider: .imap,
                                   connectorSlug: ConnectorToolNaming.accountToolPrefix(for: .imapMail, among: connectors),
                                   service: record.name)
         return MailAccountToolRunner(transport: IMAPMailTransport(session: session, account: account), account: account,
-                                     taskFolders: taskFolders)
+                                     taskFolders: context.workspaceRoots, taskID: context.taskID)
     }
 
     private func callMailAccountTool(_ record: ConnectorRecord, tool: String, arguments: ToolJSON,
-                                     taskFolders: [URL]) async -> AgentToolResult {
-        guard let runner = mailAccountRunner(record, taskFolders: taskFolders) else {
+                                     context: ConnectorToolContext) async -> AgentToolResult {
+        guard let runner = mailAccountRunner(record, context: context) else {
             return .error("\(record.name) has no mail server settings; the user can add the account again in Yardlet Settings → Connectors.")
         }
         do {
@@ -2467,11 +2468,17 @@ final class ConnectorCenter: ConnectorToolProviding {
             }
             let session = accountSession(for: record)
             do {
+                let message = record.localService == .gmail && toolName == "get_message"
+                    ? try GmailWorkspaceMessage(arguments: arguments, taskID: context.taskID) : nil
                 let token = try await session.accessToken()
-                let result = try await client.callTool(name: toolName, arguments: arguments, taskFolders: context.workspaceRoots,
+                var result = try await client.callTool(name: toolName, arguments: message?.remoteArguments ?? arguments,
+                                                       taskFolders: context.workspaceRoots,
                                                        accountAddress: address, token: token, refreshToken: { rejected in
                     try await session.refreshedAccessToken(replacing: rejected)
                 }, responder: context.taskID.flatMap { googleWorkspaceResponder($0) })
+                if let message {
+                    result = try await message.result(result, api: GmailAPI(base: environment.google.gmailAPI, session: session))
+                }
                 return Self.toolResult(result, server: record.name)
             } catch OAuthAPISession.Failure.signInRequired {
                 return googleSignInRequired(record)
@@ -2508,10 +2515,10 @@ final class ConnectorCenter: ConnectorToolProviding {
         case let service? where service.isGoogle:
             return await callGoogleTool(record, tool: toolName, arguments: arguments)
         case let service? where service.isMicrosoft:
-            return await callMicrosoftTool(record, tool: toolName, arguments: arguments, taskFolders: context.workspaceRoots)
+            return await callMicrosoftTool(record, tool: toolName, arguments: arguments, context: context)
         case .appStoreConnect?: return await callAppStoreConnectTool(record, tool: toolName, arguments: arguments)
         case .imapMail?:
-            return await callMailAccountTool(record, tool: toolName, arguments: arguments, taskFolders: context.workspaceRoots)
+            return await callMailAccountTool(record, tool: toolName, arguments: arguments, context: context)
         case .xcode?: return await callXcodeTool(record, tool: toolName, arguments: arguments)
         case let service?: return await callMacTool(record, service: service, tool: toolName, arguments: arguments)
         case nil: break
@@ -2836,6 +2843,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     /// as a task's tools change when an account is added or removed.
     static func exposedTool(_ tool: ToolJSON, of service: LocalConnectorService, prefix: String,
                             accounts: [String]) -> ToolJSON? {
+        let tool = service == .gmail ? GmailWorkspaceMessage.exposedTool(tool) : tool
         guard var fields = tool.objectValue, let name = fields["name"]?.stringValue else { return nil }
         fields["name"] = .string(ConnectorToolNaming.name(slug: prefix, tool: name))
         let title = fields["title"]?.stringValue ?? fields["annotations"]?["title"]?.stringValue ?? name
