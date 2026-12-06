@@ -255,6 +255,7 @@ struct TaskSidebar: View {
     /// "Rename from Recent Conversation", for a task whose harness offers it; nil where the window
     /// cannot take it, and the item is left out.
     var onRenameFromConversation: ((SessionRecord) -> Void)? = nil
+    var onChooseAccount: ((SessionRecord) -> Void)? = nil
     let onMarkRead: ((SessionRecord) -> Void)?
     var onMarkUnread: ((SessionRecord) -> Void)? = { _ in }
     /// Moves a task to a project, or back to Chats (nil), from its row's context menu.
@@ -735,6 +736,7 @@ struct TaskSidebar: View {
                     onDelete: onDelete,
                     onRename: onRename,
                     onRenameFromConversation: onRenameFromConversation,
+                    onChooseAccount: onChooseAccount,
                     onMarkRead: onMarkRead,
                     onMarkUnread: onMarkUnread,
                     projectMove: remoteProjectMoveOptions?(session) ?? TaskProjectMove.options(
@@ -836,6 +838,7 @@ struct TaskSidebar: View {
                 onDelete: onDelete,
                 onRename: onRename,
                 onRenameFromConversation: onRenameFromConversation,
+                onChooseAccount: onChooseAccount,
                 onMarkRead: onMarkRead,
                 onMarkUnread: onMarkUnread,
                 projectMove: remoteProjectMoveOptions?(session) ?? TaskProjectMove.options(
@@ -1390,6 +1393,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
     let onDelete: ((SessionRecord) -> Void)?
     let onRename: ((SessionRecord) -> Void)?
     var onRenameFromConversation: ((SessionRecord) -> Void)? = nil
+    var onChooseAccount: ((SessionRecord) -> Void)? = nil
     let onMarkRead: ((SessionRecord) -> Void)?
     let onMarkUnread: ((SessionRecord) -> Void)?
     /// The projects the task can move to and whether it can go back to Chats.
@@ -1420,6 +1424,10 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
         pullRequests?.pullRequest(for: session.id).flatMap(TaskPullRequestRowMark.init)
     }
 
+    private var chooseAccount: ((SessionRecord) -> Void)? {
+        TaskAccountSwitch.supports(session.harness) ? onChooseAccount : nil
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session == rhs.session && lhs.title == rhs.title && lhs.subtitle == rhs.subtitle
             && lhs.projectName == rhs.projectName && lhs.familyPlace == rhs.familyPlace && lhs.familyToggle?.isCollapsed == rhs.familyToggle?.isCollapsed
@@ -1427,6 +1435,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
             && lhs.nesting === rhs.nesting
             && (lhs.onRename != nil) == (rhs.onRename != nil)
             && (lhs.onRenameFromConversation != nil) == (rhs.onRenameFromConversation != nil)
+            && (lhs.chooseAccount != nil) == (rhs.chooseAccount != nil)
             && (lhs.onDelete != nil) == (rhs.onDelete != nil)
             && (lhs.onMarkRead != nil) == (rhs.onMarkRead != nil)
             && (lhs.onMarkUnread != nil) == (rhs.onMarkUnread != nil)
@@ -1460,6 +1469,9 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
                 .disabled(onRename == nil)
             if let onRenameFromConversation {
                 RenameFromConversationMenuItem(session: session, action: onRenameFromConversation)
+            }
+            if let chooseAccount {
+                Button(L10n.string("Choose account…")) { chooseAccount(session) }
             }
             if session.hasUnreadUpdate {
                 Button(L10n.string("Mark task as read")) { onMarkRead?(session) }
@@ -1528,7 +1540,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
         // host while the outer scroll target keeps the task's stable identity.
         .id("\(session.id):\(session.isPinned):"
             + "\(session.projectID?.uuidString ?? (session.isMovedToChats ? "chats" : "-")):"
-            + "\(session.parentTaskID?.uuidString ?? "-"):"
+            + "\(session.parentTaskID?.uuidString ?? "-"):\(chooseAccount != nil):"
             + (familyToggle.map { $0.isCollapsed ? "hidden" : "shown" } ?? "-"))
     }
 }
