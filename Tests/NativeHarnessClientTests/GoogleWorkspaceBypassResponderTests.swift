@@ -29,7 +29,7 @@ final class GoogleWorkspaceBypassResponderTests: XCTestCase {
         XCTAssertNil(GoogleWorkspaceMCPClient.allowOnceChoice(for: card))
     }
 
-    // MARK: - AppModel.googleWorkspaceResponder matrix
+    // MARK: - Helpers
 
     private func makeModel(
         sessions: [SessionRecord] = [],
@@ -71,45 +71,62 @@ final class GoogleWorkspaceBypassResponderTests: XCTestCase {
         ])
     }
 
-    // MARK: Interactive bypass
+    /// Waits for a pending approval card on `taskID`, answers it with `actionID`, and returns the
+    /// value the responder task produces. `allow` must match the action's decision direction.
+    private func awaitCardAndAnswer(
+        _ responderTask: Task<String?, Error>,
+        model: AppModel,
+        taskID: UUID,
+        allow: Bool,
+        actionID: String
+    ) async throws -> String? {
+        try await waitUntil { !model.sessionTools.approvals(for: taskID).isEmpty }
+        let pending = try XCTUnwrap(model.sessionTools.approvals(for: taskID).first)
+        XCTAssertTrue(model.sessionTools.answer(pending.id, allow: allow, actionID: actionID))
+        return try await responderTask.value
+    }
+
+    // MARK: - Interactive bypass
 
     func testInteractiveBypassTaskAutoApprovesAllowOnce() async throws {
         let task = session(permissionMode: ClaudePermissionMode.bypassPermissions)
         let model = try makeModel(sessions: [task])
+        addTeardownBlock { _ = model }
         let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: task.id))
         let answer = try await responder(cardWithAllowOnce())
         XCTAssertEqual(answer, "ALLOW_ONCE")
     }
 
-    func testInteractiveBypassTaskIgnoresAlwaysOptionsOnCard() async throws {
-        let task = session(permissionMode: ClaudePermissionMode.bypassPermissions)
-        let model = try makeModel(sessions: [task])
-        let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: task.id))
-        let answer = try await responder(cardWithAllowOnce())
-        XCTAssertEqual(answer, "ALLOW_ONCE", "Must pick ALLOW_ONCE, not ALLOW_AUDIENCE_ALWAYS")
-    }
+    // MARK: - Interactive standard (asks person)
 
-    // MARK: Interactive standard (asks person)
-
-    func testInteractiveStandardTaskGetsAResponder() throws {
+    func testInteractiveStandardTaskShowsCard() async throws {
         let task = session(permissionMode: ClaudePermissionMode.manual)
         let model = try makeModel(sessions: [task])
-        XCTAssertNotNil(model.googleWorkspaceResponder(for: task.id),
-                        "An interactive standard task shows the card to the person")
+        addTeardownBlock { _ = model }
+        let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: task.id))
+        let responderTask = Task { try await responder(cardWithAllowOnce()) }
+        let answer = try await awaitCardAndAnswer(responderTask, model: model, taskID: task.id,
+                                                   allow: false, actionID: "DENY_ONCE")
+        XCTAssertEqual(answer, "DENY_ONCE")
     }
 
-    func testInteractiveReadOnlyTaskGetsAResponder() throws {
+    func testInteractiveReadOnlyTaskShowsCard() async throws {
         let task = session(permissionMode: ClaudePermissionMode.plan)
         let model = try makeModel(sessions: [task])
-        XCTAssertNotNil(model.googleWorkspaceResponder(for: task.id),
-                        "A Plan-mode interactive task can still show the card")
+        addTeardownBlock { _ = model }
+        let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: task.id))
+        let responderTask = Task { try await responder(cardWithAllowOnce()) }
+        let answer = try await awaitCardAndAnswer(responderTask, model: model, taskID: task.id,
+                                                   allow: true, actionID: "ALLOW_ONCE")
+        XCTAssertEqual(answer, "ALLOW_ONCE")
     }
 
-    // MARK: Subagent bypass
+    // MARK: - Subagent bypass
 
-    func testBypassSubagentGetsAutoApproveResponder() async throws {
+    func testBypassSubagentAutoApprovesAllowOnce() async throws {
         let host = session(permissionMode: ClaudePermissionMode.bypassPermissions)
         let model = try makeModel(sessions: [host])
+        addTeardownBlock { _ = model }
         let runID = UUID()
         let run = AgentRun(id: runID, callerID: host.id, hostTaskID: host.id, harness: .claudeCode,
                            prompt: "test", workspaceURL: host.workspaceURL, depth: 1,
@@ -120,9 +137,9 @@ final class GoogleWorkspaceBypassResponderTests: XCTestCase {
         XCTAssertEqual(answer, "ALLOW_ONCE")
     }
 
-    // MARK: Subagent standard
+    // MARK: - Subagent standard
 
-    func testStandardSubagentGetsNilResponder() throws {
+    func testStandardSubagentUnderManualHostGetsNilResponder() throws {
         let host = session(permissionMode: ClaudePermissionMode.manual)
         let model = try makeModel(sessions: [host])
         let runID = UUID()
@@ -130,71 +147,119 @@ final class GoogleWorkspaceBypassResponderTests: XCTestCase {
                            prompt: "test", workspaceURL: host.workspaceURL, depth: 1)
         model.sessionTools.add(run)
         XCTAssertNil(model.googleWorkspaceResponder(for: runID),
-                     "A standard-mode subagent has no interactive responder")
+                     "A standard subagent under a manual host has no responder")
     }
 
-    // MARK: Permission downgrade during HTTP round trip (TOCTOU)
+    func testStandardSubagentUnderBypassHostGetsNilResponder() throws {
+        let host = session(permissionMode: ClaudePermissionMode.bypassPermissions)
+        let model = try makeModel(sessions: [host])
+        let runID = UUID()
+        let run = AgentRun(id: runID, callerID: host.id, hostTaskID: host.id, harness: .claudeCode,
+                           prompt: "test", workspaceURL: host.workspaceURL, depth: 1,
+                           permission: .standard)
+        model.sessionTools.add(run)
+        XCTAssertNil(model.googleWorkspaceResponder(for: runID),
+                     "A standard subagent under a bypass host still has no responder")
+    }
 
-    func testDowngradeDuringRoundTripDoesNotAutoApprove() async throws {
+    // MARK: - Scheduled run bypass
+
+    func testBypassScheduledRunAutoApprovesAllowOnce() async throws {
         let taskID = UUID()
         let task = session(id: taskID, permissionMode: ClaudePermissionMode.bypassPermissions)
         let model = try makeModel(sessions: [task])
+        addTeardownBlock { _ = model }
+        model.scheduledTasks.runTurnStarted(for: UUID(), in: taskID)
+        let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: taskID))
+        let answer = try await responder(cardWithAllowOnce())
+        XCTAssertEqual(answer, "ALLOW_ONCE")
+    }
+
+    func testBypassScheduledRunWithoutAllowOnceReturnsNil() async throws {
+        let taskID = UUID()
+        let task = session(id: taskID, permissionMode: ClaudePermissionMode.bypassPermissions)
+        let model = try makeModel(sessions: [task])
+        addTeardownBlock { _ = model }
+        model.scheduledTasks.runTurnStarted(for: UUID(), in: taskID)
+        let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: taskID))
+        let answer = try await responder(cardWithoutAllowOnce())
+        XCTAssertNil(answer, "A bypass scheduled run with no ALLOW_ONCE cancels")
+    }
+
+    func testBypassScheduledRunDowngradeReturnsNil() async throws {
+        let taskID = UUID()
+        let task = session(id: taskID, permissionMode: ClaudePermissionMode.bypassPermissions)
+        let model = try makeModel(sessions: [task])
+        addTeardownBlock { _ = model }
+        model.scheduledTasks.runTurnStarted(for: UUID(), in: taskID)
         let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: taskID))
 
-        // Downgrade permission to standard while the card is "in flight".
         try await model.store.updateProviderOption(id: taskID, optionID: ClaudeLaunchOption.permissionMode,
                                                     value: ClaudePermissionMode.manual)
 
-        // The responder rechecks permissions and falls through to the interactive card path.
-        // Cancel the task to exit the card wait; a CancellationError proves it did not auto-approve.
+        let answer = try await responder(cardWithAllowOnce())
+        XCTAssertNil(answer, "A downgraded scheduled run returns nil")
+    }
+
+    func testStandardScheduledRunGetsNilResponder() throws {
+        let taskID = UUID()
+        let task = session(id: taskID, permissionMode: ClaudePermissionMode.manual)
+        let model = try makeModel(sessions: [task])
+        model.scheduledTasks.runTurnStarted(for: UUID(), in: taskID)
+        XCTAssertNil(model.googleWorkspaceResponder(for: taskID),
+                     "A standard-mode scheduled run has no responder")
+    }
+
+    // MARK: - TOCTOU: permission downgrade during HTTP round trip
+
+    func testDowngradeDuringRoundTripShowsCardInstead() async throws {
+        let taskID = UUID()
+        let task = session(id: taskID, permissionMode: ClaudePermissionMode.bypassPermissions)
+        let model = try makeModel(sessions: [task])
+        addTeardownBlock { _ = model }
+        let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: taskID))
+
+        try await model.store.updateProviderOption(id: taskID, optionID: ClaudeLaunchOption.permissionMode,
+                                                    value: ClaudePermissionMode.manual)
+
         let responderTask = Task { try await responder(cardWithAllowOnce()) }
-        try await Task.sleep(for: .milliseconds(50))
-        responderTask.cancel()
-        do {
-            let answer = try await responderTask.value
-            XCTAssertNotEqual(answer, "ALLOW_ONCE", "After a downgrade the auto-approve must not fire")
-        } catch is CancellationError {
-            // Expected: the card path was entered and we cancelled it.
-        }
+        let answer = try await awaitCardAndAnswer(responderTask, model: model, taskID: taskID,
+                                                   allow: false, actionID: "DENY_ONCE")
+        XCTAssertEqual(answer, "DENY_ONCE", "After a downgrade the card is shown, not auto-approved")
     }
 
     func testDeletedTaskDuringRoundTripReturnsNil() async throws {
         let taskID = UUID()
         let task = session(id: taskID, permissionMode: ClaudePermissionMode.bypassPermissions)
         let model = try makeModel(sessions: [task])
+        addTeardownBlock { _ = model }
         let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: taskID))
 
-        // Remove the task.
         try await model.store.discardSession(id: taskID)
 
         let answer = try await responder(cardWithAllowOnce())
         XCTAssertNil(answer, "A deleted task's responder returns nil")
     }
 
-    // MARK: Interactive bypass fallback when ALLOW_ONCE is missing
+    // MARK: - Interactive bypass fallback when ALLOW_ONCE is missing
 
-    func testInteractiveBypassWithoutAllowOnceEntersCardPath() async throws {
+    func testInteractiveBypassWithoutAllowOnceShowsCard() async throws {
         let taskID = UUID()
         let task = session(id: taskID, permissionMode: ClaudePermissionMode.bypassPermissions)
         let model = try makeModel(sessions: [task])
+        addTeardownBlock { _ = model }
         let responder = try XCTUnwrap(model.googleWorkspaceResponder(for: taskID))
 
-        // Without ALLOW_ONCE, an interactive bypass task falls back to the card.
-        // Cancel to exit the card wait; a CancellationError proves it entered the card path.
         let responderTask = Task { try await responder(cardWithoutAllowOnce()) }
-        try await Task.sleep(for: .milliseconds(50))
-        responderTask.cancel()
-        do {
-            let answer = try await responderTask.value
-            XCTAssertNil(answer, "Without ALLOW_ONCE, bypass must not auto-approve")
-        } catch is CancellationError {
-            // Expected: entered the card path and we cancelled.
-        }
+        let answer = try await awaitCardAndAnswer(responderTask, model: model, taskID: taskID,
+                                                   allow: false, actionID: "DENY_ONCE")
+        XCTAssertEqual(answer, "DENY_ONCE", "Without ALLOW_ONCE, bypass falls back to the card")
     }
 
     func testBypassSubagentWithoutAllowOnceReturnsNil() async throws {
         let host = session(permissionMode: ClaudePermissionMode.bypassPermissions)
         let model = try makeModel(sessions: [host])
+        addTeardownBlock { _ = model }
         let runID = UUID()
         let run = AgentRun(id: runID, callerID: host.id, hostTaskID: host.id, harness: .claudeCode,
                            prompt: "test", workspaceURL: host.workspaceURL, depth: 1,
@@ -205,7 +270,7 @@ final class GoogleWorkspaceBypassResponderTests: XCTestCase {
         XCTAssertNil(answer, "A bypass subagent with no ALLOW_ONCE cancels")
     }
 
-    // MARK: Unknown caller
+    // MARK: - Unknown caller
 
     func testUnknownCallerGetsNilResponder() throws {
         let model = try makeModel()
