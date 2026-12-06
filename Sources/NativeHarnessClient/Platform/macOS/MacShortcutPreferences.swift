@@ -368,3 +368,15 @@ final class MacShortcutPreferences: Sendable {
         withMutation(keyPath: \.snapshot) { state.withLock { $0 = next } }
     }
 }
+
+extension SendShortcut {
+    var sendSymbol: String { MacShortcutPreferences.shared.binding(for: .composerSend, send: self)?.displayText ?? "" }
+    var alternateSymbol: String { MacShortcutPreferences.shared.binding(for: .composerAlternate, send: self)?.displayText ?? "" }
+    var sendKeyName: String {
+        MacShortcut.composerSend.isCustomized || sendSymbol.isEmpty ? sendSymbol : (self == .return ? "Return" : "Command-Return")
+    }
+    var alternateKeyName: String {
+        MacShortcut.composerAlternate.isCustomized || alternateSymbol.isEmpty ? alternateSymbol :
+            (self == .return ? "Command-Return" : "Shift-Command-Return")
+    }
+}

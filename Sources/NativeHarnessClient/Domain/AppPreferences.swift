@@ -194,33 +194,6 @@ enum SendShortcut: String, CaseIterable, Identifiable, Sendable {
         case .commandReturn: false
         }
     }
-
-#if os(Windows)
-    // Windows names its keys as its own apps write them: Enter, with Ctrl where the Mac has Command.
-    var sendSymbol: String { self == .return ? "Enter" : "Ctrl+Enter" }
-    var alternateSymbol: String { self == .return ? "Ctrl+Enter" : "Ctrl+Shift+Enter" }
-    var sendKeyName: String { sendSymbol }
-    var alternateKeyName: String { alternateSymbol }
-#elseif os(macOS)
-    var sendSymbol: String { MacShortcutPreferences.shared.binding(for: .composerSend, send: self)?.displayText ?? "" }
-    var alternateSymbol: String { MacShortcutPreferences.shared.binding(for: .composerAlternate, send: self)?.displayText ?? "" }
-    var sendKeyName: String {
-        MacShortcut.composerSend.isCustomized || sendSymbol.isEmpty ? sendSymbol : (self == .return ? "Return" : "Command-Return")
-    }
-    var alternateKeyName: String {
-        MacShortcut.composerAlternate.isCustomized || alternateSymbol.isEmpty ? alternateSymbol :
-            (self == .return ? "Command-Return" : "Shift-Command-Return")
-    }
-#else
-    /// The key that sends in this mode whatever the draft, as a menu writes it.
-    var sendSymbol: String { self == .return ? "↩" : "⌘↩" }
-    /// The key that sends the other way while a turn runs, as a menu writes it.
-    var alternateSymbol: String { self == .return ? "⌘↩" : "⇧⌘↩" }
-    /// `sendSymbol` in words, for sentences and VoiceOver.
-    var sendKeyName: String { self == .return ? "Return" : "Command-Return" }
-    /// `alternateSymbol` in words.
-    var alternateKeyName: String { self == .return ? "Command-Return" : "Shift-Command-Return" }
-#endif
 }
 
 /// Settings › General › "Keep the screen unlocked while tasks work". Off by default: a Mac left alone
