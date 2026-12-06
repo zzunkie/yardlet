@@ -291,7 +291,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { notification in
             guard isFocused.wrappedValue, let editor = notification.object as? NSTextView,
                   NSApp.keyWindow?.firstResponder === editor,
-                  editor.isEditable else { return }
+                  editor.isEditable, !editor.hasMarkedText() else { return }
             // A mouse click can move first responder before a panel request arrives. Capture
             // the native range together with its text. SwiftUI may publish selection indices
             // before its text binding changes, so those indices cannot safely be converted here.
@@ -363,6 +363,11 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
                 guard let composed = fieldContext.takeComposedReturn() else { return false }
                 takeReturn(composed)
                 return true
+            },
+            compositionEnded: { [draft] editor in
+                let range = editor.selectedRange(), text = editor.string
+                promptCaret = ComposerCaret(text: text, selection: range)
+                draft.rememberSelection(range, in: text)
             })
     }
 

@@ -37,6 +37,10 @@ struct ComposerTextActions {
     /// A line break the input method passed on after committing its composition, or one the field was
     /// asked for: true when the composer took it (to send, say) instead of a line.
     var newline: () -> Bool = { false }
+    /// An input method's composition ended (committed or cancelled): the caller updates its caret
+    /// and selection from the text view, since `didChangeSelectionNotification` is now suppressed
+    /// while composing.
+    var compositionEnded: (ComposerMarkdownTextView) -> Void = { _ in }
 }
 
 /// The composer's text: an AppKit text view that shows its Markdown as it is typed (`ComposerMarkdownStyler`),
@@ -64,6 +68,8 @@ struct ComposerTextField: NSViewRepresentable {
         controller.minHeight = minHeight
         controller.apply(style: style)
         controller.textView.placeholder = placeholder
+        controller.isUpdatingFromSwiftUI = true
+        defer { controller.isUpdatingFromSwiftUI = false }
         controller.replaceText(with: text)
         controller.setEnabled(context.environment.isEnabled)
         return scroll
@@ -83,6 +89,8 @@ struct ComposerTextField: NSViewRepresentable {
         if textView.placeholder != placeholder { textView.placeholder = placeholder }
         textView.setAccessibilityLabel(accessibilityLabel)
         textView.setAccessibilityHelp(accessibilityHint)
+        controller.isUpdatingFromSwiftUI = true
+        defer { controller.isUpdatingFromSwiftUI = false }
         // The draft changed from outside the field (a chosen command, a sent message): the field shows
         // it. Its own typing reached the draft already, and a composition in progress is left alone.
         if !textView.hasMarkedText(), !textView.string.utf16.elementsEqual(text.utf16) {
@@ -150,6 +158,8 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
     /// The text the last edits touched, restyled once no input method composes.
     private var pendingStyle: NSRange?
     private var isStyling = false
+    private var isReplacingText = false
+    fileprivate var isUpdatingFromSwiftUI = false
     /// How many fence lines the text holds, so an edit that makes or unmakes one restyles what follows.
     private var fenceCount = 0
     /// A second layout of the same text at the width SwiftUI proposes, so measuring never moves the
@@ -240,7 +250,10 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
     /// when its value is set.
     func replaceText(with text: String) {
         guard let storage = textView.textStorage else { return }
+        isReplacingText = true
+        defer { isReplacingText = false }
         isStyling = true
+        textView.clearCompositionIfNeeded()
         storage.beginEditing()
         storage.replaceCharacters(in: NSRange(location: 0, length: storage.length),
                                   with: NSAttributedString(string: text, attributes: styler.baseAttributes))
@@ -272,10 +285,19 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
     /// Once no input method composes: restyles what changed and gives the draft the committed text. A
     /// composition committed by a click elsewhere or a send (`unmarkText`) changes the text without
     /// `textDidChange`.
-    func compositionEnded() {
-        guard !textView.hasMarkedText() else { return }
+    func compositionEnded(hadMarkedText: Bool) {
+        guard !isReplacingText, !textView.hasMarkedText() else { return }
         restylePending()
-        syncDraft()
+        if isUpdatingFromSwiftUI {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.isReplacingText, !self.textView.hasMarkedText() else { return }
+                self.syncDraft()
+                if hadMarkedText { self.actions.compositionEnded(self.textView) }
+            }
+        } else {
+            syncDraft()
+            if hadMarkedText { actions.compositionEnded(textView) }
+        }
     }
 
     private func syncDraft() {
@@ -324,7 +346,7 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
 
     func textDidChange(_ notification: Notification) {
         scrollView?.invalidateIntrinsicContentSize()
-        guard !textView.hasMarkedText() else { return }
+        guard !isReplacingText, !textView.hasMarkedText() else { return }
         restylePending()
         syncDraft()
     }
@@ -495,22 +517,111 @@ class ComposerMarkdownTextView: NSTextView {
     // MARK: - Composition
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        let storageLength = textStorage?.length ?? 0
+        let safeReplacement = Self.safeReplacementRange(replacementRange, storageLength: storageLength)
+        clampFallbackRangesIfNeeded(safeReplacement, storageLength: storageLength)
+        let markedLength: Int
+        if let s = string as? String { markedLength = s.utf16.count }
+        else if let s = string as? NSAttributedString { markedLength = s.length }
+        else { markedLength = 0 }
+        let safeSelected = Self.safeSelectedRange(selectedRange, markedLength: markedLength)
+        let wasComposing = hasMarkedText()
+        super.setMarkedText(string, selectedRange: safeSelected, replacementRange: safeReplacement)
         updatePlaceholder()
+        if !hasMarkedText() { controller?.compositionEnded(hadMarkedText: wasComposing) }
         controller?.markedTextChanged()
     }
 
     override func unmarkText() {
+        let wasComposing = hasMarkedText()
         super.unmarkText()
         updatePlaceholder()
-        controller?.compositionEnded()
+        controller?.compositionEnded(hadMarkedText: wasComposing)
         controller?.markedTextChanged()
     }
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
-        super.insertText(string, replacementRange: replacementRange)
+        let storageLength = textStorage?.length ?? 0
+        let safe = Self.safeReplacementRange(replacementRange, storageLength: storageLength)
+        clampFallbackRangesIfNeeded(safe, storageLength: storageLength)
+        let wasComposing = hasMarkedText()
+        super.insertText(string, replacementRange: safe)
         updatePlaceholder()
-        controller?.compositionEnded()
+        controller?.compositionEnded(hadMarkedText: wasComposing)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { commitCompositionIfNeeded() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        commitCompositionIfNeeded()
+        return super.resignFirstResponder()
+    }
+
+    /// Commits an active input method composition so the composed text is not lost, and syncs the draft.
+    private func commitCompositionIfNeeded() {
+        guard hasMarkedText() else { return }
+        unmarkText()
+        inputContext?.discardMarkedText()
+    }
+
+    /// Clears an active composition and its IME coordinates before an external text reset.
+    /// Uses `super.unmarkText()` to avoid triggering `compositionEnded` → `syncDraft` with
+    /// the old text that `replaceText(with:)` is about to overwrite.
+    func clearCompositionIfNeeded() {
+        guard hasMarkedText() else { return }
+        super.unmarkText()
+        inputContext?.discardMarkedText()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
+    /// When `safeRange` fell back to `{NSNotFound, 0}`, AppKit will use `markedRange()` or
+    /// `selectedRange()` instead. Ensure those are within bounds so the fallback itself does
+    /// not trip an `NSRangeException`.
+    private func clampFallbackRangesIfNeeded(_ safeRange: NSRange, storageLength: Int) {
+        guard safeRange.location == NSNotFound else { return }
+        let limit = max(0, storageLength)
+        if hasMarkedText() {
+            let marked = markedRange()
+            if marked.location != NSNotFound, (marked.location < 0 || marked.location > limit
+                || marked.length < 0 || marked.length > limit - max(0, marked.location)) {
+                super.unmarkText()
+            }
+        }
+        let sel = selectedRange()
+        if sel.location < 0 || sel.location > limit || sel.length < 0
+            || sel.length > limit - max(0, sel.location) {
+            setSelectedRange(NSRange(location: min(max(0, sel.location), limit), length: 0))
+        }
+    }
+
+    /// Clamps `replacementRange` to the text storage length, mapping overflows, negative values
+    /// (ObjC `(NSUInteger)-1` bridges as `-1`) and out-of-bounds ranges to `{NSNotFound, 0}` so
+    /// AppKit falls back to `markedRange`/`selectedRange`.
+    static func safeReplacementRange(_ range: NSRange, storageLength: Int) -> NSRange {
+        let limit = max(0, storageLength)
+        guard range.location != NSNotFound,
+              range.location >= 0,
+              range.length >= 0,
+              range.location <= limit,
+              range.length <= limit - range.location else {
+            return NSRange(location: NSNotFound, length: 0)
+        }
+        return range
+    }
+
+    /// Clamps the `selectedRange` parameter of `setMarkedText` to the marked string's length,
+    /// mapping negative or out-of-bounds values to safe defaults.
+    static func safeSelectedRange(_ range: NSRange, markedLength: Int) -> NSRange {
+        let limit = max(0, markedLength)
+        guard range.location != NSNotFound, range.location >= 0 else {
+            return NSRange(location: limit, length: 0)
+        }
+        let location = min(range.location, limit)
+        let length = range.length >= 0 ? min(range.length, limit - location) : 0
+        return NSRange(location: location, length: length)
     }
 
     // MARK: - Paste and drop
