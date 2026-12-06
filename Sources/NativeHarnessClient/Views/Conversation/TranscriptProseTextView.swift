@@ -26,6 +26,7 @@ struct TranscriptProseText: NSViewRepresentable {
         let environment = context.environment
         view.setLinkAccent(in: environment)
         view.fullSource = fullSource
+        view.markdownPreview = environment.transcriptMarkdownPreview
         view.fileMarkdown = environment.workspaceMarkdownDocument
         view.dialect = dialect
         view.openURL = environment.openURL
@@ -67,6 +68,7 @@ struct TranscriptProseFind: Equatable {
 final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextViewDelegate {
     let textView = TranscriptProseTextView(usingTextLayoutManager: true)
     var fullSource = ""
+    var markdownPreview: String?
     var fileMarkdown: TranscriptMarkdownDocument?
     var dialect: TranscriptMarkdownDialect = .standard
     var openURL: OpenURLAction?
@@ -564,6 +566,10 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
 
     private func code(at path: [Int]) -> String? {
         if let fileMarkdown { return TranscriptCopyPayload.code(in: fileMarkdown, blockPath: path) }
+        if let markdownPreview {
+            return TranscriptCopyPayload.code(in: TranscriptMarkdownDocument.completeBlock(
+                at: path, preview: markdownPreview, source: fullSource, dialect: dialect))
+        }
         return TranscriptCopyPayload.code(in: fullSource, blockPath: path, dialect: dialect)
     }
 

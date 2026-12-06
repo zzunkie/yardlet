@@ -26,12 +26,13 @@ final class ConversationConveniencesTests: XCTestCase {
     """
 
     private struct Message: View {
+        var source = ConversationConveniencesTests.message
         var scheme: ColorScheme = .light
         var opened: (URL) -> Void = { _ in }
         var opensLocalFiles = true
         var places = ConversationLinkPlaces()
         var body: some View {
-            ConversationAgentMessage(itemID: "answer", harness: .claudeCode, text: ConversationConveniencesTests.message,
+            ConversationAgentMessage(itemID: "answer", harness: .claudeCode, text: source,
                                      isCommentary: false, isStreaming: false)
                 .environment(\.transcriptWorkspaceURL, URL(filePath: "/tmp/yardlet-conveniences"))
                 .environment(\.transcriptOpensLocalFiles, opensLocalFiles)
@@ -248,6 +249,68 @@ final class ConversationConveniencesTests: XCTestCase {
                        [[.copyPath]])
         ConversationLinkMenu.perform(.openInBrowserPanel, url: remote, text: nil, places: places, workspace: workspace) { _ in }
         XCTAssertEqual(opened.count, 2)
+    }
+
+    func testOnePressRevealsTheWholeLongAnswerAndOnePressFoldsIt() throws {
+        let source = String(repeating: "A paragraph with **Markdown**. ", count: 520) + "\n\nFinal paragraph."
+        XCTAssertGreaterThan(source.count, 15_000)
+        let host = makeHost(Message(source: source))
+        defer { host.close() }
+        func prose() -> String {
+            TranscriptProseRenderingTests.proseTextViews(in: host.hosting).map(\.string).joined()
+        }
+        let folded = prose()
+        XCTAssertFalse(folded.contains("Final paragraph."))
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show more")),
+                      "\(host.accessibilityElements().map { ($0.role, String($0.label.prefix(80))) })")
+        host.settle(until: { prose().contains("Final paragraph.") })
+        XCTAssertTrue(prose().contains("Final paragraph."))
+        host.hosting.rootView = Message(source: source + "\n\n" + String(repeating: "More text. ", count: 600) + "New ending.")
+        host.settle(until: { prose().contains("New ending.") })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show less")))
+        host.settle(until: { prose() == folded })
+        XCTAssertEqual(prose(), folded)
+    }
+
+    func testFoldedCodeAndMermaidCopyFromTheBlockAtItsSourceLine() throws {
+        let board = TranscriptClipboard.pasteboard
+        for language in ["swift", "mermaid"] {
+            let code = "first line\r\n" + String(repeating: "word ", count: 1_010) + "\r\nlast line"
+            let source = "See ![chart][figure] here.\n\n```\(language)\n\(code)\n```\n\n" +
+                "```\(language)\nAnother block\n```\n\n[figure]: chart.png"
+            let host = makeHost(Message(source: source))
+            defer { host.close() }
+            let text = try XCTUnwrap(TranscriptProseRenderingTests.proseTextViews(in: host.hosting).first)
+            XCTAssertFalse(text.string.contains("last line"))
+            XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Copy code")))
+            XCTAssertEqual(board.string(forType: .string), code)
+            XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Copy response")))
+            XCTAssertEqual(board.string(forType: .string), source)
+            let items = try menuItems(at: "first line", in: text)
+            perform(try XCTUnwrap(items.first { $0.title == L10n.string("Copy code") }))
+            XCTAssertEqual(board.string(forType: .string), code)
+            perform(try XCTUnwrap(items.first { $0.title == L10n.string("Copy message") }))
+            XCTAssertEqual(board.string(forType: .string), source)
+        }
+    }
+
+    func testFoldedTableCopiesAllItsRowsAcrossBothWindowLimits() throws {
+        let table = "| Name | Value |\n| --- | ---: |\n| Start | first |\n| End | last |"
+        for padding in [String(repeating: " ", count: 4_910), String(repeating: "\n", count: 73)] {
+            let source = "See ![chart][figure] here.\n\n" + padding + "\n\n" + table +
+                "\n\n| Name | Value |\n| --- | ---: |\n| Other | elsewhere |\n\n[figure]: chart.png"
+            let preview = TranscriptRenderWindow(text: source, characterLimit: ConversationLayout.messageCharacterLimit)
+            XCTAssertTrue(preview.hasMore)
+            XCTAssertFalse(preview.text.contains("last"))
+            let host = makeHost(Message(source: source))
+            defer { host.close() }
+            let board = TranscriptClipboard.pasteboard
+            board.clearContents()
+            XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Copy table")), "\(host.accessibilityElements())")
+            XCTAssertEqual(board.string(forType: .string), table)
+            XCTAssertEqual(board.string(forType: .html), "<table><thead><tr><th>Name</th><th>Value</th></tr></thead>" +
+                           "<tbody><tr><td>Start</td><td>first</td></tr><tr><td>End</td><td>last</td></tr></tbody></table>")
+        }
     }
 
     func testATableCopiesAsMarkdownAndAsAnHTMLTable() throws {

@@ -540,21 +540,26 @@ enum CodexMessageDirectives {
     /// The message as Markdown and cards. A directive line inside a code block is text, as is a
     /// container whose closing line never comes.
     static func blocks(_ text: String) -> [CodexMessageBlock] {
-        guard mayHoldDirectives(text) else { return [.markdown(text)] }
+        locatedBlocks(text).map(\.block)
+    }
+
+    static func locatedBlocks(_ text: String) -> [(block: CodexMessageBlock, line: Int)] {
+        guard mayHoldDirectives(text) else { return [(.markdown(text), 0)] }
         let lines = CodexVisualization.separatingReferences(text).components(separatedBy: "\n")
-        var blocks: [CodexMessageBlock] = []
+        var blocks: [(block: CodexMessageBlock, line: Int)] = []
+        var index = 0
         var pending: [String] = []
         var fence: Fence?
         func flush() {
             guard !pending.isEmpty else { return }
+            let first = index - pending.count
             let markdown = pending.joined(separator: "\n")
             pending = []
             // Blank lines between cards draw nothing, and comments a blank line apart stay one card (the
             // app groups a run of them).
             guard !markdown.allSatisfy(\.isWhitespace) else { return }
-            blocks.append(.markdown(inlineMarkdown(markdown)))
+            blocks.append((.markdown(inlineMarkdown(markdown)), first))
         }
-        var index = 0
         while index < lines.count {
             let line = lines[index]
             if let open = fence {
@@ -573,13 +578,13 @@ enum CodexMessageDirectives {
                let close = containerClose(after: index, in: lines) {
                 flush()
                 let body = lines[(index + 1)..<close].joined(separator: "\n")
-                blocks.append(container(directive, body: body))
+                blocks.append((container(directive, body: body), index + 1))
                 index = close + 1
                 continue
             }
             if let visualization = CodexVisualization(referenceLine: line) {
                 flush()
-                blocks.append(.visualization(visualization))
+                blocks.append((.visualization(visualization), index))
                 index += 1
                 continue
             }
@@ -587,14 +592,14 @@ enum CodexMessageDirectives {
                 if directive.name == codeComment {
                     flush()
                     let comment = CodexReviewComment(attributes: directive.attributes)
-                    if case let .reviewComments(comments)? = blocks.last {
-                        blocks[blocks.count - 1] = .reviewComments(comments + (comment.map { [$0] } ?? []))
+                    if case let .reviewComments(comments)? = blocks.last?.block {
+                        blocks[blocks.count - 1].block = .reviewComments(comments + (comment.map { [$0] } ?? []))
                     } else {
-                        blocks.append(.reviewComments(comment.map { [$0] } ?? []))
+                        blocks.append((.reviewComments(comment.map { [$0] } ?? []), index))
                     }
                 } else if let block = leaf(directive) {
                     flush()
-                    blocks.append(block)
+                    blocks.append((block, index))
                 } else {
                     pending.append(line)
                 }
@@ -606,10 +611,19 @@ enum CodexMessageDirectives {
         }
         flush()
         // A run of comments none of which could be read draws nothing.
-        return blocks.filter { block in
-            if case let .reviewComments(comments) = block { return !comments.isEmpty }
-            return true
+        blocks.removeAll { entry in
+            if case let .reviewComments(comments) = entry.block { return comments.isEmpty }
+            return false
         }
+        guard text.contains(Character("\r")) else { return blocks }
+        var lineNumber = 0
+        let offsets = lines.map { line in
+            let start = lineNumber
+            let content = line.dropLast(line.last == "\r" ? 1 : 0)
+            lineNumber += 1 + content.utf8.count(where: { $0 == 13 })
+            return start
+        }
+        return blocks.map { ($0.block, offsets[$0.line]) }
     }
 
     /// The closing line of the container opened at `index`: containers inside it close first; lines in
