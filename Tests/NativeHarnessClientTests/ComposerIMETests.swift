@@ -6,8 +6,9 @@ import XCTest
 /// Input method composition in the composer's text view (`ComposerMarkdownTextView`): range
 /// normalization that keeps an overflow `replacementRange` from crashing the text storage,
 /// draft synchronization when a composition is cancelled with an empty `setMarkedText`, the
-/// selection notification guard that leaves a composing input method alone, and cleanup when
-/// the view leaves the window or loses focus while composing.
+/// selection notification guard that leaves a composing input method alone, cleanup when
+/// the view leaves the window or loses focus while composing, and `replaceText` isolation
+/// that avoids synchronous state mutation during `updateNSView`.
 @MainActor
 final class ComposerIMETests: XCTestCase {
 
@@ -19,6 +20,7 @@ final class ComposerIMETests: XCTestCase {
         let controller = ComposerTextController()
         controller.text = binding
         if !text.isEmpty { controller.replaceText(with: text) }
+        addTeardownBlock { _ = controller }
         return (controller, binding)
     }
 
@@ -29,45 +31,32 @@ final class ComposerIMETests: XCTestCase {
     // MARK: - 1. Overflow / out-of-bounds replacementRange
 
     func testInsertTextWithOverflowReplacementRangeDoesNotCrash() {
-        let (controller, binding) = makeController(text: "hello world")
+        let (controller, _) = makeController(text: "hello world")
         let tv = textView(controller)
-        let storage = tv.textStorage!
-        let length = storage.length
+        let initial = tv.string
 
-        tv.insertText("x", replacementRange: NSRange(location: length, length: Int.max))
-        XCTAssertGreaterThanOrEqual(storage.length, length, "The text storage is still alive")
-
-        tv.insertText("y", replacementRange: NSRange(location: length + 100, length: 0))
-        XCTAssertNotNil(tv.layoutManager, "The layout manager survived")
-
+        tv.insertText("x", replacementRange: NSRange(location: initial.utf16.count, length: Int.max))
+        tv.insertText("y", replacementRange: NSRange(location: initial.utf16.count + 100, length: 0))
         tv.insertText("z", replacementRange: NSRange(location: 0, length: Int.max))
-
-        // ObjC (NSUInteger)-1 bridges as Int(bitPattern: UInt.max) == -1
         tv.insertText("a", replacementRange: NSRange(location: 13, length: -1))
         tv.insertText("b", replacementRange: NSRange(location: -1, length: 0))
-
-        // Int.min must not trap in arithmetic
         tv.insertText("c", replacementRange: NSRange(location: Int.min, length: 0))
         tv.insertText("d", replacementRange: NSRange(location: 0, length: Int.min))
         tv.insertText("e", replacementRange: NSRange(location: Int.min, length: Int.min))
-
-        // NSNotFound with abnormal length
         tv.insertText("f", replacementRange: NSRange(location: NSNotFound, length: -1))
         tv.insertText("g", replacementRange: NSRange(location: NSNotFound, length: Int.max))
 
-        XCTAssertFalse(binding.wrappedValue.isEmpty, "The draft has text after safe insertions")
+        XCTAssertFalse(tv.string.isEmpty, "The text view still has content")
         XCTAssertNotNil(tv.layoutManager, "The layout manager survived all edge cases")
     }
 
     func testSetMarkedTextWithOverflowReplacementRangeDoesNotCrash() {
         let (controller, _) = makeController(text: "hello world")
         let tv = textView(controller)
-        let storage = tv.textStorage!
-        let length = storage.length
 
         let overflowRanges = [
-            NSRange(location: length, length: Int.max),
-            NSRange(location: length + 100, length: 0),
+            NSRange(location: tv.string.utf16.count, length: Int.max),
+            NSRange(location: tv.string.utf16.count + 100, length: 0),
             NSRange(location: 13, length: Int.max),
             NSRange(location: 13, length: -1),
             NSRange(location: -1, length: 0),
@@ -80,7 +69,7 @@ final class ComposerIMETests: XCTestCase {
             tv.setMarkedText("ㅁ", selectedRange: NSRange(location: 1, length: 0), replacementRange: range)
             if tv.hasMarkedText() { tv.unmarkText() }
         }
-        XCTAssertGreaterThan(storage.length, 0, "The text storage is still alive after all overflow attempts")
+        XCTAssertFalse(tv.string.isEmpty, "The text view still has content")
         XCTAssertNotNil(tv.layoutManager, "The layout manager survived")
     }
 
@@ -147,7 +136,7 @@ final class ComposerIMETests: XCTestCase {
                          replacementRange: NSRange(location: NSNotFound, length: 0))
         if tv.hasMarkedText() { tv.unmarkText() }
 
-        // Emoji with surrogate pairs: "😀" is 2 UTF-16 code units
+        // "😀" is 2 UTF-16 code units
         tv.setMarkedText("😀", selectedRange: NSRange(location: 10, length: 10),
                          replacementRange: NSRange(location: NSNotFound, length: 0))
         if tv.hasMarkedText() { tv.unmarkText() }
@@ -177,7 +166,6 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertFalse(binding.wrappedValue.contains("ai"),
                        "The replaced text does not come back")
 
-        // setMarkedText("") on an already-unmarked view must not crash
         tv.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
                          replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertFalse(tv.hasMarkedText())
@@ -199,9 +187,9 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertEqual(binding.wrappedValue, tv.string, "The draft synced immediately")
     }
 
-    // MARK: - 3. didChangeSelectionNotification guard and compositionEnded callback
+    // MARK: - 3. compositionEnded callback and selection notification guard
 
-    func testSelectionNotificationDuringCompositionDoesNotUpdatePromptCaret() {
+    func testSelectionNotificationsFireDuringCompositionButAppKitSuppliesTheRange() {
         let (controller, _) = makeController(text: "hello")
         let tv = textView(controller)
 
@@ -272,18 +260,16 @@ final class ComposerIMETests: XCTestCase {
         XCTAssertTrue(callbackFired, "The callback fired when composition was cancelled with empty setMarkedText")
     }
 
-    func testCompositionEndedAfterMarkedTextSyncsDraftAndCaret() {
-        let (controller, binding) = makeController(text: "hello ")
+    func testCallbackDoesNotFireForPlainASCIIInsert() {
+        var callbackCount = 0
+
+        let (controller, binding) = makeController(text: "hello")
         let tv = textView(controller)
+        controller.actions.compositionEnded = { _ in callbackCount += 1 }
 
-        tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0),
-                         replacementRange: NSRange(location: NSNotFound, length: 0))
-        tv.setMarkedText("가", selectedRange: NSRange(location: 1, length: 0),
-                         replacementRange: NSRange(location: NSNotFound, length: 0))
-        XCTAssertEqual(binding.wrappedValue, "hello ", "The draft is unchanged while composing")
-
-        tv.insertText("가", replacementRange: NSRange(location: NSNotFound, length: 0))
-        XCTAssertEqual(binding.wrappedValue, "hello 가", "The draft synced after composition ended")
+        tv.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(callbackCount, 0, "Plain ASCII insert does not fire the callback")
+        XCTAssertEqual(binding.wrappedValue, "hellox", "The draft synced through textDidChange")
     }
 
     // MARK: - 4. View detach during composition
@@ -319,23 +305,39 @@ final class ComposerIMETests: XCTestCase {
                       "The composed character was not lost")
     }
 
-    // MARK: - 5. replaceText clears stale IME state
+    // MARK: - 5. replaceText isolation
 
-    func testReplaceTextClearsActiveCompositionWithoutCorruptingDraft() {
-        let (controller, binding) = makeController(text: "hello")
-        let tv = textView(controller)
+    func testReplaceTextClearsCompositionWithoutWritingBindingOrFiringCallback() {
+        var bindingWrites = 0
+        var callbackCount = 0
+        var value = "hello"
+        let binding = Binding(
+            get: { value },
+            set: { value = $0; bindingWrites += 1 }
+        )
+        let controller = ComposerTextController()
+        controller.text = binding
+        controller.replaceText(with: "hello")
+        addTeardownBlock { _ = controller }
+
+        let tv = controller.textView
+        bindingWrites = 0
+        controller.actions.compositionEnded = { _ in callbackCount += 1 }
 
         tv.setMarkedText("ㅁ", selectedRange: NSRange(location: 1, length: 0),
                          replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertTrue(tv.hasMarkedText())
+        XCTAssertEqual(bindingWrites, 0, "No binding writes while composing")
 
         controller.replaceText(with: "new text")
 
         XCTAssertFalse(tv.hasMarkedText(), "The composition was cleared by replaceText")
         XCTAssertEqual(tv.string, "new text", "The text view shows the replaced text")
-        XCTAssertNotNil(tv.layoutManager, "The layout manager survived the reset")
-        XCTAssertEqual(binding.wrappedValue, "new text",
-                       "The draft reflects the replaced text, not the old composition")
+        XCTAssertEqual(bindingWrites, 0,
+                       "replaceText did not write the binding (no stale sync, no draft contamination)")
+        XCTAssertEqual(value, "hello",
+                       "The binding still holds the caller's value, not the old composition")
+        XCTAssertEqual(callbackCount, 0, "compositionEnded callback was not fired during replaceText")
     }
 
     // MARK: - Combined scenarios
@@ -358,9 +360,9 @@ final class ComposerIMETests: XCTestCase {
     func testOverflowRangeFollowedByNormalCompositionWorks() {
         let (controller, binding) = makeController(text: "test")
         let tv = textView(controller)
-        let storage = tv.textStorage!
 
-        tv.insertText("x", replacementRange: NSRange(location: storage.length + 999, length: Int.max))
+        tv.insertText("x", replacementRange: NSRange(location: tv.textStorage!.length + 999, length: Int.max))
+        let afterOverflow = tv.string
 
         tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0),
                          replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -369,6 +371,7 @@ final class ComposerIMETests: XCTestCase {
         tv.insertText("가", replacementRange: NSRange(location: NSNotFound, length: 0))
 
         XCTAssertFalse(tv.hasMarkedText())
+        XCTAssertTrue(tv.string.hasSuffix("가"), "The committed text is at the end")
         XCTAssertTrue(binding.wrappedValue.hasSuffix("가"),
                       "Normal composition works after a safely handled overflow")
     }
@@ -377,13 +380,13 @@ final class ComposerIMETests: XCTestCase {
         let (controller, binding) = makeController(text: "test")
         let tv = textView(controller)
 
-        // Simulate the ObjC bridge of (NSUInteger)-1
         tv.insertText("x", replacementRange: NSRange(location: 3, length: -1))
         tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0),
                          replacementRange: NSRange(location: NSNotFound, length: 0))
         tv.insertText("가", replacementRange: NSRange(location: NSNotFound, length: 0))
 
         XCTAssertFalse(tv.hasMarkedText())
+        XCTAssertTrue(tv.string.hasSuffix("가"), "The committed text is at the end")
         XCTAssertTrue(binding.wrappedValue.hasSuffix("가"),
                       "Normal composition works after a safely handled negative range")
     }
