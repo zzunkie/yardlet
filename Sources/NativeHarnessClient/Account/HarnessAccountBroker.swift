@@ -262,9 +262,18 @@ actor HarnessAccountBroker {
                 // Quota endpoints require authentication and are supplementary to
                 // the account state. A missing/older endpoint must not turn a valid
                 // signed-in or signed-out account snapshot into an internal error.
-                rateLimits = try? await transport.request(
-                    CodexProtocol.accountRateLimits(id: 3)
-                ).result
+                // However, an authentication failure here (the App Server tried to
+                // refresh the token and it was rejected) proves the login is expired.
+                do {
+                    rateLimits = try await transport.request(
+                        CodexProtocol.accountRateLimits(id: 3)
+                    ).result
+                } catch let failure as CodexRPCRequestFailure where Self.isTokenExpiredError(failure) {
+                    await transport.stop()
+                    return Self.codexExpiredTokenSnapshot()
+                } catch {
+                    rateLimits = nil
+                }
                 accountUsage = try? await transport.request(
                     CodexProtocol.accountUsage(id: 4)
                 ).result
@@ -1213,6 +1222,29 @@ actor HarnessAccountBroker {
 
     static func codexAccountIsSignedIn(_ account: JSONValue?) -> Bool {
         account?["account"]?.objectValue != nil
+    }
+
+    /// Whether a Codex RPC failure is an unambiguous token-expiry rejection, not a transient error.
+    static func isTokenExpiredError(_ failure: CodexRPCRequestFailure) -> Bool {
+        guard let message = failure.payload["message"]?.stringValue else { return false }
+        return ProviderSignIn.asksToSignIn(message)
+    }
+
+    /// A snapshot for a Codex account whose cached token is confirmed expired.
+    private static func codexExpiredTokenSnapshot() -> HarnessAccountSnapshot {
+        HarnessAccountSnapshot(
+            id: HarnessKind.codex.rawValue,
+            harness: .codex,
+            providerID: "openai-codex",
+            state: .signedOut,
+            accountLabel: nil,
+            detail: ProviderSignIn.neededHere(.codex),
+            credentialOwner: L10n.string("Codex CLI / system credential store"),
+            checkedAt: Date(),
+            usage: [],
+            canLogin: true,
+            canLogout: false
+        )
     }
 
     private static func mergedRateLimitSnapshot(

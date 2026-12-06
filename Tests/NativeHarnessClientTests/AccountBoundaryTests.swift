@@ -30,6 +30,114 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertFalse(ownProvider.canLogin)
     }
 
+    func testCodexTokenExpiredErrorDetection() {
+        let expired = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object(["message": .string(
+                "Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again."
+            )])
+        )
+        XCTAssertTrue(HarnessAccountBroker.isTokenExpiredError(expired))
+
+        let cachedExpired = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object(["message": .string("cached Login token is expired and cannot be refreshed")])
+        )
+        XCTAssertTrue(HarnessAccountBroker.isTokenExpiredError(cachedExpired))
+
+        let transient = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object(["message": .string("upstream timeout")])
+        )
+        XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(transient))
+
+        let network = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object(["message": .string("connect ECONNREFUSED 127.0.0.1:443")])
+        )
+        XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(network))
+
+        let noMessage = CodexRPCRequestFailure(
+            requestID: 3,
+            payload: .object(["code": .integer(-32000)])
+        )
+        XCTAssertFalse(HarnessAccountBroker.isTokenExpiredError(noMessage))
+    }
+
+    func testCodexExpiredTokenProducesSignedOutSnapshotThroughBroker() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-codex-expired-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appending(path: "codex")
+        try Data("""
+        #!/bin/sh
+        while IFS= read -r line; do
+          id=$(echo "$line" | /usr/bin/python3 -c "import sys,json; print(json.loads(sys.stdin.read()).get('id',''))" 2>/dev/null || echo "")
+          method=$(echo "$line" | /usr/bin/python3 -c "import sys,json; print(json.loads(sys.stdin.read()).get('method',''))" 2>/dev/null || echo "")
+          case "$method" in
+            initialize)
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              ;;
+            account/read)
+              printf '{"id":%s,"result":{"account":{"email":"owner@example.test","planType":"pro"}}}\\n' "$id"
+              ;;
+            account/rateLimits/read)
+              printf '{"id":%s,"error":{"code":-32000,"message":"Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again."}}\\n' "$id"
+              ;;
+            *)
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              ;;
+          esac
+        done
+        """.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+
+        let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .codex))
+        let snapshot = await HarnessAccountBroker().snapshot(for: descriptor, executableURL: executable)
+        XCTAssertEqual(snapshot.state, .signedOut)
+        XCTAssertTrue(snapshot.canLogin)
+        XCTAssertFalse(snapshot.canLogout)
+    }
+
+    func testCodexTransientErrorKeepsSignedInSnapshot() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-codex-transient-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appending(path: "codex")
+        try Data("""
+        #!/bin/sh
+        while IFS= read -r line; do
+          id=$(echo "$line" | /usr/bin/python3 -c "import sys,json; print(json.loads(sys.stdin.read()).get('id',''))" 2>/dev/null || echo "")
+          method=$(echo "$line" | /usr/bin/python3 -c "import sys,json; print(json.loads(sys.stdin.read()).get('method',''))" 2>/dev/null || echo "")
+          case "$method" in
+            initialize)
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              ;;
+            account/read)
+              printf '{"id":%s,"result":{"account":{"email":"owner@example.test","planType":"pro"}}}\\n' "$id"
+              ;;
+            account/rateLimits/read)
+              printf '{"id":%s,"error":{"code":-32000,"message":"upstream timeout"}}\\n' "$id"
+              ;;
+            account/usage/read)
+              printf '{"id":%s,"error":{"code":-32000,"message":"upstream timeout"}}\\n' "$id"
+              ;;
+            *)
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              ;;
+          esac
+        done
+        """.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+
+        let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .codex))
+        let snapshot = await HarnessAccountBroker().snapshot(for: descriptor, executableURL: executable)
+        XCTAssertEqual(snapshot.state, .signedIn)
+        XCTAssertEqual(snapshot.accountLabel, "owner@example.test")
+    }
+
     func testPiAccountCheckDoesNotRequestCredentialMaterial() async {
         let broker = HarnessAccountBroker()
         let command = await broker.loginCommand(
