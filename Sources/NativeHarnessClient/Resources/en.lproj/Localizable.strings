@@ -3398,8 +3398,10 @@
 "%@ could not sign out, so nothing was deleted." = "%@ could not sign out, so nothing was deleted.";
 "%lld tasks use this account. The login and its folder stay." = "%lld tasks use this account. The login and its folder stay.";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "%lld tasks use this account, %lld of them archived. The login and its folder stay.";
-"Move the tasks to another folder of this account" = "Move the tasks to another folder of this account";
-"Each task keeps its conversation and goes on under that folder's login. Archived tasks move too." = "Each task keeps its conversation and goes on under that folder's login. Archived tasks move too.";
+"Move tasks to an account that shares their history" = "Move tasks to an account that shares their history";
+"Subscription payment required" = "Subscription payment required";
+"Tasks keep their conversations and continue under the selected account. Archived tasks move too." = "Tasks keep their conversations and continue under the selected account. Archived tasks move too.";
+"After paying or renewing your subscription, you can retry this request." = "After paying or renewing your subscription, you can retry this request.";
 "Leave the tasks in this folder" = "Leave the tasks in this folder";
 "They go on in that folder as before." = "They go on in that folder as before.";
 "Move to" = "Move to";

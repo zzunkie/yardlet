@@ -51,7 +51,7 @@ when the `projects` folders of the two account folders resolve to the same real 
 `ClaudeConversationStorage`). The history is then already in the same place, so nothing is moved or copied, and the
 provider ID, scope and history location stay the same. Reading Claude history follows only the one `projects` link
 directly under the config folder, and rejects links and FIFOs below it. Removing a saved Claude account can first move
-all its tasks, archived ones included, to another saved folder signed in to the same account under the same rule; only
+all its tasks, archived ones included, to another signed-in Claude account sharing that directory, including a different address or organization. Only
 the binding changes (see [PROVIDER_CONNECTIONS.md](PROVIDER_CONNECTIONS.md), "Removing an account").
 
 **Automatic account assignment.** Child tasks an agent starts (`create_task`), subagents (`run_agent`), suggestion

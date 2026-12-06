@@ -818,6 +818,9 @@ final class AppModel {
         // Said where the task would start, with its draft still there, rather than as its failure.
         let connection = connections.startConnection(submission.connection)
         await waitForFirstReading(of: submission.harness, connection: connection)
+        if connections.snapshot(for: submission.harness, connection: connection)?.state == .paymentRequired {
+            throw ProviderConnectionError.paymentRequired
+        }
         if await isSignedOut(submission.harness, connection: connection) { throw HarnessSignInRequired() }
         let created = try await createSession(for: submission)
         if let created, let assignment = submission.accountAssignment {
@@ -2564,7 +2567,7 @@ final class AppModel {
         guard let session = matchingSession(source),
               session.status == .ready || session.status == .failed,
               let entries = transcriptBuilders[session.id]?.entries, let last = entries.last,
-              TranscriptRecoveryProjection.offersRetry(last.content),
+              TranscriptRecoveryProjection.offersRetry(last.content, harness: session.harness),
               entries.contains(where: { if case .user = $0.content { true } else { false } }),
               composerDrafts.tasks.draft(for: session.id).editState == nil,
               followUps.queue(for: session.id).isEmpty,
@@ -6300,7 +6303,7 @@ final class AppModel {
             held = true
         }
         if change == .chosen { try hold() }
-        if change != .withinAccount { _ = try await taskReadyToResume(task, under: connection) }
+        if change == .automatic || change == .chosen { _ = try await taskReadyToResume(task, under: connection) }
         guard let current = store.sessions.first(where: { $0.id == task.id }), current.connection == task.connection,
               current.providerSessionID == task.providerSessionID,
               change != .automatic || canMoveAutomatically(current) && settlesForAccountMove(current)
@@ -6310,7 +6313,7 @@ final class AppModel {
         let armed = continuations.usageLimitAutoContinue[current.id]
         try await rebind(current, to: connection)
         guard let updated = store.sessions.first(where: { $0.id == current.id }) else { return }
-        if change == .withinAccount {
+        if change == .removal(sameAccount: true) {
             // The same account's limits: a continue armed at their reset goes on from the new folder.
             if let armed {
                 continuations.setUsageLimitAutoContinue(true, resetsAt: armed.resetsAt, armedBy: armed.armedBy, for: updated)
@@ -6342,6 +6345,7 @@ final class AppModel {
             arguments: ["auth", "status"], environment: RuntimeProcessEnvironment.accountCommand(for: .claudeCode, connection: connection))
         guard HarnessAccountBroker.commandAccountState(for: .claudeCode, result: status) == .signedIn
         else { throw ProviderConnectionError.signedOut }
+        guard connections.snapshots[connection.id]?.state != .paymentRequired else { throw ProviderConnectionError.paymentRequired }
         return task
     }
 
@@ -6422,13 +6426,13 @@ final class AppModel {
         return closing
     }
 
-    /// Moves every task on a saved Claude account, archived ones included, to another of the same
-    /// account's folders (`ProviderConnectionStore.taskMoveTargets`), then takes the account off the
+    /// Moves every task on a saved Claude account, archived ones included, to another saved folder
+    /// sharing its conversations (`ProviderConnectionStore.taskMoveTargets`), then takes the account off the
     /// list. Each listed task changes as Choose account changes it, without being started: one with a
     /// runtime gets it back under the target's login, one without starts there at its next turn. A task
     /// in a turn, waiting for an answer, or with messages on their way moves once that is over. A task
     /// that cannot move stays on the account, and then the account stays on the list with the reason.
-    /// Nothing is moved unless the target's own CLI reports it signed in to the same account. From
+    /// Nothing is moved unless the target's own CLI reports the expected destination account. From
     /// then on new tasks and the schedules that named the account start on the target, and a quit
     /// leaves the move to the next launch (`continueAccountTaskMoves`).
     func moveTasks(from source: ProviderConnection, to target: ProviderConnection) async {
@@ -6451,7 +6455,13 @@ final class AppModel {
         // A move the last launch left underway keeps new tasks off the account while its target is
         // checked again.
         let underway = connections.taskMoves[source.id].map { $0.isUnderway && $0.target == target } ?? false
-        connections.noteTaskMove(AccountTaskMove(target: target, isConfirmed: underway), for: source.id)
+        let expected = underway ? connections.taskMoves[source.id]?.expectedAccount : connections.accountKey(for: target)
+        connections.noteTaskMove(AccountTaskMove(target: target, isConfirmed: underway, expectedAccount: expected), for: source.id)
+        func validateTarget() throws {
+            guard connections.taskMoves[source.id]?.target == target, let expected,
+                  connections.accountKey(for: target) == expected, connections.canMoveTasks(from: source, to: target)
+            else { throw ProviderConnectionError.invalidBinding }
+        }
         do {
             try target.validate(for: target.harness)
             guard let runtime = runtimeSelections.selectedURL(for: target.harness) else {
@@ -6461,14 +6471,18 @@ final class AppModel {
                 environment: RuntimeProcessEnvironment.accountCommand(for: target.harness, connection: target))
             guard HarnessAccountBroker.commandAccountState(for: target.harness, result: status) == .signedIn
             else { throw ProviderConnectionError.signedOut }
-            guard connections.isSameAccount(HarnessAccountBroker.claudeAccountIdentity(from: status.output), as: source)
+            guard connections.isSameAccount(HarnessAccountBroker.claudeAccountIdentity(from: status.output), as: target)
             else { throw ProviderConnectionError.invalidBinding }
             if store.archivedSessions == nil { try await store.loadArchivedSessions() }
+            guard !Task.isCancelled else { return }
+            try validateTarget()
         } catch {
             connections.noteTaskMove(AccountTaskMove(target: target, failure: error.localizedDescription), for: source.id)
             return
         }
-        connections.beginTaskMove(from: source, to: target)
+        guard let expected else { return }
+        let change = AccountChange.removal(sameAccount: expected == connections.accountKey(for: source))
+        connections.beginTaskMove(from: source, to: target, expectedAccount: expected)
         scheduledTasks.moveAccount(source.id, to: target.id)
         var failures: [UUID: String] = [:]
         while true {
@@ -6480,16 +6494,20 @@ final class AppModel {
             for record in store.archivedSessions ?? [] where record.session.connection?.id == source.id
                 && failures[record.id] == nil {
                 guard !unarchivingSessionIDs.contains(record.id) else { waiting.append(record.id); continue }
-                do { try await store.updateArchivedConnection(id: record.id, connection: target) }
-                catch { failures[record.id] = error.localizedDescription }
+                do {
+                    try validateTarget()
+                    try await store.updateArchivedConnection(id: record.id, connection: target)
+                } catch { failures[record.id] = error.localizedDescription }
             }
             for task in store.sessions where task.connection?.id == source.id && failures[task.id] == nil {
                 guard settlesForAccountMove(task) else { waiting.append(task.id); continue }
-                do { try await changeAccount(of: task, to: target, .withinAccount) }
-                catch { failures[task.id] = error.localizedDescription }
+                do {
+                    try validateTarget()
+                    try await changeAccount(of: task, to: target, change)
+                } catch { failures[task.id] = error.localizedDescription }
             }
             guard !waiting.isEmpty else { break }
-            connections.noteTaskMove(AccountTaskMove(target: target, waiting: waiting.count, isConfirmed: true),
+            connections.noteTaskMove(AccountTaskMove(target: target, waiting: waiting.count, isConfirmed: true, expectedAccount: expected),
                                      for: source.id)
             // Each task still working wakes the move as what holds it lets go; one that starts its turn now looks
             // again when the turn ends.
@@ -6503,6 +6521,7 @@ final class AppModel {
             return
         }
         do {
+            try validateTarget()
             // A schedule made meanwhile by a task still on the account named it too.
             scheduledTasks.moveAccount(source.id, to: target.id)
             try connections.remove(source)
@@ -7453,7 +7472,14 @@ final class AppModel {
                 break
             }
             // A turn that ended on its final error already failed and notified; it did not complete.
-            let failed = store.sessions.first(where: { $0.id == event.localSessionID })?.status == .failed
+            let task = store.sessions.first(where: { $0.id == event.localSessionID })
+            let failed = task?.status == .failed
+            if !failed, let task, task.harness == .claudeCode,
+               connections.snapshot(for: .claudeCode, connection: task.connection)?.state == .paymentRequired,
+               !continuations.stoppedByPerson.contains(task.id),
+               event.rawProviderEvent.map({ (try? JSONDecoder().decode(JSONValue.self, from: $0))?["is_error"]?.boolValue == false }) ?? true {
+                connections.recordSubscriptionPayment(required: false, for: task.connection)
+            }
             let shouldMarkUnread = !isSessionVisible(event.localSessionID)
             try? await store.updateSession(
                 id: event.localSessionID,
@@ -7494,7 +7520,12 @@ final class AppModel {
             keepLiveContextUsage(usage, for: event.localSessionID)
         case let .error(message, _, _):
             errorBySessionID[event.localSessionID] = message
-            let asksToSignIn = ProviderSignIn.asksToSignIn(message)
+            let session = store.sessions.first(where: { $0.id == event.localSessionID })
+            let needsPayment = session.map { ProviderSignIn.needsSubscriptionPayment(message, harness: $0.harness) } == true
+            if needsPayment, let session {
+                connections.recordSubscriptionPayment(required: true, for: session.connection)
+            }
+            let asksToSignIn = !needsPayment && ProviderSignIn.asksToSignIn(message)
             if asksToSignIn { continuations.noteSignInRefused(message, for: event.localSessionID) }
             await turnEnded(event.localSessionID, as: .failed, cause: .providerError, at: event.timestamp,
                             notificationDetail: asksToSignIn ? ProviderSignIn.prompt : message)

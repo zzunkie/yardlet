@@ -58,7 +58,7 @@ enum TaskBlocker: CaseIterable {
     /// holds go after the move, on the new account, and only one on its way is waited for. A move does not wait for
     /// what the runtime brings back on resuming (session jobs and their relaunch), for the task's processes or
     /// children, or for an armed continue after a limit, which goes on under the same account
-    /// (`AccountChange.withinAccount`).
+    /// (`AccountChange.removal`).
     func accountMoveWait(heldMessagesGoAfter: Bool) -> AccountMoveBlocker? {
         switch self {
         case .turn: .turn

@@ -163,11 +163,13 @@ final class ClaudeSessionProjectionTests: XCTestCase {
         for (category, words) in [("authentication_failed", "Not logged in · Please run /login"),
                                   ("authentication_failed",
                                    "Failed to authenticate: OAuth session expired and could not be refreshed"),
+                                  ("billing_error", "Claude Code can’t use your Claude subscription"),
                                   ("server_error", "API Error: 500 Internal server error")] {
             let notice = #"{"type":"assistant","uuid":"a2","parentUuid":"a1","sessionId":"s","error":"\#(category)","isApiErrorMessage":true,"message":{"id":"m2","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"\#(words)"}]}}"#
             var projection = ClaudeSessionProjection()
             var builder = TranscriptBuilder()
-            for json in [answer, notice, #"{"type":"result","subtype":"success","is_error":true,"result":"\#(words)"}"#] {
+            let result = category == "billing_error" ? "Request failed" : words
+            for json in [answer, notice, #"{"type":"result","subtype":"success","is_error":true,"result":"\#(result)"}"#] {
                 try apply(json, to: &projection, builder: &builder)
             }
             let saved = try ClaudeSubagentTranscriptReader(configDirectory: URL(filePath: "/unused"))

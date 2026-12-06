@@ -607,7 +607,7 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(options.accountLine, "A specific account has no automatic-assignment explanation")
         let automatic = try await bridge.newTaskComposerOptions(projectID: RemoteTaskProjection.chatsProjectID,
             harness: HarnessKind.claudeCode.rawValue, settings: [:], accountID: "automatic").get()
-        let assignment = model.automaticStart(harness: .claudeCode, model: nil, now: Date()).assignment
+        let assignment = try XCTUnwrap(model.automaticStart(harness: .claudeCode, model: nil, now: Date())).assignment
         XCTAssertEqual(automatic.accountLine, assignment.accountName + " · " + assignment.reasonLine())
         XCTAssertNotNil(options.settings.first { $0.role == "permission" }?.choices.first {
             $0.value == ClaudePermissionMode.bypassPermissions

@@ -423,7 +423,7 @@ struct ConnectionCenterContent: View {
 
     private func tasksUsing(_ connection: ProviderConnection) -> Int { tasksUsingAccount?(connection).total ?? 0 }
 
-    /// Removing an account whose tasks could go on under another folder of the same account offers to
+    /// Removing an account whose tasks could go on under another account sharing their history offers to
     /// move them there first; any other removal is confirmed as before.
     private func confirmRemoval(_ connection: ProviderConnection, _ kind: AccountRemoval) {
         let tasks = tasksUsingAccount?(connection) ?? AccountTaskCount()
@@ -491,7 +491,12 @@ struct ConnectionCenterContent: View {
 
     /// Checks a harness's accounts again after its sign-in console ran: the login may have
     /// changed, so a check that started before is not reused. A fixture's default logins stay.
-    private func recheckAccounts(of harness: HarnessKind) async {
+    private func recheckAccounts(of harness: HarnessKind, activeConnection: ProviderConnection?, didCompleteSignIn: Bool) async {
+        if didCompleteSignIn, connections.needsSubscriptionRecheck(for: harness, connection: activeConnection) {
+            let choice = connections.choice(for: harness, connection: activeConnection)
+            await connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: runtimeSelections)
+            return
+        }
         await connections.check(defaultsOf: isFixture ? [] : [harness], savedOf: [harness], policy: .restart,
             runtimeSelections: runtimeSelections)
     }
@@ -550,7 +555,7 @@ struct ConnectionCenterContent: View {
                     .labelsHidden()
                     if !isFixture {
                         Button {
-                            Task { await connections.check(savedOf: [], policy: .refresh,
+                            Task { await connections.check(savedOf: [], policy: .refresh, rechecksSubscription: true,
                                 runtimeSelections: runtimeSelections) }
                         } label: { Image(systemName: "arrow.clockwise") }
                         .help(L10n.string("Refresh"))
@@ -1201,10 +1206,14 @@ struct ConnectionCenterContent: View {
                 }
                 if model.loginController.operation == .connect && model.loginController.exitCode == 0 { return }
             }
-            // A default login confirmed by a probe already published its reading. A saved
-            // account with its own folder still needs its list entry refreshed.
-            if model.loginController.connectionVerified && model.activeConnection?.homePath == nil { return }
-            Task { await recheckAccounts(of: descriptor.id) }
+            // Closing the console clears its account and outcome. Keep both for the check it requested.
+            let activeConnection = model.activeConnection
+            let didCompleteSignIn = completedSignIn
+            if model.loginController.connectionVerified, activeConnection?.homePath == nil,
+               !connections.needsSubscriptionRecheck(for: descriptor.id, connection: activeConnection) { return }
+            Task {
+                await recheckAccounts(of: descriptor.id, activeConnection: activeConnection, didCompleteSignIn: didCompleteSignIn)
+            }
         }
     }
 
@@ -1396,7 +1405,7 @@ struct ConnectionCenterContent: View {
         switch state {
         case .signedIn: "checkmark.circle.fill"
         case .signedOut: "person.crop.circle.badge.xmark"
-        case .actionRequired: "exclamationmark.circle"
+        case .actionRequired, .paymentRequired: "exclamationmark.circle"
         case .unavailable: "slash.circle"
         case .unknown: "questionmark.circle"
         }
@@ -1405,7 +1414,7 @@ struct ConnectionCenterContent: View {
     private func stateColor(_ state: AccountAuthState) -> SwiftUI.Color {
         switch state {
         case .signedIn: .green
-        case .signedOut, .actionRequired: .orange
+        case .signedOut, .actionRequired, .paymentRequired: .orange
         case .unavailable, .unknown: .secondary
         }
     }

@@ -1171,7 +1171,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             let modelName = AppModel.modelOption(choice?.providerOptions(for: harness) ?? [:], harness: harness)
             let assignment: AccountAssignment?
             if accountID == "automatic" {
-                assignment = model.automaticStart(harness: harness, model: modelName, now: Date()).assignment
+                assignment = model.automaticStart(harness: harness, model: modelName, now: Date())?.assignment
             } else if accountID == nil {
                 assignment = model.newTaskAccountPreview(harness: harness, model: modelName)
             } else {

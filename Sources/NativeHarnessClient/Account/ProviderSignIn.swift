@@ -55,6 +55,18 @@ enum ProviderSignIn {
         cliWords.contains { message.contains($0) } || message == acpAuthRequired || message == prompt
     }
 
+    /// Only a refusal from Claude's CLI establishes a billing problem. A status lookup or a
+    /// network error fetching the billing page says nothing about the subscription.
+    static func needsSubscriptionPayment(_ message: String, harness: HarnessKind) -> Bool {
+        guard harness == .claudeCode else { return false }
+        let text = message.lowercased().replacingOccurrences(of: "’", with: "'")
+        return text.contains("can't use your claude subscription")
+            || text.contains("payment is past due")
+            || (text.contains("subscription") && text.contains("claude.ai/settings/billing")
+                && ["pay or renew", "renew your subscription", "subscription is inactive",
+                    "subscription has expired"].contains(where: text.contains))
+    }
+
     /// What a login read as signed out needs. The Claude app runs Claude Code with its own sign-in,
     /// which reaches no other program, so someone who only ever used the app signs in once here.
     static func neededHere(_ harness: HarnessKind) -> String {

@@ -577,7 +577,7 @@ struct HostSettingsView: View {
     private func accountStatusColor(_ state: RemoteAccount.State?) -> Color {
         switch state {
         case .signedIn?: YardletPalette.Status.connected
-        case .actionRequired?: YardletPalette.Status.question
+        case .actionRequired?, .paymentRequired?: YardletPalette.Status.question
         case .signedOut?, .unavailable?, .unknown?, nil: YardletPalette.Status.running
         }
     }
@@ -586,7 +586,7 @@ struct HostSettingsView: View {
         var parts: [String] = []
         if let plan = account.plan, !plan.isEmpty { parts.append(plan) }
         if let detail = account.detail, !detail.isEmpty, detail != account.name { parts.append(detail) }
-        if let firstUsage = account.usage.first, let pct = firstUsage.usedPercent {
+        if account.state != .paymentRequired, let firstUsage = account.usage.first, let pct = firstUsage.usedPercent {
             parts.append("\(firstUsage.label) \(pct)%")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

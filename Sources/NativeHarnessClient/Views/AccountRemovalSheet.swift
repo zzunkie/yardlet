@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Removing a saved account whose tasks can go on under another folder of the same account
+/// Removing a saved account whose tasks can go on under another account sharing the same history
 /// (`ProviderConnectionStore.taskMoveTargets`). As account tools offer to hand a removed account's
 /// work to another account, it moves the tasks there first, archived ones too; or it leaves them in
 /// the account's folder, as Remove from List does. The login and the folder stay either way.
@@ -51,8 +51,8 @@ struct AccountRemovalSheet: View {
                                Int64(request.tasks.total), Int64(request.tasks.archived)))
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             Picker("", selection: $movesTasks) {
-                choice(L10n.string("Move the tasks to another folder of this account"),
-                       detail: L10n.string("Each task keeps its conversation and goes on under that folder's login. Archived tasks move too."))
+                choice(L10n.string("Move tasks to an account that shares their history"),
+                       detail: L10n.string("Tasks keep their conversations and continue under the selected account. Archived tasks move too."))
                     .tag(true)
                 choice(L10n.string("Leave the tasks in this folder"),
                        detail: L10n.string("They go on in that folder as before."))

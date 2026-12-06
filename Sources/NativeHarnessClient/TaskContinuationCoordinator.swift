@@ -365,8 +365,12 @@ final class TaskContinuationCoordinator {
 
     /// Moves a task a plan limit stopped to another account that shares its history, then asks
     /// Claude to pick up where it stopped. Nothing is sent unless the switch completed.
-    func continueAfterUsageLimit(using connection: ProviderConnection, for session: SessionRecord) async {
+    func continueWithAccount(_ connection: ProviderConnection, for session: SessionRecord, afterPaymentRefusal: Bool = false) async {
         guard let model else { return }
+        if afterPaymentRefusal {
+            guard model.connections.snapshots[connection.id]?.state == .signedIn,
+                  !model.connections.isMovingAway(connection) else { return }
+        }
         // An earlier failure is superseded by this attempt, so one left afterwards is its own.
         usageLimitSwitchErrorBySessionID.removeValue(forKey: session.id)
         model.errorBySessionID.removeValue(forKey: session.id)
@@ -378,7 +382,9 @@ final class TaskContinuationCoordinator {
             if let message = model.errorBySessionID[session.id] { usageLimitSwitchErrorBySessionID[session.id] = message }
             return
         }
-        await model.send(HarnessUserInput(text: UsageLimitContinuation.afterAccountSwitch), to: updated)
+        let text = afterPaymentRefusal ? "I've switched to another account. Please continue from where you left off."
+            : UsageLimitContinuation.afterAccountSwitch
+        await model.send(HarnessUserInput(text: text), to: updated)
     }
 
     /// Arms or disarms the automatic continue for the task's limit card, the one naming `resetsAt`.

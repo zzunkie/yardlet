@@ -116,7 +116,7 @@ final class HarnessSignIn {
             let ended = console.hasEnded
             guard ended || staysOpen else { continue }
             if let choice = account(harness) {
-                await model.connections.check(choice, policy: .restart, runtimeSelections: model.runtimeSelections)
+                await model.connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: model.runtimeSelections)
             }
             if account(harness)?.snapshot?.state == .signedIn { return await finish(harness) }
             if ended {
@@ -128,7 +128,7 @@ final class HarnessSignIn {
 
     private func finish(_ harness: HarnessKind) async {
         if let choice = account(harness), choice.snapshot?.state != .signedIn {
-            await model.connections.check(choice, policy: .restart, runtimeSelections: model.runtimeSelections)
+            await model.connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: model.runtimeSelections)
         }
         phases[harness] = .signedIn
         log.write("signed in: \(harness.rawValue)")

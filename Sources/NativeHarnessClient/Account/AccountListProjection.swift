@@ -108,7 +108,8 @@ enum AccountListProjection {
     /// same folder, so the account keeps its conversations, before the old one expires. Settings
     /// only, and only for a harness that signs in to an account rather than connecting providers.
     static func offersRenewal(_ choice: AccountChoice, mode: AccountListMode) -> Bool {
-        mode == .manage && choice.snapshot?.state == .signedIn && HarnessCatalog.descriptor(for: choice.harness) != nil
+        mode == .manage && (choice.snapshot?.state == .signedIn || choice.snapshot?.state == .paymentRequired)
+            && HarnessCatalog.descriptor(for: choice.harness) != nil
             && !AccountConnectionPresentation.usesProviderLanguage(choice.harness)
     }
 

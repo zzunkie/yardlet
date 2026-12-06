@@ -3261,8 +3261,10 @@
 "%@ could not sign out, so nothing was deleted." = "%@ からサインアウトできなかったため、何も削除されませんでした。";
 "%lld tasks use this account. The login and its folder stay." = "%lld 件のタスクがこのアカウントを使用しています。ログインとフォルダはそのまま残ります。";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "%1$lld 件のタスク（うち %2$lld 件はアーカイブ済み）がこのアカウントを使用しています。ログインとフォルダはそのまま残ります。";
-"Move the tasks to another folder of this account" = "このアカウントの別のフォルダにタスクを移動";
-"Each task keeps its conversation and goes on under that folder's login. Archived tasks move too." = "各タスクは会話を保持したまま、移動先フォルダのログイン下で続行されます。アーカイブ済みのタスクも移動します。";
+"Move tasks to an account that shares their history" = "会話履歴を共有するアカウントにタスクを移動";
+"Subscription payment required" = "サブスクリプションの支払いが必要です";
+"Tasks keep their conversations and continue under the selected account. Archived tasks move too." = "各タスクは移動先のアカウントで元の会話を続けます。アーカイブ済みのタスクも移動します。";
+"After paying or renewing your subscription, you can retry this request." = "支払いまたはサブスクリプションの更新後に、もう一度お試しください。";
 "Leave the tasks in this folder" = "タスクをこのフォルダに残す";
 "They go on in that folder as before." = "これまでどおりそのフォルダで続行されます。";
 "Move to" = "移動先";

@@ -3261,8 +3261,10 @@
 "%@ could not sign out, so nothing was deleted." = "%@ 无法退出登录，因此未删除任何内容。";
 "%lld tasks use this account. The login and its folder stay." = "有 %lld 个任务正在使用此账户。登录状态及其文件夹将保留。";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "有 %lld 个任务正在使用此账户，其中 %lld 个已归档。登录状态及其文件夹将保留。";
-"Move the tasks to another folder of this account" = "将任务移至此账户的另一个文件夹";
-"Each task keeps its conversation and goes on under that folder's login. Archived tasks move too." = "每个任务都会保留其对话，并在目标文件夹的登录状态下继续运行。已归档的任务也会一并移动。";
+"Move tasks to an account that shares their history" = "将任务移至共享对话历史记录的账户";
+"Subscription payment required" = "订阅需要付款";
+"Tasks keep their conversations and continue under the selected account. Archived tasks move too." = "任务将在所选账户下继续原有对话。已归档的任务也会移至该账户。";
+"After paying or renewing your subscription, you can retry this request." = "付款或续订后，即可重试此请求。";
 "Leave the tasks in this folder" = "将任务留在此文件夹中";
 "They go on in that folder as before." = "它们将继续像之前一样在该文件夹中运行。";
 "Move to" = "移动到";

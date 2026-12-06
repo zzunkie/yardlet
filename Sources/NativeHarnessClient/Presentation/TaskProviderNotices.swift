@@ -20,6 +20,7 @@ struct TaskProviderNotices {
     var accounts: @MainActor () -> UsageLimitAccounts? = { nil }
     var refreshAccounts: @MainActor () async -> Void = {}
     var continueWithAccount: @MainActor (ProviderConnection) -> Void = { _ in }
+    var continueAfterPaymentRefusal: (@MainActor (ProviderConnection) -> Void)?
     var setAutoContinue: @MainActor (_ enabled: Bool, _ resetsAt: Date) -> Void = { _, _ in }
     /// Continues the task under its own account from a limit card whose reset has passed; nil where
     /// its harness has no such continue.
@@ -33,6 +34,19 @@ struct TaskProviderNotices {
     /// read when the card's menu opens, in place of `accounts`. Nil for this Mac's own tasks.
     var hostAccounts: (@MainActor () async -> [UsageLimitHostAccount])? = nil
     var continueWithHostAccount: @MainActor (_ accountID: String) -> Void = { _ in }
+}
+
+extension TaskProviderNotices {
+    /// The most available signed-in account sharing the failed task's history, read when its
+    /// billing error card draws. The user's click switches and continues in one step.
+    @MainActor
+    func paymentRecovery(for message: String, harness: HarnessKind) -> (name: String, resume: @MainActor () -> Void)? {
+        guard canContinue, ProviderSignIn.needsSubscriptionPayment(message, harness: harness),
+              let resume = continueAfterPaymentRefusal, let accounts = accounts(),
+              let target = accounts.others.first(where: { accounts.store.snapshots[$0.id]?.state == .signedIn })
+        else { return nil }
+        return (accounts.store.displayName(of: target), { resume(target) })
+    }
 }
 
 /// An account another Mac can continue a task under: its ID there, its name and its plan, as that Mac lists it.

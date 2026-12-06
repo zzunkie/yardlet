@@ -92,16 +92,21 @@ struct AccountChoice: Identifiable, Equatable {
         guard let provider else { return harness.displayName }
         return "\(harness.displayName) · \(ProviderConnection.providerDisplayName(provider))"
     }
-    var quotas: [AccountUsageMetric] { snapshot?.usage.filter { $0.evidence == .exactQuota } ?? [] }
+    var quotas: [AccountUsageMetric] {
+        snapshot?.state == .paymentRequired ? [] : snapshot?.usage.filter { $0.evidence == .exactQuota } ?? []
+    }
     var needsProvider: Bool { harness == .pi && snapshot?.state == .unknown && snapshot?.providerID == nil && connection?.providerID == nil }
     // A missing saved login does not rule out CLI-owned API keys or external providers.
     // Preserve runtime authentication semantics; only unavailable bindings block selection.
-    var canSelect: Bool { snapshot?.state != .unavailable && snapshot?.state != .actionRequired }
+    var canSelect: Bool {
+        snapshot?.state != .unavailable && snapshot?.state != .actionRequired && snapshot?.state != .paymentRequired
+    }
     var needsLogin: Bool { needsProvider || snapshot?.state == .signedOut || snapshot?.state == .actionRequired }
     var status: String {
         guard let snapshot else { return L10n.string("Checking account…") }
         switch snapshot.state {
         case .signedIn: return L10n.string("Connected")
+        case .paymentRequired: return snapshot.state.displayName
         case .signedOut:
             return L10n.string(AccountConnectionPresentation.usesProviderLanguage(harness) ? "No saved connection" : "Not signed in")
         case .unavailable: return L10n.string("Runtime unavailable")

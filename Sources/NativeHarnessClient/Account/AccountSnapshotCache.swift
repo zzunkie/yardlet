@@ -11,7 +11,7 @@ struct AccountSnapshotCache {
     struct Entry: Codable, Equatable, Sendable {
         let harness: HarnessKind
         let providerID: String?
-        /// `signedIn` or `signedOut`: the answers a completed check gives about the login. An entry
+        /// The last sign-in reading or a subscription payment refusal from a Claude turn. An entry
         /// kept only for the account it last named reads `actionRequired` and shows no reading.
         let state: AccountAuthState
         let accountLabel: String?
@@ -37,26 +37,27 @@ struct AccountSnapshotCache {
 
         /// The account this entry names: the one it read signed in, else the one it last did.
         var knownAccount: RememberedAccount? {
-            state == .signedIn ? RememberedAccount(label: accountLabel, organization: accountOrganization) : lastAccount
+            state == .signedIn || state == .paymentRequired ? RememberedAccount(label: accountLabel, organization: accountOrganization) : lastAccount
         }
 
         /// A check that completed is remembered, and a login that needs attention for the account
         /// it named; one that found no runtime or could not finish has nothing to remember.
         init?(_ snapshot: HarnessAccountSnapshot) {
-            guard [.signedIn, .signedOut, .actionRequired].contains(snapshot.state) else { return nil }
+            guard [.signedIn, .signedOut, .actionRequired, .paymentRequired].contains(snapshot.state) else { return nil }
             harness = snapshot.harness
             providerID = snapshot.providerID
             state = snapshot.state
-            accountLabel = snapshot.state == .signedIn ? snapshot.accountLabel : nil
-            accountOrganization = snapshot.state == .signedIn ? snapshot.accountOrganization : nil
-            accountPlan = snapshot.state == .signedIn ? snapshot.accountPlan : nil
-            loginExpiresAt = snapshot.state == .signedIn ? snapshot.loginExpiresAt : nil
+            let hasLogin = state == .signedIn || state == .paymentRequired
+            accountLabel = hasLogin ? snapshot.accountLabel : nil
+            accountOrganization = hasLogin ? snapshot.accountOrganization : nil
+            accountPlan = hasLogin ? snapshot.accountPlan : nil
+            loginExpiresAt = hasLogin ? snapshot.loginExpiresAt : nil
             lastAccountLabel = nil
             lastAccountOrganization = nil
             checkedAt = snapshot.checkedAt
-            usage = snapshot.state == .signedIn ? snapshot.usage.filter { $0.evidence != .localSession } : []
+            usage = hasLogin ? snapshot.usage.filter { $0.evidence != .localSession } : []
             // A use reads the account again first, so the reset it takes needs no remembered ID.
-            usageResets = snapshot.state == .signedIn ? snapshot.usageResets.map { resets in
+            usageResets = hasLogin ? snapshot.usageResets.map { resets in
                 AccountUsageResets(availableCount: resets.availableCount,
                     resets: resets.resets.map { AccountUsageResets.Reset(title: $0.title, expiresAt: $0.expiresAt) },
                     purchaseURL: resets.purchaseURL, restores: resets.restores)
@@ -71,7 +72,7 @@ struct AccountSnapshotCache {
                 accountLabel: accountLabel, accountOrganization: accountOrganization,
                 accountPlan: accountPlan, loginExpiresAt: loginExpiresAt,
                 detail: state == .signedIn ? ProviderSignIn.signedInDetail(harness)
-                    : ProviderSignIn.neededHere(harness),
+                    : state == .paymentRequired ? state.displayName : ProviderSignIn.neededHere(harness),
                 credentialOwner: HarnessCatalog.descriptor(for: harness)
                     .map { L10n.format("%@ credential store", $0.displayName) } ?? "",
                 checkedAt: checkedAt, usage: usage, usageResets: usageResets, canLogin: false, canLogout: false,
@@ -105,7 +106,7 @@ struct AccountSnapshotCache {
 
     mutating func remember(_ snapshot: HarnessAccountSnapshot, key: String) {
         guard var entry = Entry(snapshot) else { return }
-        if entry.state != .signedIn {
+        if entry.state != .signedIn && entry.state != .paymentRequired {
             // What the harness's own config names now, else what the last reading named.
             entry.lastAccount = snapshot.lastAccount ?? entries[key]?.knownAccount
             // A login that needs attention is remembered only for its account.

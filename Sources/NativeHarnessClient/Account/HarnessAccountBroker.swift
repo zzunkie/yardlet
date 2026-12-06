@@ -619,7 +619,7 @@ actor HarnessAccountBroker {
             detail = ProviderSignIn.signedInDetail(.grokBuild)
         case .signedOut:
             detail = ProviderSignIn.neededHere(.grokBuild)
-        case .unknown, .actionRequired, .unavailable:
+        case .unknown, .actionRequired, .unavailable, .paymentRequired:
             detail = L10n.string("Account status could not be confirmed.")
         }
         return HarnessAccountSnapshot(
@@ -670,7 +670,7 @@ actor HarnessAccountBroker {
             detail = L10n.string("Antigravity CLI credentials are stored in macOS Keychain.")
         case .signedOut:
             detail = ProviderSignIn.neededHere(.antigravityCLI)
-        case .unknown, .actionRequired, .unavailable:
+        case .unknown, .actionRequired, .unavailable, .paymentRequired:
             detail = L10n.string("Antigravity CLI Keychain status could not be confirmed.")
         }
         return HarnessAccountSnapshot(

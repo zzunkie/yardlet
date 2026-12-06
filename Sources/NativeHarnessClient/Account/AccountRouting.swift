@@ -150,7 +150,7 @@ enum AccountRouting {
             let candidate: Candidate
             let headroom: Headroom?
         }
-        let read = candidates.filter { $0.offersModel != false }.enumerated().map { offset, candidate in
+        let read = candidates.filter { $0.offersModel != false && $0.choice.snapshot?.state != .paymentRequired }.enumerated().map { offset, candidate in
             Read(offset: offset, candidate: candidate,
                  headroom: candidate.choice.snapshot.flatMap { headroom(of: $0.usage, model: model, now: now) })
         }

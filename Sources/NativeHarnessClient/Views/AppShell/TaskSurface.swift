@@ -293,7 +293,8 @@ struct TaskDetail: View {
                 TranscriptErrorCard(
                     harness: session.harness, message: notice, recoverable: true,
                     onShowHarnessSettings: session.harness == .codex
-                        ? onShowCodexCapabilities : conversationActions.showHarnessSettings
+                        ? onShowCodexCapabilities : conversationActions.showHarnessSettings,
+                    providerNotices: conversationActions.providerNotices
                 )
                 // The composer's column, so the reason sits over the message it kept.
                 .conversationColumn()

@@ -3,6 +3,7 @@ import Foundation
 enum AccountAuthState: String, Codable, Sendable {
     case signedIn
     case signedOut
+    case paymentRequired
     case actionRequired
     case unavailable
     case unknown
@@ -11,6 +12,7 @@ enum AccountAuthState: String, Codable, Sendable {
         switch self {
         case .signedIn: L10n.string("Signed in")
         case .signedOut: L10n.string("Signed out")
+        case .paymentRequired: L10n.string("Subscription payment required")
         case .actionRequired: L10n.string("Action required")
         case .unavailable: L10n.string("Runtime unavailable")
         case .unknown: L10n.string("Unknown")
@@ -236,18 +238,18 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let harness: HarnessKind
     let providerID: String?
-    let state: AccountAuthState
-    let accountLabel: String?
+    var state: AccountAuthState
+    var accountLabel: String?
     /// The organization a runtime reported alongside the account label, when it
     /// publishes one. Two organizations sharing an address are separate accounts.
-    let accountOrganization: String?
+    var accountOrganization: String?
     /// A display-ready plan or subscription line the runtime reported. Optional so
     /// older stored snapshots keep decoding unchanged.
     let accountPlan: String?
     let loginExpiresAt: Date?
     /// A failed usage lookup can still leave a verified login. Older readings omit this field.
     let usageProbeFailed: Bool?
-    let detail: String
+    var detail: String
     let credentialOwner: String
     let checkedAt: Date
     let usage: [AccountUsageMetric]
@@ -356,7 +358,7 @@ enum AccountConnectionPresentation {
             return L10n.string("Provider not connected")
         case .actionRequired:
             return L10n.string("Provider action required")
-        case .unavailable:
+        case .paymentRequired, .unavailable:
             return snapshot.state.displayName
         case .unknown:
             return L10n.string("Provider status unknown")

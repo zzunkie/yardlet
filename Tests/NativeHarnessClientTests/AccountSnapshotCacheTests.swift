@@ -79,6 +79,39 @@ import XCTest
         XCTAssertEqual(freshness, AccountFreshness(checkedAt: checkedAt, status: .remembered, isChecking: false))
     }
 
+    func testSubscriptionRefusalSurvivesRelaunchAndBackgroundChecksUntilExplicitlyRechecked() async throws {
+        let root = try directory()
+        let home = try accountHome(in: root, email: "billing@example.test")
+        let connection = claude(home)
+        let first = store(root)
+        try first.save(connection)
+        first.publish(signedIn(email: "billing@example.test", checkedAt: Date(), usage: []), for: connection)
+        first.recordSubscriptionPayment(required: true, for: connection)
+        let relaunched = store(root)
+        let runtime = try runtime(fakeClaude(in: root))
+        let choice = relaunched.choice(for: .claudeCode, connection: connection)
+        XCTAssertEqual(choice.snapshot?.state, .paymentRequired)
+        XCTAssertFalse(choice.canSelect)
+        XCTAssertEqual(choice.fullTitle, "billing@example.test (Example Org)")
+        await relaunched.check(choice, runtimeSelections: runtime)
+        XCTAssertEqual(relaunched.snapshots[connection.id]?.state, .paymentRequired)
+        XCTAssertEqual(relaunched.usageSummary(for: connection), AccountAuthState.paymentRequired.displayName)
+
+        let moved = root.appending(path: "away")
+        try FileManager.default.moveItem(at: home, to: moved)
+        await relaunched.check(choice, policy: .refresh, runtimeSelections: runtime)
+        XCTAssertEqual(relaunched.snapshots[connection.id]?.state, .actionRequired)
+        try FileManager.default.moveItem(at: moved, to: home)
+        await relaunched.check(choice, policy: .refresh, rechecksSubscription: true, runtimeSelections: runtime)
+        XCTAssertEqual(store(root).snapshots[connection.id]?.state, .signedIn)
+
+        try relaunched.remove(connection)
+        relaunched.recordSubscriptionPayment(required: true, for: connection)
+        XCTAssertNil(relaunched.snapshots[connection.id], "A late turn cannot restore a removed account's reading")
+        let cache = AccountSnapshotCache(fileURL: root.appending(path: ProviderConnectionStore.snapshotCacheFileName))
+        XCTAssertNil(cache.entries[connection.id])
+    }
+
     func testARememberedReadingShowsAtOnceAndARefreshReplacesIt() async throws {
         let root = try directory()
         let home = try accountHome(in: root, email: "first@example.test")

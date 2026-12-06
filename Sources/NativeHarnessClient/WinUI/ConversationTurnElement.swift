@@ -310,7 +310,8 @@ final class ConversationTurnElement {
             var retry: (@MainActor () -> Void)?
             if isTurnOutcome, turn.actions.canRetry, let retryTurn = context.retry { retry = { retryTurn(turnID) } }
             var row: SignInRow?
-            if isTurnOutcome, let signIn = context.signIn, ProviderSignIn.asksToSignIn(error.message) {
+            if isTurnOutcome, let signIn = context.signIn, ProviderSignIn.asksToSignIn(error.message),
+               !ProviderSignIn.needsSubscriptionPayment(error.message, harness: context.harness) {
                 let kept = signInRow ?? SignInRow(signIn: signIn, offersAlways: true)
                 signInRow = kept
                 kept.show(context.harness)
@@ -322,7 +323,7 @@ final class ConversationTurnElement {
                 editRequest = { restore(draft) }
             }
             return ConversationMessages.errorCard(error, harness: context.harness, retry: retry, editRequest: editRequest,
-                                                  signIn: row)
+                                                  signIn: row, notices: isTurnOutcome && turn.actions.canRetry ? context.notices : nil)
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
                                                      notices: context.notices)

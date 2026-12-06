@@ -3261,8 +3261,10 @@
 "%@ could not sign out, so nothing was deleted." = "%@에서 로그아웃하지 못해 아무것도 지우지 않았습니다.";
 "%lld tasks use this account. The login and its folder stay." = "이 계정으로 연 작업이 %lld개 있습니다. 로그인과 폴더는 그대로 남습니다.";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "이 계정으로 연 작업이 %lld개 있고, 그중 %lld개는 보관된 작업입니다. 로그인과 폴더는 그대로 남습니다.";
-"Move the tasks to another folder of this account" = "작업을 이 계정의 다른 폴더로 옮기기";
-"Each task keeps its conversation and goes on under that folder's login. Archived tasks move too." = "작업마다 대화는 그대로 두고, 그 폴더의 로그인으로 이어 갑니다. 보관된 작업도 함께 옮깁니다.";
+"Move tasks to an account that shares their history" = "대화 기록을 공유하는 계정으로 작업 이동";
+"Subscription payment required" = "구독 결제가 필요합니다";
+"Tasks keep their conversations and continue under the selected account. Archived tasks move too." = "선택한 계정에서 기존 대화를 이어 갑니다. 보관된 작업도 함께 옮깁니다.";
+"After paying or renewing your subscription, you can retry this request." = "결제하거나 구독을 갱신한 뒤 다시 시도하세요.";
 "Leave the tasks in this folder" = "작업을 이 폴더에 그대로 두기";
 "They go on in that folder as before." = "작업은 지금처럼 이 폴더에서 이어 갑니다.";
 "Move to" = "옮길 곳";

@@ -53,10 +53,9 @@ enum AccountChange: Equatable {
     /// schedule's run. The login is checked before the task is held, so the person is never held up,
     /// and the move goes only if the task is still free to move then. Only a runtime it had starts again.
     case automatic
-    /// Move and Remove: another folder signed in to the same account, whose login was checked once for
-    /// all its tasks. The account's limits stay the task's, and so does a continue armed at their reset.
-    /// Only a runtime it had starts again.
-    case withinAccount
+    /// Move and Remove checks the destination once for the batch. A reset belongs to the original
+    /// account and only follows a task moving between two folders of that account.
+    case removal(sameAccount: Bool)
 }
 
 /// A move after a turn that waits on its task (`TaskContinuationCoordinator.switchAccountAfterTurn`):
