@@ -265,7 +265,6 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         accountStore.publish(try XCTUnwrap(readings[connections[1].id]), for: connections[1])
         remote.closeSettings()
         try await waitUntil { idleMenu.item(withTitle: otherName)?.isEnabled == true }
-        remote.unwatchHostAccounts()
 
         let localActions = TaskHeaderActions(isAttached: { host.isAttached($0.id) },
             projectMoveOptions: { host.projectMoveOptions(for: $0, visibleProjects: host.projects.projects) }, onChooseAccount: { _ in },
@@ -325,6 +324,16 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                 try WindowlessRender.writePNG(combined, to: directory.appending(path: "comparison-" + suffix))
             }
         }
+        try await waitUntil { remote.hostAccountsState?.accounts.contains { $0.id == connections[1].id } == true }
+        XCTAssertTrue(idleMenu.item(withTitle: otherName)?.isEnabled == true)
+        remote.openSettings(section: SettingsSection.accounts.rawValue)
+        try accountStore.remove(connections[1])
+        try await waitUntil { remote.hostAccountsState?.accounts.contains { $0.id == connections[1].id } == false }
+        remote.closeSettings()
+        try await waitUntil(message: "Closing Settings should refresh a populated account menu") {
+            idleMenu.item(withTitle: otherName) == nil && idleMenu.item(withTitle: manageAccounts)?.isEnabled == true
+        }
+        remote.unwatchHostAccounts()
         hosts.close(paired.id)
         await host.shutdown()
     }

@@ -102,6 +102,7 @@ private struct RemoteRailAccountRows: View {
                 refresh: { await reload() })
             // The remote window already follows the host's account list for its sidebar.
             .onChange(of: model.hostAccountsState?.accounts) { Task { await reload() } }
+            .onChange(of: model.showsSettings) { _, shown in if !shown { Task { await reload() } } }
         } else {
             Text(error ?? L10n.string("Loading…"))
                 .task(id: model.showsSettings ? nil : currentName) { await reload() }
