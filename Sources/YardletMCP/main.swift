@@ -9,7 +9,9 @@ let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionStri
 let environment = ProcessInfo.processInfo.environment
 let server = MCPServer(
     version: version,
-    instructions: AgentToolCatalog.serverInstructions(services: AgentToolEnvironment.services(in: environment)),
+    instructions: AgentToolCatalog.serverInstructions(
+        services: AgentToolEnvironment.services(in: environment),
+        codeMode: AgentToolEnvironment.codeMode(in: environment)),
     invoker: UnixSocketToolInvoker(environment: environment)
 )
 await MCPStdioLoop.run(server)

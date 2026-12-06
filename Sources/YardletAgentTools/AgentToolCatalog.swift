@@ -95,7 +95,8 @@ package enum AgentToolCatalog {
     /// stays short: what the tools are for, the sign-in rule the agent reads before it loads any tool
     /// (docs/BROWSER_VAULT_DESIGN.md, "Agents sign in by themselves"), and the kinds of services the task
     /// has connected, without accounts. What each tool does is in its own description.
-    package static func serverInstructions(services: [String]) -> String {
+    package static func serverInstructions(services: [String], codeMode: Bool = false,
+                                              scriptIsSupported: Bool = CodeModeToolCatalog.scriptIsSupported) -> String {
         var text = "Browser tools act on this task's own tabs in Yardlet's browser, which the user can watch in the "
             + "task's browser panel. When a page asks you to sign in or for a two-factor code, call "
             + "browser_fill_credential first if you have it, even when the site may ask for another step after; a code "
@@ -110,9 +111,14 @@ package enum AgentToolCatalog {
                 + "each acts with the user's own account there."
             : " Services the user connected in Yardlet: \(services.joined(separator: ", ")). Each tool's name starts "
                 + "with its service, and each acts with the user's own account there."
-        text += " Most tools are behind search: call search_yardlet_tools to discover them, then call_yardlet_tool "
-            + "to invoke one (images and long waits pass through), or run_yardlet_script to chain several in "
-            + "JavaScript. spawn_task and show_widget are direct \u{2014} they render in the conversation."
+        if codeMode {
+            text += " Most tools are behind search: call search_yardlet_tools to discover them, then call_yardlet_tool "
+                + "to invoke one (images and long waits pass through)"
+            if scriptIsSupported {
+                text += ", or run_yardlet_script to chain several in JavaScript"
+            }
+            text += ". spawn_task and show_widget are direct \u{2014} they render in the conversation."
+        }
         return text
     }
 

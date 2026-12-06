@@ -34,18 +34,19 @@ enum CodeModePreference {
     static func mode(in defaults: UserDefaults = .yardlet) -> Mode {
         switch defaults.object(forKey: key) {
         case let value as String:
-            if let parsed = Mode(rawValue: value) { return parsed }
-            return value == "on" ? .auto : .auto
+            return Mode(rawValue: value) ?? .auto
         case let value as Bool: return value ? .auto : .off
         default: return .auto
         }
     }
 
-    /// Saves a switch from before the setting had three values as the mode it reads as, so Settings,
-    /// which reads the value as text, shows it.
+    /// Saves a switch or the former `"on"` string from before the setting had three values as the
+    /// mode it reads as, so Settings, which reads the value as text, shows it.
     static func convertSavedSwitch(in defaults: UserDefaults = .yardlet) {
-        guard defaults.object(forKey: key) is Bool else { return }
-        defaults.set(mode(in: defaults).rawValue, forKey: key)
+        let saved = defaults.object(forKey: key)
+        if saved is Bool || (saved as? String).flatMap({ Mode(rawValue: $0) }) == nil && saved != nil {
+            defaults.set(mode(in: defaults).rawValue, forKey: key)
+        }
     }
 
     /// Whether a task of this harness gets Code Mode (the five-gate structure). In `auto`, Codex and
@@ -103,7 +104,7 @@ enum CodeModeRunner {
 #if canImport(JavaScriptCore)
         return await runInJavaScriptCore(code: trimmed, timeoutSeconds: timeout, latestEnd: latestEnd, dispatch: dispatch)
 #else
-        return .failure("MCP Code Mode is not available on this platform.", .unreachable, retry: .no)
+        return .failure("\(CodeModeToolCatalog.runScript) is not available on this platform.", .unreachable, retry: .no)
 #endif
     }
 

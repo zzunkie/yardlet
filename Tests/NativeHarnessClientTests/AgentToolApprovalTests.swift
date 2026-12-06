@@ -410,6 +410,37 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertFalse(AgentToolBroker.changingBrowserTools.contains(AgentToolCatalog.handoff))
     }
 
+    func testWrappedSimulatorMutationToolAsksOnYardletsCard() async throws {
+        let simulator = ApprovalSimulators()
+        let (broker, session, _, _, approvals) = try makeBroker(policy: policy(), simulators: simulator)
+        // Read-only simulator tools go without asking.
+        for tool in [SimulatorToolCatalog.list, SimulatorToolCatalog.screenshot, SimulatorToolCatalog.snapshot] {
+            XCTAssertFalse(AgentToolBroker.changingSimulatorTools.contains(tool), "\(tool) should not be in changingSimulatorTools")
+            _ = await broker.approvalRefusal(tool: tool, arguments: .object([:]), sessionID: session, origin: .wrapped)
+        }
+        XCTAssertEqual(approvals.titles.count, 0)
+        // Mutation tools ask on Yardlet's card.
+        for tool in [SimulatorToolCatalog.tap, SimulatorToolCatalog.type, SimulatorToolCatalog.swipe,
+                     SimulatorToolCatalog.press, SimulatorToolCatalog.attach, SimulatorToolCatalog.detach] {
+            XCTAssertTrue(AgentToolBroker.changingSimulatorTools.contains(tool), "\(tool) should be in changingSimulatorTools")
+        }
+        XCTAssertFalse(AgentToolBroker.changingSimulatorTools.contains(SimulatorToolCatalog.handoff))
+        // First call asks.
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 1)
+        XCTAssertEqual(approvals.titles.first, L10n.string("Allow this task to run simulator actions?"))
+        // After allowing for the task, later calls don't ask.
+        broker.allowedSimulatorActions.insert(session)
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.type, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 1)
+        // Direct calls are not affected by this gate.
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
+                                         sessionID: session, origin: .direct)
+        XCTAssertEqual(approvals.titles.count, 1)
+    }
+
     func testACancelledCallTakesItsCardAwayAndRunsNothing() async throws {
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy())
         let center = SessionToolCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "approvals-\(UUID().uuidString)")))

@@ -214,6 +214,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     /// (`BrowserNavigationAnswer.task`): those tasks' later batches and scripts act in a page without asking, and still
     /// ask before going to a site not allowed yet.
     var allowedBrowserActions: Set<UUID> = []
+    /// The tasks whose person allowed simulator actions for the task on a wrapped call's card: later wrapped
+    /// simulator mutation calls for that task go without asking (the per-device `SimulatorApprovals` card is separate).
+    var allowedSimulatorActions: Set<UUID> = []
     /// A first download's question that downloads from the same task and site wait on together.
     var pendingDownloadApprovals: [String: PendingReadApproval] = [:]
     /// The app, which answers the simulator tools. Nil, as in tests and on other platforms, offers none.
@@ -305,6 +308,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             AgentToolEnvironment.session: localSessionID.uuidString,
             AgentToolEnvironment.appProcess: String(ProcessInfo.processInfo.processIdentifier)
         ]
+        if CodeModePreference.isOn(codeModeSetting(), harness: connectorScope?.harness, connectorToolCount: 0) {
+            launchEnvironment[AgentToolEnvironment.codeModeHint] = "1"
+        }
         // Antigravity persists the session's `mcpServers` spec in its conversation database and
         // hashes differing specs into separate servers on `session/load`. Keeping its launch
         // environment free of the mutable connected-services list prevents duplicate `yardlet`
@@ -384,6 +390,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         allowedSites.removeValue(forKey: localSessionID)
         allowedDownloadSites.removeValue(forKey: localSessionID)
         allowedBrowserActions.remove(localSessionID)
+        allowedSimulatorActions.remove(localSessionID)
         tools.closeTab(for: localSessionID)
     }
 
@@ -429,7 +436,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     private func run(_ call: AgentToolCall, origin: AgentToolCallOrigin) async -> AgentToolResult {
         guard let sessionID = authorizedSession(call) else { return Self.unrecognizedToken }
         if CodeModeToolCatalog.definition(named: call.tool) != nil,
-           !codeModeIsOn(for: sessionID, connectorTools: await filteredConnectorTools(for: sessionID)) {
+           !codeModeIsOn(for: sessionID) {
             return .failure("MCP Code Mode is off for this task. It is set in Yardlet's Settings → General → Tasks.",
                             .refused, retry: .no)
         }
@@ -653,6 +660,12 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             guard let self else {
                 return .failure("Yardlet tool broker is no longer available.", .unreachable, retry: .no)
             }
+            if tool == CodeModeToolCatalog.callTool
+                || tool == SimulatorGatewayToolCatalog.callTool
+                || tool == ConnectorGatewayToolCatalog.callTool {
+                return .failure("\(tool) is a gate tool and cannot be called inside \(CodeModeToolCatalog.runScript).",
+                                .invalidArguments, retry: .withChanges)
+            }
             let innerCall = AgentToolCall(token: token, session: session, tool: tool, arguments: arguments)
             return await ApprovalWait.$callStarted.withValue(started) { await self.handle(innerCall, origin: .wrapped) }
         }
@@ -679,8 +692,10 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             return .failure("show_widget must be called directly (not through \(CodeModeToolCatalog.callTool)) "
                 + "so its view appears in the conversation.", .invalidArguments, retry: .withChanges)
         }
-        // The gate tools themselves cannot be nested.
-        if CodeModeToolCatalog.definition(named: innerTool) != nil {
+        // The gate tools and other wrappers cannot be nested.
+        if CodeModeToolCatalog.definition(named: innerTool) != nil
+            || innerTool == SimulatorGatewayToolCatalog.callTool
+            || innerTool == ConnectorGatewayToolCatalog.callTool {
             return .failure("\(innerTool) is a gate tool and cannot be called through \(CodeModeToolCatalog.callTool).",
                             .invalidArguments, retry: .withChanges)
         }
@@ -817,6 +832,18 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     /// or a name the model made up: the task's tools that share its first word, which it was most likely
     /// meant as.
     private func unknownTool(_ name: String, for sessionID: UUID) async -> AgentToolResult {
+        if codeModeIsOn(for: sessionID) {
+            let searchable = await searchableToolsForCodeMode(for: sessionID)
+            let names = searchable.compactMap { $0["name"]?.stringValue }
+            let family = AgentToolNames.family(of: name, in: names)
+            let message = family.isEmpty
+                ? "No Yardlet tool named \(name). Call \(CodeModeToolCatalog.searchTools) to discover available tools, "
+                    + "then \(CodeModeToolCatalog.callTool) to invoke one."
+                : "No Yardlet tool named \(name). Similar tools: \(AgentToolNames.listed(family)). "
+                    + "Call \(CodeModeToolCatalog.callTool) to invoke one."
+            return .failure(message, .unknownTool, retry: .withChanges,
+                            details: ["tool": .string(name), "similar": .array(family.map(ToolJSON.string))])
+        }
         let family = AgentToolNames.family(of: name, in: await tools(for: sessionID).compactMap { $0["name"]?.stringValue })
         let message = family.isEmpty
             ? "This task has no Yardlet tool named \(name); its Yardlet tools are the ones its harness lists."
@@ -835,9 +862,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                         details: ["tool": .string(name), "similar": .array(family.map(ToolJSON.string))])
     }
 
-    private func codeModeIsOn(for sessionID: UUID, connectorTools: [ToolJSON]) -> Bool {
+    private func codeModeIsOn(for sessionID: UUID) -> Bool {
         CodeModePreference.isOn(codeModeSetting(), harness: connectorScopes[sessionID]?.harness,
-                                connectorToolCount: connectorTools.count)
+                                connectorToolCount: 0)
     }
 
     private func usesCompactToolSurface(for sessionID: UUID) -> Bool {
@@ -907,8 +934,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let terminalDefinitions = sessions != nil && sharesTerminal() ? [TerminalToolCatalog.tool] : []
         let scheduleDefinitions = schedules == nil ? [] : ScheduleToolCatalog.tools
 
-        let connectorTools = await filteredConnectorTools(for: sessionID)
-        let codeMode = codeModeIsOn(for: sessionID, connectorTools: connectorTools)
+        let codeMode = codeModeIsOn(for: sessionID)
 
         if codeMode {
             // Five-gate structure: only `spawn_task` and `show_widget` stay direct (they render
@@ -919,11 +945,14 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             let spawnOnly = suggestionDefinitions.filter { $0.name == TaskSuggestionToolCatalog.spawnTask }
             let directDefinitions = spawnOnly + widgetDefinitions
             let directTools = compact ? AntigravityCompactTools.compact(directDefinitions) : directDefinitions.map(\.json)
-            let gateTools = CodeModeToolCatalog.tools.map(\.json)
+            let gateTools = compact
+                ? AntigravityCompactTools.compact(CodeModeToolCatalog.tools)
+                : CodeModeToolCatalog.tools.map(\.json)
             return directTools + gateTools
         }
 
         // Code Mode off: every tool is listed flat, as the escape hatch.
+        let connectorTools = await filteredConnectorTools(for: sessionID)
         // Antigravity's compact surface still uses its connector gateway when Code Mode is off.
         let coreDefinitions = browserDefinitions + vaultDefinitions + simulatorDefinitions + suggestionDefinitions
             + widgetDefinitions + sessionDefinitions + terminalDefinitions + scheduleDefinitions

@@ -18,10 +18,18 @@ package enum AgentToolEnvironment {
     /// The kinds of services the task had connected when it was started, one name to a line, for the
     /// server's instructions (`AgentToolCatalog.serverInstructions(services:)`); no account is named.
     package static let services = "YARDLET_TOOLS_SERVICES"
+    /// Whether Code Mode is on for this task's harness: `"1"` when on. The server appends the gate
+    /// guidance to its instructions only when on.
+    package static let codeModeHint = "YARDLET_TOOLS_CODE_MODE"
 
     /// The services `services` names in an environment.
     package static func services(in environment: [String: String]) -> [String] {
         (environment[services] ?? "").split(separator: "\n").map(String.init)
+    }
+
+    /// Whether Code Mode is on for this task, from the environment hint.
+    package static func codeMode(in environment: [String: String]) -> Bool {
+        environment[codeModeHint] == "1"
     }
 }
 

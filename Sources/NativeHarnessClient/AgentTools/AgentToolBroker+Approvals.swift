@@ -32,10 +32,20 @@ extension AgentToolBroker {
             && $0.name != AgentToolCatalog.batch && $0.name != AgentToolCatalog.navigate
     }.map(\.name))
 
+    /// The simulator tools a wrapped call (`call_yardlet_tool`, `run_yardlet_script`) asks about on Yardlet's
+    /// card, as `changingBrowserTools` does for browser actions: every mutation tool the harness would have
+    /// asked about on its own card. Read-only tools (`simulator_list`, `simulator_screenshot`,
+    /// `simulator_snapshot`) go unasked, and `simulator_handoff` hands the device to the person.
+    nonisolated static let changingSimulatorTools: Set<String> = Set(SimulatorToolCatalog.tools.filter {
+        !$0.readOnly && $0.name != SimulatorToolCatalog.handoff
+    }.map(\.name))
+
     /// Tools a read-only task may run beside the read-only ones: scrolling and resizing its own tab change only
-    /// what it sees, and a child task or subagent runs read-only too (`SessionToolCaller.permission`).
+    /// what it sees, a child task or subagent runs read-only too (`SessionToolCaller.permission`), and the
+    /// `call_yardlet_tool` gate is itself non-mutating — each inner call is weighed individually.
     static let readOnlyTaskAlsoRuns: Set<String> = [
-        AgentToolCatalog.scroll, AgentToolCatalog.resize, SessionToolCatalog.runAgent, SessionToolCatalog.createTask
+        AgentToolCatalog.scroll, AgentToolCatalog.resize, SessionToolCatalog.runAgent, SessionToolCatalog.createTask,
+        CodeModeToolCatalog.callTool
     ]
 
     /// Why one of Yardlet's own tools may not run for this caller, or nil to run it, having asked the person
@@ -87,6 +97,16 @@ extension AgentToolBroker {
                 actions: BrowserNavigationAnswer.actions(site: nil, acts: true), callerID: sessionID)
             guard answer != nil, !Task.isCancelled else { return Self.declined(tool) }
             if BrowserNavigationAnswer(actionID: answer) == .task { allowedBrowserActions.insert(policy.hostTaskID) }
+            return nil
+        } else if origin == .wrapped, Self.changingSimulatorTools.contains(tool) {
+            if allowedSimulatorActions.contains(policy.hostTaskID) { return nil }
+            let title = SimulatorToolCatalog.definition(named: tool)?.title ?? tool
+            let answer = await approvals.askPerson(
+                title: L10n.string("Allow this task to run simulator actions?"),
+                detail: title,
+                actions: BrowserNavigationAnswer.actions(site: nil, acts: true), callerID: sessionID)
+            guard answer != nil, !Task.isCancelled else { return Self.declined(tool) }
+            if BrowserNavigationAnswer(actionID: answer) == .task { allowedSimulatorActions.insert(policy.hostTaskID) }
             return nil
         } else if Self.personalAgentTools.contains(tool) {
             // Claude Code's CLI never asks about these (`claudeAllowedTools`), so Yardlet's card is the only one.

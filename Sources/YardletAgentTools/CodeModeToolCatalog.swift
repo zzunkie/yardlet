@@ -37,7 +37,8 @@ package enum CodeModeToolCatalog {
                 + "schedules (6), settings (2), terminal, and connected services (Gmail, Slack, \u{2026}). "
                 + "Returns JSON {count, groups, tools: [{name, category, description, inputSchema?}]}, with "
                 + "inputSchema when \(detailedSchemaLimit) or fewer match; pass tool for one tool's [{name, "
-                + "description, inputSchema}]. Use before calling \(callTool) or \(runScript).",
+                + "description, inputSchema}]. Use before calling \(callTool)"
+                + (scriptIsSupported ? " or \(runScript)" : "") + ".",
             inputSchema: .object([
                 "type": .string("object"),
                 "additionalProperties": .bool(false),
@@ -82,9 +83,7 @@ package enum CodeModeToolCatalog {
                     ])
                 ])
             ]),
-            // It changes nothing itself: Yardlet checks and, where the task asks, asks the person about each
-            // call it makes as about a direct one (`AgentToolBroker`), so a harness need not ask about it first.
-            readOnly: true,
+            readOnly: false,
             openWorld: true,
             alwaysLoad: true
         )
@@ -161,6 +160,7 @@ package enum CodeModeToolCatalog {
                 let matchesCategory = name.hasPrefix(categoryFilter + "_")
                     || name.hasPrefix(categoryFilter)
                     || name.hasPrefix(compact + "_")
+                    || Self.category(of: entry["name"]?.stringValue ?? "") == categoryFilter
                     || contains(description(), "[\(categoryFilter)")
                 if !matchesCategory { return false }
             }
@@ -184,9 +184,24 @@ package enum CodeModeToolCatalog {
         return .text(encode(.object(fields)))
     }
 
-    /// The part of a tool name before its first underscore: a connector's service, or a Yardlet family.
+    /// A semantic category for Yardlet's own tools whose first `_`-delimited word is not meaningful as
+    /// a category (e.g. `list_tasks` → "session", `create_scheduled_task` → "schedule"). Connector
+    /// tools and browser/simulator tools fall through to the `_`-split heuristic below.
+    private static let semanticCategories: [String: String] = {
+        var map: [String: String] = [:]
+        for tool in SessionToolCatalog.tools + SettingsToolCatalog.tools { map[tool.name] = "session" }
+        for tool in ScheduleToolCatalog.tools { map[tool.name] = "schedule" }
+        for tool in TaskSuggestionToolCatalog.tools { map[tool.name] = "session" }
+        map[TerminalToolCatalog.tool.name] = "terminal"
+        map[VaultToolCatalog.tool.name] = "browser"
+        return map
+    }()
+
+    /// The semantic category of a tool: a known Yardlet category, or the prefix before the first
+    /// underscore (which works for `browser_*`, `simulator_*`, and connector services like `gmail_*`).
     private static func category(of name: String) -> String {
-        name.firstIndex(of: "_").map { String(name[..<$0]) } ?? name
+        if let semantic = semanticCategories[name] { return semantic }
+        return name.firstIndex(of: "_").map { String(name[..<$0]) } ?? name
     }
 
     private static func groups(of tools: [ToolJSON]) -> ToolJSON {
