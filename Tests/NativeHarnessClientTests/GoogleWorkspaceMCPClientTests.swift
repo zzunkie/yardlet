@@ -150,17 +150,15 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
         XCTAssertEqual(last["params"]?["inputResponses"]?["request"]?["action"], .string("cancel"))
     }
 
-    func testBypassResponderPicksAllowOnceAndIgnoresAlwaysOptions() async throws {
+    func testAllowOnceChoicePicksAllowOnceAndIgnoresAlwaysOptions() async throws {
         let server = GoogleScriptedServer([.form(), .done])
         let client = GoogleWorkspaceMCPClient(endpoint: endpoint, transport: server)
-        let responder: GoogleWorkspaceMCPClient.Responder = { card in
+        let result = try await client.callTool(name: "send_message", arguments: .object([:]),
+                                                accountAddress: address, token: token, responder: { card in
             XCTAssertTrue(card.actions.contains { $0.id == "ALLOW_ONCE" })
             XCTAssertTrue(card.actions.contains { $0.id == "ALLOW_AUDIENCE_ALWAYS" })
-            guard card.actions.contains(where: { $0.id == "ALLOW_ONCE" }) else { return nil }
-            return "ALLOW_ONCE"
-        }
-        let result = try await client.callTool(name: "send_message", arguments: .object([:]),
-                                                accountAddress: address, token: token, responder: responder)
+            return GoogleWorkspaceMCPClient.allowOnceChoice(for: card)
+        })
         XCTAssertFalse(result == .null)
         let requests = await server.requests
         XCTAssertEqual(requests.count, 2)
@@ -168,7 +166,7 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
         XCTAssertEqual(envelope["params"]?["inputResponses"]?["request"]?["content"]?["choice"], .string("ALLOW_ONCE"))
     }
 
-    func testBypassResponderReturnsNilWhenNoAllowOnce() async throws {
+    func testAllowOnceChoiceReturnsNilWhenNoAllowOnce() async throws {
         let noAllowOnce = GoogleScriptedServer.Frame(body: """
         {"id":1,"result":{"resultType":"input_required","requestState":"opaque","inputRequests":{"request":{
           "method":"elicitation/create","params":{"mode":"form","message":"Unusual action",
@@ -178,14 +176,12 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
         """)
         let server = GoogleScriptedServer([noAllowOnce, .denied])
         let client = GoogleWorkspaceMCPClient(endpoint: endpoint, transport: server)
-        let responder: GoogleWorkspaceMCPClient.Responder = { card in
-            XCTAssertFalse(card.actions.contains { $0.id == "ALLOW_ONCE" })
-            guard card.actions.contains(where: { $0.id == "ALLOW_ONCE" }) else { return nil }
-            return "ALLOW_ONCE"
-        }
         do {
             _ = try await client.callTool(name: "send_message", arguments: .object([:]),
-                                           accountAddress: address, token: token, responder: responder)
+                                           accountAddress: address, token: token, responder: { card in
+                XCTAssertNil(GoogleWorkspaceMCPClient.allowOnceChoice(for: card))
+                return GoogleWorkspaceMCPClient.allowOnceChoice(for: card)
+            })
             XCTFail("Expected denial")
         } catch {
             XCTAssertEqual(error.localizedDescription, "UserDeniedAction")
