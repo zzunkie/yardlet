@@ -81,14 +81,10 @@ enum AccountRegistration: Hashable, Sendable {
             let settings = connection?.environment ?? environment
             let paths = routes.map { key, fallback in
                 let root = settings[key].map { URL(filePath: $0) } ?? home.appending(path: fallback)
-                return root.standardizedFileURL.resolvingSymlinksInPath().nativePath
+                return ProjectSidebarPresentation.folderKey(for: root.resolvingSymlinksInPath())
             }
             return .directories(paths)
         case .pi, .hermes, .kimiCode, .grokBuild:
-            if harness == .pi {
-                provider = connection?.providerID ?? HarnessAccountBroker.piConfiguredProvider(homePath: connection?.homePath)
-                guard provider != nil else { return .unverified }
-            }
             if let saved = connection?.homePath {
                 path = URL(filePath: saved)
             } else {
@@ -102,7 +98,11 @@ enum AccountRegistration: Hashable, Sendable {
                     ?? home.appending(path: location.1)
                 path = root
             }
-            return .store(path: path.standardizedFileURL.resolvingSymlinksInPath().nativePath, provider: provider)
+            if harness == .pi {
+                provider = connection?.providerID ?? HarnessAccountBroker.piConfiguredProvider(homePath: path.nativePath)
+                guard provider != nil else { return .unverified }
+            }
+            return .store(path: ProjectSidebarPresentation.folderKey(for: path.resolvingSymlinksInPath()), provider: provider)
         default:
             return .unverified
         }

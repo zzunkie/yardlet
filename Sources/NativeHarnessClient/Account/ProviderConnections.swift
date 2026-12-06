@@ -828,7 +828,7 @@ final class ProviderConnectionStore {
     /// Whether the account's folder is one Yardlet made for a sign-in and can sign out and delete:
     /// `<accountsRoot>/<UUID>/<harness>` of a harness whose CLI signs out without asking.
     func canSignOutAndDelete(_ connection: ProviderConnection) -> Bool {
-        guard duplicateOwners[connection.id] == nil, Self.signOutArguments[connection.harness] != nil, isMadeByYardlet(connection),
+        guard duplicateOwners[connection.id] == nil, !heldAccountReads.contains(connection.id), Self.signOutArguments[connection.harness] != nil, isMadeByYardlet(connection),
               let path = connection.homePath else { return false }
         let relative = PathRules.current.relativePath(of: Self.folder(URL(filePath: path)), in: Self.folder(accountsRoot))
         return relative?.split(separator: "/").count == 2
@@ -1328,7 +1328,17 @@ final class ProviderConnectionStore {
     private func checkAccounts(for harness: HarnessKind, checksDefault: Bool, checksSaved: Bool,
                                connectionIDs: Set<String>?, policy: AccountCheckPolicy,
                                rechecksSubscription: Bool, runtimeSelections: RuntimeSelectionStore) async {
-        await inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, restart: policy == .restart)
+        let saved = checksSaved ? connections(for: harness).filter { connectionIDs?.contains($0.id) ?? true } : []
+        let keys = (checksDefault ? [AccountChoice.nativeID(for: harness)] : []) + saved.map(\.id)
+        let age: TimeInterval? = switch policy {
+        case .ifStale: Self.freshnessInterval
+        case let .ifOlderThan(interval): interval
+        case .refresh, .restart: nil
+        }
+        let reuse = age.map { interval in
+            !rechecksSubscription && keys.allSatisfy { duplicateOwners[$0] != nil || isFresh($0, within: interval) }
+        } ?? false
+        await inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, restart: policy == .restart, useRecent: reuse)
         let finishing = connections(for: harness).filter { duplicateOwners[$0.id] != nil }.compactMap { runningChecks[$0.id]?.task }
         for task in finishing { await task.value }
         var running: [Task<Void, Never>] = []
@@ -1343,8 +1353,7 @@ final class ProviderConnectionStore {
             if let task { running.append(task) }
         }
         // Each saved account is checked by its own CLI process, so they run side by side.
-        for connection in connections where checksSaved && connection.harness == harness
-            && (connectionIDs?.contains(connection.id) ?? true) && duplicateOwners[connection.id] == nil {
+        for connection in saved where connections.contains(connection) && duplicateOwners[connection.id] == nil {
             let retry = rechecksSubscription && needsSubscriptionRecheck(for: connection.harness, connection: connection)
             let task = schedule(connection.id, policy: retry ? .restart : policy) { isLatest in
                 guard isLatest(), self.duplicateOwners[connection.id] == nil else { return }

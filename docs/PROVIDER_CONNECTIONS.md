@@ -201,7 +201,8 @@ When a harness has saved connections, the host compares their effective registra
 requesting account usage. Within one harness the default slot has priority, followed by saved connections in
 registration order. Saving a new name keeps that order. A second registration of the same principal stays visible in
 **Settings › Harness Accounts** as **Duplicate sign-in**. New tasks use the first slot. Automatic assignment, usage
-polling and model discovery skip the duplicate. Signing in to another account in the same folder or removing a
+polling and model discovery skip the duplicate. The Personal agents reader checks the saved slot before obtaining
+its Codex credential, including when its notification watch renews it. Signing in to another account in the same folder or removing a
 registration causes Yardlet to compare the slots again. **Remove from List** keeps the folder, the sign-in, and all
 existing task bindings. The existing task-move flow still requires compatible conversation storage and confirmation.
 

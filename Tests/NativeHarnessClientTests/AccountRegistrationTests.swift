@@ -70,6 +70,7 @@ import YardletRemote
         XCTAssertFalse(model.automaticAssignmentCandidates(harness: .codex, model: nil).contains { $0.choice.id == alias.id })
         XCTAssertFalse(store.offersAutomaticNewTaskAccount(for: .codex))
         XCTAssertNil(store.startConnection(alias))
+        await store.check(defaultsOf: [.codex], savedOf: [.codex], policy: .ifStale, runtimeSelections: runtime)
         for folder in [copied, second] {
             let calls = try String(contentsOf: folder.appending(path: "calls"), encoding: .utf8)
             XCTAssertEqual(calls.split(separator: "\n"), ["initialize", "accountSession/list"])
@@ -91,6 +92,30 @@ import YardletRemote
         XCTAssertEqual(try Data(contentsOf: records), original)
         try store.remove(alias)
         XCTAssertEqual(try String(contentsOf: history, encoding: .utf8), "original conversation")
+    }
+
+    func testStoreAliasesRespectProviderAndConfiguration() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data(#"{"defaultProvider":"anthropic"}"#.utf8).write(to: root.appending(path: "settings.json"))
+        for (harness, variable) in [(HarnessKind.hermes, "HERMES_HOME"), (.kimiCode, "KIMI_CODE_HOME"),
+                                    (.grokBuild, "GROK_HOME"), (.pi, "PI_CODING_AGENT_DIR"), (.openCode, "XDG_DATA_HOME")] {
+            let saved = ProviderConnection(id: "saved", name: "Work", harness: harness, providerID: nil,
+                                           homePath: root.nativePath, credentialSelector: nil)
+            let env = saved.environment
+            let native = AccountRegistration.folder(harness: harness, connection: nil, home: root, environment: env)
+            let binding = AccountRegistration.folder(harness: harness, connection: saved, home: root, environment: env)
+            XCTAssertEqual(AccountRegistration.owners([("native", native), ("saved", binding)]), ["saved": "native"])
+            var elsewhere = env
+            elsewhere[variable] = root.appending(path: "different").nativePath
+            XCTAssertNotEqual(AccountRegistration.folder(harness: harness, connection: nil, home: root, environment: elsewhere), binding)
+            if harness == .pi {
+                let other = ProviderConnection(id: "other", name: "Other", harness: .pi, providerID: "openai",
+                                               homePath: root.nativePath, credentialSelector: nil)
+                XCTAssertNotEqual(AccountRegistration.folder(harness: .pi, connection: other, home: root, environment: env), binding)
+            }
+        }
     }
 
     func testClaudeLoginCompletionKeepsDifferentOrganizationsAndReleasesAChangedSlot() async throws {
