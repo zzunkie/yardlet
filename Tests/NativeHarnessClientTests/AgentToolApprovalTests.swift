@@ -440,6 +440,40 @@ final class AgentToolApprovalTests: XCTestCase {
         _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
                                          sessionID: session, origin: .direct)
         XCTAssertEqual(approvals.titles.count, 1)
+
+        // Releasing the task clears the simulator actions approval.
+        broker.releaseAgentTools(for: session)
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session),
+                       "releaseAgentTools must clear the simulator actions approval")
+    }
+
+    func testWrappedSimulatorMutationDeniedRefusesTheTool() async throws {
+        let simulator = ApprovalSimulators()
+        let (broker, session, _, _, approvals) = try makeBroker(policy: policy(), answer: false, simulators: simulator)
+        let refusal = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
+                                                    sessionID: session, origin: .wrapped)
+        XCTAssertNotNil(refusal, "A denied simulator mutation must be refused")
+        XCTAssertEqual(approvals.titles.count, 1)
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session),
+                       "A denied approval must not cache permission")
+    }
+
+    func testReadOnlyTaskCallsReadToolsThroughCallYardletTool() async throws {
+        let simulator = ApprovalSimulators()
+        let (broker, session, token, connectors, _) = try makeBroker(policy: policy(readOnly: true), simulators: simulator)
+        // A read-only tool through call_yardlet_tool succeeds.
+        let read = await broker.handle(AgentToolCall(
+            token: token, session: session.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string("gmail_search"), "arguments": .object(["query": .string("test")])])))
+        XCTAssertFalse(read.isError, text(read))
+        XCTAssertEqual(connectors.calls, ["gmail_search"])
+        // A write tool through call_yardlet_tool is refused for a read-only task.
+        let write = await broker.handle(AgentToolCall(
+            token: token, session: session.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string("gmail_send")])))
+        XCTAssertTrue(write.isError, "A write through call_yardlet_tool must be refused for a read-only task")
+        XCTAssertTrue(text(write).contains("read-only"))
+        XCTAssertEqual(connectors.calls, ["gmail_search"], "The write must not reach the connector")
     }
 
     func testACancelledCallTakesItsCardAwayAndRunsNothing() async throws {

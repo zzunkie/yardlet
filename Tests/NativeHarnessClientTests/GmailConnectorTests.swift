@@ -487,15 +487,19 @@ final class GmailConnectorTests: XCTestCase {
                 let names = list.tools.compactMap { $0["name"]?.stringValue }
                 if CodeModePreference.isOn(mode, harness: harness) {
                     XCTAssertEqual(mode, .auto)
-                    XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript), harness.rawValue)
                     XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, harness.rawValue)
                     XCTAssertFalse(names.contains(ConnectorGatewayToolCatalog.listTools), harness.rawValue)
+                #if canImport(JavaScriptCore)
+                    XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript), harness.rawValue)
                     let script = await broker.handle(AgentToolCall(
                         token: token, session: task.uuidString, tool: CodeModeToolCatalog.runScript,
                         arguments: .object(["code": .string(
                             "return callTool('gmail_list_labels', { account: 'person@example.test' });")])))
                     XCTAssertFalse(script.isError, "\(harness.rawValue): \(script.text)")
                     XCTAssertTrue(script.text.contains("labels"), script.text)
+                #else
+                    XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript), harness.rawValue)
+                #endif
                 } else if harness == .antigravityCLI {
                     XCTAssertTrue(names.contains(ConnectorGatewayToolCatalog.listTools), harness.rawValue)
                     XCTAssertTrue(names.contains(ConnectorGatewayToolCatalog.callTool), harness.rawValue)

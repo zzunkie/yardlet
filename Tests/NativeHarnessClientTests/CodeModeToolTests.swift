@@ -8,7 +8,9 @@ final class CodeModeToolTests: XCTestCase {
     private func makeBroker(
         codeMode: CodeModePreference.Mode,
         connectors: (any ConnectorToolProviding)? = nil,
-        connectorScope: ConnectorTaskScope? = nil
+        connectorScope: ConnectorTaskScope? = nil,
+        simulators: (any SimulatorToolHandling)? = nil,
+        browserEnabled: Bool = false
     ) throws -> (AgentToolBroker, UUID, String, URL) {
         let dir = FileManager.default.temporaryDirectory.appending(path: "code-mode-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -18,12 +20,13 @@ final class CodeModeToolTests: XCTestCase {
                 executableURL: URL(filePath: "/usr/bin/true"),
                 endpoint: dir.appending(path: "sock").path,
                 privateDirectory: dir,
-                isEnabled: { false }
+                isEnabled: { browserEnabled }
             ),
             tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in BrowserAgentPage(cdp: ScriptedCDP()) })
         )
         broker.codeModeSetting = { codeMode }
         broker.connectors = connectors
+        broker.simulators = simulators
         let sessionID = UUID()
         let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir], connectorScope: connectorScope))
         let token = try XCTUnwrap(launch.environment[AgentToolEnvironment.token])
@@ -556,12 +559,13 @@ final class CodeModeToolTests: XCTestCase {
         let scheduleStub = StubScheduleToolHandler()
         broker.sessions = sessionStub
         broker.schedules = scheduleStub
+        broker.sharesTerminal = { true }
         let sessionSearch = try json(of: await broker.handle(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
             arguments: .object(["category": .string("session")])
         )))
         let sessionCount = sessionSearch["count"] as? Int ?? 0
-        XCTAssertGreaterThan(sessionCount, 0, "session category should match session/settings/task tools")
+        XCTAssertGreaterThan(sessionCount, 0, "session category should match session/task tools")
         let sessionTools = (sessionSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
         XCTAssertTrue(sessionTools.contains("list_tasks"))
         XCTAssertTrue(sessionTools.contains("create_task"))
@@ -574,6 +578,23 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertGreaterThan(scheduleCount, 0, "schedule category should match schedule tools")
         let scheduleTools = (scheduleSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
         XCTAssertTrue(scheduleTools.contains("create_scheduled_task"))
+
+        let settingsSearch = try json(of: await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
+            arguments: .object(["category": .string("settings")])
+        )))
+        let settingsTools = (settingsSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertGreaterThan(settingsTools.count, 0, "settings category should match settings tools")
+        XCTAssertTrue(settingsTools.contains("list_settings"))
+        XCTAssertFalse(sessionTools.contains("list_settings"), "settings tools must not appear under session category")
+
+        let terminalSearch = try json(of: await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
+            arguments: .object(["category": .string("terminal")])
+        )))
+        let terminalTools = (terminalSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertGreaterThan(terminalTools.count, 0, "terminal category should match terminal tool")
+        XCTAssertTrue(terminalTools.contains("read_terminal"))
         _ = (sessionStub, scheduleStub)
     }
 
@@ -609,18 +630,23 @@ final class CodeModeToolTests: XCTestCase {
 #endif
 
     func testFiveGateExactCountOnJSCAndFourWithout() async throws {
+        let sim = ImageSimulatorStub()
         let stub = ExperimentConnectorProvider(toolCount: 15)
         let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
-                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode),
+                                                            simulators: sim, browserEnabled: true)
         let suggestions = RecordingSuggestions()
         broker.suggestions = suggestions
+        broker.sessions = StubSessionToolHandler()
+        broker.schedules = StubScheduleToolHandler()
+        broker.sharesTerminal = { true }
         let rawList = await broker.list(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: "",
             arguments: .object([:]), method: AgentToolCall.listMethod
         ))
         let listed = try XCTUnwrap(rawList)
         let names = listed.tools.compactMap { $0["name"]?.stringValue }
-        // spawn_task + show_widget direct, plus the gate tools.
+        // spawn_task + show_widget direct, plus the gate tools — regardless of how many surfaces are on.
         #if canImport(JavaScriptCore)
         XCTAssertEqual(names.count, 5, "Five-gate: spawn_task, show_widget, search, call, run_script. Got: \(names)")
         XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript))
@@ -632,22 +658,26 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(names.contains(WidgetToolCatalog.showWidget))
         XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools))
         XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool))
+        // The gated surfaces are behind search, not listed flat.
+        XCTAssertFalse(names.contains(AgentToolCatalog.screenshot), "browser tools should be gated")
+        XCTAssertFalse(names.contains(SimulatorToolCatalog.tap), "simulator tools should be gated")
+        XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, "connector tools should be gated")
     }
 
     func testCallYardletToolPassesThroughImages() async throws {
+        let sim = ImageSimulatorStub()
         let stub = ExperimentConnectorProvider(toolCount: 5)
         let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
-                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
-        let screenshotTool = "browser_screenshot"
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode),
+                                                            simulators: sim)
         let result = await broker.handle(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
-            arguments: .object(["tool": .string(screenshotTool)])
+            arguments: .object(["tool": .string(SimulatorToolCatalog.screenshot)])
         ))
-        // The broker dispatches to the browser tool. The test browser tools return a placeholder image.
-        // What matters is that the call flows through call_yardlet_tool → handle(innerCall, origin: .wrapped).
-        // A missing tool or error from the browser stub is fine; the test verifies the dispatch path runs
-        // without crashing on image content.
-        _ = result
+        XCTAssertFalse(result.isError, text(of: result))
+        let hasImage = result.content.contains { if case .image = $0 { return true }; return false }
+        XCTAssertTrue(hasImage, "call_yardlet_tool must pass through .image content from the inner tool")
+        XCTAssertTrue(text(of: result).contains("Simulator"), "text companion should pass through too")
     }
 
     func testCallYardletToolWeighedByYardletOnWire() throws {
@@ -691,6 +721,7 @@ final class CodeModeToolTests: XCTestCase {
         let autoNames = Set(autoList.tools.compactMap { $0["name"]?.stringValue })
         XCTAssertTrue(autoNames.contains(CodeModeToolCatalog.searchTools))
         XCTAssertFalse(autoNames.contains("gmail_search_threads"))
+        let autoFingerprint = autoList.fingerprint
 
         // Switch to Off at runtime
         currentMode = .off
@@ -703,6 +734,7 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(offNames.contains(CodeModeToolCatalog.searchTools))
         XCTAssertFalse(offNames.contains(CodeModeToolCatalog.callTool))
         XCTAssertTrue(offNames.contains("gmail_search_threads"), "Off mode should list connector tools flat")
+        XCTAssertNotEqual(autoFingerprint, offList.fingerprint, "Fingerprint must change when switching Code Mode")
     }
 
     func testAllToolNamesIncludesRunScriptOnAllPlatforms() {
@@ -817,6 +849,22 @@ private final class ExperimentConnectorProvider: ConnectorToolProviding {
                 ])
             ])
         ])
+    }
+}
+
+@MainActor
+private final class ImageSimulatorStub: SimulatorToolHandling {
+    var simulatorSwitchIsOn: Bool { true }
+    var simulatorPlatformIsUsable: Bool { true }
+    func callSimulatorTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
+        if name == SimulatorToolCatalog.screenshot {
+            return AgentToolResult(content: [
+                .image(data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+                       mimeType: "image/png"),
+                .text("Simulator screenshot of device.")
+            ])
+        }
+        return .text("ok")
     }
 }
 
