@@ -240,6 +240,7 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
     /// when its value is set.
     func replaceText(with text: String) {
         guard let storage = textView.textStorage else { return }
+        textView.clearCompositionIfNeeded()
         isStyling = true
         storage.beginEditing()
         storage.replaceCharacters(in: NSRange(location: 0, length: storage.length),
@@ -495,7 +496,16 @@ class ComposerMarkdownTextView: NSTextView {
     // MARK: - Composition
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        let safeReplacement = Self.safeReplacementRange(replacementRange, storageLength: textStorage?.length ?? 0)
+        let markedLength: Int
+        if let s = string as? String { markedLength = (s as NSString).length }
+        else if let s = string as? NSAttributedString { markedLength = s.length }
+        else { markedLength = 0 }
+        let safeSelected = NSRange(
+            location: min(selectedRange.location, markedLength),
+            length: min(selectedRange.length, markedLength - min(selectedRange.location, markedLength)))
+        super.setMarkedText(string, selectedRange: safeSelected, replacementRange: safeReplacement)
+        if !hasMarkedText() { controller?.compositionEnded() }
         updatePlaceholder()
         controller?.markedTextChanged()
     }
@@ -508,9 +518,46 @@ class ComposerMarkdownTextView: NSTextView {
     }
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
-        super.insertText(string, replacementRange: replacementRange)
+        let safe = Self.safeReplacementRange(replacementRange, storageLength: textStorage?.length ?? 0)
+        super.insertText(string, replacementRange: safe)
         updatePlaceholder()
         controller?.compositionEnded()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { commitCompositionIfNeeded() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        commitCompositionIfNeeded()
+        return super.resignFirstResponder()
+    }
+
+    /// Commits an active input method composition so the composed text is not lost, and syncs the draft.
+    private func commitCompositionIfNeeded() {
+        guard hasMarkedText() else { return }
+        // `unmarkText` commits the composed characters into the text storage.
+        unmarkText()
+        inputContext?.discardMarkedText()
+    }
+
+    /// Clears an active composition and its IME coordinates before an external text reset.
+    func clearCompositionIfNeeded() {
+        guard hasMarkedText() else { return }
+        unmarkText()
+        inputContext?.discardMarkedText()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
+    /// Clamps `replacementRange` to the text storage length, mapping overflows and out-of-bounds
+    /// ranges to `{NSNotFound, 0}` so AppKit falls back to `markedRange`/`selectedRange`.
+    private static func safeReplacementRange(_ range: NSRange, storageLength: Int) -> NSRange {
+        guard range.location != NSNotFound else { return range }
+        guard range.location <= storageLength, range.length <= storageLength - range.location else {
+            return NSRange(location: NSNotFound, length: 0)
+        }
+        return range
     }
 
     // MARK: - Paste and drop
