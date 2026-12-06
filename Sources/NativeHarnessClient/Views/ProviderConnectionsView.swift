@@ -225,10 +225,14 @@ struct AddProviderConnectionView: View {
             let connection = try store.add(name: label.isEmpty ? harness.displayName : label,
                 harness: harness, home: root, providerID: harness == .pi && !provider.isEmpty ? provider : nil)
             if isNew { onLogin(harness, connection) } else {
-                store.selection[harness] = connection.id
-                Task { await store.check(defaultsOf: [], savedOf: [harness], connectionIDs: [connection.id],
-                    runtimeSelections: runtimeSelections) }
-                onCancel()
+                Task {
+                    await store.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections)
+                    guard store.connections.contains(connection) else { return }
+                    store.selection[harness] = store.startConnection(connection)?.id
+                    onCancel()
+                    await store.check(defaultsOf: [], savedOf: [harness], connectionIDs: [connection.id],
+                                      runtimeSelections: runtimeSelections)
+                }
             }
         } catch { self.error = error.localizedDescription }
     }

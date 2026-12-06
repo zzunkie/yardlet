@@ -4438,3 +4438,6 @@
 "Table preview stopped at a malformed row" = "形式が正しくない行の手前まで表示しています";
 "File source" = "ソース";
 "Task checklist" = "タスクのチェックリスト";
+"Duplicate sign-in" = "重複したログイン";
+"This sign-in is already listed. Remove the extra connection to keep its folder and tasks." = "このログインは登録済みです。余分な接続を一覧から削除しても、フォルダと既存のタスクは保持されます。";
+"Account identities could not be verified. Usage checks are paused." = "アカウントを識別できないため、使用量の確認を一時停止しました。";

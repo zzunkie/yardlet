@@ -200,7 +200,8 @@ struct AccountGroup: Identifiable, Equatable {
     let choices: [AccountChoice]
     let usageBlocks: [AccountUsageBlock]
 
-    var id: String { identity.id }
+    var registrationGroup: String? = nil
+    var id: String { registrationGroup ?? identity.id }
 
     /// The connection under the account whose harness reported resets of `block`'s limits.
     func resetChoice(for block: AccountUsageBlock) -> AccountChoice? {
@@ -233,22 +234,27 @@ enum AccountGroupProjection {
         var order: [String] = []
         var members: [String: [AccountChoice]] = [:]
         var identities: [String: AccountIdentity] = [:]
+        let identified = choices.filter(\.hasVerifiedPrincipal)
+        let ambiguous = Dictionary(grouping: identified, by: { $0.identity.id }).filter { _, rows in
+            Dictionary(grouping: rows, by: \.harness).values.contains { Set($0.map { $0.duplicateOf ?? $0.id }).count > 1 }
+        }
         for choice in choices {
             let identity = choice.identity
-            if members[identity.id] == nil {
-                order.append(identity.id)
-                identities[identity.id] = identity
-            } else if identities[identity.id]?.planLabel == nil, identity.planLabel != nil {
-                identities[identity.id] = identity
+            let key = ambiguous[identity.id] == nil ? identity.id : identity.id + "\u{1f}" + (choice.duplicateOf ?? choice.id)
+            if members[key] == nil {
+                order.append(key)
+                identities[key] = identity
+            } else if identities[key]?.planLabel == nil, identity.planLabel != nil {
+                identities[key] = identity
             }
-            members[identity.id, default: []].append(choice)
+            members[key, default: []].append(choice)
         }
         return order.compactMap { key in
             guard let identity = identities[key], let group = members[key] else { return nil }
             return AccountGroup(
                 identity: identity,
                 choices: group,
-                usageBlocks: usageBlocks(for: group)
+                usageBlocks: usageBlocks(for: group), registrationGroup: key
             )
         }
     }

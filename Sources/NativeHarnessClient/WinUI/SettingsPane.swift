@@ -13,7 +13,12 @@ final class SettingsPane {
     private let remote: RemoteSettingsPane?
     private let connect: ConnectToMacSection
 
-    init(remote service: RemoteControlService?, directory: RemoteHostDirectory, log: QAEventLog) {
+    private let model: AppModel
+    private let duplicateSection = StackPanel()
+
+    init(model: AppModel, directory: RemoteHostDirectory, log: QAEventLog) {
+        self.model = model
+        let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
         connect = ConnectToMacSection(directory: directory, log: log)
         let page = StackPanel()
@@ -26,6 +31,8 @@ final class SettingsPane {
         title.foreground = WindowsTheme.text.brush
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)
         page.children.append(title)
+        page.children.append(duplicateSection)
+        showDuplicateAccounts()
         if let remote {
             page.children.append(SettingsGroup.groupTitle(L10n.string("Remote")))
             page.children.append(remote.view)
@@ -51,6 +58,44 @@ final class SettingsPane {
     /// The page as it opens: the devices read again, as the Mac's view reads them.
     func show() {
         remote?.show()
+        Task {
+            for harness in Set(model.connections.connections.map(\.harness)) {
+                await model.connections.inspectRegistrations(for: harness, runtimeSelections: model.runtimeSelections)
+            }
+        }
+    }
+
+    private func showDuplicateAccounts() {
+        let duplicates = withObservationTracking {
+            model.connections.connections.filter { model.connections.duplicateOwners[$0.id] != nil }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.showDuplicateAccounts() }
+        }
+        duplicateSection.children.clear()
+        guard !duplicates.isEmpty else { return }
+        duplicateSection.children.append(SettingsGroup.groupTitle(L10n.string("Harness Accounts")))
+        let group = SettingsGroup()
+        for connection in duplicates {
+            let title = model.connections.displayName(of: connection) + " · " + L10n.string("Duplicate sign-in")
+            let remove = SettingsGroup.button(L10n.string("Remove from List")) { [weak self] in self?.removeDuplicate(connection) }
+            group.append(SettingsGroup.row(title: title, description: AccountChoice.duplicateGuidance, control: remove).row)
+        }
+        duplicateSection.children.append(group.view)
+    }
+
+    private func removeDuplicate(_ connection: ProviderConnection) {
+        let dialog = ContentDialog()
+        dialog.title = L10n.format("Remove %@?", model.connections.displayName(of: connection))
+        dialog.content = AccountChoice.duplicateGuidance
+        dialog.primaryButtonText = L10n.string("Remove from List")
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.xamlRoot = view.xamlRoot
+        Task {
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary,
+                  model.connections.duplicateOwners[connection.id] != nil else { return }
+            do { try model.connections.remove(connection) }
+            catch { duplicateSection.children.append(SettingsGroup.text(error.localizedDescription)) }
+        }
     }
 }
 

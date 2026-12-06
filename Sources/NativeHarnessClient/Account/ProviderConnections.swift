@@ -292,6 +292,20 @@ final class ProviderConnectionStore {
     private(set) var readingStatus: [String: AccountReadingStatus] = [:]
     /// Accounts this store is checking now, keyed like `AccountChoice.id`.
     private(set) var checkingKeys: Set<String> = []
+    private(set) var verifiedPrincipals = Set<String>()
+    private(set) var duplicateOwners: [String: String] = [:]
+    private(set) var heldAccountReads: Set<String> = []
+    @ObservationIgnored private var recentRegistrations: [HarnessKind: (accounts: [ProviderConnection], runtime: URL?, at: Date)] = [:]
+    @ObservationIgnored private var registrationChecks: [HarnessKind: RegistrationCheck] = [:]
+    @ObservationIgnored var registrationLoader: AccountRegistration.Loader?
+
+    private struct RegistrationCheck {
+        let id: UUID
+        let accounts: [ProviderConnection]
+        let executable: URL?
+        let task: Task<[String: AccountRegistration], Never>
+    }
+
     private var remoteKnownAccounts: [String: RememberedAccount] = [:]
     /// The account each choice last reported signed in, with its organization, from the remembered
     /// readings, so a choice names its account while it is being checked again and after it signed
@@ -309,7 +323,14 @@ final class ProviderConnectionStore {
     /// The harnesses whose new-task account the person chose themselves while Automatic was offered.
     private(set) var chosenNewTaskAccounts: Set<HarnessKind> = []
     var selection: [HarnessKind: String] = [:] {
-        didSet { if selection != oldValue { onSelectionChange?(selection) } }
+        didSet {
+            for (harness, id) in selection {
+                if let owner = duplicateOwners[id] {
+                    selection[harness] = owner == AccountChoice.nativeID(for: harness) ? nil : owner
+                }
+            }
+            if selection != oldValue { onSelectionChange?(selection) }
+        }
     }
     @ObservationIgnored var onSelectionChange: (([HarnessKind: String]) -> Void)?
     /// A saved account left the list.
@@ -656,8 +677,12 @@ final class ProviderConnectionStore {
     func save(_ connection: ProviderConnection) throws {
         guard !readFailed else { throw ProviderConnectionError.unreadableStore }
         try connection.validate(for: connection.harness)
-        var updated = connections.filter { $0.id != connection.id }
-        updated.append(connection)
+        var updated = connections
+        if let index = updated.firstIndex(where: { $0.id == connection.id }) {
+            updated[index] = connection
+        } else {
+            updated.append(connection)
+        }
         if let fileURL { try Self.write(updated, to: fileURL) }
         connections = updated
         errorMessage = nil
@@ -682,6 +707,9 @@ final class ProviderConnectionStore {
         let remaining = connections.filter { $0.id != connection.id }
         if let fileURL { try Self.write(remaining, to: fileURL) }
         connections = remaining
+        duplicateOwners = duplicateOwners.filter { $0.key != connection.id && $0.value != connection.id }
+        heldAccountReads.remove(connection.id)
+        verifiedPrincipals.remove(connection.id)
         supersede(connection.id)
         snapshots[connection.id] = nil
         readingStatus[connection.id] = nil
@@ -712,7 +740,7 @@ final class ProviderConnectionStore {
 
     func canMoveTasks(from source: ProviderConnection, to target: ProviderConnection) -> Bool {
         TaskAccountSwitch.supports(source.harness) && source.id != target.id && source.harness == target.harness
-            && taskMoves[target.id] == nil && snapshots[target.id]?.state == .signedIn
+            && duplicateOwners[target.id] == nil && taskMoves[target.id] == nil && snapshots[target.id]?.state == .signedIn
             && ClaudeConversationStorage.isShared(source, target)
     }
 
@@ -753,8 +781,11 @@ final class ProviderConnectionStore {
     /// The account a new task chosen to start on `connection` starts on: the folder its tasks are
     /// moving to, which keeps the same conversations.
     func startConnection(_ connection: ProviderConnection?) -> ProviderConnection? {
-        guard let connection, let move = taskMoves[connection.id], move.isUnderway else { return connection }
-        return move.target
+        guard let connection else { return nil }
+        let move = taskMoves[connection.id]
+        let target = move.flatMap { $0.isUnderway ? $0.target : nil } ?? connection
+        guard let owner = duplicateOwners[target.id] else { return target }
+        return connections.first { $0.id == owner && $0.harness == target.harness }
     }
 
     /// Each move underway: its account and target, by connection ID.
@@ -797,7 +828,7 @@ final class ProviderConnectionStore {
     /// Whether the account's folder is one Yardlet made for a sign-in and can sign out and delete:
     /// `<accountsRoot>/<UUID>/<harness>` of a harness whose CLI signs out without asking.
     func canSignOutAndDelete(_ connection: ProviderConnection) -> Bool {
-        guard Self.signOutArguments[connection.harness] != nil, isMadeByYardlet(connection),
+        guard duplicateOwners[connection.id] == nil, Self.signOutArguments[connection.harness] != nil, isMadeByYardlet(connection),
               let path = connection.homePath else { return false }
         let relative = PathRules.current.relativePath(of: Self.folder(URL(filePath: path)), in: Self.folder(accountsRoot))
         return relative?.split(separator: "/").count == 2
@@ -882,7 +913,7 @@ final class ProviderConnectionStore {
     /// Whether Yardlet may start an agent's task on this account by itself. Never for a harness that
     /// rules it out (`HarnessConnectionCapabilities.allowsAutomaticAssignment`), whatever is stored.
     func isInAutomaticAssignment(_ choice: AccountChoice) -> Bool {
-        guard Self.allowsAutomaticAssignment(choice.harness) else { return false }
+        guard duplicateOwners[choice.id] == nil, !heldAccountReads.contains(choice.id), Self.allowsAutomaticAssignment(choice.harness) else { return false }
         return automaticAssignment[choice.id] ?? isInAutomaticAssignmentByDefault(choice)
     }
 
@@ -909,7 +940,7 @@ final class ProviderConnectionStore {
     /// The person includes an account in automatic assignment or leaves it out. An answer the same as
     /// the default is forgotten, so the default applies again.
     func setInAutomaticAssignment(_ included: Bool, for choice: AccountChoice) {
-        guard Self.allowsAutomaticAssignment(choice.harness) else { return }
+        guard duplicateOwners[choice.id] == nil, !heldAccountReads.contains(choice.id), Self.allowsAutomaticAssignment(choice.harness) else { return }
         if let onRemoteSetAutomaticAssignment {
             onRemoteSetAutomaticAssignment(choice, included)
             return
@@ -1056,8 +1087,8 @@ final class ProviderConnectionStore {
     /// are moving away (`isMovingAway`) is none; `includingMoving` keeps it for the lists that show it.
     func choices(for harnesses: [HarnessKind], includingMoving: Bool = false) -> [AccountChoice] {
         AccountChoiceProjection.choices(harnesses: harnesses,
-            connections: includingMoving ? connections : connections.filter { !isMovingAway($0) },
-            defaults: defaultSnapshots, snapshots: snapshots, knownAccounts: knownAccounts)
+            connections: includingMoving ? connections : connections.filter { !isMovingAway($0) && duplicateOwners[$0.id] == nil },
+            defaults: defaultSnapshots, snapshots: snapshots, knownAccounts: knownAccounts).map(markRegistration)
     }
 
     /// The account a conversation from another app comes in under unless the person picks
@@ -1071,7 +1102,7 @@ final class ProviderConnectionStore {
     /// The account the person's new tasks on the choice's harness start on. Chosen while Automatic is
     /// offered, it stands instead of Automatic until the person chooses Automatic again.
     func choose(_ choice: AccountChoice) {
-        guard choice.canSelect, !(choice.connection.map(isMovingAway) ?? false) else { return }
+        guard duplicateOwners[choice.id] == nil, choice.canSelect, !(choice.connection.map(isMovingAway) ?? false) else { return }
         if let onRemoteChoose {
             onRemoteChoose(choice)
             return
@@ -1164,6 +1195,8 @@ final class ProviderConnectionStore {
             assignment[remote.id] = remote.automaticAssignment ?? isDefault
         }
 
+        verifiedPrincipals = Set(remoteAccounts.filter { $0.verifiedPrincipal == true }.map(\.id))
+        duplicateOwners = remoteAccounts.reduce(into: [:]) { $0[$1.id] = $1.duplicateOf }
         remoteKnownAccounts = knownAccounts
         connections = savedConnections
         defaultSnapshots = defaultsByHarness
@@ -1194,6 +1227,73 @@ final class ProviderConnectionStore {
 
     // MARK: - Checks
 
+    private func markRegistration(_ choice: AccountChoice) -> AccountChoice {
+        var choice = choice
+        choice.duplicateOf = duplicateOwners[choice.id]
+        choice.hasVerifiedPrincipal = verifiedPrincipals.contains(choice.id)
+        if let owner = choice.duplicateOf {
+            let reading = owner == AccountChoice.nativeID(for: choice.harness) ? defaultSnapshots[choice.harness] : snapshots[owner]
+            if let reading { choice.snapshot = reading }
+        }
+        return choice
+    }
+
+    func inspectRegistrations(for harness: HarnessKind, runtimeSelections: RuntimeSelectionStore, restart: Bool = false, useRecent: Bool = false) async {
+        guard !isRemoteStore else { return }
+        let accounts = connections(for: harness)
+        guard !accounts.isEmpty else { return }
+        let executable = runtimeSelections.selectedURL(for: harness)
+        if useRecent, registrationChecks[harness] == nil, let last = recentRegistrations[harness],
+           last.accounts == accounts, last.runtime == executable, Date().timeIntervalSince(last.at) < Self.freshnessInterval { return }
+        let check: RegistrationCheck
+        if !restart, let running = registrationChecks[harness], running.accounts == accounts, running.executable == executable {
+            check = running
+        } else {
+            let loader = registrationLoader
+            let simulated = defaultLoader != nil || connectionLoader != nil
+            let manager = codexEnvironmentManager
+            let home = homeURL
+            let environment = defaultLoginEnvironment
+            let task = Task {
+                await AccountRegistration.read(harness: harness, accounts: accounts, executable: executable,
+                    loader: loader, simulated: simulated, manager: manager, home: home, environment: environment)
+            }
+            check = RegistrationCheck(id: UUID(), accounts: accounts, executable: executable, task: task)
+            registrationChecks[harness] = check
+        }
+        let readings = await check.task.value
+        if let latest = registrationChecks[harness], latest.id != check.id || connections(for: harness) != accounts
+            || runtimeSelections.selectedURL(for: harness) != executable {
+            await inspectRegistrations(for: harness, runtimeSelections: runtimeSelections)
+            return
+        }
+        guard registrationChecks[harness]?.id == check.id else { return }
+        registrationChecks[harness] = nil
+        recentRegistrations[harness] = (accounts, executable, Date())
+        let ids = [AccountChoice.nativeID(for: harness)] + accounts.map(\.id)
+        let owners = AccountRegistration.owners(ids.compactMap { id in readings[id].map { (id, $0) } })
+        let keys = Set(ids)
+        let verified = readings.compactMap { id, reading in
+            if case .principal = reading { return id }
+            return nil as String?
+        }
+        verifiedPrincipals = verifiedPrincipals.subtracting(keys).union(verified)
+        let updated = duplicateOwners.filter { !keys.contains($0.key) }.merging(owners) { _, new in new }
+        if updated != duplicateOwners {
+            duplicateOwners = updated
+            if let id = selection[harness], let owner = owners[id] {
+                selection[harness] = owner == ids[0] ? nil : owner
+            }
+        }
+        heldAccountReads.subtract(keys)
+        if harness == .codex || harness == .claudeCode {
+            let defaultUnverified = readings[ids[0]] == .unverified
+            for id in ids.dropFirst() where owners[id] == nil && readings[id] != .independent {
+                if defaultUnverified || readings[id] == .unverified { heldAccountReads.insert(id) }
+            }
+        }
+    }
+
     /// The one way account readings are checked. Checks the default login of each harness in
     /// `defaultsOf` and the saved accounts of each harness in `savedOf` (nil means every harness;
     /// `connectionIDs` narrows the saved accounts) side by side, and returns when all have
@@ -1214,9 +1314,25 @@ final class ProviderConnectionStore {
         let catalog = HarnessCatalog.builtIns.map(\.id)
         let defaults = defaultHarnesses ?? catalog
         let saved = Set(savedHarnesses ?? catalog)
+        await withTaskGroup(of: Void.self) { group in
+            for harness in Set(defaults).union(saved) {
+                group.addTask {
+                    await self.checkAccounts(for: harness, checksDefault: defaults.contains(harness),
+                        checksSaved: saved.contains(harness), connectionIDs: connectionIDs, policy: policy,
+                        rechecksSubscription: rechecksSubscription, runtimeSelections: runtimeSelections)
+                }
+            }
+        }
+    }
+
+    private func checkAccounts(for harness: HarnessKind, checksDefault: Bool, checksSaved: Bool,
+                               connectionIDs: Set<String>?, policy: AccountCheckPolicy,
+                               rechecksSubscription: Bool, runtimeSelections: RuntimeSelectionStore) async {
+        await inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, restart: policy == .restart)
+        let finishing = connections(for: harness).filter { duplicateOwners[$0.id] != nil }.compactMap { runningChecks[$0.id]?.task }
+        for task in finishing { await task.value }
         var running: [Task<Void, Never>] = []
-        for harness in defaults {
-            guard let descriptor = HarnessCatalog.descriptor(for: harness) else { continue }
+        if checksDefault, let descriptor = HarnessCatalog.descriptor(for: harness) {
             let retry = rechecksSubscription && needsSubscriptionRecheck(for: harness, connection: nil)
             let task = schedule(AccountSnapshotCache.defaultKey(for: harness), policy: retry ? .restart : policy) { isLatest in
                 let executable = runtimeSelections.selectedURL(for: harness)
@@ -1227,20 +1343,20 @@ final class ProviderConnectionStore {
             if let task { running.append(task) }
         }
         // Each saved account is checked by its own CLI process, so they run side by side.
-        for connection in connections where saved.contains(connection.harness)
-            && (connectionIDs?.contains(connection.id) ?? true) {
+        for connection in connections where checksSaved && connection.harness == harness
+            && (connectionIDs?.contains(connection.id) ?? true) && duplicateOwners[connection.id] == nil {
             let retry = rechecksSubscription && needsSubscriptionRecheck(for: connection.harness, connection: connection)
             let task = schedule(connection.id, policy: retry ? .restart : policy) { isLatest in
-                let value = await self.read(connection, executableURL: runtimeSelections.selectedURL(for: connection.harness))
+                guard isLatest(), self.duplicateOwners[connection.id] == nil else { return }
+                let value = await self.read(connection, executableURL: runtimeSelections.selectedURL(for: connection.harness),
+                                            statusOnly: self.heldAccountReads.contains(connection.id))
                 guard isLatest(), self.connections.contains(connection) else { return }
                 self.apply(value, for: connection, rechecksSubscription: retry && value.usageProbeFailed != true)
             }
             if let task { running.append(task) }
         }
         for task in running { await task.value }
-        for harness in catalog where defaults.contains(harness) || saved.contains(harness) {
-            replaceSignedOutDefaultSelection(for: harness)
-        }
+        replaceSignedOutDefaultSelection(for: harness)
     }
 
     /// Starts `work` as the check for `key`, or returns the check already running for it; nil when
@@ -1304,8 +1420,8 @@ final class ProviderConnectionStore {
         }
     }
 
-    private func read(_ connection: ProviderConnection, executableURL: URL?) async -> HarnessAccountSnapshot {
-        if let connectionLoader { return await connectionLoader(connection, executableURL) }
+    private func read(_ connection: ProviderConnection, executableURL: URL?, statusOnly: Bool) async -> HarnessAccountSnapshot {
+        if let connectionLoader, !statusOnly { return await connectionLoader(connection, executableURL) }
         // A folder Yardlet made in the shared shape links what the default folder gained since, as
         // Session Switch prepares its folders before each launch. Only missing links and empty
         // folders change. A folder made before keeps its own history and changes only when the
@@ -1314,7 +1430,7 @@ final class ProviderConnectionStore {
            plan.hasChanges, plan.sharesConversations {
             try? share(connection, plan: plan)
         }
-        return await ProviderConnectionService.snapshot(connection, executableURL: executableURL)
+        return await ProviderConnectionService.snapshot(connection, executableURL: executableURL, statusOnly: statusOnly)
     }
 
     // MARK: - Live Codex updates
@@ -1374,9 +1490,9 @@ final class ProviderConnectionStore {
     /// The account a task runs under, as its row in an account list shows it.
     func choice(for harness: HarnessKind, connection: ProviderConnection?) -> AccountChoice {
         let saved = connection.map { connection in connections.first { $0.id == connection.id } ?? connection }
-        return AccountChoice(harness: harness, connection: saved,
+        return markRegistration(AccountChoice(harness: harness, connection: saved,
             snapshot: snapshot(for: harness, connection: saved),
-            known: knownAccounts[saved?.id ?? AccountChoice.nativeID(for: harness)])
+            known: knownAccounts[saved?.id ?? AccountChoice.nativeID(for: harness)]))
     }
 
     /// Checks the one account `choice` names.
@@ -1393,8 +1509,9 @@ final class ProviderConnectionStore {
     /// checked again so its limits and count show what changed. An attempt that got no answer is
     /// sent again as it was, so a reset is never used twice for one press.
     func useUsageReset(_ choice: AccountChoice, runtimeSelections: RuntimeSelectionStore) async {
+        if choice.connection != nil { await inspectRegistrations(for: choice.harness, runtimeSelections: runtimeSelections) }
         let key = choice.id
-        guard usageResetStates[key] != .using else { return }
+        guard duplicateOwners[key] == nil, !heldAccountReads.contains(key), usageResetStates[key] != .using else { return }
         usageResetStates[key] = .using
         let attemptID = unansweredResetAttempts[key] ?? UUID().uuidString
         unansweredResetAttempts[key] = attemptID
@@ -1463,7 +1580,7 @@ final class ProviderConnectionStore {
         var best: (connection: ProviderConnection, left: Double)?
         // Only a sign-in a check confirmed in this run counts; a remembered one may have ended since.
         for connection in connections(for: harness) where snapshots[connection.id]?.state == .signedIn
-            && readingStatus[connection.id] == .current && !isMovingAway(connection) {
+            && readingStatus[connection.id] == .current && duplicateOwners[connection.id] == nil && !isMovingAway(connection) {
             let left = snapshots[connection.id]?.usage.filter { $0.evidence == .exactQuota }
                 .compactMap { $0.usedFraction.map { 1 - $0 } }.min() ?? 1
             if best == nil || left > best!.left { best = (connection, left) }

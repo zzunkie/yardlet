@@ -51,15 +51,12 @@ enum AccountListProjection {
         case let .newTask(harness):
             return store.choices(for: [harness])
         case let .switchTask(session), let .continueAfterLimit(session):
-            let known = store.knownAccounts
             // An account whose tasks are moving away takes none; the task's own still shows.
             let accounts = store.connections(for: session.harness).filter {
-                $0.id == session.connection?.id || (!store.isMovingAway($0) && TaskAccountSwitch.allows($0, for: session))
+                $0.id == session.connection?.id || (store.duplicateOwners[$0.id] == nil
+                    && !store.isMovingAway($0) && TaskAccountSwitch.allows($0, for: session))
             }
-            var choices = accounts.map {
-                AccountChoice(harness: $0.harness, connection: $0, snapshot: store.snapshots[$0.id],
-                              known: known[$0.id])
-            }
+            var choices = accounts.map { store.choice(for: $0.harness, connection: $0) }
             // Even a default login or a removed folder remains the running task's current binding.
             if case .switchTask = mode, TaskAccountSwitch.supports(session.harness),
                !choices.contains(where: { $0.connection?.id == session.connection?.id }) {
@@ -106,7 +103,7 @@ enum AccountListProjection {
 
     /// Whether the row offers its harness's sign-in. Moving a task never signs in.
     static func offersConnect(_ choice: AccountChoice, mode: AccountListMode) -> Bool {
-        guard mode.session == nil else { return false }
+        guard choice.duplicateOf == nil, mode.session == nil else { return false }
         return choice.snapshot?.canLogin == true && (choice.needsLogin || choice.snapshot?.state == .unknown)
     }
 
@@ -114,7 +111,7 @@ enum AccountListProjection {
     /// same folder, so the account keeps its conversations, before the old one expires. Settings
     /// only, and only for a harness that signs in to an account rather than connecting providers.
     static func offersRenewal(_ choice: AccountChoice, mode: AccountListMode) -> Bool {
-        mode == .manage && (choice.snapshot?.state == .signedIn || choice.snapshot?.state == .paymentRequired)
+        mode == .manage && choice.duplicateOf == nil && (choice.snapshot?.state == .signedIn || choice.snapshot?.state == .paymentRequired)
             && HarnessCatalog.descriptor(for: choice.harness) != nil
             && !AccountConnectionPresentation.usesProviderLanguage(choice.harness)
     }

@@ -816,6 +816,9 @@ final class AppModel {
     /// (`ChatWorkspaces.makeFolder`), as the Codex app makes one, and no project.
     func createTask(_ submission: NewTaskDraft.Submission) async throws -> SessionRecord? {
         // Said where the task would start, with its draft still there, rather than as its failure.
+        if submission.connection != nil {
+            await connections.inspectRegistrations(for: submission.harness, runtimeSelections: runtimeSelections, useRecent: true)
+        }
         let connection = connections.startConnection(submission.connection)
         await waitForFirstReading(of: submission.harness, connection: connection)
         if connections.snapshot(for: submission.harness, connection: connection)?.state == .paymentRequired {
@@ -939,6 +942,7 @@ final class AppModel {
             } ?? prompt
         }
         // An account whose tasks are moving away takes no new one; it starts on the folder they move to.
+        if connection != nil { await connections.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, useRecent: true) }
         let connection = connections.startConnection(connection)
         do {
             try connection?.validate(for: harness)
@@ -6335,6 +6339,10 @@ final class AppModel {
     func loadNewTaskModels(harness: HarnessKind, runtimeURL: URL, connection: ProviderConnection?,
                            workspaceURL: URL?, environmentScope: SessionEnvironmentScope = .native) async {
         guard !isVisualFixture else { return }
+        if let connection {
+            await connections.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, useRecent: true)
+            guard connections.duplicateOwners[connection.id] == nil, !connections.heldAccountReads.contains(connection.id) else { return }
+        }
         do { try connection?.validate(for: harness) } catch { return }
         switch harness {
         case .claudeCode:
@@ -6522,6 +6530,7 @@ final class AppModel {
             guard beginAccountSwitch(of: task.id) else { throw ProviderConnectionError.invalidBinding }
             held = true
         }
+        guard connections.duplicateOwners[connection.id] == nil else { throw ProviderConnectionError.invalidBinding }
         if change == .chosen { try hold() }
         if change == .automatic || change == .chosen { _ = try await taskReadyToResume(task, under: connection) }
         guard let current = store.sessions.first(where: { $0.id == task.id }), current.connection == task.connection,
