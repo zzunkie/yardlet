@@ -70,6 +70,10 @@ protocol HarnessLaunchOptionConfiguring: Actor {
     func setLaunchOptions(_ options: [String: String], for localSessionID: UUID) async
 }
 
+protocol HarnessCleanLaunchConfiguring: Actor {
+    func prepareCleanLaunch(for localSessionID: UUID) async -> Bool
+}
+
 /// Optional surface for whether the person is looking at a task, which decides whether its harness
 /// suggests a next message after a turn (`NextMessageSuggestionPreference`). Yardlet says so when the
 /// task's runtime starts and each time the task comes on screen or leaves it.

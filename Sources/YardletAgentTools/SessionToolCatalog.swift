@@ -215,6 +215,8 @@ package enum SessionToolCatalog {
             inputSchema: object([
                 "harness": harness,
                 "prompt": property("string", "The subagent's task."),
+                "clean": .object(["type": .string("boolean"), "default": .bool(false),
+                                  "description": .string("Skip personal instructions, memory and skills (Claude Code).")]),
                 "model": model,
                 "effort": effort,
                 "permissionMode": permissionMode,

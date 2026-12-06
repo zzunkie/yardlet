@@ -29,6 +29,17 @@ extension AppModel {
         case let .success(value): harness = value
         case let .failure(error): return error.result("Not started")
         }
+        guard case let .bool(clean) = arguments["clean"] ?? .bool(false) else {
+            return .failure("Not started: clean must be a boolean.", .invalidArguments, retry: .withChanges)
+        }
+        if clean, harness != .claudeCode {
+            let reason = switch harness {
+            case .codex: "The App Server can still load the account's AGENTS.md."
+            case .antigravityCLI: "ACP can still load personal skills with default customizations disabled."
+            default: "Yardlet has no verified way to exclude personal instructions, memory and skills with this sign-in."
+            }
+            return .failure("Not started: \(harness.displayName) does not support clean runs. \(reason)", .refused, retry: .no)
+        }
         if let refusal = await sessionToolSpawnRefusal(.agent, caller: caller) {
             return .failure("Not started: \(refusal)", .refused, retry: .no)
         }
@@ -101,7 +112,7 @@ extension AppModel {
                 guard let self, let run, run.state == .queued else { return }
                 run.state = .starting
                 run.startedAt = Date()
-                do { try await self.startAgentRun(run, options: options) } catch {
+                do { try await self.startAgentRun(run, options: options, clean: clean) } catch {
                     self.finishAgentRun(run, state: .failed(error.localizedDescription))
                 }
             })
@@ -113,7 +124,7 @@ extension AppModel {
         }
         run.state = .starting
         do {
-            try await startAgentRun(run, options: options)
+            try await startAgentRun(run, options: options, clean: clean)
         } catch {
             finishAgentRun(run, state: .failed(error.localizedDescription))
             return .error("Not started: \(error.localizedDescription)")
@@ -197,7 +208,7 @@ extension AppModel {
 
     // MARK: - Running
 
-    private func startAgentRun(_ run: AgentRun, options: [String: String]) async throws {
+    private func startAgentRun(_ run: AgentRun, options: [String: String], clean: Bool = false) async throws {
         guard let runtime = runtimeSelections.selectedURL(for: run.harness) else {
             throw SessionToolError(message: "\(run.harness.displayName) is not set up in Yardlet.")
         }
@@ -214,7 +225,7 @@ extension AppModel {
             await launch.setLaunchOptions(launchOptions, for: run.id)
         }
         // The subagent gets the Yardlet MCP server too, under its own token, so it may nest once more.
-        if !run.isEvaluationJudge, let configurable = adapter as? any HarnessAgentToolConfiguring,
+        if !clean, !run.isEvaluationJudge, let configurable = adapter as? any HarnessAgentToolConfiguring,
            AgentToolInjectionRoute.route(for: run.harness) != nil {
             // Its connectors are scoped as a task of that harness and account in that folder would be.
             let scope = await connectorScope(for: SessionRecord(
@@ -237,10 +248,16 @@ extension AppModel {
         // A subagent is a launch Yardlet makes, so it carries Yardlet instructions by its harness's route too:
         // those of the project its folder belongs to, else of the task it works for.
         // A judge gets none: the routing it judges must not steer it.
-        if !run.isEvaluationJudge {
+        if !clean, !run.isEvaluationJudge {
             let projectID = projects.project(containingRoot: run.workspaceURL)?.id
                 ?? store.sessions.first(where: { $0.id == run.hostTaskID }).flatMap { projects.project(for: $0)?.id }
             await configureYardletInstructions(on: adapter, harness: run.harness, projectID: projectID, for: run.id)
+        }
+        if clean {
+            guard let configurable = adapter as? any HarnessCleanLaunchConfiguring,
+                  await configurable.prepareCleanLaunch(for: run.id) else {
+                throw SessionToolError(message: "\(run.harness.displayName) cannot start a clean session.")
+            }
         }
         let handle = try await adapter.createSession(
             CreateHarnessSessionRequest(localSessionID: run.id, workspaceURL: run.workspaceURL, initialPrompt: nil))

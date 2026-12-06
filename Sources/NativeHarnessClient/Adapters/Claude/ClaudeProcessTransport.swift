@@ -56,8 +56,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
             .init(executableURL: executableURL,
                   arguments: Self.arguments(for: configuration),
                   currentDirectoryURL: configuration.workspaceURL.standardizedFileURL,
-                  environment: environment(contextLimit: configuration.contextLimit,
-                                           sessionName: configuration.sessionName),
+                  environment: environment(for: configuration),
                   resourceOwner: resourceOwner,
                   processRegistry: processRegistry),
             stderrLimit: 16 * 1024
@@ -158,6 +157,9 @@ actor ClaudeProcessTransport: ClaudeTransport {
         if configuration.keepsNoHistory {
             arguments.append("--no-session-persistence")
         }
+        if configuration.clean {
+            return arguments + ["--safe-mode", "--disable-slash-commands", "--strict-mcp-config"]
+        }
         // Yardlet instructions: the same text on every launch of the task until the person edits it, so the
         // CLI's recorded system prompt and its prompt cache stay as they were. CLAUDE.md still loads.
         arguments.append(contentsOf: YardletInstructionsLaunch.claudeArguments(configuration.appendSystemPrompt))
@@ -177,10 +179,14 @@ actor ClaudeProcessTransport: ClaudeTransport {
         return arguments
     }
 
-    private func environment(contextLimit: UInt64?, sessionName: String?) -> [String: String] {
-        Self.environment(base: RuntimeProcessEnvironment.app, overrides: environmentOverrides,
-                         claudeAIConnectors: ClaudeAIConnectorPreference.isEnabled(), contextLimit: contextLimit,
-                         sessionName: sessionName)
+    private func environment(for configuration: ClaudeLaunchConfiguration) -> [String: String] {
+        var environment = Self.environment(base: RuntimeProcessEnvironment.app, overrides: environmentOverrides,
+                                           claudeAIConnectors: ClaudeAIConnectorPreference.isEnabled(),
+                                           contextLimit: configuration.contextLimit, sessionName: configuration.sessionName)
+        if configuration.clean {
+            ExecutableLookup.current.set("CLAUDE_CODE_DISABLE_AUTO_MEMORY", to: "1", in: &environment)
+        }
+        return environment
     }
 
     /// The longest a background Bash command may run, in milliseconds: the CLI's own ceiling
