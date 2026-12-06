@@ -566,12 +566,12 @@ subagents and every MCP server share (`customization-token-budget`, 20,000 token
 out whole the items that do not fit, listing hundreds of connector tools or full verbose core schemas pushes Yardlet's
 largest tools (`create_task`, `update_scheduled_task`, `create_scheduled_task`, `spawn_task`, `run_agent`,
 `browser_snapshot`) out of the session.
-For Antigravity tasks, `AgentToolBroker` uses a compact tool surface: connected services are listed through two gateway
-tools (`list_connector_tools` and `call_connector_tool`, `ConnectorGatewayToolCatalog`), simulator actions through two
-gateway tools (`list_simulator_tools` and `call_simulator_tool`, `SimulatorGatewayToolCatalog`), and core tool prose is
-projected concisely (`AntigravityCompactTools`) without changing structural schemas or affecting Claude Code and Codex.
-Every gateway call still runs through `ConnectorCenter.callConnectorTool` or `SimulatorAgentTools` with the same
-per-task toggles, validation, approvals, sign-in checks and credential scrubbing. Antigravity's launch environment omits
+In Auto, Antigravity gets the shared search and call tools described below. Only its initial tool declarations use
+shortened descriptions (`AntigravityCompactTools`). An exact search returns the full description and schema.
+With MCP Code Mode set to Off, Antigravity keeps `list_connector_tools`, `call_connector_tool`,
+`list_simulator_tools` and `call_simulator_tool` so connected services and simulator actions still fit its shared
+budget. The other harnesses list their available tools directly in Off. Both paths use the same per-task checks
+and approvals. Antigravity's launch environment omits
 the mutable `YARDLET_TOOLS_SERVICES` variable so a task's `mcpServers` spec stays identical across resumes in the same
 Yardlet run, and any stale `yardlet-mcp` server restored by `agy` from a previous Yardlet run (`YARDLET_TOOLS_APP_PID`
 no longer running) or a released token omits duplicate instructions, returns an empty `tools/list`, and exits cleanly.
@@ -581,14 +581,14 @@ no longer running) or a released token omits duplicate instructions, returns an 
 Settings › General › Tasks › MCP Code Mode (`CodeModePreference`) is `Auto` (the default) or `Off`. Where it is on
 for a task, `AgentToolBroker` lists a five-gate structure (`CodeModeToolCatalog`) in place of the task's connector
 tools and gateway tools: `spawn_task` and `show_widget` stay as direct tools (they render in the conversation), and the
-rest go behind three gates: `search_yardlet_tools`, `call_yardlet_tool` and `run_yardlet_script` (the last only on
+rest, including `dismiss_task`, go behind three gates: `search_yardlet_tools`, `call_yardlet_tool` and `run_yardlet_script` (the last only on
 platforms with JavaScriptCore). All gate tools carry `alwaysLoad`, so Claude Code loads them with the prompt rather
 than behind its tool search.
 
 - `search_yardlet_tools` answers in JSON. With `query` or `category`, or neither, it returns
-  `{count, groups, tools}`: `groups` counts the matches by category (the part of the name before the first underscore),
+  `{count, groups, tools}`: `groups` counts the matches by Yardlet category or connector prefix,
   or every tool when none matched, and each entry of `tools` has `name`, `category` and `description`, with the whole
-  description and `inputSchema` when ten or fewer matched and the first line of the description otherwise. With `tool`,
+  description and `inputSchema` when ten or fewer matched. Larger sets show a summary of the first line. With `tool`,
   it returns that one tool as `[{name, description, inputSchema}]`.
 - `call_yardlet_tool` dispatches a single tool call by name and passes through images, long waits and credential
   scrubbing without JavaScript limitations. It refuses `spawn_task`, `show_widget` and the gate tools themselves.

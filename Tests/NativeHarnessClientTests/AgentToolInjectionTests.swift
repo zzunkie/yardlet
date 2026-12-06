@@ -55,6 +55,9 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertNil(codex?["tools"]?[VaultToolCatalog.fillCredential])
         XCTAssertNil(codex?["tools"]?[SessionToolCatalog.archiveTask])
         XCTAssertEqual(codex?["env"]?[AgentToolEnvironment.session], .string(server.environment[AgentToolEnvironment.session]!))
+        for gateway in AgentToolBroker.compactGatewayToolNames {
+            XCTAssertNil(codex?["tools"]?[gateway], gateway)
+        }
         XCTAssertEqual(server.codexConfig.objectValue?.keys.sorted(), ["mcp_servers"],
                        "The override adds one entry and touches no other setting")
 
@@ -114,7 +117,7 @@ final class AgentToolInjectionTests: XCTestCase {
             providerSessionID: "s", workspaceURL: workspace, resumesExistingSession: true, chromeIntegration: true,
             agentToolConfigPath: file.path(percentEncoded: false)
         ))
-        XCTAssertEqual(Array(with.suffix(46)), ["--chrome", "--allowedTools", "mcp__yardlet__spawn_task",
+        XCTAssertEqual(Array(with.suffix(43)), ["--chrome", "--allowedTools", "mcp__yardlet__spawn_task",
                                                "mcp__yardlet__dismiss_task", "mcp__yardlet__list_tasks",
                                                "mcp__yardlet__read_task", "mcp__yardlet__send_message_to_task",
                                                "mcp__yardlet__wait_tasks", "mcp__yardlet__create_task",
@@ -127,10 +130,8 @@ final class AgentToolInjectionTests: XCTestCase {
                                                "mcp__yardlet__read_terminal", "mcp__yardlet__list_task_runs",
                                                "mcp__yardlet__show_widget",
                                                "mcp__yardlet__run_yardlet_script", "mcp__yardlet__call_yardlet_tool",
-                                               "mcp__yardlet__call_connector_tool",
                                                "mcp__yardlet__browser_batch", "mcp__yardlet__list_scheduled_tasks",
-                                               "mcp__yardlet__search_yardlet_tools", "mcp__yardlet__list_connector_tools",
-                                               "mcp__yardlet__list_simulator_tools", "mcp__yardlet__simulator_list",
+                                               "mcp__yardlet__search_yardlet_tools", "mcp__yardlet__simulator_list",
                                                "mcp__yardlet__simulator_screenshot", "mcp__yardlet__simulator_snapshot",
                                                "mcp__yardlet__browser_tab_list", "mcp__yardlet__browser_snapshot",
                                                "mcp__yardlet__browser_screenshot",
@@ -197,8 +198,15 @@ final class AgentToolInjectionTests: XCTestCase {
             requests.first { $0.method == method }?
                 .params["config"]?["mcp_servers"]?["yardlet"]?["env"]?[AgentToolEnvironment.session]?.stringValue
         }
+        let key = "tools.update_plan.enabled"
+        let initialized: JSONValue = .object(["platformOs": .string("macos"), "userAgent": .string("codex/0.174.0")])
+        let unset: JSONValue = .object(["config": .object([:]), "origins": .object([:])])
+        // config/read reports an explicit false in origins even when its typed config omits update_plan.
+        let optedOut: JSONValue = .object(["config": .object(["tools": .object(["web_search": .null])]),
+                                          "origins": .object([key: .object(["name": .object(["type": .string("user")])])])])
         let transport = FakeCodexTransport(responses: [
-            "initialize": [.object(["platformOs": .string("macos")])],
+            "initialize": [initialized],
+            "config/read": [unset, optedOut],
             "thread/start": [.object(["thread": .object(["id": .string("thread-a")])])],
             "thread/fork": [.object(["thread": .object(["id": .string("thread-b")])])]
         ])
@@ -210,24 +218,28 @@ final class AgentToolInjectionTests: XCTestCase {
             CreateHarnessSessionRequest(localSessionID: source, workspaceURL: workspace, initialPrompt: nil)
         )
         await routed.setAgentToolServer(launch(session: fork), for: fork)
-        _ = try? await routed.fork(handle, newLocalSessionID: fork)
+        _ = try await routed.fork(handle, newLocalSessionID: fork)
         let requests = await transport.requests
         XCTAssertEqual(session(in: "thread/start", of: requests), source.uuidString)
         XCTAssertEqual(session(in: "thread/fork", of: requests), fork.uuidString, "A fork is its own task with its own tab")
 
+        XCTAssertEqual(requests.first { $0.method == "thread/start" }?.params["config"]?[key], .bool(true))
+        XCTAssertNil(requests.first { $0.method == "thread/fork" }?.params["config"]?[key],
+                     "A fork respects the current opt-out")
+
         let resumeTransport = FakeCodexTransport(responses: [
-            "initialize": [.object(["platformOs": .string("macos")])],
+            "initialize": [initialized],
+            "config/read": [unset],
             "thread/resume": [.object(["thread": .object(["id": .string("thread-a")])])]
         ])
         let resumer = routedCodex(resumeTransport)
         let resumed = UUID()
         await resumer.setAgentToolServer(launch(session: resumed), for: resumed)
-        _ = try? await resumer.resumeSession(providerSessionID: "thread-a", localSessionID: resumed, workspaceURL: workspace)
+        _ = try await resumer.resumeSession(providerSessionID: "thread-a", localSessionID: resumed, workspaceURL: workspace)
         let resumeRequests = await resumeTransport.requests
         XCTAssertEqual(session(in: "thread/resume", of: resumeRequests), resumed.uuidString)
 
-        let plain = CodexProtocol.startThread(id: 1, workspaceURL: workspace)
-        XCTAssertNil(plain.params["config"], "Without a server the request is what it always was")
+        XCTAssertEqual(resumeRequests.first { $0.method == "thread/resume" }?.params["config"]?[key], .bool(true))
     }
 
     // MARK: - ACP
@@ -950,7 +962,12 @@ final class AgentToolInjectionTests: XCTestCase {
             for name in SimulatorToolCatalog.tools.map(\.name) {
                 XCTAssertNotNil(byName[name], "\(harness.rawValue) lists direct \(name)")
             }
-            XCTAssertNil(byName[SimulatorGatewayToolCatalog.listTools])
+            for name in AgentToolBroker.compactGatewayToolNames {
+                XCTAssertNil(byName[name])
+                let refused = await broker.handle(AgentToolCall(
+                    token: token, session: task.uuidString, tool: name, arguments: .object([:])))
+                XCTAssertEqual(refused.failure?.kind, .unknownTool, name)
+            }
         }
 
         // Compact projection preserves every structural JSON Schema constraint and annotation.

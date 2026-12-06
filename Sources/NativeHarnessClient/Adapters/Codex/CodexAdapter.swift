@@ -93,7 +93,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     /// Next-message predictions after a turn (`CodexMessagePrediction`).
     private let predictsNextMessages: Bool
     private let asksForNextMessageSuggestions: @Sendable () -> Bool
-    /// From `initialize`'s `userAgent`; the fork mode needs 0.162.0-alpha.20.
+    /// The App Server version reported in the initialization handshake.
     private var appServerVersion: String?
     /// The runtime said it has no `thread/prediction/request`, so this process forks as the app does.
     private var predictionRequestUnavailable = false
@@ -245,17 +245,35 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         yardletInstructionsByLocalSessionID[localSessionID] = instructions?.text
     }
 
-    /// The thread's `developerInstructions`: the configuration's own `developer_instructions` for
-    /// this folder (which the field would otherwise replace), then Yardlet's text. AGENTS.md is a
-    /// separate message Codex keeps loading. When the configuration cannot be read nothing is
-    /// sent, so the person's own developer instructions are never dropped.
-    private func developerInstructions(for localSessionID: UUID, workspaceURL: URL) async -> String? {
-        guard let text = yardletInstructionsByLocalSessionID[localSessionID] else { return nil }
-        guard let response = try? await transport.request(
-            CodexProtocol.readConfig(id: takeRequestID(), workspaceURL: workspaceURL, includeLayers: false)
-        ), response.error == nil, let configuration = response.result?["config"] else { return nil }
-        return YardletInstructionsLaunch.codexDeveloperInstructions(
-            configured: configuration["developer_instructions"]?.stringValue, yardlet: text)
+    /// Read the task's effective configuration through its own App Server so account, project and
+    /// command-line settings have the same precedence as on the thread itself.
+    private func threadOverrides(for localSessionID: UUID, workspaceURL: URL) async
+        -> (config: JSONValue?, developerInstructions: String?) {
+        let server = agentToolServerByLocalSessionID[localSessionID]?.codexConfig
+        let text = yardletInstructionsByLocalSessionID[localSessionID]
+        let needsPlanDefault = appServerVersion.flatMap(HarnessRuntimeVersion.init).map {
+            ($0.major, $0.minor, $0.patch) >= (0, 152, 0)
+        } ?? false
+        guard text != nil || needsPlanDefault,
+              let response = try? await transport.request(
+                CodexProtocol.readConfig(id: takeRequestID(), workspaceURL: workspaceURL, includeLayers: false)),
+              response.error == nil, let configuration = response.result?["config"]?.objectValue else {
+            return (server, nil)
+        }
+        let instructions = text.map {
+            YardletInstructionsLaunch.codexDeveloperInstructions(
+                configured: configuration["developer_instructions"]?.stringValue, yardlet: $0)
+        }
+        // A typed default can be false without a user setting. Respect a configured origin for
+        // either the enabled key or the whole update_plan table.
+        let key = "tools.update_plan.enabled"
+        guard needsPlanDefault, let origins = response.result?["origins"]?.objectValue,
+              origins[key] == nil, origins["tools.update_plan"] == nil else {
+            return (server, instructions)
+        }
+        var config = server?.objectValue ?? [:]
+        config[key] = .bool(true)
+        return (.object(config), instructions)
     }
 
     /// The thread this session starts or forks into is ephemeral: the App Server keeps it in memory
@@ -300,16 +318,15 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
     private func createThread(_ request: CreateHarnessSessionRequest) async throws -> HarnessSessionHandle {
         try await ensureInitialized()
-        let developerInstructions = await developerInstructions(for: request.localSessionID,
-                                                                workspaceURL: request.workspaceURL)
+        let overrides = await threadOverrides(for: request.localSessionID, workspaceURL: request.workspaceURL)
         let response = try await transport.request(
             CodexProtocol.startThread(
                 id: takeRequestID(),
                 workspaceURL: request.workspaceURL,
                 additionalRoots: additionalRootsByLocalSessionID[request.localSessionID] ?? [],
-                config: agentToolServerByLocalSessionID[request.localSessionID]?.codexConfig,
+                config: overrides.config,
                 ephemeral: historyFreeSessionIDs.contains(request.localSessionID),
-                developerInstructions: developerInstructions,
+                developerInstructions: overrides.developerInstructions,
                 runLocation: runLocationByLocalSessionID[request.localSessionID] ?? .askForApproval
             )
         )
@@ -349,8 +366,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         // fields. This keeps resume deterministic without making runtime compatibility depend on
         // one optional schema extension.
         let additionalRoots = additionalRootsByLocalSessionID[localSessionID] ?? []
-        let config = agentToolServerByLocalSessionID[localSessionID]?.codexConfig
-        let developerInstructions = await developerInstructions(for: localSessionID, workspaceURL: workspaceURL)
+        let overrides = await threadOverrides(for: localSessionID, workspaceURL: workspaceURL)
         let runLocation = runLocationByLocalSessionID[localSessionID] ?? .askForApproval
         let response: CodexRPCIncomingMessage
         do {
@@ -367,8 +383,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                             "limit": .integer(3)
                         ]),
                         additionalRoots: additionalRoots,
-                        config: config,
-                        developerInstructions: developerInstructions,
+                        config: overrides.config,
+                        developerInstructions: overrides.developerInstructions,
                         runLocation: runLocation
                     )
                 )
@@ -382,8 +398,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                         threadID: providerSessionID,
                         workspaceURL: workspaceURL,
                         additionalRoots: additionalRoots,
-                        config: config,
-                        developerInstructions: developerInstructions,
+                        config: overrides.config,
+                        developerInstructions: overrides.developerInstructions,
                         runLocation: runLocation
                     )
                 )
@@ -1502,16 +1518,15 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 && throughTurnID != activeTurnIDByLocalSessionID[session.localSessionID]) else {
             throw HarnessAdapterError.invalidProviderEvent("Invalid fork identity or active turn")
         }
-        let developerInstructions = await developerInstructions(for: newLocalSessionID,
-                                                                workspaceURL: session.workspaceURL)
+        let overrides = await threadOverrides(for: newLocalSessionID, workspaceURL: session.workspaceURL)
         let response = try await transport.request(
             CodexProtocol.forkThread(
                 id: takeRequestID(),
                 threadID: session.providerSessionID,
                 workspaceURL: session.workspaceURL,
-                config: agentToolServerByLocalSessionID[newLocalSessionID]?.codexConfig,
+                config: overrides.config,
                 throughTurnID: throughTurnID,
-                developerInstructions: developerInstructions,
+                developerInstructions: overrides.developerInstructions,
                 ephemeral: historyFreeSessionIDs.contains(newLocalSessionID)
             )
         )

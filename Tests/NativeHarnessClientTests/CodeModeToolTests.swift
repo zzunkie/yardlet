@@ -434,7 +434,8 @@ final class CodeModeToolTests: XCTestCase {
     func testAntigravityCompactScopeUsesCodeModeWhenEnabled() async throws {
         let stub = ExperimentConnectorProvider(toolCount: 15)
         let scope = ConnectorTaskScope(harness: .antigravityCLI)
-        let (brokerOn, sessionOn, tokenOn, _) = try makeBroker(codeMode: .auto, connectors: stub, connectorScope: scope)
+        let (brokerOn, sessionOn, tokenOn, _) = try makeBroker(codeMode: .auto, connectors: stub, connectorScope: scope,
+                                                               browserEnabled: true)
         let rawList = await brokerOn.list(AgentToolCall(
             token: tokenOn, session: sessionOn.uuidString, tool: "",
             arguments: .object([:]), method: AgentToolCall.listMethod
@@ -444,7 +445,16 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools))
         XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool))
         XCTAssertEqual(names.contains(CodeModeToolCatalog.runScript), CodeModePreference.isSupported)
-        XCTAssertFalse(names.contains(ConnectorGatewayToolCatalog.listTools))
+        XCTAssertTrue(names.isDisjoint(with: AgentToolBroker.compactGatewayToolNames))
+        let legacy = await brokerOn.handle(AgentToolCall(
+            token: tokenOn, session: sessionOn.uuidString, tool: ConnectorGatewayToolCatalog.listTools, arguments: .object([:])))
+        XCTAssertEqual(legacy.failure?.kind, .unknownTool)
+        let exact = await brokerOn.handle(AgentToolCall(
+            token: tokenOn, session: sessionOn.uuidString, tool: CodeModeToolCatalog.searchTools,
+            arguments: .object(["tool": .string(AgentToolCatalog.snapshot)])))
+        let matches = try JSONDecoder().decode([ToolJSON].self, from: Data(text(of: exact).utf8))
+        XCTAssertEqual(matches.first?["description"], AgentToolCatalog.definition(named: AgentToolCatalog.snapshot)?.json["description"])
+
         XCTAssertFalse(names.contains("gmail_search_threads"))
     }
 

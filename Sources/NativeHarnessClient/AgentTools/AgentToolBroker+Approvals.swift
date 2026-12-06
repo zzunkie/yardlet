@@ -32,8 +32,8 @@ extension AgentToolBroker {
             && $0.name != AgentToolCatalog.batch && $0.name != AgentToolCatalog.navigate
     }.map(\.name))
 
-    /// The simulator tools a wrapped call (`call_yardlet_tool`, `run_yardlet_script`) asks about on Yardlet's
-    /// card, as `changingBrowserTools` does for browser actions: every mutation tool the harness would have
+    /// The simulator tools that `call_yardlet_tool`, `run_yardlet_script` and `call_simulator_tool` ask about
+    /// on Yardlet's card, as `changingBrowserTools` does for browser actions: every mutation tool the harness would have
     /// asked about on its own card. Read-only tools (`simulator_list`, `simulator_screenshot`,
     /// `simulator_snapshot`) go unasked, and `simulator_handoff` hands the device to the person.
     nonisolated static let changingSimulatorTools: Set<String> = Set(SimulatorToolCatalog.tools.filter {
@@ -463,7 +463,9 @@ enum AgentToolHarnessApproval {
     /// Claude Code's CLI just did. Codex (`AgentToolServerLaunch.codexConfig`) and Antigravity (`ACPAdapter`) ask about
     /// none of these, nor about a connector's tools, so each call gets one card, Yardlet's.
     static let weighedByYardlet: Set<String> = Set(AgentToolServerLaunch.claudeAllowedToolNames)
-        .union(ScheduleToolCatalog.changingTools).union([VaultToolCatalog.fillCredential])
+        .union(ScheduleToolCatalog.changingTools)
+        .union([VaultToolCatalog.fillCredential])
+        .union(AgentToolBroker.compactGatewayToolNames)
 
     /// Whether Yardlet weighs a call of `tool` itself: one of `weighedByYardlet`, or a connector's tool, whose writes
     /// it asks about each time and whose first read once per task (`AgentToolBroker.connectorApprovalRefusal`).
@@ -472,8 +474,11 @@ enum AgentToolHarnessApproval {
             || (AgentToolBroker.ownDefinition(named: tool) == nil && labels.label(forTool: tool) != nil)
     }
 
-    /// Yardlet's own tools a harness still asks about by its own rule: those that act in a page or on a device.
-    static let askedByHarness: [String] = AgentToolBroker.ownToolNames.filter { !weighedByYardlet.contains($0) }.sorted()
+    /// The tools Codex weighs itself, such as those acting in a page or on a device. The
+    /// Antigravity-only gateways have no entry in the Codex server configuration.
+    static let askedByHarness: [String] = AgentToolBroker.ownToolNames.filter {
+        !weighedByYardlet.contains($0)
+    }.sorted()
 
     /// The browser tools that act in a page or on the task's tabs (`AgentToolBroker.changingBrowserTools`): a harness's
     /// card may allow them for the conversation, never for good, as Yardlet allows a site only for the task.

@@ -1140,6 +1140,9 @@ final class ACPAdapterTests: XCTestCase {
         try await waitUntil { await answer("archive-1", on: restarted) != nil }
         let archiveAnswer = await answer("archive-1", on: restarted)
         XCTAssertEqual(archiveAnswer, "allow-once")
+        await askTool("simulator-1", "Run mcp_yardlet_f31bd028_call_simulator_tool",
+                      .object(["tool": .string("simulator_tap"), "arguments": .object(["ref": .string("@e3")])]))
+        try await waitUntil { await answer("simulator-1", on: restarted) == "allow-once" }
         await askTool("evaluate-1", "Run mcp_yardlet_f31bd028_browser_evaluate", .object(["function": .string("() => 1")]))
         func cards() async -> [PermissionRequest] {
             await recorder.payloads.compactMap { if case let .permissionRequested(request) = $0 { request } else { nil } }
