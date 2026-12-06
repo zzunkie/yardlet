@@ -124,11 +124,19 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteTaskActionsRender")))
         let saved = SessionRecord(harness: .claudeCode, workspaceURL: session.workspaceURL,
             runtimeExecutableURL: session.runtimeExecutableURL, title: "Restore the release notes")
-        let parent = SessionRecord(harness: .claudeCode, workspaceURL: session.workspaceURL,
-            runtimeExecutableURL: session.runtimeExecutableURL, title: "Plan the release")
+        let cli = accountFolder.appending(path: "claude")
+        try """
+        #!/bin/sh
+        [ "$1" = auth ] && [ "$2" = status ] && echo '{"loggedIn":true}'
+        """.write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        let parent = SessionRecord(harness: .claudeCode, workspaceURL: accountFolder, runtimeExecutableURL: cli,
+            title: "Plan the release", status: .ready, connection: connections[0])
         let repository = InMemorySessionRepository(sessions: [session, parent, saved], archived: [saved.id])
         let host = AppModel(store: SessionStore(sessions: [session, parent], repository: repository),
-            runtimeSelections: RuntimeSelectionStore(defaults: defaults), connections: accountStore, initialTranscripts: [session.id: [
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false),
+            registry: HarnessRegistry { kind, _ in FakeHarnessAdapter(kind: kind) },
+            connections: accountStore, initialTranscripts: [session.id: [
                 TranscriptEntry(content: .permission(PermissionRequest(id: "request", title: "Bash", detail: nil, command: "swift test"), state: .pending))
             ]], preferences: defaults, restoresIndexOnLaunch: false)
         _ = host.projects.ensureProject(forRoot: session.workspaceURL)
@@ -220,6 +228,45 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         let cancelItem = try XCTUnwrap(pendingMenu.item(withTitle: cancel))
         pendingMenu.performActionForItem(at: pendingMenu.index(of: cancelItem))
         try await waitUntil { host.accountSwitchesAfterTurn[session.id] == nil }
+        // Keep the same menu alive across an idle switch. The old account must be available again.
+        let idleID = parent.id.uuidString
+        remote.select(.task(idleID))
+        let idlePicker = try XCTUnwrap(remote.railActions(idleID, harness: parent.harness,
+            openChanges: {}, draftFix: { _ in }).accountMenu)
+        let idleMenu = NSHostingMenu(rootView: RetainedTaskAccountMenu(menu: idlePicker, model: remote, taskID: idleID))
+        idleMenu.update()
+        try await waitUntil { idleMenu.item(withTitle: otherName)?.isEnabled == true }
+        idleMenu.performActionForItem(at: idleMenu.indexOfItem(withTitle: otherName))
+        try await waitUntil(message: host.errorBySessionID[parent.id] ?? remote.commandError ?? "Idle task did not move") {
+            host.store.sessions.first { $0.id == parent.id }?.connection == connections[1]
+        }
+        func checks(_ selected: String, offers alternative: String) -> Bool {
+            let checked = idleMenu.item(withTitle: selected), available = idleMenu.item(withTitle: alternative)
+            return checked?.state == .on && checked?.isEnabled == false
+                && available?.state == .off && available?.isEnabled == true
+        }
+        try await waitUntil(message: "The retained menu should offer the previous account") { checks(otherName, offers: currentName) }
+
+        // A change made on the host reaches the same menu through the rail's current account name.
+        let secondTitle = accountStore.choice(for: .claudeCode, connection: connections[1]).fullTitle
+        try await waitUntil { remote.taskRailFacts[idleID]?.accountName == secondTitle }
+        await host.chooseAccount(connections[0], for: parent)
+        XCTAssertEqual(host.store.sessions.first { $0.id == parent.id }?.connection, connections[0])
+        try await waitUntil(message: "The retained menu should follow a host-side switch") { checks(currentName, offers: otherName) }
+
+        // Returning from Manage accounts must refresh even if the current binding did not change.
+        await remote.watchHostAccounts()
+        try accountStore.remove(connections[1])
+        let manageAccounts = L10n.string("Manage accounts")
+        try await waitUntil { idleMenu.item(withTitle: manageAccounts)?.isEnabled == true }
+        idleMenu.performActionForItem(at: idleMenu.indexOfItem(withTitle: manageAccounts))
+        try await waitUntil { remote.showsSettings }
+        try accountStore.save(connections[1])
+        accountStore.publish(try XCTUnwrap(readings[connections[1].id]), for: connections[1])
+        remote.closeSettings()
+        try await waitUntil { idleMenu.item(withTitle: otherName)?.isEnabled == true }
+        remote.unwatchHostAccounts()
+
         let localActions = TaskHeaderActions(isAttached: { host.isAttached($0.id) },
             projectMoveOptions: { host.projectMoveOptions(for: $0, visibleProjects: host.projects.projects) }, onChooseAccount: { _ in },
             pullRequest: { host.pullRequests.pullRequest(for: $0.id) })
@@ -2532,5 +2579,16 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
     private static func turnRunLoop(_ view: NSView) {
         view.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+}
+
+/// Follows the displayed account as the remote window does while preserving the native menu and its SwiftUI state.
+private struct RetainedTaskAccountMenu: View {
+    let menu: SessionRailAccountMenu
+    let model: RemoteHostModel
+    let taskID: String
+
+    var body: some View {
+        SessionRailAccountMenuItems(menu: menu, currentName: model.taskRailFacts[taskID]?.accountName ?? "")
     }
 }

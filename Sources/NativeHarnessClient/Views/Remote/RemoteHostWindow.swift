@@ -1476,7 +1476,7 @@ struct RemoteTaskView: View {
             RemoteTaskRail(
                 session: session, projectName: projectName, options: settingsOptions, outputs: outputs,
                 hostName: model.name, facts: facts,
-                fallbackAccountName: facts?.accountName ?? task?.accountName,
+                fallbackAccountName: task?.accountName,
                 connectors: model.composerStates[conversation.taskID]?.connectorList,
                 suggestions: conversation.openSuggestions,
                 hostActions: model.railActions(conversation.taskID, harness: session.harness, openChanges: { openSidePanel(TaskSurface.diff.rawValue) },

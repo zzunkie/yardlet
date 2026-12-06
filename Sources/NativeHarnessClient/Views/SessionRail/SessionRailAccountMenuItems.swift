@@ -51,7 +51,9 @@ private struct RailAccountRows: View {
     var body: some View {
         // Older hosts omit the current account when it is the default login or no longer saved.
         if !rows.contains(where: { $0.choose == nil }) {
-            Toggle(currentName, isOn: .constant(true)).disabled(true)
+            Toggle(currentName, isOn: .constant(true))
+                .disabled(true)
+                .task(id: currentName) { await refresh?() }
         }
         ForEach(rows) { row in
             if let choose = row.choose {
@@ -59,7 +61,7 @@ private struct RailAccountRows: View {
             } else {
                 Toggle(isOn: .constant(true)) { label(for: row.choice) }
                     .disabled(true)
-                    .task { await refresh?() }
+                    .task(id: currentName) { await refresh?() }
             }
         }
         if let cancel {
@@ -90,30 +92,60 @@ private struct RemoteRailAccountRows: View {
     let currentName: String
     @State private var accounts: [RemoteAccount]?
     @State private var error: String?
+    @State private var latestRead: UUID?
 
     var body: some View {
         if let accounts {
-            let rows = accounts.compactMap { account -> RailAccountRow? in
-                let choice = RemoteTaskAccounts.choice(account, harness: harness)
-                if account.current == true { return RailAccountRow(id: account.id, choice: choice) }
-                guard account.canChooseForTask else { return nil }
-                return RailAccountRow(id: account.id, choice: choice, choose: {
-                    Task { _ = await model.chooseTaskAccount(account.id, taskID: taskID) }
-                })
-            }
-            RailAccountRows(rows: rows, currentName: currentName,
+            RailAccountRows(rows: rows(for: accounts), currentName: currentName,
                 cancel: model.task(taskID)?.notices?.accountName == nil ? nil : { model.send(.cancelAccountMove(taskID: taskID)) },
-                manage: model.offersHostSettings && model.offersHostAccounts
-                    ? { model.openSettings(section: SettingsSection.accounts.rawValue) } : nil)
-        } else if let error {
-            Text(error)
-            Button(L10n.string("Retry")) { self.error = nil }
+                manage: model.offersHostSettings && model.offersHostAccounts ? { manage() } : nil,
+                refresh: { await reload() })
+            // The remote window already follows the host's account list for its sidebar.
+            .onChange(of: model.hostAccountsState?.accounts) { Task { await reload() } }
         } else {
-            Text(L10n.string("Loading…"))
-                .task {
-                    do throws(RemoteError) { accounts = try await model.readTaskAccounts(taskID) }
-                    catch { self.error = RemoteHostModel.message(for: error, host: model.name) }
+            Text(error ?? L10n.string("Loading…"))
+                .task(id: model.showsSettings ? nil : currentName) { await reload() }
+            if error != nil {
+                Button(L10n.string("Retry")) { Task { await reload() } }
+            }
+        }
+    }
+
+    private func rows(for accounts: [RemoteAccount]) -> [RailAccountRow] {
+        accounts.compactMap { account -> RailAccountRow? in
+            let choice = RemoteTaskAccounts.choice(account, harness: harness)
+            if account.current == true { return RailAccountRow(id: account.id, choice: choice) }
+            guard account.canChooseForTask else { return nil }
+            return RailAccountRow(id: account.id, choice: choice, choose: {
+                Task {
+                    _ = await model.chooseTaskAccount(account.id, taskID: taskID)
+                    await reload()
                 }
+            })
+        }
+    }
+
+    private func manage() {
+        model.openSettings(section: SettingsSection.accounts.rawValue)
+        latestRead = nil
+        accounts = nil
+        error = nil
+    }
+
+    private func reload() async {
+        guard !Task.isCancelled, !model.showsSettings else { return }
+        // A reply from before a switch or a visit to Settings can arrive after a newer reading.
+        let read = UUID()
+        latestRead = read
+        do {
+            let fresh = try await model.readTaskAccounts(taskID)
+            guard !Task.isCancelled, latestRead == read else { return }
+            accounts = fresh
+            error = nil
+        } catch {
+            guard !Task.isCancelled, latestRead == read else { return }
+            self.error = RemoteHostModel.message(for: error, host: model.name)
+            accounts = nil
         }
     }
 }
