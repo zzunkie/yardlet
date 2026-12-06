@@ -103,3 +103,17 @@ struct LiveMailSockets: MailSocketOpening {
         throw MailSocketFailure.unreachable("Mail connections are not available on this platform yet.")
     }
 }
+
+extension SendShortcut {
+#if os(Windows)
+    var sendSymbol: String { self == .return ? "Enter" : "Ctrl+Enter" }
+    var alternateSymbol: String { self == .return ? "Ctrl+Enter" : "Ctrl+Shift+Enter" }
+    var sendKeyName: String { sendSymbol }
+    var alternateKeyName: String { alternateSymbol }
+#else
+    var sendSymbol: String { self == .return ? "↩" : "⌘↩" }
+    var alternateSymbol: String { self == .return ? "⌘↩" : "⇧⌘↩" }
+    var sendKeyName: String { self == .return ? "Return" : "Command-Return" }
+    var alternateKeyName: String { self == .return ? "Command-Return" : "Shift-Command-Return" }
+#endif
+}
